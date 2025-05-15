@@ -40,14 +40,14 @@ const data = {
     avatar: "/avatars/shadcn.jpg",
   },
   navMain: [
-    {
-      title: "Schedule",
-      url: "#",
-      icon: IconCalendar,
-    },
+    // {
+    //   title: "Schedule",
+    //   url: "#",
+    //   icon: IconCalendar,
+    // },
     {
       title: "Analytics",
-      url: "#",
+      url: "/",
       icon: IconChartBar,
     },
     {
