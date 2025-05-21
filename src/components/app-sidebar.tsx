@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Image from "next/image"
+import Link from "next/link"
 import {
   IconCamera,
   IconChartBar,
@@ -15,14 +16,17 @@ import {
   IconSettings,
   IconUsers,
   IconFlask2,
-  IconCalendar,
   IconUpload,
 } from "@tabler/icons-react"
 
 import { NavData } from "@/components/nav-data"
 import { NavMain } from "@/components/nav-main"
-import { NavSecondary } from "@/components/nav-secondary"
 import { NavUser } from "@/components/nav-user"
+import {
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import {
   Sidebar,
   SidebarContent,
@@ -32,6 +36,10 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+
+import { SettingsModal } from "./modals/settings-modal"
+import { HelpModal } from "./modals/help-modal"
+import { SearchModal } from "./modals/search-modal"
 
 const data = {
   user: {
@@ -52,17 +60,17 @@ const data = {
     },
     {
       title: "Projects",
-      url: "#",
+      url: "/projects",
       icon: IconFolder,
     },
     {
       title: "Team",
-      url: "#",
+      url: "/team",
       icon: IconUsers,
     },
     {
       title: "Equipment",
-      url: "#",
+      url: "/equipment",
       icon: IconFlask2,
     },
   ],
@@ -117,34 +125,37 @@ const data = {
   navSecondary: [
     {
       title: "Settings",
-      url: "#",
+      url: "/settings",
       icon: IconSettings,
+      modalContent: <SettingsModal />,
     },
     {
       title: "Get Help",
-      url: "#",
+      url: "/help",
       icon: IconHelp,
+      modalContent: <HelpModal />,
     },
     {
       title: "Search",
-      url: "#",
+      url: "/search",
       icon: IconSearch,
+      modalContent: <SearchModal />,
     },
   ],
   data: [
     {
       name: "Upload",
-      url: "#",
+      url: "/upload",
       icon: IconUpload,
     },
     {
       name: "Data Library",
-      url: "#",
+      url: "/data-library",
       icon: IconDatabase,
     },
     {
       name: "Reports",
-      url: "#",
+      url: "/reports",
       icon: IconReport,
     },
   ],
@@ -160,10 +171,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               asChild
               className="data-[slot=sidebar-menu-button]:!p-1.5"
             >
-              <a href="#">
+              <Link href="/">
                 <Image src="/fermplot_logo.png" width={20} height={20} alt="fermPlot logo" className="!size-5" />
                 <span className="text-base font-semibold">fermPlot</span>
-              </a>
+              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -171,7 +182,32 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarContent>
         <NavMain items={data.navMain} />
         <NavData items={data.data} />
-        <NavSecondary items={data.navSecondary} className="mt-auto" />
+        <SidebarMenu className="mt-auto">
+          {data.navSecondary.map((item) => (
+            <SidebarMenuItem key={item.title}>
+              {item.modalContent ? (
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <SidebarMenuButton tooltip={item.title}>
+                      <item.icon />
+                      <span>{item.title}</span>
+                    </SidebarMenuButton>
+                  </DialogTrigger>
+                  <DialogContent>
+                    {item.modalContent}
+                  </DialogContent>
+                </Dialog>
+              ) : (
+                <SidebarMenuButton asChild tooltip={item.title}>
+                  <Link href={item.url}>
+                    <item.icon />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              )}
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={data.user} />
