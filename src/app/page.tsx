@@ -1,9 +1,8 @@
-"use client";
+
 import { AppSidebar } from "@/components/app-sidebar"
 import { SiteHeader } from "@/components/site-header"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { PlotlyChartWrapper } from "@/components/plotly-chart-wrapper"
-import dynamic from "next/dynamic"
 
 import data from "./data.json"
 
@@ -16,7 +15,6 @@ interface PlotlyData {
   text2: string
 }
 
-const DynamicDataTable = dynamic(() => import("@/components/data-table").then(mod => mod.DataTable), { ssr: false })
 
 export default function Page() {
   // Explicitly type the imported data
@@ -33,7 +31,6 @@ export default function Page() {
               <div className="h-[400px] px-4 lg:px-6">
                 <PlotlyChartWrapper data={chartData} />
               </div>
-              <DynamicDataTable data={chartData} />
             </div>
           </div>
         </div>
