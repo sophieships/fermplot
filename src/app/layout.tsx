@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "fermPlot",
   description: "fermPlot",
+  icons: {
+    icon: { url: "/fermplot_logo.png" },
+  },
 };
 
 export default function RootLayout({
