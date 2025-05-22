@@ -1,7 +1,7 @@
 "use client"; // Important for AG-Grid and Plotly
 
 import { BioprocessGrid } from "@/components/bioprocess-grid";
-import { BioprocessPlotlyChart } from "@/components/bioprocess-plotly-chart";
+import { BioprocessPlotlyChartWrapper } from "@/components/bioprocess-plotly-chart-wrapper";
 import { bioprocessData } from "@/app/bioprocess-data"; // Assuming direct import works
 
 export default function ReportsPage() {
@@ -16,7 +16,7 @@ export default function ReportsPage() {
       
       <div>
         <h2 className="text-xl font-semibold mb-2">Batch Comparison Chart</h2>
-        <BioprocessPlotlyChart data={bioprocessData} />
+        <BioprocessPlotlyChartWrapper data={bioprocessData} />
       </div>
     </div>
   );

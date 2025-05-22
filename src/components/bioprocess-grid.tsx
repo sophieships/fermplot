@@ -2,11 +2,14 @@
 
 import React from 'react';
 import { AgGridReact } from 'ag-grid-react';
+import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community';
 import { ColDef } from 'ag-grid-community';
 import { BioprocessRow } from '../app/bioprocess-data'; // Adjusted path
 
-import 'ag-grid-community/styles/ag-grid.css';
 import 'ag-grid-community/styles/ag-theme-quartz.css';
+
+// Register AG Grid modules
+ModuleRegistry.registerModules([AllCommunityModule]);
 
 interface BioprocessGridProps {
   rowData: BioprocessRow[];

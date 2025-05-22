@@ -39,10 +39,10 @@ export function BioprocessPlotlyChart({ data }: BioprocessPlotlyChartProps) {
       data={[trace1, trace2]}
       layout={{
         title: { text: "Bioprocess Batch Comparison" },
-        barmode: "group",
+        barmode: "group" as const,
         autosize: true,
-        yaxis: { title: 'Value' },
-        xaxis: { title: 'Batch ID' }
+        yaxis: { title: { text: 'Value' } },
+        xaxis: { title: { text: 'Batch ID' } }
       }}
       useResizeHandler
       className="h-full w-full"
