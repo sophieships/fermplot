@@ -1,3 +1,8 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
 # Frontend Development Guidelines
 
 This document outlines specific guidelines for frontend development in the Bioprocess Data Analysis Platform.
@@ -5,7 +10,7 @@ This document outlines specific guidelines for frontend development in the Biopr
 ## Using shadcn/ui Component Library
 - **Prioritize shadcn/ui:** Whenever a suitable component exists in the shadcn/ui library, it should be preferred over creating a custom component. This helps maintain consistency and reduces development time.
 - **Customization:** shadcn/ui components are designed to be customizable. Tailor them as needed using Tailwind CSS utility classes to fit the application's specific design requirements.
-- **Adding New Components:** When adding new components from shadcn/ui, use the CLI: `npx shadcn-ui@latest add [component-name]`.
+- **Adding New Components:** When adding new components from shadcn/ui, use the CLI: `npx shadcn@latest add [component-name]`.
 - **Accessibility:** Ensure that any usage or customization of shadcn/ui components adheres to accessibility best practices.
 
 ## Responsive Design
