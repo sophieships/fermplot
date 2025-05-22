@@ -15,6 +15,10 @@ This document outlines the key technologies used in the frontend development of 
 *   **Data Visualization:** Plotly.js
     *   Implemented using `react-plotly.js` (Version: `^2.6.0`) and `plotly.js-dist-min` (Version: `^3.0.1`) for the core library.
     *   Used for displaying interactive charts, as seen on the Analytics page.
+*   **Data Grid / Table Solution:** AG-Grid
+    *   Libraries: `ag-grid-community` (Version: 33.3.0), `ag-grid-react` (Version: 33.3.0)
+    *   Used for displaying interactive and feature-rich data tables, starting with the bioprocess data display on the Reports page.
+    *   Themes like `ag-theme-quartz` are used for styling.
 *   **Styling:**
     *   **Tailwind CSS:** Version `^4` (from `package.json`). Primarily used for styling components, including those from shadcn/ui.
     *   **Global CSS:** Custom global styles are located in `src/app/globals.css`.

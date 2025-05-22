@@ -19,6 +19,7 @@ This project aims to develop a web-based application for bioprocess data analysi
     *   Help Dialog
     *   Search Dialog
 *   **Basic Plotly Chart:** A simple Plotly chart is implemented on the Analytics page as a proof-of-concept for data visualization.
+*   **Interactive Data Grid:** An AG-Grid component is implemented on the Reports page for displaying tabular bioprocess data.
 
 ## Tech Stack
 
@@ -26,6 +27,7 @@ This project aims to develop a web-based application for bioprocess data analysi
 *   **Language:** [TypeScript](https://www.typescriptlang.org/)
 *   **UI Components:** [shadcn/ui](https://ui.shadcn.com/)
 *   **Charting Library:** [Plotly.js](https://plotly.com/javascript/)
+*   **Data Grid Library:** [AG-Grid](https://www.ag-grid.com/) (Community Version)
 
 ## Getting Started
 
