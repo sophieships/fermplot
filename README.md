@@ -1,36 +1,67 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Bioprocess Data Analysis Platform
+
+## Project Purpose
+
+This project aims to develop a web-based application for bioprocess data analysis, targeting bioprocess scientists and engineers. The platform will enable users to upload, visualize, and analyze bioprocess data, facilitating process understanding, optimization, and troubleshooting.
+
+## Target Users
+
+*   Bioprocess Scientists
+*   Biochemical Engineers
+*   Researchers in biotechnology and biopharmaceutical development
+
+## Current Features
+
+*   **Sidebar Navigation:** Easy access to different sections of the application (Dashboard, Analytics, Data Management, Settings).
+*   **Placeholder Pages:** Basic structure for upcoming features and functionalities.
+*   **Dialogs:**
+    *   Settings Dialog
+    *   Help Dialog
+    *   Search Dialog
+*   **Basic Plotly Chart:** A simple Plotly chart is implemented on the Analytics page as a proof-of-concept for data visualization.
+
+## Tech Stack
+
+*   **Frontend Framework:** [Next.js](https://nextjs.org/) (React framework)
+*   **Language:** [TypeScript](https://www.typescriptlang.org/)
+*   **UI Components:** [shadcn/ui](https://ui.shadcn.com/)
+*   **Charting Library:** [Plotly.js](https://plotly.com/javascript/)
 
 ## Getting Started
 
-First, run the development server:
+To get the development environment running:
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1.  **Clone the repository:**
+    ```bash
+    git clone <repository-url>
+    cd <repository-name>
+    ```
+2.  **Install dependencies:**
+    ```bash
+    npm install
+    # or
+    # yarn install
+    # or
+    # pnpm install
+    ```
+3.  **Run the development server:**
+    ```bash
+    npm run dev
+    # or
+    # yarn dev
+    # or
+    # pnpm dev
+    ```
+    Open [http://localhost:3000](http://localhost:3000) with your browser to see the application.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Future Development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+*   User authentication and authorization
+*   Database integration for data storage (e.g., PostgreSQL, MongoDB)
+*   Advanced data visualization options (e.g., heatmaps, scatter plots, statistical charts)
+*   Data processing and analysis modules (e.g., peak detection, growth rate calculation, statistical analysis)
+*   File upload functionality for various data formats (CSV, Excel)
+*   Reporting and data export features
+*   Integration with lab equipment or LIMS (Laboratory Information Management Systems)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+We welcome contributions and suggestions for future development! Please refer to the project's issue tracker for ongoing tasks and discussions.

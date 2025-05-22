@@ -1,0 +1,44 @@
+# Frontend Development Guidelines
+
+This document outlines specific guidelines for frontend development in the Bioprocess Data Analysis Platform.
+
+## Using shadcn/ui Component Library
+- **Prioritize shadcn/ui:** Whenever a suitable component exists in the shadcn/ui library, it should be preferred over creating a custom component. This helps maintain consistency and reduces development time.
+- **Customization:** shadcn/ui components are designed to be customizable. Tailor them as needed using Tailwind CSS utility classes to fit the application's specific design requirements.
+- **Adding New Components:** When adding new components from shadcn/ui, use the CLI: `npx shadcn-ui@latest add [component-name]`.
+- **Accessibility:** Ensure that any usage or customization of shadcn/ui components adheres to accessibility best practices.
+
+## Responsive Design
+The application aims for a responsive design that works well on various screen sizes.
+- **Existing Structure:** The current layout uses a main container often referred to with `@container/main` in responsive queries. Sidebar navigation (`app-sidebar`) adapts to screen size.
+- **Flexbox and Grid:** Utilize Flexbox and CSS Grid for layout purposes to ensure flexibility and responsiveness.
+- **Mobile-First Approach:** While not strictly enforced yet, consider designing for mobile first, then scaling up to larger screens.
+- **Testing:** Always test new UI elements and pages on different screen sizes (mobile, tablet, desktop) during development. The `use-mobile` hook in `src/hooks/use-mobile.ts` can be useful for conditional rendering based on screen size.
+
+## Structuring New Frontend Components
+- **Atomic Design Principles (loosely adopted):** While not a strict implementation, think in terms of smaller, reusable "atoms" (e.g., buttons, inputs from `shadcn/ui`) that can be composed into larger "molecules" (e.g., a search form) and "organisms" (e.g., a data table with filtering).
+- **Location:**
+    - General reusable UI components (especially if not from shadcn/ui) can be placed in `src/components/ui/`.
+    - More complex, feature-specific components should reside within their respective feature directories (e.g., a new chart component for analytics might go into a `src/components/analytics/` directory or similar).
+    - Page-level components are in `src/app/**/page.tsx`.
+- **File Naming:** Use kebab-case for file names (e.g., `my-new-component.tsx`).
+- **Props:** Define clear and typed props for components using TypeScript interfaces.
+- **State Management:** For local component state, use React hooks (`useState`, `useEffect`). For global state, we need to define a strategy (see "Areas for More Specific Rules" in `cursor_project_rules.mdc`).
+
+## Data Fetching and Display
+- **Current Data Source:** The application currently uses a static `src/app/data.json` file for some data, notably for the Plotly chart example on the Analytics page (`src/app/analytics/page.tsx` and `src/components/plotly-chart.tsx`).
+- **Fetching:** For now, direct imports or simple fetch requests can be used for static data. As we move to dynamic data:
+    - Consider React Server Components (RSCs) for data fetching where appropriate, given the Next.js 13+ App Router structure.
+    - For client-side fetching, libraries like SWR or React Query could be considered for caching, revalidation, etc. (This needs discussion).
+- **Display:**
+    - Use appropriate shadcn/ui components for displaying data (e.g., `Table`, `Card`).
+    - For visualizations, Plotly.js is the current choice, as seen in `plotly-chart.tsx`. Ensure charts are responsive and interactive where appropriate.
+- **Loading and Error States:** Implement clear loading indicators (e.g., `Skeleton` components from shadcn/ui) and error messages for data fetching operations.
+
+## Styling Conventions - Points for Discussion
+- **Tailwind CSS:** shadcn/ui components are styled with Tailwind CSS. We should continue to use Tailwind utility classes for custom styling and layout adjustments.
+- **CSS Modules:** Are there scenarios where CSS Modules would be preferred or allowed for component-specific styles that are hard to achieve with Tailwind alone?
+- **Global Styles:** Global styles are defined in `src/app/globals.css`. Additions here should be minimal and carefully considered.
+- **Naming Conventions for Custom CSS:** If custom CSS classes are used (e.g., within CSS Modules), what naming convention should be followed (e.g., BEM)?
+
+These guidelines are intended to evolve. Please contribute to their refinement as the project progresses.

@@ -1,0 +1,75 @@
+# Project Requirements & Goals: Bioprocess Data Analysis Platform
+
+This document outlines the high-level requirements and goals for the Bioprocess Data Analysis Platform.
+
+## 1. Primary Goal
+The primary goal is to develop a web-based application that empowers bioprocess scientists and engineers to efficiently upload, visualize, analyze, and interpret bioprocess data. The platform should facilitate deeper process understanding, accelerate optimization efforts, and aid in troubleshooting.
+
+## 2. Key Features (Observed & Core)
+Based on the current application structure and common needs for such a platform, key features include:
+
+*   **Data Visualization:**
+    *   Interactive charts and graphs to visualize time-series data, correlations, and comparisons.
+    *   The current Plotly chart on the Analytics page serves as a basic example.
+*   **Modular Navigation:**
+    *   Clear and intuitive navigation to different sections of the application, such as:
+        *   Dashboard (overview)
+        *   Analytics (detailed data exploration)
+        *   Data Library / Data Management (handling datasets)
+        *   Projects (organizing work)
+        *   Reports (generating summaries)
+        *   Equipment (managing equipment information - *newly observed from file structure*)
+        *   Team (managing team members/collaboration - *newly observed from file structure*)
+        *   Upload (data import functionality - *newly observed from file structure*)
+*   **Data Input/Upload:**
+    *   Ability for users to upload their bioprocess data in various common formats (e.g., CSV, Excel). The `src/app/upload/page.tsx` suggests this is planned.
+*   **Data Management:**
+    *   Functionality to manage uploaded datasets, including viewing metadata, organizing, and potentially versioning or deleting data. The `src/app/data-library/page.tsx` points to this.
+
+## 3. Implied & Future Requirements
+From the existing UI elements and typical user expectations, the following are implied or desirable future requirements:
+
+*   **User Authentication & Authorization:**
+    *   Secure user login and registration (the "Settings" dialog might eventually house user profile settings).
+    *   Role-based access control to manage data and feature access.
+*   **Advanced Charting & Visualization Options:**
+    *   Beyond basic line charts, users will likely need scatter plots, bar charts, histograms, heatmaps, statistical process control (SPC) charts, etc.
+    *   Customizable chart appearance (colors, labels, titles).
+    *   Ability to overlay multiple batches or conditions.
+*   **Data Processing & Transformation:**
+    *   Tools for data cleaning, smoothing, normalization, and transformation (e.g., calculating rates, specific productivity).
+*   **Advanced Analytical Capabilities:**
+    *   Statistical analysis (e.g., t-tests, ANOVA, DoE analysis).
+    *   Multivariate data analysis (MVDA) (e.g., PCA, PLS).
+    *   Basic modeling or parameter estimation.
+*   **Reporting Features:**
+    *   Ability to generate and export reports (e.g., PDF, PPTX) summarizing key findings and visualizations.
+*   **Project-Based Organization:**
+    *   Allow users to organize their work into projects, grouping related datasets and analyses. The `src/app/projects/page.tsx` indicates this.
+
+## 4. Questions for the User (Core Functionality Clarification)
+
+To ensure the platform meets your specific needs, please consider the following:
+
+1.  **Specific Data Analysis Types:**
+    *   What are the most critical types of data analysis your team performs regularly (e.g., batch comparison, media component analysis, process parameter optimization, yield calculations, growth kinetics)?
+    *   Are there specific algorithms or statistical methods that are essential for your workflow?
+2.  **Reporting Needs:**
+    *   What information must be included in typical reports?
+    *   Are there standard report templates you use?
+    *   What export formats are most important (PDF, Excel, PowerPoint, image files)?
+3.  **Collaboration Features:**
+    *   Do you envision multiple users collaborating on the same datasets or analyses?
+    *   What level of collaboration is needed (e.g., sharing views, co-editing analyses, commenting)?
+4.  **Data Sources & Integration:**
+    *   What are the primary sources of your bioprocess data (e.g., specific bioreactor software, LIMS, manual entry)?
+    *   Are there any specific systems the platform should integrate with (e.g., ELNs, LIMS)?
+5.  **Scalability & Data Volume:**
+    *   What is the typical size of datasets you work with?
+    *   How many concurrent users or experiments do you anticipate?
+6.  **User Roles & Permissions:**
+    *   What different user roles are needed (e.g., admin, scientist, lab manager), and what level of access should each role have?
+7.  **Customization & Extensibility:**
+    *   Are there any specific areas where you foresee needing custom calculations, visualizations, or plugins?
+
+Your feedback on these questions will be crucial in prioritizing development efforts and designing a platform that truly meets your team's requirements.

@@ -1,0 +1,25 @@
+# General Project Rules for AI Development
+
+## Coding Style and Conventions
+- Maintain the existing coding style and conventions found throughout the project.
+- Follow TypeScript best practices.
+- Ensure code is well-formatted and readable.
+
+## Component Development
+- Ensure new components are responsive across different screen sizes (mobile, tablet, desktop).
+- Prioritize accessibility (ARIA attributes, keyboard navigation, sufficient color contrast).
+- Prefer using components from the shadcn/ui library where appropriate and they fit the design requirements. If a suitable shadcn/ui component is not available, custom components should be built following similar design principles.
+
+## Code Clarity and Maintainability
+- Add comments to explain complex logic, algorithms, or non-obvious decisions.
+- Write clear and concise code.
+- Aim for modular and reusable components and functions.
+
+## Areas for More Specific Rules (To Be Developed)
+As the project grows, we may need more specific rules in the following areas. Please suggest additions or modifications as you identify needs.
+- **State Management:** Define patterns for global and local state management (e.g., React Context, Zustand, Redux Toolkit).
+- **API Integration:** Specify conventions for API client generation, data fetching, caching, and error handling.
+- **Testing:** Guidelines for unit tests, integration tests, and end-to-end tests (e.g., preferred frameworks, coverage targets).
+- **Directory Structure:** More detailed rules for organizing files and folders within specific modules (e.g., `src/components`, `src/lib`).
+- **Naming Conventions:** Specific naming conventions for files, variables, functions, classes, etc.
+- **Security:** Best practices for handling sensitive data, authentication, and authorization.
