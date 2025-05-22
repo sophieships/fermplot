@@ -1,7 +1,23 @@
+"use client"; // Important for AG-Grid and Plotly
+
+import { BioprocessGrid } from "@/components/bioprocess-grid";
+import { BioprocessPlotlyChart } from "@/components/bioprocess-plotly-chart";
+import { bioprocessData } from "@/app/bioprocess-data"; // Assuming direct import works
+
 export default function ReportsPage() {
   return (
-    <div>
-      <h1>Reports</h1>
+    <div className="container mx-auto py-4"> {/* Basic container and padding */}
+      <h1 className="text-2xl font-bold mb-4">Bioprocess Overview</h1>
+      
+      <div className="mb-8"> {/* Margin below the grid */}
+        <h2 className="text-xl font-semibold mb-2">Process Data Grid</h2>
+        <BioprocessGrid rowData={bioprocessData} />
+      </div>
+      
+      <div>
+        <h2 className="text-xl font-semibold mb-2">Batch Comparison Chart</h2>
+        <BioprocessPlotlyChart data={bioprocessData} />
+      </div>
     </div>
   );
-} 
+}

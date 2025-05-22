@@ -38,6 +38,10 @@ The application aims for a responsive design that works well on various screen s
 - **Display:**
     - Use appropriate shadcn/ui components for displaying data (e.g., `Table`, `Card`).
     - For visualizations, Plotly.js is the current choice, as seen in `plotly-chart.tsx`. Ensure charts are responsive and interactive where appropriate.
+    For displaying tabular data with advanced features like sorting, filtering, and pagination, AG-Grid is utilized.
+    *   **Implementation:** The `AgGridReact` component is used.
+    *   **Styling:** AG-Grid comes with its own themes (e.g., `ag-theme-quartz`). The necessary CSS files (`ag-grid.css` and theme CSS) are imported directly into the component file (e.g., `bioprocess-grid.tsx`).
+    *   **Data Source:** Similar to charts, AG-Grid components will be fed data, initially from static sources like `bioprocess-data.ts` and later from dynamic data sources.
 - **Loading and Error States:** Implement clear loading indicators (e.g., `Skeleton` components from shadcn/ui) and error messages for data fetching operations.
 
 ## Styling Conventions - Points for Discussion
