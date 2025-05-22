@@ -39,20 +39,19 @@ To get the development environment running:
 2.  **Install dependencies:**
     ```bash
     npm install
-    # or
-    # yarn install
-    # or
-    # pnpm install
     ```
 3.  **Run the development server:**
     ```bash
     npm run dev
-    # or
-    # yarn dev
-    # or
-    # pnpm dev
     ```
     Open [http://localhost:3000](http://localhost:3000) with your browser to see the application.
+
+4. **If we encounter issues with the development server, we can try the following commands to remove dependencies, clear cache, and install dependencies again:**
+    ```bash
+    rm -rf node_modules .next package-lock.json
+    npm cache clean --force
+    npm install
+    ```
 
 ## Future Development
 
