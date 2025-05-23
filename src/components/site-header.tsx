@@ -6,7 +6,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 
 export function SiteHeader() {
   const pathname = usePathname()
-  let pageTitle = pathname === "/" ? "Analytics" : pathname.substring(1).replace("-", " ")
+  let pageTitle = pathname === "/" ? "Dashboard" : pathname.substring(1).replace("-", " ")
   pageTitle = pageTitle.charAt(0).toUpperCase() + pageTitle.slice(1)
 
   return (
