@@ -1,28 +1,21 @@
-import { PlotlyChartWrapper } from "@/components/plotly-chart-wrapper"
-import data from "./data.json"
+import { BioprocessGrid } from "@/components/bioprocess-grid";
+import { BioprocessPlotlyChartWrapper } from "@/components/bioprocess-plotly-chart-wrapper";
+import { bioprocessData } from "@/app/bioprocess-data";
 
-// Define the type for the new data structure
-interface PlotlyData {
-  category: string
-  value1: number
-  value2: number
-  text1: string
-  text2: string
-}
-
-export default function Page() {
-  // Explicitly type the imported data
-  const chartData: PlotlyData[] = data
-
-  return (
-    <div className="flex flex-1 flex-col">
-      <div className="@container/main flex flex-1 flex-col gap-2">
-        <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
-          <div className="h-[400px] px-4 lg:px-6">
-            <PlotlyChartWrapper data={chartData} />
-          </div>
+export default function AnalyticsPage() {
+    return (
+      <div className="container mx-auto py-4">
+        <h1 className="text-2xl font-bold mb-4">Bioprocess Overview</h1>
+        
+        <div className="mb-8">
+          <h2 className="text-xl font-semibold mb-2">Process Data Grid</h2>
+          <BioprocessGrid rowData={bioprocessData} />
+        </div>
+        
+        <div>
+          <h2 className="text-xl font-semibold mb-2">Batch Comparison Chart</h2>
+          <BioprocessPlotlyChartWrapper data={bioprocessData} />
         </div>
       </div>
-    </div>
-  )
+    )
 }
