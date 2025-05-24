@@ -82,17 +82,19 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   };
 
   return (
-    <div className="max-w-xl mx-auto p-6 bg-white shadow-lg rounded-lg">
-      <h2 className="text-2xl font-semibold text-center text-gray-700 mb-6">Upload Your Files</h2>
+    <div className="max-w-xl mx-auto p-6 bg-card shadow-lg rounded-lg border">
+      <h2 className="text-2xl font-semibold text-center text-foreground mb-6">Upload Your Files</h2>
 
       {/* Drag and Drop Area */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
-        className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer
-                    ${isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:border-gray-400'}
-                    transition-colors duration-200 ease-in-out`}
+        className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors duration-200 ease-in-out
+                    ${isDragOver 
+                      ? 'border-primary bg-primary/10' 
+                      : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background'
+                    }`}
       >
         <input
           type="file"
@@ -102,10 +104,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
           id="file-browse-input"
         />
         <label htmlFor="file-browse-input" className="cursor-pointer">
-          <p className="text-gray-500">
+          <p className="text-muted-foreground">
             {isDragOver ? "Release to drop files" : "Drag & drop files here, or click to browse"}
           </p>
-          <span className="mt-2 block text-sm text-blue-600 hover:text-blue-800">
+          <span className="mt-2 block text-sm text-primary hover:text-primary/80">
             Browse for files
           </span>
         </label>
@@ -114,19 +116,19 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       {/* Selected Files Display */}
       {selectedFiles.length > 0 && (
         <div className="mt-6">
-          <h3 className="text-lg font-medium text-gray-700 mb-2">Selected Files:</h3>
+          <h3 className="text-lg font-medium text-foreground mb-2">Selected Files:</h3>
           <ul className="space-y-2">
             {selectedFiles.map((file, index) => (
-              <li key={index} className="flex justify-between items-center p-3 bg-gray-50 rounded-md shadow-sm">
+              <li key={index} className="flex justify-between items-center p-3 bg-muted rounded-md shadow-sm">
                 <div>
-                  <p className="text-sm font-medium text-gray-800">{file.name}</p>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-sm font-medium text-foreground">{file.name}</p>
+                  <p className="text-xs text-muted-foreground">
                     {(file.size / 1024).toFixed(2)} KB - {file.type}
                   </p>
                 </div>
                 <button
                   onClick={() => removeFile(file.name)}
-                  className="text-red-500 hover:text-red-700 font-semibold text-sm"
+                  className="text-destructive hover:text-destructive/80 font-semibold text-sm transition-colors"
                   aria-label={`Remove ${file.name}`}
                 >
                   Remove
@@ -142,7 +144,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         <div className="mt-6 text-center">
           <button
             onClick={handleUpload}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg shadow-md
+            className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md
                        transition-all duration-150 ease-in-out transform hover:scale-105
                        disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={isUploading || selectedFiles.length === 0}
@@ -155,21 +157,23 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       {/* Progress Bar */}
       {isUploading && (
         <div className="mt-6">
-          <p className="text-sm font-medium text-gray-700 mb-1">Uploading...</p>
-          <div className="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
+          <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
+          <div className="w-full bg-muted rounded-full h-4 overflow-hidden">
             <div
-              className="bg-green-500 h-4 rounded-full transition-all duration-300 ease-in-out"
+              className="bg-primary h-4 rounded-full transition-all duration-300 ease-in-out"
               style={{ width: `${uploadProgress}%` }}
             ></div>
           </div>
-          <p className="text-xs text-gray-500 text-right mt-1">{uploadProgress}%</p>
+          <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
         </div>
       )}
 
       {/* Success/Error Messages */}
       {uploadMessage && (
         <div className={`mt-4 p-3 rounded-md text-sm text-center
-                       ${uploadMessage.includes('Successfully') ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
+                       ${uploadMessage.includes('Successfully') 
+                         ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400' 
+                         : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'}`}
         >
           {uploadMessage}
         </div>

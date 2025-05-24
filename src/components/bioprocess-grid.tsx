@@ -4,11 +4,11 @@ import React from 'react';
 import { AgGridReact } from 'ag-grid-react';
 import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community';
 import { ColDef } from 'ag-grid-community';
-import { BioprocessRow } from '../app/bioprocess-data'; // Adjusted path
+import { themeBalham } from 'ag-grid-community';
+import { colorSchemeDark } from 'ag-grid-community';
+import { useTheme } from 'next-themes';
+import { BioprocessRow } from '../app/bioprocess-data';
 
-import 'ag-grid-community/styles/ag-theme-quartz.css';
-
-// Register AG Grid modules
 ModuleRegistry.registerModules([AllCommunityModule]);
 
 interface BioprocessGridProps {
@@ -16,6 +16,8 @@ interface BioprocessGridProps {
 }
 
 export function BioprocessGrid({ rowData }: BioprocessGridProps) {
+  const { resolvedTheme } = useTheme();
+  
   const columnDefs: ColDef<BioprocessRow>[] = [
     { field: 'batchId', headerName: 'Batch ID' },
     { field: 'status', headerName: 'Status' },
@@ -42,9 +44,15 @@ export function BioprocessGrid({ rowData }: BioprocessGridProps) {
     filter: true,
   };
 
+  
+  const lightTheme = themeBalham;
+  const darkTheme = themeBalham.withPart(colorSchemeDark);
+  const themeClass = resolvedTheme === 'dark' ? darkTheme : lightTheme;
+
   return (
-    <div className="ag-theme-quartz" style={{ height: 500, width: '100%' }}>
+    <div style={{ height: 500, width: '100%' }}>
       <AgGridReact
+        theme={themeClass}
         rowData={rowData}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
