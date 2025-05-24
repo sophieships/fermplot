@@ -6,7 +6,7 @@ This document outlines the rules and structure Jules AI must follow when generat
 
 ## General Instructions for Jules AI
 
-1.  **Documentation File Location:** All feature documentation files must be created within the `../documentation/` directory (relative to this rules file, i.e., in `.jules/documentation/`).
+1.  **Documentation File Location:** All feature documentation files must be created within the `../docs/` directory (relative to this rules file, i.e., in `.jules/docs/`).
 2.  **File Naming Convention:**
     *   Use a descriptive, lowercase, kebab-case name for the feature.
     *   The file extension must be `.md`.
