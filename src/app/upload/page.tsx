@@ -1,6 +1,6 @@
 "use client"; // Required for useState and event handlers
 
-import FileUpload from '../components/FileUpload'; // Adjusted path
+import FileUpload from "@/components/FileUpload";
 import { useState } from 'react';
 
 export default function UploadPage() {
