@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { ThemeToggleButton } from "@/components/theme-toggle"
 
 export function SiteHeader() {
   const pathname = usePathname()
@@ -18,6 +19,11 @@ export function SiteHeader() {
           className="mx-2 data-[orientation=vertical]:h-4"
         />
         <span className="font-semibold">{pageTitle}</span>
+        
+        {/* Spacer to push theme toggle to the right */}
+        <div className="flex-1" />
+        
+        <ThemeToggleButton />
       </div>
     </header>
   )
