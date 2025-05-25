@@ -45,7 +45,7 @@ const data = {
   user: {
     name: "fermPlot User",
     email: "user@example.com",
-    avatar: "/avatars/shadcn.jpg",
+    avatar: "/user-avatar.svg",
   },
   navMain: [
     // {
