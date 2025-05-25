@@ -11,6 +11,20 @@ const compat = new FlatCompat({
 
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+
+    {
+      plugins: {
+        unicorn: unicornPlugin,
+      },
+      rules: {
+        "unicorn/filename-case": [
+          "error",
+          {
+            case: "kebabCase",
+          },
+        ],
+      },
+    },
 ];
 
 export default eslintConfig;
