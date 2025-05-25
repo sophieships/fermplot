@@ -2,13 +2,18 @@
 
 import React from 'react';
 import { AgGridReact } from 'ag-grid-react';
-import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community';
-import { ColDef } from 'ag-grid-community';
+import { 
+  ModuleRegistry, 
+  ColDef,
+  AllCommunityModule
+} from 'ag-grid-community';
 import { themeBalham } from 'ag-grid-community';
 import { colorSchemeDark } from 'ag-grid-community';
 import { useTheme } from 'next-themes';
 import { BioprocessRow } from '../app/bioprocess-data';
 
+// Register AllCommunityModule to avoid missing module errors
+// This is larger but ensures all features work correctly
 ModuleRegistry.registerModules([AllCommunityModule]);
 
 interface BioprocessGridProps {
@@ -19,43 +24,61 @@ export function BioprocessGrid({ rowData }: BioprocessGridProps) {
   const { resolvedTheme } = useTheme();
   
   const columnDefs: ColDef<BioprocessRow>[] = [
-    { field: 'batchId', headerName: 'Batch ID' },
-    { field: 'status', headerName: 'Status' },
-    { field: 'scale', headerName: 'Scale' },
+    { field: 'batchId', headerName: 'Batch ID', width: 120 },
+    { field: 'status', headerName: 'Status', width: 120 },
+    { field: 'scale', headerName: 'Scale', width: 140 },
     { 
       field: 'startTime', 
       headerName: 'Start Time',
-      valueFormatter: params => params.value ? new Date(params.value).toLocaleString() : ''
+      width: 180,
+      valueFormatter: params => params.value ? new Date(params.value).toLocaleDateString() : ''
     },
     { 
       field: 'endTime', 
       headerName: 'End Time',
-      valueFormatter: params => params.value ? new Date(params.value).toLocaleString() : ''
+      width: 180,
+      valueFormatter: params => params.value ? new Date(params.value).toLocaleDateString() : 'In Progress'
     },
-    { field: 'initialSubstrateConcentration', headerName: 'Initial Substrate (g/L)' },
-    { field: 'finalProductYield', headerName: 'Final Yield (g/L)' },
-    { field: 'peakCellDensity', headerName: 'Peak Cell Density (OD600)' }
+    { 
+      field: 'initialSubstrateConcentration', 
+      headerName: 'Initial Substrate (g/L)',
+      width: 180,
+      type: 'numericColumn'
+    },
+    { 
+      field: 'finalProductYield', 
+      headerName: 'Final Yield (g/L)',
+      width: 150,
+      type: 'numericColumn'
+    },
+    { 
+      field: 'peakCellDensity', 
+      headerName: 'Peak Cell Density (OD600)',
+      width: 180,
+      type: 'numericColumn'
+    }
   ];
 
   const defaultColDef: ColDef = {
-    flex: 1,
-    minWidth: 150,
     sortable: true,
     filter: true,
+    resizable: true,
   };
 
-  
   const lightTheme = themeBalham;
   const darkTheme = themeBalham.withPart(colorSchemeDark);
   const themeClass = resolvedTheme === 'dark' ? darkTheme : lightTheme;
 
   return (
-    <div style={{ height: 500, width: '100%' }}>
+    <div style={{ height: 300, width: '100%' }} className="ag-theme-balham">
       <AgGridReact
         theme={themeClass}
         rowData={rowData}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
+        domLayout="autoHeight"
+        suppressMenuHide={true}
+        animateRows={false} // Disable animations for faster rendering
       />
     </div>
   );
