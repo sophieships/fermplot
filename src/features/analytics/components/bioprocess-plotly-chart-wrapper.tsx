@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { BioprocessRow } from "../app/bioprocess-data"; // Assuming BioprocessRow is needed for props
+import { BioprocessRow } from "../../../app/(dashboard)/analytics/demo-data/bioprocess-data"; // Assuming BioprocessRow is needed for props
 
 // Define the prop types for the wrapper, which should match BioprocessPlotlyChart's props
 interface BioprocessPlotlyChartWrapperProps {

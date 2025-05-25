@@ -1,11 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { bioprocessData } from "@/app/bioprocess-data";
+import { bioprocessData } from "@/app/(dashboard)/analytics/demo-data/bioprocess-data";
 
 // Lazy load heavy components with enhanced loading states
 const BioprocessGrid = dynamic(
-  () => import("@/components/bioprocess-grid").then((mod) => ({ default: mod.BioprocessGrid })),
+  () => import("@/features/analytics/components/bioprocess-grid").then((mod) => ({ default: mod.BioprocessGrid })),
   {
     ssr: false,
     loading: () => (
@@ -21,7 +21,7 @@ const BioprocessGrid = dynamic(
 );
 
 const BioprocessPlotlyChartWrapper = dynamic(
-  () => import("@/components/bioprocess-plotly-chart-wrapper").then((mod) => ({ default: mod.BioprocessPlotlyChartWrapper })),
+  () => import("@/features/analytics/components/bioprocess-plotly-chart-wrapper").then((mod) => ({ default: mod.BioprocessPlotlyChartWrapper })),
   {
     ssr: false,
     loading: () => (
@@ -36,7 +36,7 @@ const BioprocessPlotlyChartWrapper = dynamic(
   }
 );
 
-export default function DashboardPage() {
+export default function AnalyticsView() {
     return (
       <div className="container mx-auto py-4">
         <h1 className="text-2xl font-bold mb-4">Bioprocess Overview</h1>

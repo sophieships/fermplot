@@ -10,7 +10,7 @@ import {
 import { themeBalham } from 'ag-grid-community';
 import { colorSchemeDark } from 'ag-grid-community';
 import { useTheme } from 'next-themes';
-import { BioprocessRow } from '../app/bioprocess-data';
+import { BioprocessRow } from '../../../app/(dashboard)/analytics/demo-data/bioprocess-data';
 
 // Register AllCommunityModule to avoid missing module errors
 // This is larger but ensures all features work correctly

@@ -1,9 +1,9 @@
-"use client"; // Required for useState and event handlers
+"use client";
 
-import FileUpload from "@/components/file-upload";
+import FileUpload from "@/features/upload/components/file-upload";
 import { useState } from 'react';
 
-export default function UploadPage() {
+export default function UploadView() {
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
   const handleUploadComplete = (success: boolean, fileName?: string) => {
@@ -21,13 +21,6 @@ export default function UploadPage() {
 
   return (
     <div className="container mx-auto px-4 py-8">
-      <header className="text-center mb-10">
-        <h1 className="text-4xl font-bold text-gray-800">File Upload Service</h1>
-        <p className="text-lg text-gray-600 mt-2">
-          Easily upload your documents and images using our secure platform.
-        </p>
-      </header>
-      
       <main className="flex flex-col items-center">
         <FileUpload onUploadComplete={handleUploadComplete} />
         {uploadStatus && (
@@ -38,11 +31,6 @@ export default function UploadPage() {
           </div>
         )}
       </main>
-
-      <footer className="text-center mt-12 text-gray-500 text-sm">
-        <p>&copy; {new Date().getFullYear()} Your Company. All rights reserved.</p>
-        <p>Secure and Reliable File Transfers</p>
-      </footer>
     </div>
   );
 }

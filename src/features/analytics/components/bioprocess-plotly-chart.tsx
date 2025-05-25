@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useTheme } from 'next-themes';
 import { useState, useCallback } from 'react';
-import { BioprocessRow } from "../app/bioprocess-data";
+import { BioprocessRow } from "../../../app/(dashboard)/analytics/demo-data/bioprocess-data";
 
 // Dynamically import only the plot component to reduce initial bundle
 const Plot = dynamic(() => import('react-plotly.js'), {
