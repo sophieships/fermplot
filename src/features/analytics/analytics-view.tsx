@@ -1,7 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { bioprocessData } from "@/app/(dashboard)/analytics/demo-data/bioprocess-data";
+import bioprocessDataJson from "@/app/(dashboard)/analytics/demo-data/bioprocess-data.json";
+import { BioprocessRow } from "@/app/(dashboard)/analytics/demo-data/types";
+
+const bioprocessData = bioprocessDataJson as BioprocessRow[];
 
 // Lazy load heavy components with enhanced loading states
 const BioprocessGrid = dynamic(
