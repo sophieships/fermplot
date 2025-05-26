@@ -5,16 +5,28 @@ import { AgGridReact } from 'ag-grid-react';
 import { 
   ModuleRegistry, 
   ColDef,
-  AllCommunityModule
+  ClientSideRowModelModule,
+  ValidationModule,
+  CellStyleModule,
+  TextFilterModule,
+  NumberFilterModule,
+  DateFilterModule,
+  ExternalFilterModule,
+  themeBalham,
+  colorSchemeDark,
 } from 'ag-grid-community';
-import { themeBalham } from 'ag-grid-community';
-import { colorSchemeDark } from 'ag-grid-community';
 import { useTheme } from 'next-themes';
-import { BioprocessRow } from '../../../app/(dashboard)/analytics/demo-data/bioprocess-data';
+import { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
 
-// Register AllCommunityModule to avoid missing module errors
-// This is larger but ensures all features work correctly
-ModuleRegistry.registerModules([AllCommunityModule]);
+ModuleRegistry.registerModules(
+  [ClientSideRowModelModule, 
+    ValidationModule, 
+    CellStyleModule, 
+    TextFilterModule, 
+    NumberFilterModule, 
+    DateFilterModule, 
+    ExternalFilterModule]
+  );
 
 interface BioprocessGridProps {
   rowData: BioprocessRow[];
