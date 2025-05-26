@@ -1,5 +1,11 @@
+import { Suspense } from "react";
 import UploadView from "@/features/upload/upload-view";
+import UploadViewSkeleton from "@/features/upload/upload-view-skeleton";
 
 export default function UploadPage() {
-  return <UploadView />;
+  return (
+    <Suspense fallback={<UploadViewSkeleton />}>
+      <UploadView />
+    </Suspense>
+  );
 }
