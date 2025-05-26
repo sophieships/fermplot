@@ -1,7 +1,5 @@
 "use client";
 
-import React from 'react';
-import { AgGridReact } from 'ag-grid-react';
 import { 
   ModuleRegistry, 
   ColDef,
@@ -15,6 +13,7 @@ import {
   themeBalham,
   colorSchemeDark,
 } from 'ag-grid-community';
+import { AgGridReact } from 'ag-grid-react';
 import { useTheme } from 'next-themes';
 import { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
 
