@@ -9,7 +9,7 @@ interface BioprocessPlotlyChartWrapperProps {
 }
 
 const BioprocessPlotlyChart = dynamic(
-  () => import("./bioprocess-plotly-chart").then((mod) => mod.BioprocessPlotlyChart),
+  () => import("@/features/deprecated/bioprocess-plotly-chart").then((mod) => mod.BioprocessPlotlyChart),
   {
     ssr: false,
   }

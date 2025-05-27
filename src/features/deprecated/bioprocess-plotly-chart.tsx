@@ -1,23 +1,10 @@
 "use client";
 
-import dynamic from 'next/dynamic';
 import { useTheme } from 'next-themes';
 import { useState, useCallback } from 'react';
+import Plot from 'react-plotly.js';
 import { BioprocessRow } from "@/app/(dashboard)/analytics/demo-data/types";
 
-// Dynamically import only the plot component to reduce initial bundle
-const Plot = dynamic(() => import('react-plotly.js'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-96 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700">
-      <div className="flex flex-col items-center space-y-3">
-        <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
-        <div className="text-gray-600 dark:text-gray-400 text-sm font-medium">Loading Plotly...</div>
-        <div className="text-gray-500 dark:text-gray-500 text-xs">Setting up interactive visualization</div>
-      </div>
-    </div>
-  ),
-});
 
 interface BioprocessPlotlyChartProps {
   data: BioprocessRow[];
