@@ -38,6 +38,8 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
     const barColors = isDark
         ? ['#60a5fa', '#34d399', '#fbbf24']
         : ['#2563eb', '#22c55e', '#f59e42'];
+    const tooltipBackgroundColor = isDark ? '#23272e' : '#fff';
+    const tooltipBorderColor = isDark ? '#52525b' : '#d1d5db';
 
     const labelOption = {
         show: true,
@@ -63,6 +65,10 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
             textStyle: {
                 color: labelTextColor,
             },
+            backgroundColor: tooltipBackgroundColor,
+            borderColor: tooltipBorderColor,
+            borderWidth: 1,
+            extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.15);',
         },
         legend: {
             data: ['Initial Substrate (g/L)', 'Final Yield (g/L)', 'Peak Cell Density (OD600)'],
@@ -146,14 +152,12 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
     };
 
     return (
-        <div style={{ width: '100%', height: 400 }}>
-            <ReactEChartsCore
-                echarts={echarts}
-                option={option}
-                notMerge={true}
-                lazyUpdate={true}
-                style={{ height: 400 }}
-            />
-        </div>
+        <ReactEChartsCore
+            echarts={echarts}
+            option={option}
+            notMerge={true}
+            lazyUpdate={true}
+            style={{ height: 350, width: '100%' }}
+        />
     );
 }
