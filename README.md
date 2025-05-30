@@ -55,6 +55,120 @@ To get the development environment running:
     npm install
     ```
 
+## Performance Testing
+
+This project includes automated performance testing tools to measure page load times and compare performance between different versions or branches.
+
+### Quick Start - Branch Comparison
+
+To compare your current feature branch with main:
+
+```bash
+# Ensure you're on your feature branch and have committed all changes
+npm run perf:compare-branch
+```
+
+This will automatically:
+1. Test your current branch performance
+2. Switch to main and test it
+3. Switch back to your branch
+4. Generate a detailed comparison report
+
+### Manual Performance Testing
+
+#### Individual Performance Tests
+
+Test the current version:
+```bash
+# Start the dev server first
+npm run dev
+
+# In another terminal, run the performance test
+npm run perf:test "my-feature-branch"
+```
+
+#### Compare Two Test Results
+
+After running performance tests for two different versions:
+```bash
+npm run perf:compare
+```
+
+### Performance Testing Workflow
+
+#### For Feature Development:
+
+1. **Before starting work on a feature:**
+   ```bash
+   git checkout main
+   npm run perf:test main
+   ```
+
+2. **After implementing your feature:**
+   ```bash
+   git checkout your-feature-branch
+   npm run perf:test your-feature-branch
+   npm run perf:compare
+   ```
+
+3. **Or use the automated comparison:**
+   ```bash
+   npm run perf:compare-branch
+   ```
+
+#### Understanding Results
+
+The performance tests measure:
+- **Total Load Time**: Complete page load until network idle
+- **DOM Content Loaded**: Time for DOM to be fully constructed
+- **First Paint**: Time to first visual content
+- **First Contentful Paint**: Time to first meaningful content
+
+Results include:
+- Page-by-page comparison
+- Overall performance impact
+- Regression/improvement analysis
+- Detailed metrics in JSON format
+
+#### Performance Test Output
+
+Results are saved in `scripts/performance/results/` and include:
+- Individual test results (JSON)
+- Comparison reports (JSON)
+- Summary analysis with recommendations
+
+### Integration with Development Workflow
+
+#### Pre-commit Hooks (Recommended)
+
+Consider adding performance testing to your git workflow:
+
+```bash
+# Add to .git/hooks/pre-push (make executable)
+#!/bin/bash
+echo "Running performance comparison..."
+npm run perf:compare-branch
+```
+
+#### CI/CD Integration
+
+The performance testing tools can be integrated into your CI/CD pipeline to automatically detect performance regressions before merging to main.
+
+### Performance Testing Best Practices
+
+1. **Consistent Environment**: Always test in the same environment (local dev server)
+2. **Multiple Runs**: Tests automatically run 3 times and average the results
+3. **Clean State**: Ensure no other applications are consuming significant resources
+4. **Commit Changes**: Always commit changes before running branch comparisons
+5. **Review Results**: Analyze results to understand performance impacts before merging
+
+### Troubleshooting Performance Tests
+
+- **Server not starting**: Ensure port 3000 is available
+- **Test failures**: Check that all dependencies are installed (`npm install`)
+- **Inconsistent results**: Close other applications, check system resources
+- **Missing results**: Ensure both test versions completed successfully
+
 ## Future Development
 
 *   User authentication and authorization
