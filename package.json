@@ -11,6 +11,7 @@
     "perf:test": "tsx scripts/performance/run-test.ts",
     "perf:compare": "tsx scripts/performance/compare-branches.ts",
     "perf:compare-branch": "tsx scripts/performance/compare-with-main.ts",
+    "perf:compare-latest": "tsx scripts/performance/compare-latest.ts",
     "perf:verify": "tsx scripts/performance/verify-results.ts"
   },
   "dependencies": {
