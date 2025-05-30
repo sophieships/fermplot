@@ -41,5 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 # editor settings
-.claude/
+.claude/settings.local.json
 .tokenignore
+scripts/performance/results/
