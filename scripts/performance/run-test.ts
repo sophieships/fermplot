@@ -7,8 +7,8 @@ async function main(): Promise<void> {
   
   if (!version || version === 'unknown') {
     console.error('❌ Please provide a version name');
-    console.log('Usage: npm run perf:test <version-name>');
-    console.log('Example: npm run perf:test feat/my-feature');
+    console.log('Usage: npm run perf:dev <version-name>');
+    console.log('Example: npm run perf:dev feat/my-feature');
     process.exit(1);
   }
   

@@ -171,7 +171,7 @@ async function runPerformanceTest(branchName: string): Promise<void> {
   log(`Running performance test for ${branchName}...`);
   
   try {
-    execSync(`npm run perf:test "${branchName}"`, { stdio: 'inherit' });
+    execSync(`npm run perf:dev "${branchName}"`, { stdio: 'inherit' });
     success(`Performance test completed for ${branchName}`);
   } catch (err) {
     error(`Performance test failed for ${branchName}`);
@@ -221,6 +221,50 @@ function validateTestResults(branchName: string, expectedCommit: string): boolea
   } catch (err) {
     error(`Failed to validate test results for ${branchName}: ${err}`);
     return false;
+  }
+}
+
+function compareResults(currentBranch: string, mainCommit: string): void {
+  try {
+    const resultsDir = path.join(process.cwd(), 'scripts', 'performance', 'results');
+    const files = fs.readdirSync(resultsDir).filter(f => f.endsWith('.json') && !f.includes('comparison'));
+    
+    // Find latest results for both branches
+    const currentFiles = files.filter(f => f.includes(currentBranch.replace('/', '-')))
+      .map(f => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
+      .sort((a, b) => b.time.getTime() - a.time.getTime());
+    
+    const mainFiles = files.filter(f => f.includes('main'))
+      .map(f => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
+      .sort((a, b) => b.time.getTime() - a.time.getTime());
+    
+    if (currentFiles.length === 0 || mainFiles.length === 0) {
+      error('Missing test results for comparison');
+      return;
+    }
+    
+    const currentData = JSON.parse(fs.readFileSync(path.join(resultsDir, currentFiles[0].name), 'utf8'));
+    const mainData = JSON.parse(fs.readFileSync(path.join(resultsDir, mainFiles[0].name), 'utf8'));
+    
+    log('\n📊 PERFORMANCE COMPARISON RESULTS:');
+    log('='.repeat(50));
+    
+    // Simple performance comparison
+    if (currentData.results && mainData.results) {
+      log(`\n🚀 Average Load Times:`);
+      const currentAvg = currentData.results.reduce((sum: number, r: any) => sum + r.totalLoadTime, 0) / currentData.results.length;
+      const mainAvg = mainData.results.reduce((sum: number, r: any) => sum + r.totalLoadTime, 0) / mainData.results.length;
+      const improvement = ((mainAvg - currentAvg) / mainAvg * 100).toFixed(1);
+      
+      log(`   Main branch:     ${mainAvg.toFixed(0)}ms`);
+      log(`   ${currentBranch}: ${currentAvg.toFixed(0)}ms`);
+      log(`   Difference:      ${improvement}% ${parseFloat(improvement) > 0 ? '🟢 improvement' : '🔴 regression'}`);
+    }
+    
+    success('Performance comparison completed!');
+    
+  } catch (err) {
+    error(`Failed to generate comparison: ${err}`);
   }
 }
 
@@ -313,7 +357,7 @@ async function main(): Promise<void> {
     
     // Run comparison
     log('\n4️⃣ Generating performance comparison...');
-    execSync('npm run perf:compare:latest', { stdio: 'inherit' });
+    compareResults(currentBranch, mainBranchInfo.commit);
     
     success('\n🎉 Robust performance comparison complete!');
     log(`\n📊 VERIFICATION SUMMARY:`);

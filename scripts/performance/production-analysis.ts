@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 
-import { execSync } from 'child_process';
+import { execSync, spawn, ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
@@ -38,52 +38,105 @@ function log(message: string): void {
 function analyzeBuildOutput(): ProductionMetrics['bundleAnalysis'] {
   log('Analyzing production bundle sizes...');
   
-  try {
-    const buildOutput = execSync('npm run build 2>&1', { encoding: 'utf8' });
-    const routes: ProductionMetrics['bundleAnalysis'] = [];
-    
-    // Parse the Next.js build output for bundle sizes
-    const routeLines = buildOutput.split('\n').filter(line => 
-      line.includes('○') && (line.includes('kB') || line.includes('B'))
-    );
-    
-    let sharedJS = 0;
-    
-    // Find shared JS size
-    const sharedLine = buildOutput.split('\n').find(line => 
-      line.includes('First Load JS shared by all')
-    );
-    if (sharedLine) {
-      const match = sharedLine.match(/(\d+(?:\.\d+)?)\s*kB/);
-      sharedJS = match ? parseFloat(match[1]) : 0;
+  const buildDir = path.join(process.cwd(), '.next');
+  const buildManifest = path.join(buildDir, 'build-manifest.json');
+  
+  if (!fs.existsSync(buildManifest)) {
+    throw new Error('Build manifest not found. Please run "npm run build" first.');
+  }
+  
+  const manifest = JSON.parse(fs.readFileSync(buildManifest, 'utf8'));
+  const routes = [
+    '/',
+    '/analytics', 
+    '/data-library',
+    '/equipment',
+    '/projects',
+    '/reports',
+    '/team',
+    '/upload'
+  ];
+  
+  const results: ProductionMetrics['bundleAnalysis'] = [];
+  
+  // Get shared chunk sizes
+  const sharedChunks = manifest.pages['/'] || [];
+  const sharedSize = sharedChunks.reduce((total: number, chunk: string) => {
+    const chunkPath = path.join(buildDir, 'static', chunk);
+    try {
+      const stats = fs.statSync(chunkPath);
+      return total + Math.round(stats.size / 1024); // Convert to KB
+    } catch {
+      return total;
     }
-    
-    routeLines.forEach(line => {
-      const routeMatch = line.match(/[○●]/);
-      if (!routeMatch) return;
+  }, 0);
+  
+  routes.forEach(route => {
+    const pageChunks = manifest.pages[route] || [];
+    const pageSpecificSize = pageChunks.reduce((total: number, chunk: string) => {
+      // Skip shared chunks
+      if (sharedChunks.includes(chunk)) return total;
       
-      const routePath = line.split(/[○●]/)[1]?.split(/\s+/)[1] || '';
-      const sizeMatch = line.match(/(\d+(?:\.\d+)?)\s*([kMG]?B)/);
-      const firstLoadMatch = line.match(/(\d+(?:\.\d+)?)\s*kB$/);
-      
-      if (sizeMatch && firstLoadMatch) {
-        const pageSize = parseFloat(sizeMatch[1]);
-        const totalSize = parseFloat(firstLoadMatch[1]);
-        
-        routes.push({
-          route: routePath,
-          pageSpecificJS: pageSize,
-          sharedJS,
-          totalJS: totalSize
-        });
+      const chunkPath = path.join(buildDir, 'static', chunk);
+      try {
+        const stats = fs.statSync(chunkPath);
+        return total + Math.round(stats.size / 1024); // Convert to KB
+      } catch {
+        return total;
       }
+    }, 0);
+    
+    results.push({
+      route,
+      pageSpecificJS: pageSpecificSize,
+      sharedJS: sharedSize,
+      totalJS: pageSpecificSize + sharedSize
+    });
+  });
+  
+  return results;
+}
+
+function startProductionServer(): Promise<ChildProcess> {
+  return new Promise((resolve, reject) => {
+    log('Starting production server...');
+    const server = spawn('npm', ['run', 'start'], { 
+      stdio: 'pipe',
+      detached: true
     });
     
-    return routes;
-  } catch (err) {
-    log('Could not analyze build output, running fresh build...');
-    return [];
-  }
+    server.on('error', (error) => {
+      reject(new Error(`Failed to start production server: ${error.message}`));
+    });
+    
+    // Give the server a moment to start, then we'll check if it's accessible
+    setTimeout(() => {
+      resolve(server);
+    }, 2000);
+  });
+}
+
+function waitForServer(maxAttempts = 15): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let attempts = 0;
+    
+    const checkServer = (): void => {
+      attempts++;
+      try {
+        execSync('curl -s http://localhost:3000 > /dev/null 2>&1');
+        log('Production server is ready!');
+        resolve();
+      } catch {
+        if (attempts >= maxAttempts) {
+          reject(new Error(`Server not accessible after ${maxAttempts} attempts`));
+          return;
+        }
+        log(`Waiting for server... (${attempts}/${maxAttempts})`);
+        setTimeout(checkServer, 1000);
+      }
+    };
+    checkServer();
+  });
 }
 
 async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals']> {
@@ -100,12 +153,9 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
     '/upload'
   ];
 
-  // Start production server
-  log('Starting production server...');
-  execSync('npm run start &', { encoding: 'utf8' });
-  
-  // Wait for server to start
-  await new Promise(resolve => setTimeout(resolve, 3000));
+  // Start production server and wait for it to be ready
+  const server = await startProductionServer();
+  await waitForServer();
   
   const browser = await puppeteer.launch({ 
     headless: true,
@@ -178,9 +228,14 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
   
   // Kill the server
   try {
-    execSync('pkill -f "next start"');
+    process.kill(server.pid!);
   } catch {
-    // Ignore errors
+    // Fallback to pkill
+    try {
+      execSync('pkill -f "next start"');
+    } catch {
+      // Ignore errors
+    }
   }
   
   return results;
@@ -200,9 +255,9 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
     '/upload'
   ];
 
-  // Start production server
-  execSync('npm run start &', { encoding: 'utf8' });
-  await new Promise(resolve => setTimeout(resolve, 3000));
+  // Start production server and wait for it to be ready
+  const server = await startProductionServer();
+  await waitForServer();
   
   const browser = await puppeteer.launch({ 
     headless: true,
@@ -271,9 +326,14 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
   
   // Kill the server
   try {
-    execSync('pkill -f "next start"');
+    process.kill(server.pid!);
   } catch {
-    // Ignore errors
+    // Fallback to pkill
+    try {
+      execSync('pkill -f "next start"');
+    } catch {
+      // Ignore errors
+    }
   }
   
   return results;

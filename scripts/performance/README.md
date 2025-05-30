@@ -2,82 +2,52 @@
 
 This directory contains tools for measuring and comparing the performance impact of changes to the application.
 
-## Available Scripts
+## Primary Tool: Production Analysis
 
-Run these from the project root using `npm run <script>`:
+**`npm run perf`** - The main tool for feature performance evaluation
+- Tests against optimized production builds
+- Measures authentic Core Web Vitals
+- Analyzes actual bundle sizes and chunk optimization
+- Provides network performance metrics
+- **Use this for all feature impact assessments**
 
-### Core Testing
-- **`perf:test`** - Run performance tests on the current branch
-  - Usage: `npm run perf:test [version-name]`
-  - Generates timestamped results in `results/` directory
+## Secondary Tools (Development Environment)
 
-### Comparison Tools
-- **`perf:compare:main`** - Compare current branch performance against main branch
-  - Automatically switches branches and runs tests
-  - Provides detailed performance impact analysis
+### Quick Development Testing
+- **`perf:dev`** - Fast performance test on current development branch
+- **`perf:compare`** - Quick comparison against main branch in dev mode
 
-- **`perf:compare:latest`** - Compare the most recent test results
-  - Uses the latest results files from `results/` directory
-  - Includes version verification and branch validation
+*Note: Development environment tests are useful for catching major regressions quickly, but should not be used for final performance decisions as they don't reflect production optimizations.*
 
-- **`perf:compare:three-way`** - Comprehensive comparison across baseline, main, and feature branches
-  - Tests multiple branches automatically
-  - Provides historical context for performance changes
+## Analysis Tools
+- **`perf:verify`** - Verify branch state and test result integrity
 
-### Analysis Tools
-- **`perf:production`** - Analyze performance of the deployed production application
-  - Tests against live production URLs
-  - Useful for validating deployment performance
+## Usage
 
-- **`perf:verify:branches`** - Verify branch state and test result integrity
-  - Checks git branch information
-  - Validates test result files and their metadata
-
-## File Structure
-
-### Core Files
-- `run-test.ts` - Main test runner using Puppeteer
-- `test-runner.ts` - Core testing logic and metrics collection
-- `types.ts` - TypeScript type definitions
-
-### Comparison Tools
-- `compare-with-main.ts` - Main branch comparison logic
-- `compare-latest.ts` - Latest results comparison with verification
-- `three-way-comparison.ts` - Multi-branch testing orchestration
-
-### Analysis Tools
-- `production-analysis.ts` - Production environment testing
-- `verify-branch-state.ts` - Branch and result verification
-
-### Results
-- `results/` - Directory for test output (gitignored except for analysis files)
-- `results/final-performance-analysis.md` - Preserved analysis documentation
-
-## Usage Examples
-
+### For Feature Development Workflow:
 ```bash
-# Test current branch
-npm run perf:test
+# 1. During development - quick check for major issues
+npm run perf:dev
 
-# Compare with main branch
-npm run perf:compare:main
-
-# Verify latest test results
-npm run perf:compare:latest
-
-# Run comprehensive three-way comparison
-npm run perf:compare:three-way
-
-# Test production performance
-npm run perf:production
-
-# Verify branch state before testing
-npm run perf:verify:branches
+# 2. Before merging - authoritative performance analysis
+npm run perf
 ```
 
-## Notes
+### File Structure
 
-- All test results are automatically timestamped and saved to `results/`
-- The `results/` directory is gitignored to prevent accumulation of test artifacts
-- Tests require a running development server on `localhost:3000`
-- Some tools automatically manage git branch switching and server restarts 
+- `production-analysis.ts` - **Primary tool** for production performance testing
+- `run-test.ts` & `test-runner.ts` - Development environment testing
+- `compare-with-main.ts` - Development branch comparison
+- `verify-branch-state.ts` - Branch verification utilities
+- `types.ts` - TypeScript definitions
+- `results/` - Test output directory (gitignored)
+
+## Key Principle
+
+**Always use production analysis (`perf`) for performance decisions.** Development environment tests may show different results due to unoptimized bundles, dev server overhead, and missing production optimizations.
+
+The production analysis:
+- Builds your app with full optimizations
+- Measures real bundle sizes after code splitting
+- Tests actual Core Web Vitals as users experience them
+- Validates caching and compression behavior 
