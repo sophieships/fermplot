@@ -12,6 +12,7 @@
     "perf:compare": "tsx scripts/performance/compare-branches.ts",
     "perf:compare:main": "tsx scripts/performance/compare-with-main.ts",
     "perf:compare:latest": "tsx scripts/performance/compare-latest.ts",
+    "perf:compare:three-way": "tsx scripts/performance/three-way-comparison.ts",
     "perf:verify": "tsx scripts/performance/verify-results.ts",
     "perf:verify:branches": "tsx scripts/performance/verify-branch-state.ts"
   },
