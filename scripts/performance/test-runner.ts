@@ -1,6 +1,7 @@
 import puppeteer, { Browser, Page } from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
+import { execSync } from 'child_process';
 import type { PerformanceMetrics, PageTestResultWithMetrics } from './types.js';
 
 const TEST_PAGES = [
@@ -13,6 +14,32 @@ const TEST_PAGES = [
   '/team',
   '/upload'
 ] as const;
+
+function getVersionInfo(): {
+  branch: string;
+  commit: string;
+  layoutChecksum: string;
+  errorBoundaryExists: boolean;
+} {
+  const branch = execSync('git branch --show-current', { encoding: 'utf8' }).trim();
+  const commit = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim().substring(0, 8);
+  
+  // Check if layout.tsx contains error boundary
+  const layoutPath = path.join(process.cwd(), 'src', 'app', 'layout.tsx');
+  const layoutContent = fs.readFileSync(layoutPath, 'utf8');
+  const errorBoundaryExists = layoutContent.includes('FeatureErrorBoundary');
+  
+  // Simple checksum of layout file to detect changes
+  const crypto = require('crypto');
+  const layoutChecksum = crypto.createHash('md5').update(layoutContent).digest('hex').substring(0, 8);
+  
+  return {
+    branch,
+    commit,
+    layoutChecksum,
+    errorBoundaryExists
+  };
+}
 
 async function measurePageLoadTime(page: Page, url: string): Promise<PageTestResultWithMetrics> {
   const startTime = Date.now();
@@ -45,6 +72,17 @@ async function measurePageLoadTime(page: Page, url: string): Promise<PageTestRes
 }
 
 export async function runPerformanceTest(version: string): Promise<{ results: PageTestResultWithMetrics[]; filename: string }> {
+  // Get version information for verification
+  const versionInfo = getVersionInfo();
+  
+  console.log(`\n🔍 VERSION VERIFICATION:`);
+  console.log(`📋 Testing version: ${version}`);
+  console.log(`🌿 Git branch: ${versionInfo.branch}`);
+  console.log(`📝 Git commit: ${versionInfo.commit}`);
+  console.log(`🔒 Layout checksum: ${versionInfo.layoutChecksum}`);
+  console.log(`🛡️  Error boundaries: ${versionInfo.errorBoundaryExists ? '✅ PRESENT' : '❌ NOT PRESENT'}`);
+  console.log('='.repeat(60));
+
   const browser: Browser = await puppeteer.launch({ 
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox']
@@ -113,7 +151,12 @@ export async function runPerformanceTest(version: string): Promise<{ results: Pa
   }
   
   const filepath = path.join(resultsDir, filename);
-  fs.writeFileSync(filepath, JSON.stringify(results, null, 2));
+  const resultData = {
+    version: versionInfo,
+    timestamp: new Date().toISOString(),
+    results
+  };
+  fs.writeFileSync(filepath, JSON.stringify(resultData, null, 2));
   
   console.log(`\n📝 Results saved to ${filepath}`);
   console.log(`\n📊 Performance Summary for ${version}:`);
