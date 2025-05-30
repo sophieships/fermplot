@@ -117,12 +117,59 @@ export function generateLatestComparison(): void {
   if (mainVersion) {
     console.log(`   🌿 Branch: ${mainVersion.branch} (${mainVersion.commit})`);
     console.log(`   🛡️  Error Boundaries: ${mainVersion.errorBoundaryExists ? '✅ Present' : '❌ Missing'}`);
+  } else {
+    console.log(`   ⚠️  WARNING: No version information found in main branch results`);
+    console.log(`   This may indicate the test was run with an older version of the test runner`);
   }
   console.log(`📋 Error-Boundaries: ${errorBoundariesFile}`);
   if (errorBoundariesVersion) {
     console.log(`   🌿 Branch: ${errorBoundariesVersion.branch} (${errorBoundariesVersion.commit})`);
     console.log(`   🛡️  Error Boundaries: ${errorBoundariesVersion.errorBoundaryExists ? '✅ Present' : '❌ Missing'}`);
+  } else {
+    console.log(`   ⚠️  WARNING: No version information found in error-boundaries results`);
   }
+  
+  // Enhanced verification warnings
+  console.log('\n🔍 VERIFICATION CHECKS:');
+  console.log('-'.repeat(40));
+  
+  if (mainVersion && errorBoundariesVersion) {
+    // Check if branches are correctly named
+    if (mainVersion.branch !== 'main') {
+      console.log(`⚠️  Main file contains branch: ${mainVersion.branch} (expected: main)`);
+    } else {
+      console.log(`✅ Main branch correctly identified`);
+    }
+    
+    if (!errorBoundariesVersion.branch.includes('error-boundaries')) {
+      console.log(`⚠️  Error-boundaries file contains branch: ${errorBoundariesVersion.branch} (expected: *error-boundaries*)`);
+    } else {
+      console.log(`✅ Error-boundaries branch correctly identified`);
+    }
+    
+    // Check error boundary implementation
+    if (mainVersion.errorBoundaryExists === errorBoundariesVersion.errorBoundaryExists) {
+      console.log(`⚠️  Both versions have same error boundary status (${mainVersion.errorBoundaryExists ? 'present' : 'missing'})`);
+      console.log(`   This may indicate an issue with the test setup`);
+    } else {
+      console.log(`✅ Error boundary status differs between versions as expected`);
+    }
+    
+    // Check if commits are different (they should be for meaningful comparison)
+    if (mainVersion.commit === errorBoundariesVersion.commit) {
+      console.log(`⚠️  Both versions have the same commit (${mainVersion.commit})`);
+      console.log(`   This may indicate testing the same code twice`);
+    } else {
+      console.log(`✅ Different commits being compared: ${mainVersion.commit} vs ${errorBoundariesVersion.commit}`);
+    }
+    
+  } else {
+    console.log(`❌ Missing version information - cannot perform full verification`);
+    if (!mainVersion) console.log(`   Main branch results missing version info`);
+    if (!errorBoundariesVersion) console.log(`   Error-boundaries results missing version info`);
+    console.log(`   Consider re-running tests with updated test runner`);
+  }
+  
   console.log('='.repeat(60));
   
   const comparison: PageComparison[] = [];
@@ -211,14 +258,6 @@ export function generateLatestComparison(): void {
   }
   
   console.log(`📊 Average page load time difference: ${avgDiff.formatted}`);
-  
-  // Validation warnings
-  if (mainVersion && errorBoundariesVersion) {
-    if (mainVersion.errorBoundaryExists === errorBoundariesVersion.errorBoundaryExists) {
-      console.log('\n⚠️  WARNING: Both versions have the same error boundary status!');
-      console.log('   This may indicate an issue with the test setup.');
-    }
-  }
   
   // Save detailed comparison to file
   const comparisonData: PerformanceComparisonData = {

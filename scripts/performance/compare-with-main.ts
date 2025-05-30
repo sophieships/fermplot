@@ -25,6 +25,74 @@ function getCurrentBranch(): string {
   }
 }
 
+function getLatestCommit(branch?: string): string {
+  try {
+    const cmd = branch ? `git rev-parse ${branch}` : 'git rev-parse HEAD';
+    return execSync(cmd, { encoding: 'utf8' }).trim().substring(0, 8);
+  } catch (err) {
+    error(`Failed to get commit for ${branch || 'current branch'}`);
+    process.exit(1);
+  }
+}
+
+function getBranchInfo(branch: string): { commit: string; isUpToDate: boolean } {
+  try {
+    // Fetch latest from remote to ensure we have up-to-date info
+    execSync('git fetch origin', { stdio: 'pipe' });
+    
+    const localCommit = getLatestCommit(branch);
+    const remoteCommit = getLatestCommit(`origin/${branch}`);
+    
+    return {
+      commit: localCommit,
+      isUpToDate: localCommit === remoteCommit
+    };
+  } catch (err) {
+    error(`Failed to get branch info for ${branch}`);
+    process.exit(1);
+  }
+}
+
+function verifyMainBranchState(): { commit: string; verified: boolean } {
+  log('🔐 VERIFYING MAIN BRANCH STATE');
+  console.log('='.repeat(50));
+  
+  try {
+    // Get local and remote main branch info
+    const mainInfo = getBranchInfo('main');
+    
+    log(`📋 Local main commit: ${mainInfo.commit}`);
+    log(`🔄 Up to date with origin: ${mainInfo.isUpToDate ? '✅ YES' : '❌ NO'}`);
+    
+    if (!mainInfo.isUpToDate) {
+      error('Local main branch is not up to date with origin/main');
+      log('Please run: git checkout main && git pull origin main');
+      process.exit(1);
+    }
+    
+    // Additional verification: check recent commits to ensure we're on the expected main
+    const recentCommits = execSync('git log main --oneline -5', { encoding: 'utf8' }).trim();
+    log('\n📜 Recent main branch commits:');
+    recentCommits.split('\n').forEach(commit => {
+      log(`   ${commit}`);
+    });
+    
+    // Verify this looks like the expected main branch structure
+    if (!recentCommits.includes('Merge pull request') && !recentCommits.includes('feat:')) {
+      console.log('\n⚠️  WARNING: Main branch commit history looks unusual');
+      log('Please verify this is the correct main branch before proceeding');
+    } else {
+      success('Main branch appears to have expected commit structure');
+    }
+    
+    return { commit: mainInfo.commit, verified: true };
+    
+  } catch (err) {
+    error('Failed to verify main branch state');
+    process.exit(1);
+  }
+}
+
 function checkForUncommittedChanges(): void {
   try {
     const status = execSync('git status --porcelain', { encoding: 'utf8' });
@@ -111,11 +179,56 @@ async function runPerformanceTest(branchName: string): Promise<void> {
   }
 }
 
+function validateTestResults(branchName: string, expectedCommit: string): boolean {
+  try {
+    const resultsDir = path.join(process.cwd(), 'scripts', 'performance', 'results');
+    const files = fs.readdirSync(resultsDir).filter(f => f.endsWith('.json') && !f.includes('comparison'));
+    
+    // Find the most recent test file for this branch
+    const branchFiles = files
+      .filter(f => f.includes(branchName.replace('/', '-')))
+      .map(f => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
+      .sort((a, b) => b.time.getTime() - a.time.getTime());
+    
+    if (branchFiles.length === 0) {
+      error(`No test results found for ${branchName}`);
+      return false;
+    }
+    
+    const latestFile = branchFiles[0].name;
+    const filePath = path.join(resultsDir, latestFile);
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    
+    // Check if the file has version information
+    if (data.version) {
+      log(`📋 Test result verification for ${branchName}:`);
+      log(`   🌿 Branch: ${data.version.branch}`);
+      log(`   📝 Commit: ${data.version.commit}`);
+      log(`   🛡️  Error boundaries: ${data.version.errorBoundaryExists ? '✅ Present' : '❌ Missing'}`);
+      
+      if (data.version.commit !== expectedCommit) {
+        error(`Commit mismatch! Expected: ${expectedCommit}, Got: ${data.version.commit}`);
+        return false;
+      }
+      
+      success(`Test results verified for ${branchName}`);
+      return true;
+    } else {
+      error(`Test results for ${branchName} missing version information`);
+      return false;
+    }
+    
+  } catch (err) {
+    error(`Failed to validate test results for ${branchName}: ${err}`);
+    return false;
+  }
+}
+
 async function main(): Promise<void> {
   const currentBranch = getCurrentBranch();
   
-  log('Performance Comparison: Feature Branch vs Main');
-  log('='.repeat(50));
+  log('ROBUST PERFORMANCE COMPARISON: Feature Branch vs Main');
+  log('='.repeat(60));
   log(`Current branch: ${currentBranch}`);
   
   if (currentBranch === 'main') {
@@ -124,6 +237,15 @@ async function main(): Promise<void> {
   }
   
   checkForUncommittedChanges();
+  
+  // Verify main branch state before starting
+  const mainBranchInfo = verifyMainBranchState();
+  const currentBranchCommit = getLatestCommit();
+  
+  log(`\n🔍 BRANCH VERIFICATION SUMMARY:`);
+  log(`   Current branch: ${currentBranch} (${currentBranchCommit})`);
+  log(`   Main branch: main (${mainBranchInfo.commit})`);
+  log(`   Main verified: ${mainBranchInfo.verified ? '✅ YES' : '❌ NO'}`);
   
   try {
     // Kill any existing dev server
@@ -141,6 +263,12 @@ async function main(): Promise<void> {
     
     await runPerformanceTest(currentBranch);
     
+    // Validate feature branch test results
+    if (!validateTestResults(currentBranch, currentBranchCommit)) {
+      error('Feature branch test validation failed');
+      process.exit(1);
+    }
+    
     // Kill server
     if (featureServer.pid) {
       process.kill(-featureServer.pid, 'SIGTERM');
@@ -151,6 +279,13 @@ async function main(): Promise<void> {
     log(`\n2️⃣ Switching to main branch...`);
     execSync('git checkout main', { stdio: 'inherit' });
     
+    // Verify we're on the correct main commit
+    const actualMainCommit = getLatestCommit();
+    if (actualMainCommit !== mainBranchInfo.commit) {
+      error(`Main branch commit changed! Expected: ${mainBranchInfo.commit}, Got: ${actualMainCommit}`);
+      process.exit(1);
+    }
+    
     // Install dependencies for main
     log('Installing dependencies for main...');
     execSync('npm install', { stdio: 'inherit' });
@@ -159,6 +294,12 @@ async function main(): Promise<void> {
     await waitForServer();
     
     await runPerformanceTest('main');
+    
+    // Validate main branch test results
+    if (!validateTestResults('main', mainBranchInfo.commit)) {
+      error('Main branch test validation failed');
+      process.exit(1);
+    }
     
     // Kill server
     if (mainServer.pid) {
@@ -172,47 +313,15 @@ async function main(): Promise<void> {
     
     // Run comparison
     log('\n4️⃣ Generating performance comparison...');
+    execSync('npm run perf:compare:latest', { stdio: 'inherit' });
     
-    // We need to temporarily rename the files for comparison
-    const resultsDir = path.join(process.cwd(), 'scripts', 'performance', 'results');
-    
-    if (!fs.existsSync(resultsDir)) {
-      error('Results directory not found');
-      process.exit(1);
-    }
-    
-    const files = fs.readdirSync(resultsDir);
-    
-    const featureFile = files.find(f => f.includes(currentBranch.replace('/', '-')) && f.endsWith('.json'));
-    const mainFile = files.find(f => f.includes('main') && f.endsWith('.json'));
-    
-    if (featureFile && mainFile) {
-      // Create temporary renamed files for comparison
-      const featureData = fs.readFileSync(path.join(resultsDir, featureFile), 'utf8');
-      const mainData = fs.readFileSync(path.join(resultsDir, mainFile), 'utf8');
-      
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const tempFeatureName = `performance-with-error-boundaries-${timestamp}.json`;
-      const tempMainName = `performance-pre-error-boundaries-${timestamp}.json`;
-      
-      fs.writeFileSync(path.join(resultsDir, tempFeatureName), featureData);
-      fs.writeFileSync(path.join(resultsDir, tempMainName), mainData);
-      
-      // Run comparison
-      execSync('npm run perf:compare', { stdio: 'inherit' });
-      
-      // Clean up temporary files
-      fs.unlinkSync(path.join(resultsDir, tempFeatureName));
-      fs.unlinkSync(path.join(resultsDir, tempMainName));
-    } else {
-      error('Could not find performance test results for comparison');
-      console.log('Available files:', files.filter(f => f.endsWith('.json')));
-      process.exit(1);
-    }
-    
-    success('\n🎉 Performance comparison complete!');
+    success('\n🎉 Robust performance comparison complete!');
+    log(`\n📊 VERIFICATION SUMMARY:`);
+    log(`   ✅ Main branch verified: commit ${mainBranchInfo.commit}`);
+    log(`   ✅ Feature branch tested: ${currentBranch} commit ${currentBranchCommit}`);
+    log(`   ✅ Version information validated for both branches`);
     log(`\nResults are available in: scripts/performance/results/`);
-    log(`\nTo view detailed analysis, check the latest comparison file.`);
+    log(`To view detailed analysis, check the latest comparison file.`);
     
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : 'Unknown error';
