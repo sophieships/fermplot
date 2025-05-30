@@ -103,7 +103,8 @@ export async function runPerformanceTest(version: string): Promise<{ results: Pa
   
   // Save results to file
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `performance-${version}-${timestamp}.json`;
+  const sanitizedVersion = version.replace(/[\/\\:*?"<>|]/g, '-');
+  const filename = `performance-${sanitizedVersion}-${timestamp}.json`;
   const resultsDir = path.join(process.cwd(), 'scripts', 'performance', 'results');
   
   // Ensure results directory exists
