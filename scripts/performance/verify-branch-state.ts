@@ -19,7 +19,7 @@ function success(message: string): void {
 function getCurrentBranch(): string {
   try {
     return execSync('git branch --show-current', { encoding: 'utf8' }).trim();
-  } catch (err) {
+  } catch {
     error('Failed to get current branch');
     process.exit(1);
   }
@@ -29,7 +29,7 @@ function getLatestCommit(branch?: string): string {
   try {
     const cmd = branch ? `git rev-parse ${branch}` : 'git rev-parse HEAD';
     return execSync(cmd, { encoding: 'utf8' }).trim().substring(0, 8);
-  } catch (err) {
+  } catch {
     error(`Failed to get commit for ${branch || 'current branch'}`);
     process.exit(1);
   }
@@ -64,7 +64,7 @@ function getBranchInfo(branch: string): { commit: string; isUpToDate: boolean; e
       isUpToDate,
       exists: true
     };
-  } catch (err) {
+  } catch {
     error(`Failed to get branch info for ${branch}`);
     return { commit: '', isUpToDate: false, exists: false };
   }
@@ -115,7 +115,7 @@ function analyzeRecentHistory(): void {
       }
     }
     
-  } catch (err) {
+  } catch {
     error('Failed to analyze git history');
   }
 }
@@ -205,7 +205,7 @@ function checkPerformanceTestResults(): void {
         log(`   📅 ${dateStr} ${timeStr}`);
       }
       log('');
-    } catch (err) {
+    } catch {
       log(`${index + 1}. ${file.name} (could not parse)`);
     }
   });
@@ -303,7 +303,7 @@ function main(): void {
   
   log('\n💡 NEXT STEPS:');
   if (currentBranch !== 'main') {
-    log('1. Run performance comparison: npm run perf:compare:main');
+    log('1. Run performance comparison: npm run perf:compare');
   } else {
     log('1. Switch to a feature branch to run performance comparison');
   }
