@@ -4,8 +4,8 @@ import { SummaryMetrics } from "@/features/analytics/components/summary-metrics"
 import { RecentActivity } from "@/features/analytics/components/recent-activity";
 import { fetchBioprocessGridData, fetchBioprocessChartData } from "@/features/analytics/lib/data";
 import { GridSkeleton, ChartSkeleton } from './analytics-view-skeleton';
-import { Suspense } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AsyncBoundary } from "@/components/async-error-boundary";
 
 // Async component for the grid that fetches data
 async function BioprocessGridWithData() {
@@ -29,22 +29,25 @@ export default async function AnalyticsView() {
         </p>
       </div>
       
-      <Suspense fallback={
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-          {[...Array(5)].map((_, i) => (
-            <Card key={i}>
-              <CardHeader className="pb-2">
-                <div className="h-4 bg-muted rounded animate-pulse" />
-              </CardHeader>
-              <CardContent>
-                <div className="h-8 bg-muted rounded animate-pulse" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      }>
+      <AsyncBoundary 
+        errorFallbackName="Summary Metrics"
+        fallback={
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+            {[...Array(5)].map((_, i) => (
+              <Card key={i}>
+                <CardHeader className="pb-2">
+                  <div className="h-4 bg-muted rounded animate-pulse" />
+                </CardHeader>
+                <CardContent>
+                  <div className="h-8 bg-muted rounded animate-pulse" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        }
+      >
         <SummaryMetrics />
-      </Suspense>
+      </AsyncBoundary>
       
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
         <Card className="xl:col-span-2">
@@ -55,9 +58,12 @@ export default async function AnalyticsView() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Suspense fallback={<ChartSkeleton />}>
+            <AsyncBoundary 
+              errorFallbackName="Batch Comparison Chart"
+              fallback={<ChartSkeleton />}
+            >
               <BioprocessChartWithData />
-            </Suspense>
+            </AsyncBoundary>
           </CardContent>
         </Card>
         
@@ -69,21 +75,24 @@ export default async function AnalyticsView() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Suspense fallback={
-              <div className="space-y-4">
-                {[...Array(4)].map((_, i) => (
-                  <div key={i} className="flex items-center space-x-4">
-                    <div className="h-2 w-2 bg-muted rounded-full animate-pulse" />
-                    <div className="space-y-1 flex-1">
-                      <div className="h-4 bg-muted rounded animate-pulse" />
-                      <div className="h-3 bg-muted rounded animate-pulse w-2/3" />
+            <AsyncBoundary
+              errorFallbackName="Recent Activity"
+              fallback={
+                <div className="space-y-4">
+                  {[...Array(4)].map((_, i) => (
+                    <div key={i} className="flex items-center space-x-4">
+                      <div className="h-2 w-2 bg-muted rounded-full animate-pulse" />
+                      <div className="space-y-1 flex-1">
+                        <div className="h-4 bg-muted rounded animate-pulse" />
+                        <div className="h-3 bg-muted rounded animate-pulse w-2/3" />
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            }>
+                  ))}
+                </div>
+              }
+            >
               <RecentActivity />
-            </Suspense>
+            </AsyncBoundary>
           </CardContent>
         </Card>
       </div>
@@ -96,9 +105,12 @@ export default async function AnalyticsView() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Suspense fallback={<GridSkeleton />}>
+          <AsyncBoundary
+            errorFallbackName="Process Data Grid"
+            fallback={<GridSkeleton />}
+          >
             <BioprocessGridWithData />
-          </Suspense>
+          </AsyncBoundary>
         </CardContent>
       </Card>
     </div>

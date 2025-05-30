@@ -5,6 +5,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ThemeProvider } from "@/components/theme-provider";
+import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
 //import { PerformanceMonitor } from "@/components/performance-monitor";
 
 const geistSans = Geist({
@@ -45,7 +46,9 @@ export default function RootLayout({
             <AppSidebar variant="inset" />
             <SidebarInset>
               <SiteHeader />
-              {children}
+              <FeatureErrorBoundary featureName="Application">
+                {children}
+              </FeatureErrorBoundary>
             </SidebarInset>
             {/*<PerformanceMonitor />*/}
           </SidebarProvider>

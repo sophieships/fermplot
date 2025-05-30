@@ -6,7 +6,6 @@ export async function SummaryMetrics() {
   
   const completedBatches = bioprocessData.filter(batch => batch.status === 'Completed').length;
   const inProgressBatches = bioprocessData.filter(batch => batch.status === 'In Progress').length;
-  const abortedBatches = bioprocessData.filter(batch => batch.status === 'Aborted').length;
   const avgYield = bioprocessData
     .filter(batch => batch.status === 'Completed')
     .reduce((sum, batch) => sum + batch.finalProductYield, 0) / completedBatches;

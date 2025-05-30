@@ -43,14 +43,6 @@ interface BioprocessGridProps {
 function StatusCellRenderer(params: ICellRendererParams) {
   const status = params.value;
   
-  const getStatusVariant = (status: string) => {
-    switch (status) {
-      case 'Completed': return 'default';
-      case 'In Progress': return 'secondary';
-      case 'Aborted': return 'destructive';
-      default: return 'outline';
-    }
-  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
