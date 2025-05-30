@@ -2,6 +2,41 @@
 
 This plan provides detailed, actionable steps for implementing frontend best practices in the FermPlot redesign project. Each section includes precise implementation steps, code examples, and file structures.
 
+Follow these general steps to implement each of the frontend best practices:
+
+1. **Start Implementation**
+   - Begin with Phase 1: Error Boundaries (highest priority for production stability)
+   - Follow the detailed steps for each implementation
+   - Test each feature thoroughly before moving to the next
+
+2. **Create Feature Branches**
+   ```bash
+   git checkout -b feat/error-boundaries
+   # Implement error boundaries following the steps above
+   # Test thoroughly
+   # Create PR when complete
+   ```
+
+3. **Track Progress**
+   - Use the todo list to track implementation progress
+   - Update documentation as features are implemented
+   - Run tests after each major implementation
+
+4. **Code Review Checklist**
+   - [ ] Types are properly defined (no `any`)
+   - [ ] Error boundaries are in place
+   - [ ] Data is validated at boundaries
+   - [ ] Components follow naming conventions
+   - [ ] Tests are written and passing
+   - [ ] Performance is monitored for heavy components
+
+5. **Commit and Push**
+   - Commit your changes with a descriptive message
+   - Push your branch to the remote repository
+   - Create a pull request for review
+
+Keep track of your progress by updating the todo list. We should be able to see the progress of the implementation and what the next steps are by looking at the todo list.
+
 ## 1. Error Boundaries Implementation
 
 ### Goal
@@ -1724,31 +1759,5 @@ Implement Server-Sent Events for real-time data updates.
    ```
 
 ## Next Steps
-
-1. **Start Implementation**
-   - Begin with Phase 1: Error Boundaries (highest priority for production stability)
-   - Follow the detailed steps for each implementation
-   - Test each feature thoroughly before moving to the next
-
-2. **Create Feature Branches**
-   ```bash
-   git checkout -b feat/error-boundaries
-   # Implement error boundaries following the steps above
-   # Test thoroughly
-   # Create PR when complete
-   ```
-
-3. **Track Progress**
-   - Use the todo list to track implementation progress
-   - Update documentation as features are implemented
-   - Run tests after each major implementation
-
-4. **Code Review Checklist**
-   - [ ] Types are properly defined (no `any`)
-   - [ ] Error boundaries are in place
-   - [ ] Data is validated at boundaries
-   - [ ] Components follow naming conventions
-   - [ ] Tests are written and passing
-   - [ ] Performance is monitored for heavy components
 
 This implementation plan provides concrete, actionable steps for each best practice. Follow the order based on priority and dependencies between features.
