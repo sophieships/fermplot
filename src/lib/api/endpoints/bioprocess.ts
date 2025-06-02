@@ -5,7 +5,7 @@ import {
   type BioprocessBatch,
   type BioprocessRow
 } from '@/lib/validation/bioprocess.schema';
-import { PaginationSchema, type Pagination } from '@/lib/validation/common.schema';
+import { PaginationSchema } from '@/lib/validation/common.schema';
 import { z } from 'zod';
 import type { PaginatedResponse } from '../types';
 
@@ -50,8 +50,8 @@ export const bioprocessAPI = {
     filters?: BioprocessFilters;
   }) => apiClient.get<PaginatedResponse<BioprocessRow>>('/bioprocess/batches', {
     params: {
-      page: params?.page,
-      pageSize: params?.pageSize,
+      ...(params?.page !== undefined && { page: params.page }),
+      ...(params?.pageSize !== undefined && { pageSize: params.pageSize }),
       ...params?.filters,
     },
     schema: BioprocessListResponseSchema,

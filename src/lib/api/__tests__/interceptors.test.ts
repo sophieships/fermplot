@@ -8,7 +8,6 @@ import {
   retryAfterInterceptor,
   cacheInterceptor,
 } from '../interceptors';
-import { APIError } from '../errors';
 
 describe('InterceptorManager', () => {
   let manager: InterceptorManager;
@@ -107,15 +106,16 @@ describe('InterceptorManager', () => {
 
 describe('Built-in Interceptors', () => {
   describe('authInterceptor', () => {
-    it('should add auth token to headers', () => {
+    it('should add auth token to headers', async () => {
       const mockToken = 'test-token-123';
       const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
       getItemSpy.mockReturnValue(mockToken);
 
       const config = { url: '/test', method: 'GET' };
-      const result = authInterceptor(config);
+      const result = await Promise.resolve(authInterceptor(config));
 
       expect(getItemSpy).toHaveBeenCalledWith('auth_token');
+      expect(result).toHaveProperty('headers');
       expect(result.headers).toEqual({
         Authorization: 'Bearer test-token-123',
       });
@@ -123,12 +123,12 @@ describe('Built-in Interceptors', () => {
       getItemSpy.mockRestore();
     });
 
-    it('should not add header if no token', () => {
+    it('should not add header if no token', async () => {
       const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
       getItemSpy.mockReturnValue(null);
 
       const config = { url: '/test', method: 'GET' };
-      const result = authInterceptor(config);
+      const result = await Promise.resolve(authInterceptor(config));
 
       expect(result).toEqual(config);
 
@@ -137,33 +137,33 @@ describe('Built-in Interceptors', () => {
   });
 
   describe('csrfInterceptor', () => {
-    it('should add CSRF token for mutating methods', () => {
+    it('should add CSRF token for mutating methods', async () => {
       // Mock querySelector
       const mockMeta = { content: 'csrf-token-123' };
       const querySelectorSpy = vi.spyOn(document, 'querySelector');
-      querySelectorSpy.mockReturnValue(mockMeta as any);
+      querySelectorSpy.mockReturnValue(mockMeta as unknown as Element);
 
       const methods = ['POST', 'PUT', 'PATCH', 'DELETE'];
       
-      methods.forEach(method => {
+      for (const method of methods) {
         const config = { url: '/test', method };
-        const result = csrfInterceptor(config);
+        const result = await Promise.resolve(csrfInterceptor(config));
 
         expect(result.headers).toEqual({
           'X-CSRF-Token': 'csrf-token-123',
         });
-      });
+      }
 
       querySelectorSpy.mockRestore();
     });
 
-    it('should not add CSRF token for GET requests', () => {
+    it('should not add CSRF token for GET requests', async () => {
       const mockMeta = { content: 'csrf-token-123' };
       const querySelectorSpy = vi.spyOn(document, 'querySelector');
-      querySelectorSpy.mockReturnValue(mockMeta as any);
+      querySelectorSpy.mockReturnValue(mockMeta as unknown as Element);
 
       const config = { url: '/test', method: 'GET' };
-      const result = csrfInterceptor(config);
+      const result = await Promise.resolve(csrfInterceptor(config));
 
       expect(result).toEqual(config);
 
@@ -172,29 +172,35 @@ describe('Built-in Interceptors', () => {
   });
 
   describe('requestIdInterceptor', () => {
-    it('should add unique request ID', () => {
+    it('should add unique request ID', async () => {
       const config = { url: '/test', method: 'GET' };
-      const result = requestIdInterceptor(config);
+      const result = await Promise.resolve(requestIdInterceptor(config));
 
-      expect(result.headers?.['X-Request-ID']).toBeDefined();
-      expect(result.headers?.['X-Request-ID']).toMatch(/^\d+-[a-z0-9]{9}$/);
+      expect(result.headers).toBeDefined();
+      const headers = result.headers as Record<string, string>;
+      expect(headers['X-Request-ID']).toBeDefined();
+      expect(headers['X-Request-ID']).toMatch(/^\d+-[a-z0-9]{9}$/);
     });
 
-    it('should generate different IDs for each request', () => {
+    it('should generate different IDs for each request', async () => {
       const config = { url: '/test', method: 'GET' };
-      const result1 = requestIdInterceptor(config);
-      const result2 = requestIdInterceptor(config);
+      const result1 = await Promise.resolve(requestIdInterceptor(config));
+      const result2 = await Promise.resolve(requestIdInterceptor(config));
 
-      expect(result1.headers?.['X-Request-ID']).not.toBe(
-        result2.headers?.['X-Request-ID']
-      );
+      const headers1 = result1.headers as Record<string, string>;
+      const headers2 = result2.headers as Record<string, string>;
+      expect(headers1['X-Request-ID']).not.toBe(headers2['X-Request-ID']);
     });
   });
 
   describe('timingInterceptor', () => {
     it('should log response time in development', async () => {
       const originalEnv = process.env.NODE_ENV;
-      process.env.NODE_ENV = 'development';
+      Object.defineProperty(process.env, 'NODE_ENV', {
+        value: 'development',
+        writable: true,
+        configurable: true,
+      });
       const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
       const response = new Response('test', {
@@ -207,7 +213,11 @@ describe('Built-in Interceptors', () => {
       expect(consoleSpy).toHaveBeenCalledWith('[API] GET /test - 123ms');
 
       consoleSpy.mockRestore();
-      process.env.NODE_ENV = originalEnv;
+      Object.defineProperty(process.env, 'NODE_ENV', {
+        value: originalEnv,
+        writable: true,
+        configurable: true,
+      });
     });
 
     it('should not log if no timing header', async () => {

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { APIClient } from '../client';
-import { APIError, NetworkError, TimeoutError, ValidationError } from '../errors';
+import { APIError, NetworkError, ValidationError } from '../errors';
 import { z } from 'zod';
 
 // Mock fetch
@@ -16,7 +16,7 @@ Object.defineProperty(window, 'location', {
 
 describe('APIClient', () => {
   let client: APIClient;
-  const mockFetch = global.fetch as any;
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     client = new APIClient('https://api.example.com', 5000);
@@ -130,7 +130,7 @@ describe('APIClient', () => {
         expect.fail('Should have thrown NetworkError');
       } catch (error) {
         expect(error).toBeInstanceOf(NetworkError);
-        expect(error.message).toBe('Network request failed');
+        expect((error as NetworkError).message).toBe('Network request failed');
       }
     });
 
@@ -152,7 +152,7 @@ describe('APIClient', () => {
         expect.fail('Should have thrown ValidationError');
       } catch (error) {
         expect(error).toBeInstanceOf(ValidationError);
-        expect(error.message).toBe('Response validation failed');
+        expect((error as ValidationError).message).toBe('Response validation failed');
       }
     });
   });

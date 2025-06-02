@@ -1,4 +1,3 @@
-import { APIClient } from './client';
 
 // Request interceptor types
 export type RequestInterceptor = (
@@ -158,7 +157,7 @@ export const timingInterceptor: ResponseInterceptor = async (response, request) 
 };
 
 // Retry-After interceptor for rate limiting
-export const retryAfterInterceptor: ErrorInterceptor = async (error, request) => {
+export const retryAfterInterceptor: ErrorInterceptor = async (error) => {
   if (error instanceof Error && error.message.includes('429')) {
     // Extract retry-after header if available
     const retryAfter = error.message.match(/Retry-After: (\d+)/)?.[1];
@@ -173,7 +172,7 @@ export const retryAfterInterceptor: ErrorInterceptor = async (error, request) =>
 };
 
 // Response caching interceptor
-const responseCache = new Map<string, { data: any; timestamp: number }>();
+const responseCache = new Map<string, { data: unknown; timestamp: number }>();
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
 export const cacheInterceptor: ResponseInterceptor = async (response, request) => {
@@ -200,8 +199,8 @@ export const cacheInterceptor: ResponseInterceptor = async (response, request) =
 
 // Analytics interceptor
 export const analyticsInterceptor: ResponseInterceptor = async (response, request) => {
-  if (typeof window !== 'undefined' && (window as any).analytics) {
-    (window as any).analytics.track('API Call', {
+  if (typeof window !== 'undefined' && (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics) {
+    (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics?.track('API Call', {
       method: request.method,
       url: request.url,
       status: response.status,

@@ -57,7 +57,17 @@ export const filesAPI = {
         pageSize: number;
         total: number;
       };
-    }>('/files', { params }),
+    }>('/files', { 
+      params,
+      schema: z.object({
+        data: ProcessedFileListSchema,
+        pagination: z.object({
+          page: z.number(),
+          pageSize: z.number(),
+          total: z.number(),
+        }),
+      }),
+    }),
 
   // Delete file
   delete: (fileId: string) =>

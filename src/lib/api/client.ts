@@ -1,6 +1,5 @@
-import { z } from 'zod';
 import { APIError, NetworkError, ValidationError, TimeoutError } from './errors';
-import { RequestConfig, APIResponse } from './types';
+import { RequestConfig } from './types';
 import { interceptors } from './interceptors';
 
 class APIClient {
@@ -237,7 +236,10 @@ class APIClient {
     const { headers = {}, ...restConfig } = config || {};
     
     // Remove Content-Type to let browser set it with boundary for multipart
-    const { 'Content-Type': _, ...headersWithoutContentType } = headers as Record<string, string>;
+    const headersRecord = headers as Record<string, string>;
+    const headersWithoutContentType = Object.fromEntries(
+      Object.entries(headersRecord).filter(([key]) => key !== 'Content-Type')
+    );
     
     return this.request<T>(endpoint, {
       ...restConfig,

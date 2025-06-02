@@ -1,7 +1,5 @@
 import { apiClient } from '../client';
 import { z } from 'zod';
-import { DateRangeSchema } from '@/lib/validation/common.schema';
-import { MeasurementSchema } from '@/lib/validation/measurement.schema';
 
 // Analytics-specific schemas
 const TimeSeriesDataPointSchema = z.object({
@@ -70,7 +68,15 @@ export const analyticsAPI = {
     resolution?: 'minute' | 'hour' | 'day';
   }) =>
     apiClient.get<TimeSeriesData>('/analytics/timeseries', {
-      params,
+      params: {
+        batchId: params.batchId,
+        parameter: params.parameter,
+        ...(params.dateRange && {
+          startDate: params.dateRange.start,
+          endDate: params.dateRange.end,
+        }),
+        ...(params.resolution && { resolution: params.resolution }),
+      },
       schema: TimeSeriesDataSchema,
     }),
 
@@ -107,7 +113,14 @@ export const analyticsAPI = {
       trend: 'increasing' | 'decreasing' | 'stable';
       changePercent: number;
       dataPoints: Array<{ date: string; value: number }>;
-    }>('/analytics/trends', { params }),
+    }>('/analytics/trends', {
+      params: {
+        parameter: params.parameter,
+        startDate: params.dateRange.start,
+        endDate: params.dateRange.end,
+        groupBy: params.groupBy,
+      },
+    }),
 
   // Get correlations between parameters
   getCorrelations: (params: {
@@ -121,7 +134,12 @@ export const analyticsAPI = {
         coefficient: number;
         pValue: number;
       }>;
-    }>('/analytics/correlations', { params }),
+    }>('/analytics/correlations', {
+      params: {
+        batchId: params.batchId,
+        parameters: params.parameters.join(','),
+      },
+    }),
 
   // Export analytics report
   exportReport: (params: {

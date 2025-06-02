@@ -99,8 +99,8 @@ describe('Common Schemas', () => {
     it('should provide helpful error message', () => {
       try {
         BatchIdSchema.parse('invalid-id');
-      } catch (error: any) {
-        expect(error.errors[0].message).toContain('Invalid batch ID format');
+      } catch (error) {
+        expect((error as { errors: Array<{ message: string }> }).errors[0].message).toContain('Invalid batch ID format');
       }
     });
   });
