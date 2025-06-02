@@ -1,5 +1,7 @@
 import bioprocessDataJson from "@/app/(dashboard)/analytics/demo-data/bioprocess-data.json";
 import { BioprocessRow } from "@/app/(dashboard)/analytics/demo-data/types";
+import { BioprocessDemoDataSchema } from "@/lib/validation/demo-data.schema";
+import { z } from "zod";
 // import { NetworkError } from "@/lib/error-utils";
 
 export async function fetchBioprocessGridData(): Promise<BioprocessRow[]> {
@@ -12,12 +14,15 @@ export async function fetchBioprocessGridData(): Promise<BioprocessRow[]> {
     //   throw new NetworkError('Failed to fetch bioprocess grid data');
     // }
     
-    if (!bioprocessDataJson || !Array.isArray(bioprocessDataJson)) {
+    // Validate the data with Zod
+    const validatedData = BioprocessDemoDataSchema.parse(bioprocessDataJson);
+    
+    return validatedData as BioprocessRow[];
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      console.error('Invalid bioprocess data format:', error.errors);
       throw new Error('Invalid bioprocess data format');
     }
-    
-    return bioprocessDataJson as BioprocessRow[];
-  } catch (error) {
     console.error('Error fetching bioprocess grid data:', error);
     throw error;
   }
@@ -33,12 +38,15 @@ export async function fetchBioprocessChartData(): Promise<BioprocessRow[]> {
     //   throw new NetworkError('Failed to fetch bioprocess chart data');
     // }
     
-    if (!bioprocessDataJson || !Array.isArray(bioprocessDataJson)) {
+    // Validate the data with Zod
+    const validatedData = BioprocessDemoDataSchema.parse(bioprocessDataJson);
+    
+    return validatedData as BioprocessRow[];
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      console.error('Invalid bioprocess data format:', error.errors);
       throw new Error('Invalid bioprocess data format');
     }
-    
-    return bioprocessDataJson as BioprocessRow[];
-  } catch (error) {
     console.error('Error fetching bioprocess chart data:', error);
     throw error;
   }
