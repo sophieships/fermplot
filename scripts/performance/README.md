@@ -22,6 +22,21 @@ This directory contains tools for measuring and comparing the performance impact
 ## Analysis Tools
 - **`perf:verify`** - Verify branch state and test result integrity
 
+## Additional Utilities (Advanced Usage)
+
+These utilities provide specialized performance analysis capabilities:
+
+- **`compare-branches.ts`** - Generic branch comparison wrapper
+- **`compare-latest.ts`** - Compare latest test results between branches
+- **`compare.ts`** - Legacy error boundary performance comparison
+- **`three-way-comparison.ts`** - Multi-branch performance analysis (baseline, main, feature)
+- **`verify-results.ts`** - Inspect and validate test result files
+
+To run these utilities:
+```bash
+npx tsx scripts/performance/[utility-name].ts
+```
+
 ## Usage
 
 ### For Feature Development Workflow:
@@ -35,11 +50,21 @@ npm run perf
 
 ### File Structure
 
+Core Tools:
 - `production-analysis.ts` - **Primary tool** for production performance testing
 - `run-test.ts` & `test-runner.ts` - Development environment testing
 - `compare-with-main.ts` - Development branch comparison
 - `verify-branch-state.ts` - Branch verification utilities
 - `types.ts` - TypeScript definitions
+
+Additional Utilities:
+- `compare-branches.ts` - Branch comparison wrapper
+- `compare-latest.ts` - Latest results comparison
+- `compare.ts` - Error boundary analysis
+- `three-way-comparison.ts` - Multi-branch comparison
+- `verify-results.ts` - Result file validation
+
+Output:
 - `results/` - Test output directory (gitignored)
 
 ## Key Principle
