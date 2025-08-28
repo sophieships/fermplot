@@ -324,3 +324,15 @@ npm install
 4. **Performance-aware**: Monitor bundle size and runtime performance
 5. **Accessible**: Follow WCAG guidelines
 6. **Maintainable**: Clear separation of concerns and consistent patterns
+
+## IMPORTANT: Task Tracking
+
+**ALWAYS UPDATE THE `.claude/TODO.md` FILE TO REFLECT YOUR PROGRESS**
+
+When working on any tasks:
+1. Mark completed items with ☒ 
+2. Update in-progress items appropriately
+3. Add new discovered tasks as needed
+4. Commit TODO updates with your work
+
+This ensures continuity between Claude Code sessions and clear progress tracking.

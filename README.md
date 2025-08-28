@@ -23,10 +23,12 @@ This project aims to develop a web-based application for bioprocess data analysi
 
 ## Tech Stack
 
+*   **Backend:** [FastAPI](https://fastapi.tiangolo.com/) (Python) with pandas for data processing
+*   **Database:** SQLite for MVP, PostgreSQL ready
 *   **Frontend Framework:** [Next.js](https://nextjs.org/) (React framework)
 *   **Language:** [TypeScript](https://www.typescriptlang.org/)
 *   **UI Components:** [shadcn/ui](https://ui.shadcn.com/)
-*   **Charting Library:** [Plotly.js](https://plotly.com/javascript/)
+*   **Charting Library:** [ECharts](https://echarts.apache.org/) via echarts-for-react
 *   **Data Grid Library:** [AG-Grid](https://www.ag-grid.com/) (Community Version)
 
 ## Getting Started
@@ -38,11 +40,14 @@ To get the development environment running:
     git clone <repository-url>
     cd <repository-name>
     ```
-2.  **Install dependencies:**
+
+### Frontend Setup
+2.  **Install frontend dependencies:**
     ```bash
+    cd frontend
     npm install
     ```
-3.  **Run the development server:**
+3.  **Run the frontend development server:**
     ```bash
     npm run dev
     ```
@@ -54,6 +59,30 @@ To get the development environment running:
     npm cache clean --force
     npm install
     ```
+
+### Backend Setup
+5. **Setup Python environment:**
+    ```bash
+    cd backend
+    python -m venv venv
+    source venv/bin/activate  # or venv\Scripts\activate on Windows
+    ```
+6. **Install backend dependencies:**
+    ```bash
+    pip install -r requirements.txt
+    ```
+7. **Run the backend server:**
+    ```bash
+    uvicorn app.main:app --reload
+    ```
+    The API will be available at [http://localhost:8000](http://localhost:8000)
+
+### Docker Setup
+For the complete stack with one command:
+```bash
+docker-compose up
+```
+This will start both frontend (port 3000) and backend (port 8000) services.
 
 ## Performance Testing
 

@@ -1,7 +1,7 @@
 ## Phase 0: Documentation & Restructuring
-☐ Create implementation plan and update TODO (FIRST COMMIT)
-☐ Archive outdated frontend docs
-☐ Update README with backend info
+☒ Create implementation plan and update TODO (FIRST COMMIT)
+☒ Archive outdated frontend docs
+☒ Update README with backend info
 ☐ Move frontend files to frontend/
 ☐ Create backend directory structure
 ☐ Create MVP architecture doc
