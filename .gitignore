@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-node_modules/
+frontend/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -59,4 +59,7 @@ backend/uploads/
 # editor settings
 .claude/settings.local.json
 .tokenignore
-**/scripts/performance/results/
+
+# Performance test results
+scripts/performance/results/
+frontend/scripts/performance/results/
