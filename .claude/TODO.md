@@ -1,10 +1,10 @@
-## Phase 0: Documentation & Restructuring
+## Phase 0: Documentation & Restructuring ✅
 ☒ Create implementation plan and update TODO (FIRST COMMIT)
 ☒ Archive outdated frontend docs
 ☒ Update README with backend info
-☐ Move frontend files to frontend/
-☐ Create backend directory structure
-☐ Create MVP architecture doc
+☒ Move frontend files to frontend/
+☒ Create backend directory structure
+☒ Create MVP architecture doc
 
 ## Phase 1: Backend Foundation
 ☐ Setup FastAPI with dependencies
