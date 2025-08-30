@@ -1,10 +1,12 @@
 import { BioprocessGrid } from "@/features/analytics/components/bioprocess-grid";
 import { Chart } from "@/features/analytics/components/bioprocess-chart-echarts";
+import { BioprocessRealtimeChart } from "@/features/analytics/components/bioprocess-realtime-chart";
 import { SummaryMetrics } from "@/features/analytics/components/summary-metrics";
 import { RecentActivity } from "@/features/analytics/components/recent-activity";
 import { fetchBioprocessGridData, fetchBioprocessChartData } from "@/features/analytics/lib/data";
 import { GridSkeleton, ChartSkeleton } from './analytics-view-skeleton';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { AsyncBoundary } from "@/components/async-error-boundary";
 
 // Async component for the grid that fetches data
@@ -19,15 +21,54 @@ async function BioprocessChartWithData() {
   return <Chart data={bioprocessData} />;
 }
 
-export default async function AnalyticsView() {
+interface AnalyticsViewProps {
+  fileId?: string;
+}
+
+export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
   return (
     <div className="container mx-auto p-6 space-y-8">
       <div className="space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">Bioprocess Analytics</h1>
         <p className="text-muted-foreground">
-          Monitor and analyze your bioprocess performance across all batches
+          {fileId 
+            ? "Real-time analysis of your uploaded bioprocess data with demo comparison" 
+            : "Monitor and analyze your bioprocess performance across all batches"
+          }
         </p>
       </div>
+      
+      {fileId && (
+        <>
+          {/* Real Data from Backend */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                🧬 Uploaded Data Analysis
+                <span className="text-sm font-normal text-muted-foreground">
+                  (Real-time from backend)
+                </span>
+              </CardTitle>
+              <CardDescription>
+                Interactive visualization of your uploaded CSV file with multi-frequency bioprocess data
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <BioprocessRealtimeChart fileId={fileId} />
+            </CardContent>
+          </Card>
+
+          {/* Divider */}
+          <div className="relative">
+            <Separator />
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="bg-background px-4 text-sm text-muted-foreground font-medium">
+                Demo Data for Comparison
+              </span>
+            </div>
+          </div>
+        </>
+      )}
       
       <AsyncBoundary 
         errorFallbackName="Summary Metrics"
@@ -52,9 +93,23 @@ export default async function AnalyticsView() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
         <Card className="xl:col-span-2">
           <CardHeader>
-            <CardTitle>Batch Comparison</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              {fileId ? (
+                <>
+                  📊 Demo: Batch Comparison
+                  <span className="text-sm font-normal text-muted-foreground">
+                    (Sample data for comparison)
+                  </span>
+                </>
+              ) : (
+                'Batch Comparison'
+              )}
+            </CardTitle>
             <CardDescription>
-              Compare key metrics across all bioprocess batches
+              {fileId 
+                ? "Sample visualization showing synthetic bioprocess batches for comparison with your data"
+                : "Compare key metrics across all bioprocess batches"
+              }
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -99,9 +154,23 @@ export default async function AnalyticsView() {
       
       <Card>
         <CardHeader>
-          <CardTitle>Process Data</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            {fileId ? (
+              <>
+                🗃️ Demo: Process Data
+                <span className="text-sm font-normal text-muted-foreground">
+                  (Sample dataset)
+                </span>
+              </>
+            ) : (
+              'Process Data'
+            )}
+          </CardTitle>
           <CardDescription>
-            Detailed view of all bioprocess batches with filtering and sorting capabilities
+            {fileId 
+              ? "Sample bioprocess dataset with filtering and sorting capabilities for comparison"
+              : "Detailed view of all bioprocess batches with filtering and sorting capabilities"
+            }
           </CardDescription>
         </CardHeader>
         <CardContent>
