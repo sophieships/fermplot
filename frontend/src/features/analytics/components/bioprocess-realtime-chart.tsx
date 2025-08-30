@@ -1,15 +1,14 @@
 "use client";
-import React from 'react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import * as echarts from 'echarts/core';
+import { LineChart, ScatterChart } from 'echarts/charts';
 import {
-  ToolboxComponent,
-  TooltipComponent,
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
-  DataZoomComponent,
+  ToolboxComponent,
+  TooltipComponent,
 } from 'echarts/components';
-import { LineChart, ScatterChart } from 'echarts/charts';
+import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useTheme } from 'next-themes';
 import { useBioprocessData } from '../hooks/use-bioprocess-data';
@@ -90,6 +89,20 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   let colorIndex = 0;
   const keyVars = getKeyVariables;
 
+  // Track how many axes are on each side to compute non-overlapping offsets
+  let leftAxisCount = 0;
+  let rightAxisCount = 0;
+  const getOffsetForPosition = (position: 'left' | 'right') => {
+    const step = 60; // px separation between stacked axes on a side
+    const offset = position === 'left' ? leftAxisCount * step : rightAxisCount * step;
+    if (position === 'left') {
+      leftAxisCount += 1;
+    } else {
+      rightAxisCount += 1;
+    }
+    return offset;
+  };
+
   // Add OD 600 (sparse data - scatter plot)
   if (keyVars.od600) {
     const od600Data = keyVars.od600.times.map((t, i) => [t, keyVars.od600!.values[i]]);
@@ -109,9 +122,12 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       type: 'value',
       name: keyVars.od600.variable_display_name,
       position: 'left',
+      offset: getOffsetForPosition('left'),
+      nameGap: 30,
       axisLabel: {
         formatter: '{value}',
-        color: axisColor
+        color: axisColor,
+        margin: 12
       },
       nameTextStyle: { color: axisColor },
       axisLine: { lineStyle: { color: axisColor } },
@@ -133,25 +149,28 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       lineStyle: { width: 2 },
       itemStyle: {
         color: colors[colorIndex % colors.length]
-      },
-      areaStyle: {
-        opacity: 0.1,
-        color: colors[colorIndex % colors.length]
       }
+      // Remove areaStyle to prevent unwanted area fill
     });
     
-    yAxis.push({
-      type: 'value',
-      name: keyVars.doPercent.variable_display_name,
-      position: yAxis.length === 0 ? 'left' : 'right',
-      axisLabel: {
-        formatter: '{value}%',
-        color: axisColor
-      },
-      nameTextStyle: { color: axisColor },
-      axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { lineStyle: { color: gridColor } }
-    });
+    {
+      const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
+      yAxis.push({
+        type: 'value',
+        name: keyVars.doPercent.variable_display_name,
+        position,
+        offset: getOffsetForPosition(position),
+        nameGap: 30,
+        axisLabel: {
+          formatter: '{value}%',
+          color: axisColor,
+          margin: 12
+        },
+        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { lineStyle: { color: gridColor } }
+      });
+    }
     colorIndex++;
   }
 
@@ -171,19 +190,24 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       }
     });
     
-    yAxis.push({
-      type: 'value',
-      name: keyVars.ph.variable_display_name,
-      position: yAxis.length % 2 === 0 ? 'left' : 'right',
-      offset: yAxis.length > 1 ? (Math.floor(yAxis.length / 2) * 60) : 0,
-      axisLabel: {
-        formatter: '{value}',
-        color: axisColor
-      },
-      nameTextStyle: { color: axisColor },
-      axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { show: false }
-    });
+    {
+      const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
+      yAxis.push({
+        type: 'value',
+        name: keyVars.ph.variable_display_name,
+        position,
+        offset: getOffsetForPosition(position),
+        nameGap: 30,
+        axisLabel: {
+          formatter: '{value}',
+          color: axisColor,
+          margin: 12
+        },
+        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { show: false }
+      });
+    }
     colorIndex++;
   }
 
@@ -203,20 +227,31 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       }
     });
     
-    yAxis.push({
-      type: 'value',
-      name: keyVars.temperature.variable_display_name,
-      position: yAxis.length % 2 === 0 ? 'left' : 'right',
-      offset: yAxis.length > 1 ? (Math.floor(yAxis.length / 2) * 60) : 0,
-      axisLabel: {
-        formatter: keyVars.temperature.unit ? `{value}${keyVars.temperature.unit}` : '{value}',
-        color: axisColor
-      },
-      nameTextStyle: { color: axisColor },
-      axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { show: false }
-    });
+    {
+      const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
+      yAxis.push({
+        type: 'value',
+        name: keyVars.temperature.variable_display_name,
+        position,
+        offset: getOffsetForPosition(position),
+        nameGap: 30,
+        axisLabel: {
+          formatter: keyVars.temperature.unit ? `{value}${keyVars.temperature.unit}` : '{value}',
+          color: axisColor,
+          margin: 12
+        },
+        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { show: false }
+      });
+    }
   }
+
+  // Compute grid padding based on how many axes we stacked on each side
+  const leftAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'left').length;
+  const rightAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'right').length;
+  const gridLeft = `${10 + Math.max(0, leftAxesCountFinal - 1) * 7}%`;
+  const gridRight = `${10 + Math.max(0, rightAxesCountFinal - 1) * 7}%`;
 
   const chartOption = {
     backgroundColor,
@@ -253,11 +288,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       data: series.map(s => s.name)
     },
     grid: {
-      left: yAxis.filter((_, i) => i % 2 === 0).length > 1 ? '10%' : '8%',
-      right: yAxis.filter((_, i) => i % 2 === 1).length > 0 ? '10%' : '8%',
+      left: gridLeft,
+      right: gridRight,
       top: '20%',
       bottom: '15%',
-      containLabel: true
+      containLabel: false
     },
     xAxis: {
       type: 'value',
