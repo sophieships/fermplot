@@ -1,211 +1,193 @@
-# Bioprocess Data Analysis Platform
+# FermPlot - Bioprocess Data Analysis Platform
 
-## Project Purpose
+A web-based platform for analyzing bioprocess data from fermentation experiments, designed for bioprocess scientists and engineers in biotechnology and biopharmaceutical development.
 
-This project aims to develop a web-based application for bioprocess data analysis, targeting bioprocess scientists and engineers. The platform will enable users to upload, visualize, and analyze bioprocess data, facilitating process understanding, optimization, and troubleshooting.
+## Features
 
-## Target Users
+### Current Implementation
 
-*   Bioprocess Scientists
-*   Biochemical Engineers
-*   Researchers in biotechnology and biopharmaceutical development
+#### User Interface
+- **Dashboard Layout**: Sidebar navigation with collapsible menu
+- **Dark Mode Support**: System-aware theme switching
+- **Responsive Design**: Mobile and desktop optimized
 
-## Current Features
+#### Data Visualization
+- **Interactive Charts**: ECharts-based visualization for time-series data
+- **Data Grid**: AG-Grid integration for tabular data display
+- **Demo Data**: Sample bioprocess datasets for testing
 
-*   **Sidebar Navigation:** Easy access to different sections of the application (Dashboard, Analytics, Data Management, Settings).
-*   **Placeholder Pages:** Basic structure for upcoming features and functionalities.
-*   **Dialogs:**
-    *   Settings Dialog
-    *   Help Dialog
-    *   Search Dialog
-*   **Basic Plotly Chart:** A simple Plotly chart is implemented on the Analytics page as a proof-of-concept for data visualization.
-*   **Interactive Data Grid:** An AG-Grid component is implemented on the Reports page for displaying tabular bioprocess data.
+#### Application Pages
+- **Analytics**: Data visualization with ECharts
+- **Upload**: File upload interface (UI only)
+- **Reports**: Tabular data display with AG-Grid
+- **Data Library**: Dataset management interface
+- **Projects**: Project organization interface
+- **Equipment**: Equipment tracking interface
+- **Team**: Team management interface
 
-## Tech Stack
+#### Developer Features
+- **Performance Monitoring**: Built-in performance testing tools
+- **Type Safety**: Full TypeScript implementation with Zod validation
+- **Error Boundaries**: Graceful error handling at component level
 
-*   **Backend:** [FastAPI](https://fastapi.tiangolo.com/) (Python) with pandas for data processing
-*   **Database:** SQLite for MVP, PostgreSQL ready
-*   **Frontend Framework:** [Next.js](https://nextjs.org/) (React framework)
-*   **Language:** [TypeScript](https://www.typescriptlang.org/)
-*   **UI Components:** [shadcn/ui](https://ui.shadcn.com/)
-*   **Charting Library:** [ECharts](https://echarts.apache.org/) via echarts-for-react
-*   **Data Grid Library:** [AG-Grid](https://www.ag-grid.com/) (Community Version)
+## Technology Stack
+
+### Frontend
+- **Framework**: [Next.js 15](https://nextjs.org/) with App Router
+- **Language**: [TypeScript](https://www.typescriptlang.org/)
+- **UI Library**: [shadcn/ui](https://ui.shadcn.com/) with Radix UI
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
+- **Charts**: [Apache ECharts](https://echarts.apache.org/)
+- **Data Grid**: [AG-Grid Community](https://www.ag-grid.com/)
+- **Validation**: [Zod](https://zod.dev/)
+
+### Backend (Planned)
+- **API Framework**: FastAPI (Python)
+- **Database**: SQLite (PostgreSQL ready)
+- **Data Processing**: pandas, numpy
 
 ## Getting Started
 
-To get the development environment running:
+### Prerequisites
+- Node.js 18.0 or higher
+- npm 9.0 or higher
+- Git
 
-1.  **Clone the repository:**
-    ```bash
-    git clone <repository-url>
-    cd <repository-name>
-    ```
+### Installation
 
-### Frontend Setup
-2.  **Install frontend dependencies:**
-    ```bash
-    cd frontend
-    npm install
-    ```
-3.  **Run the frontend development server:**
-    ```bash
-    npm run dev
-    ```
-    Open [http://localhost:3000](http://localhost:3000) with your browser to see the application.
+1. **Clone the repository**
+   ```bash
+   git clone [repository-url]
+   cd fermplot-redesign
+   ```
 
-4. **If we encounter issues with the development server, we can try the following commands to remove dependencies, clear cache, and install dependencies again:**
-    ```bash
-    rm -rf node_modules .next package-lock.json
-    npm cache clean --force
-    npm install
-    ```
+2. **Install frontend dependencies**
+   ```bash
+   cd frontend
+   npm install
+   ```
 
-### Backend Setup
-5. **Setup Python environment:**
-    ```bash
-    cd backend
-    python -m venv venv
-    source venv/bin/activate  # or venv\Scripts\activate on Windows
-    ```
-6. **Install backend dependencies:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-7. **Run the backend server:**
-    ```bash
-    uvicorn app.main:app --reload
-    ```
-    The API will be available at [http://localhost:8000](http://localhost:8000)
+3. **Start development server**
+   ```bash
+   npm run dev
+   ```
 
-### Docker Setup
-For the complete stack with one command:
+4. **Open application**
+   Navigate to [http://localhost:3000](http://localhost:3000)
+
+### Backend Setup (Coming Soon)
+Backend implementation using FastAPI is currently in development. Check `.claude/implementation-plan.md` for roadmap.
+
+## Development
+
+### Available Scripts
+
+Run these commands from the `frontend/` directory:
+
 ```bash
-docker-compose up
+# Development
+npm run dev          # Start development server with Turbopack
+npm run build        # Create production build
+npm run start        # Start production server
+npm run lint         # Run ESLint
+
+# Testing
+npm run test         # Run tests in watch mode
+npm run test:ui      # Run tests with UI
+npm run test:run     # Run tests once (CI mode)
+
+# Performance
+npm run perf         # Analyze production performance
+npm run perf:dev     # Test development performance
+npm run perf:compare # Compare with main branch
 ```
-This will start both frontend (port 3000) and backend (port 8000) services.
+
+### Project Structure
+
+```
+fermplot-redesign/
+├── frontend/           # Next.js application
+│   ├── src/           # Source code
+│   ├── public/        # Static assets
+│   └── scripts/       # Build and test scripts
+├── backend/           # FastAPI (structure ready)
+├── data/              # Sample CSV files
+└── docs/              # Documentation
+```
 
 ## Performance Testing
 
-This project includes automated performance testing tools to measure page load times and compare performance between different versions or branches.
+The project includes automated performance testing tools.
 
-### Quick Start - Branch Comparison
+### Quick Performance Check
 
-To compare your current feature branch with main:
+From the `frontend/` directory:
 
 ```bash
-# Ensure you're on your feature branch and have committed all changes
-npm run perf:compare-branch
-```
-
-This will automatically:
-1. Test your current branch performance
-2. Switch to main and test it
-3. Switch back to your branch
-4. Generate a detailed comparison report
-
-### Manual Performance Testing
-
-#### Individual Performance Tests
-
-Test the current version:
-```bash
-# Start the dev server first
-npm run dev
-
-# In another terminal, run the performance test
-npm run perf:test "my-feature-branch"
-```
-
-#### Compare Two Test Results
-
-After running performance tests for two different versions:
-```bash
+# Compare current branch with main
 npm run perf:compare
+
+# Test current development build
+npm run perf:dev
 ```
 
-### Performance Testing Workflow
+Performance results are saved in `frontend/scripts/performance/results/`.
 
-#### For Feature Development:
+### Metrics Tracked
+- Total page load time
+- First Contentful Paint
+- DOM Content Loaded
+- Bundle size analysis
 
-1. **Before starting work on a feature:**
-   ```bash
-   git checkout main
-   npm run perf:test main
-   ```
+## Contributing
 
-2. **After implementing your feature:**
-   ```bash
-   git checkout your-feature-branch
-   npm run perf:test your-feature-branch
-   npm run perf:compare
-   ```
+### Development Workflow
 
-3. **Or use the automated comparison:**
-   ```bash
-   npm run perf:compare-branch
-   ```
+1. Create a feature branch from `main`
+2. Make your changes
+3. Write/update tests as needed
+4. Ensure all tests pass
+5. Submit a pull request
 
-#### Understanding Results
+### Code Style
 
-The performance tests measure:
-- **Total Load Time**: Complete page load until network idle
-- **DOM Content Loaded**: Time for DOM to be fully constructed
-- **First Paint**: Time to first visual content
-- **First Contentful Paint**: Time to first meaningful content
+- TypeScript with strict mode
+- ESLint configuration enforced
+- Prettier for formatting
+- Conventional commits
 
-Results include:
-- Page-by-page comparison
-- Overall performance impact
-- Regression/improvement analysis
-- Detailed metrics in JSON format
+### Commit Convention
 
-#### Performance Test Output
-
-Results are saved in `scripts/performance/results/` and include:
-- Individual test results (JSON)
-- Comparison reports (JSON)
-- Summary analysis with recommendations
-
-### Integration with Development Workflow
-
-#### Pre-commit Hooks (Recommended)
-
-Consider adding performance testing to your git workflow:
-
-```bash
-# Add to .git/hooks/pre-push (make executable)
-#!/bin/bash
-echo "Running performance comparison..."
-npm run perf:compare-branch
+```
+feat: add new feature
+fix: resolve bug
+docs: update documentation
+refactor: code restructuring
+test: add or update tests
+chore: maintenance tasks
 ```
 
-#### CI/CD Integration
+## Data Format
 
-The performance testing tools can be integrated into your CI/CD pipeline to automatically detect performance regressions before merging to main.
+### Supported CSV Structure
 
-### Performance Testing Best Practices
+The platform processes bioprocess CSV files with:
+- Multiple time columns for different sampling frequencies
+- Measurement columns with units in headers (e.g., "DO (%)", "OD 600")
+- Sparse and dense time series data
 
-1. **Consistent Environment**: Always test in the same environment (local dev server)
-2. **Multiple Runs**: Tests automatically run 3 times and average the results
-3. **Clean State**: Ensure no other applications are consuming significant resources
-4. **Commit Changes**: Always commit changes before running branch comparisons
-5. **Review Results**: Analyze results to understand performance impacts before merging
+Sample data files are available in `data/synthetic_data/`.
 
-### Troubleshooting Performance Tests
+## Documentation
 
-- **Server not starting**: Ensure port 3000 is available
-- **Test failures**: Check that all dependencies are installed (`npm install`)
-- **Inconsistent results**: Close other applications, check system resources
-- **Missing results**: Ensure both test versions completed successfully
+- **Development Guide**: See `CLAUDE.md` for detailed development instructions
+- **Architecture**: See `.claude/MVP_ARCHITECTURE.md` for technical architecture
+- **Implementation Plan**: See `.claude/implementation-plan.md` for roadmap
 
-## Future Development
+## License
 
-*   User authentication and authorization
-*   Database integration for data storage (e.g., PostgreSQL, MongoDB)
-*   Advanced data visualization options (e.g., heatmaps, scatter plots, statistical charts)
-*   Data processing and analysis modules (e.g., peak detection, growth rate calculation, statistical analysis)
-*   File upload functionality for various data formats (CSV, Excel)
-*   Reporting and data export features
-*   Integration with lab equipment or LIMS (Laboratory Information Management Systems)
+[License Type] - See LICENSE file for details
 
-We welcome contributions and suggestions for future development! Please refer to the project's issue tracker for ongoing tasks and discussions.
+## Support
+
+For issues and questions, please use the GitHub issue tracker.

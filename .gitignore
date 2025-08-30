@@ -63,3 +63,6 @@ backend/uploads/
 # Performance test results
 scripts/performance/results/
 frontend/scripts/performance/results/
+
+# Archived documentation
+.archive/

@@ -1,338 +1,278 @@
-# FermPlot - Bioprocess Data Analysis Platform
+# FermPlot - Claude Code Development Guide
+
+This guide provides comprehensive instructions for Claude Code instances working on the FermPlot project. It covers the full-stack architecture, development patterns, and conventions.
 
 ## Project Overview
 
-FermPlot is a web-based bioprocess data analysis platform designed for bioprocess scientists, biochemical engineers, and researchers in biotechnology and biopharmaceutical development. The platform enables users to upload, visualize, and analyze bioprocess data, facilitating process understanding, optimization, and troubleshooting.
+FermPlot is a web-based bioprocess data analysis platform for scientists and engineers in biotechnology. The platform processes complex CSV files with multiple time-series measurements at different sampling frequencies, providing visualization and analysis tools.
 
-## Tech Stack
+## Repository Structure
 
-- **Framework**: Next.js 15 (App Router) with React 19
-- **Language**: TypeScript (strict mode, no `any` types)
-- **Styling**: Tailwind CSS 4 with next-themes
+```
+fermplot-redesign/
+├── frontend/          # Next.js application (TypeScript)
+│   ├── src/          # Source code
+│   ├── public/       # Static assets
+│   └── scripts/      # Performance testing tools
+├── backend/          # FastAPI application (Python)
+│   ├── app/          # Application code
+│   └── tests/        # Backend tests
+├── data/             # Sample bioprocess CSV files
+│   └── synthetic_data/
+├── docker/           # Docker configurations
+├── docs/             # Project documentation
+└── .claude/          # Claude Code specific files
+    ├── implementation-plan.md  # Development roadmap
+    ├── MVP_ARCHITECTURE.md     # Technical architecture
+    └── TODO.md                 # Task tracking
+```
+
+## Technology Stack
+
+### Frontend (Located in `frontend/`)
+- **Framework**: Next.js 15 with App Router, React 19
+- **Language**: TypeScript (strict mode enabled)
+- **Styling**: Tailwind CSS 4 with next-themes for dark mode
 - **UI Components**: shadcn/ui (Radix UI primitives)
-- **Charts**: ECharts (echarts-for-react)
-- **Data Grid**: AG-Grid Community
+- **Charts**: ECharts 5.6.0 via echarts-for-react 3.0.2
+- **Data Grid**: AG-Grid Community Edition
 - **Data Validation**: Zod schemas
 - **Testing**: Vitest with happy-dom
-- **Linting**: ESLint with Next.js config
+- **Build Tool**: Turbopack (development)
+
+### Backend (Located in `backend/`)
+- **Status**: Directory structure created, implementation pending
+- **Planned Framework**: FastAPI
+- **Planned Database**: SQLAlchemy with SQLite (PostgreSQL ready)
+- **Planned Data Processing**: pandas, numpy, scipy
 
 ## Development Commands
 
+### Frontend Development
 ```bash
-# Development
-npm run dev          # Start development server with Turbopack
-npm run build        # Production build
-npm run start        # Start production server
-npm run lint         # Run ESLint
+cd frontend
+
+# Install dependencies
+npm install
+
+# Development server (port 3000)
+npm run dev
+
+# Production build
+npm run build
+
+# Linting
+npm run lint
 
 # Testing
-npm run test         # Run Vitest tests
-npm run test:ui      # Run tests with UI
-npm run test:run     # Run tests once (CI mode)
+npm run test         # Run tests with watch
+npm run test:ui      # Run with UI
+npm run test:run     # Single run for CI
 
-# Performance Monitoring
-npm run perf         # Production performance analysis
-npm run perf:dev     # Development performance test
+# Performance testing (from frontend directory)
+npm run perf         # Production analysis
+npm run perf:dev     # Development test
 npm run perf:compare # Compare with main branch
-npm run perf:verify  # Verify branch state
-
-# Bundle Analysis
-npm run build:analyze # Analyze bundle size
 ```
 
-## Core Architecture Patterns
+### Backend Development
+```bash
+cd backend
 
-### 1. Server-First Architecture
-**Always default to Server Components unless client interactivity is required.**
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-```typescript
-// ✅ GOOD - Server Component by default
-export default async function DataView() {
-  const data = await fetchData();
-  return <DataTable data={data} />;
-}
+# Install dependencies (when requirements.txt exists)
+pip install -r requirements.txt
 
-// ❌ BAD - Unnecessary client component
-'use client'
-export default function DataView() {
-  const [data, setData] = useState([]);
-  useEffect(() => { fetchData().then(setData) }, []);
-  return <DataTable data={data} />;
-}
+# Run development server (when main.py exists)
+uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Type Safety First
-**All data structures must have explicit TypeScript types. No `any` types in production code.**
+## Frontend Architecture
 
-```typescript
-// ✅ GOOD - Explicit types
-interface BioprocessMeasurement {
-  id: string;
-  timestamp: Date;
-  value: number;
-  unit: 'g/L' | 'OD600' | 'pH';
-  quality: 'good' | 'suspect' | 'bad';
-}
-
-// ❌ BAD - Loose typing
-const processMeasurement = (data: any) => { /* ... */ }
+### Directory Structure
 ```
-
-### 3. Data Validation at Boundaries
-**All external data must be validated using Zod before use.**
-
-```typescript
-// lib/validation/bioprocess.schema.ts
-import { z } from 'zod';
-
-export const BioprocessDataSchema = z.object({
-  batchId: z.string().regex(/^BATCH-\d{4}-\d{3}$/),
-  measurements: z.array(MeasurementSchema),
-});
-
-export type BioprocessData = z.infer<typeof BioprocessDataSchema>;
-
-// In your data fetching
-export async function fetchBioprocessData(): Promise<BioprocessData> {
-  const response = await fetch('/api/bioprocess');
-  const data = await response.json();
-  return BioprocessDataSchema.parse(data);
-}
-```
-
-### 4. Feature Module Pattern
-**Each feature must be self-contained with its own components, hooks, and utilities.**
-
-```
-src/features/
-├── analytics/
-│   ├── components/
-│   ├── hooks/
-│   ├── lib/
-│   ├── types/
-│   └── index.ts
-```
-
-### 5. Error Boundaries at Feature Level
-**Each feature must have error boundaries to prevent cascade failures.**
-
-```typescript
-export default function FeaturePage() {
-  return (
-    <ErrorBoundary fallback={<ErrorFallback />}>
-      <FeatureContent />
-    </ErrorBoundary>
-  );
-}
-```
-
-### 6. Suspense Boundaries for Data Fetching
-**All async data fetching must be wrapped in Suspense with appropriate loading states.**
-
-```typescript
-// ✅ GOOD
-<Suspense fallback={<ChartSkeleton />}>
-  <AsyncChart />
-</Suspense>
-
-// ❌ BAD - No loading state
-<AsyncChart />
-```
-
-## File Naming Conventions
-
-- **Component files**: `component-name.tsx` (kebab-case)
-- **Hook files**: `use-hook-name.ts` (kebab-case)
-- **Type files**: `[domain].types.ts` (kebab-case)
-- **Utility files**: `[domain].utils.ts` (kebab-case)
-- **Schema files**: `[domain].schema.ts` (kebab-case)
-- **Component exports**: Use PascalCase for the actual component
-
-```typescript
-// File: components/bioprocess-chart.tsx
-export function BioprocessChart() { /* ... */ }
-
-// File: hooks/use-bioprocess-data.ts
-export function useBioprocessData() { /* ... */ }
-```
-
-## Directory Structure
-
-```
-src/
-├── app/                      # Next.js app directory (routes)
-│   ├── (dashboard)/         # Route groups
-│   ├── globals.css          # Global styles
-│   ├── layout.tsx           # Root layout
-│   └── page.tsx             # Home page
+frontend/src/
+├── app/                     # Next.js App Router pages
+│   ├── (dashboard)/        # Route group for dashboard pages
+│   │   ├── analytics/      # Analytics page with demo data
+│   │   ├── data-library/   # Data library page
+│   │   ├── equipment/      # Equipment tracking page
+│   │   ├── projects/       # Projects management page
+│   │   ├── reports/        # Reports page with AG-Grid
+│   │   ├── team/           # Team management page
+│   │   └── upload/         # File upload page
+│   ├── globals.css         # Global styles
+│   ├── layout.tsx          # Root layout with providers
+│   └── page.tsx            # Landing page
 ├── components/
-│   ├── ui/                  # Shared UI components (shadcn/ui)
-│   ├── modals/              # Modal components
-│   ├── error-boundary.tsx   # Error boundary components
-│   └── theme-provider.tsx   # Theme and providers
-├── features/                # Feature modules
-│   ├── analytics/
-│   │   ├── components/      # Feature-specific components
-│   │   ├── lib/             # Data fetching and utilities
-│   │   └── analytics-view.tsx
-│   ├── data-library/
-│   ├── equipment/
-│   ├── projects/
-│   ├── reports/
-│   ├── team/
-│   └── upload/
-├── hooks/                   # Global custom hooks
-├── lib/
-│   ├── api/                 # API client and endpoints
-│   │   ├── client.ts        # Main API client
-│   │   ├── endpoints/       # Domain-specific endpoints
-│   │   ├── errors.ts        # Error handling
-│   │   └── types.ts         # API types
-│   ├── validation/          # Zod schemas
-│   │   ├── bioprocess.schema.ts
-│   │   ├── common.schema.ts
-│   │   └── utils.ts
-│   └── utils.ts             # Global utilities
-└── types/                   # Global TypeScript types
+│   ├── ui/                 # shadcn/ui components
+│   ├── modals/             # Dialog components
+│   └── *.tsx               # Shared components
+├── features/               # Feature-specific code
+│   └── [feature]/
+│       ├── components/     # Feature components
+│       └── lib/            # Feature utilities
+├── hooks/                  # Custom React hooks
+└── lib/
+    ├── api/               # API client architecture
+    ├── validation/        # Zod schemas
+    └── utils.ts           # Utilities
 ```
 
-## API Layer Architecture
+### Key Patterns
 
-The project uses a centralized API client with typed endpoints:
-
+#### 1. Server Components by Default
 ```typescript
-// lib/api/client.ts - Main API client with retry logic and interceptors
-// lib/api/endpoints/ - Domain-specific API functions
-// lib/api/errors.ts - Structured error classes
-// lib/api/types.ts - API type definitions
-```
+// Default: Server Component
+export default async function Page() {
+  const data = await fetch(...);
+  return <Component data={data} />;
+}
 
-**Usage Pattern**:
-```typescript
-// Use the centralized API client
-import { api } from '@/lib/api';
-
-const batchData = await api.bioprocess.getBatch(batchId);
-```
-
-## Validation System
-
-All data validation is handled through Zod schemas in `src/lib/validation/`:
-
-- `bioprocess.schema.ts` - Core bioprocessing entities
-- `measurement.schema.ts` - Scientific measurement validation
-- `common.schema.ts` - Shared validation patterns
-- `equipment.schema.ts` - Equipment tracking schemas
-- `user.schema.ts` - Authentication and team management
-- `project.schema.ts` - Project and data library schemas
-- `report.schema.ts` - Reporting system schemas
-- `file-upload.schema.ts` - Secure file handling
-
-## Testing Standards
-
-- **Location**: All tests alongside their source files or in `__tests__` directories
-- **Naming**: `*.test.ts` or `*.test.tsx`
-- **Setup**: Vitest with happy-dom environment
-- **Coverage**: Aim for >80% coverage on critical paths
-- **Integration**: Test API integration with proper mocking
-
-```typescript
-// Example test structure
-describe('BioprocessChart', () => {
-  it('renders chart with valid data', () => {
-    // Test implementation
-  });
-});
-```
-
-## Performance Monitoring
-
-The project includes comprehensive performance testing tools:
-
-- **Development**: `npm run perf:dev` - Test current development build
-- **Comparison**: `npm run perf:compare` - Compare with main branch
-- **Production**: `npm run perf` - Analyze production build
-- **Results**: Stored in `scripts/performance/results/`
-
-## Component Development
-
-### Creating New Features
-
-1. Create feature directory in `src/features/[feature-name]/`
-2. Add feature-specific components in `components/`
-3. Add data fetching logic in `lib/`
-4. Create Zod schemas for any new data types
-5. Add error boundaries around feature components
-6. Write tests for critical functionality
-
-### Adding UI Components
-
-1. Use shadcn/ui for new UI primitives: `npx shadcn@latest add [component]`
-2. Create custom components in `src/components/ui/` if needed
-3. Follow Tailwind CSS patterns for styling
-4. Ensure accessibility with proper ARIA attributes
-
-### Data Fetching Pattern
-
-```typescript
-// 1. Create Zod schema in lib/validation/
-export const NewDataSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-});
-
-// 2. Add API endpoint in lib/api/endpoints/
-export const newDataEndpoint = {
-  get: (id: string) => api.get(`/data/${id}`, { schema: NewDataSchema }),
-};
-
-// 3. Use in component with proper error handling
-export async function DataComponent({ id }: { id: string }) {
-  try {
-    const data = await api.newData.get(id);
-    return <DataView data={data} />;
-  } catch (error) {
-    throw error; // Let error boundary handle it
-  }
+// Only use client when needed
+"use client";
+export function InteractiveComponent() {
+  const [state, setState] = useState();
+  return <div onClick={() => setState(...)}>...</div>;
 }
 ```
+
+#### 2. Type Safety
+- No `any` types allowed
+- All external data validated with Zod
+- Explicit interfaces for all data structures
+
+#### 3. Error Boundaries
+Each feature wrapped in error boundaries to prevent cascade failures
+
+#### 4. File Naming Conventions
+- Components: `component-name.tsx` (kebab-case file, PascalCase export)
+- Hooks: `use-hook-name.ts`
+- Types: `[domain].types.ts`
+- Schemas: `[domain].schema.ts`
+
+## Backend Architecture (To Be Implemented)
+
+### Directory Structure
+```
+backend/
+├── app/
+│   ├── api/           # API endpoints
+│   ├── core/          # Business logic
+│   ├── db/            # Database configuration
+│   ├── models/        # SQLAlchemy models
+│   ├── schemas/       # Pydantic schemas
+│   └── main.py        # FastAPI application
+├── tests/             # pytest tests
+└── requirements.txt   # Python dependencies
+```
+
+### Data Processing Pipeline (Planned)
+1. CSV upload with multiple time columns
+2. Pandas processing for different sampling frequencies
+3. SQLite storage with proper indexing
+4. JSON API responses for frontend
+
+### API Endpoints (Planned)
+- `POST /api/upload` - Upload CSV file
+- `GET /api/data/{file_id}` - Retrieve processed data
+- `POST /api/analyze/{file_id}` - Run analysis
+- `GET /api/export/{file_id}` - Export results
+
+## Bioprocess Data Handling
+
+### CSV Structure Support
+The platform handles complex bioprocess CSV files with:
+- Multiple time columns for different measurement frequencies
+- Online sensors (DO, pH, Temperature) at ~0.02h intervals
+- Offline measurements (OD 600, Product) at ~4h intervals
+- Automatic time column detection and grouping
+- Unit extraction from column headers
+
+### Sample Data Location
+Test data available in `data/synthetic_data/`:
+- synthetic_data_01.csv through synthetic_data_06.csv
+- Each file contains multi-frequency time series data
+
+## Development Workflow
+
+### Git Conventions
+- Feature branches: `feat/feature-name`
+- Bug fixes: `fix/issue-description`
+- Refactoring: `refactor/description`
+- Documentation: `docs/description`
+
+### Commit Messages
+Follow conventional commits:
+```
+feat: add new feature
+fix: resolve bug
+refactor: restructure code
+docs: update documentation
+test: add tests
+chore: maintenance tasks
+```
+
+### Task Tracking
+Update `.claude/TODO.md` to track progress:
+- ☐ Pending task
+- ☒ Completed task
+- Document any blockers or issues discovered
+
+## Testing Guidelines
+
+### Frontend Testing
+- Framework: Vitest with happy-dom
+- Location: `frontend/src/**/__tests__/` or `*.test.ts(x)` files
+- Run: `cd frontend && npm run test`
+
+### Backend Testing (When Implemented)
+- Framework: pytest
+- Location: `backend/tests/`
+- Run: `cd backend && pytest`
 
 ## Environment Setup
 
-Ensure you have:
-- Node.js 18+ 
-- npm 9+
+### Prerequisites
+- Node.js 18+ and npm 9+
+- Python 3.9+ (for backend)
+- Git
 
-Run these commands to get started:
+### Quick Start
 ```bash
+# Clone repository
+git clone [repository-url]
+cd fermplot-redesign
+
+# Frontend setup
+cd frontend
 npm install
 npm run dev
+
+# Backend setup (when implemented)
+cd ../backend
+python -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
 ```
 
-For troubleshooting development server issues:
+### Troubleshooting Frontend
 ```bash
+# Clear cache and reinstall
 rm -rf node_modules .next package-lock.json
 npm cache clean --force
 npm install
 ```
 
-## Key Principles
+## Development Principles
 
-1. **Server-first**: Default to Server Components
-2. **Type-safe**: No `any` types, use Zod for runtime validation
-3. **Error-resilient**: Error boundaries at feature level
-4. **Performance-aware**: Monitor bundle size and runtime performance
-5. **Accessible**: Follow WCAG guidelines
-6. **Maintainable**: Clear separation of concerns and consistent patterns
-
-## IMPORTANT: Task Tracking
-
-**ALWAYS UPDATE THE `.claude/TODO.md` FILE TO REFLECT YOUR PROGRESS**
-
-When working on any tasks:
-1. Mark completed items with ☒ 
-2. Update in-progress items appropriately
-3. Add new discovered tasks as needed
-4. Commit TODO updates with your work
-
-This ensures continuity between Claude Code sessions and clear progress tracking.
+1. **Server-First Architecture**: Use Next.js Server Components by default
+2. **Type Safety**: No `any` types, validate all external data
+3. **Error Resilience**: Error boundaries at feature level
+4. **Performance**: Monitor with built-in performance tools
+5. **Accessibility**: Follow WCAG guidelines
+6. **Code Quality**: Maintain consistent patterns and conventions

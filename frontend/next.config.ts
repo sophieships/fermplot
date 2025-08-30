@@ -14,13 +14,6 @@ const nextConfig: NextConfig = {
         ...config.optimization.splitChunks,
         cacheGroups: {
           ...config.optimization.splitChunks?.cacheGroups,
-          // Separate plotly into its own chunk
-          plotly: {
-            test: /[\\/]node_modules[\\/](plotly\.js|react-plotly\.js)/,
-            name: 'plotly',
-            chunks: 'all',
-            priority: 20,
-          },
           // Separate ag-grid into its own chunk
           agGrid: {
             test: /[\\/]node_modules[\\/](ag-grid)/,
