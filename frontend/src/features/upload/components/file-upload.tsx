@@ -1,15 +1,28 @@
 import React, { useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+
+interface FileUploadResponse {
+  file_id: string;
+  filename: string;
+  status: string;
+  rows_processed: number;
+  columns_detected: string[];
+  time_ranges: Record<string, [number, number]>;
+}
 
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
 }
 
 const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
+  const router = useRouter();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [uploadMode, setUploadMode] = useState<'demo' | 'real'>('demo');
+  const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.files) {
@@ -42,18 +55,70 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setIsDragOver(false);
   }, []);
 
+  const handleRealUpload = async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    setIsUploading(true);
+    setUploadProgress(0);
+    setUploadMessage(null);
+    setBackendResponse(null);
+
+    try {
+      const response = await fetch('http://localhost:8000/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Upload failed');
+      }
+
+      const data: FileUploadResponse = await response.json();
+      setBackendResponse(data);
+      setUploadMessage(`Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`);
+      setSelectedFiles([]);
+      
+      if (onUploadComplete) {
+        onUploadComplete(true, data.filename);
+      }
+
+      // Navigate to analytics with file_id after a brief delay to show success message
+      setTimeout(() => {
+        router.push(`/analytics?file=${data.file_id}`);
+      }, 2000);
+
+    } catch (error: any) {
+      console.error('Upload error:', error);
+      setUploadMessage(`Failed to upload ${file.name}: ${error.message}`);
+      if (onUploadComplete) {
+        onUploadComplete(false, file.name);
+      }
+    } finally {
+      setIsUploading(false);
+      setUploadProgress(100);
+    }
+  };
+
   const handleUpload = async () => {
     if (selectedFiles.length === 0) {
       setUploadMessage('Please select a file to upload.');
       return;
     }
 
+    const fileToUpload = selectedFiles[0]; // Handle first file
+
+    if (uploadMode === 'real') {
+      await handleRealUpload(fileToUpload);
+      return;
+    }
+
+    // Demo mode - existing simulation logic
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
 
-    // Simulate upload process
-    const fileToUpload = selectedFiles[0]; // For simplicity, upload one file at a time or handle multiple
     let progress = 0;
     const interval = setInterval(() => {
       progress += 10;
@@ -65,10 +130,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         // Simulate success/failure
         const success = Math.random() > 0.3; // 70% chance of success
         if (success) {
-          setUploadMessage(`Successfully uploaded ${fileToUpload.name}`);
+          setUploadMessage(`Successfully uploaded ${fileToUpload.name} (Demo Mode)`);
           setSelectedFiles([]); // Clear selection on successful upload
         } else {
-          setUploadMessage(`Failed to upload ${fileToUpload.name}. Please try again.`);
+          setUploadMessage(`Failed to upload ${fileToUpload.name}. Please try again. (Demo Mode)`);
         }
         if (onUploadComplete) {
           onUploadComplete(success, fileToUpload.name);
@@ -139,6 +204,42 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
+      {/* Upload Mode Selection */}
+      {selectedFiles.length > 0 && (
+        <div className="mt-4 p-4 bg-muted/50 rounded-md">
+          <h4 className="text-sm font-medium text-foreground mb-3">Upload Mode:</h4>
+          <div className="flex gap-4">
+            <label className="flex items-center space-x-2 cursor-pointer">
+              <input
+                type="radio"
+                name="uploadMode"
+                value="demo"
+                checked={uploadMode === 'demo'}
+                onChange={() => setUploadMode('demo')}
+                className="text-primary"
+              />
+              <span className="text-sm text-foreground">Demo (Simulation)</span>
+            </label>
+            <label className="flex items-center space-x-2 cursor-pointer">
+              <input
+                type="radio"
+                name="uploadMode"
+                value="real"
+                checked={uploadMode === 'real'}
+                onChange={() => setUploadMode('real')}
+                className="text-primary"
+              />
+              <span className="text-sm text-foreground">Real (Backend API)</span>
+            </label>
+          </div>
+          {uploadMode === 'real' && (
+            <p className="text-xs text-muted-foreground mt-2">
+              ⚠️ Requires backend server running on localhost:8000
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Upload Button */}
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 text-center">
@@ -165,6 +266,48 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
             ></div>
           </div>
           <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
+        </div>
+      )}
+
+      {/* Backend Response Display */}
+      {backendResponse && uploadMode === 'real' && (
+        <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
+          <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
+            Upload Analysis Complete
+          </h4>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-green-700 dark:text-green-400">Rows Processed:</span>
+              <span className="font-mono text-green-800 dark:text-green-300">{backendResponse.rows_processed}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-green-700 dark:text-green-400">Columns Detected:</span>
+              <span className="font-mono text-green-800 dark:text-green-300">{backendResponse.columns_detected.length}</span>
+            </div>
+            <div className="mt-3">
+              <span className="text-green-700 dark:text-green-400">Time Ranges:</span>
+              <div className="mt-1 max-h-24 overflow-y-auto">
+                {Object.entries(backendResponse.time_ranges).slice(0, 5).map(([variable, range]) => (
+                  <div key={variable} className="flex justify-between text-xs">
+                    <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
+                      {variable}:
+                    </span>
+                    <span className="font-mono text-green-700 dark:text-green-300">
+                      {range[0].toFixed(1)}h - {range[1].toFixed(1)}h
+                    </span>
+                  </div>
+                ))}
+                {Object.keys(backendResponse.time_ranges).length > 5 && (
+                  <div className="text-xs text-green-600 dark:text-green-400 italic">
+                    ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 text-xs text-green-600 dark:text-green-400">
+            🚀 Redirecting to analytics in a moment...
+          </div>
         </div>
       )}
 
