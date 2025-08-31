@@ -1,0 +1,103 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.db.database import get_db
+from app.models.bioprocess import BioprocessMeasurement, UploadedFile
+from app.core.calculations import BioprocessCalculator
+from typing import Dict, List
+
+router = APIRouter()
+
+@router.post("/analyze/{file_id}")
+async def analyze_data(
+    file_id: str,
+    db: Session = Depends(get_db)
+):
+    # Check file exists
+    file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+    if not file_record:
+        raise HTTPException(404, "File not found")
+    
+    # Get all measurements
+    measurements = db.query(BioprocessMeasurement).filter(
+        BioprocessMeasurement.file_id == file_id
+    ).all()
+    
+    if not measurements:
+        raise HTTPException(404, "No data found for file")
+    
+    # Group by variable
+    variables = {}
+    for m in measurements:
+        if m.variable_name not in variables:
+            variables[m.variable_name] = {
+                'times': [],
+                'values': [],
+                'display_name': m.variable_display_name,
+                'unit': m.unit
+            }
+        variables[m.variable_name]['times'].append(m.time_hours)
+        variables[m.variable_name]['values'].append(m.value)
+    
+    calculator = BioprocessCalculator()
+    results = {
+        'file_id': file_id,
+        'filename': file_record.filename,
+        'analyses': {}
+    }
+    
+    # Growth rate calculation (using OD or biomass data)
+    biomass_var = None
+    for var_name in ['od_600', 'dry_cell_weight', 'biomass']:
+        if var_name in variables:
+            biomass_var = variables[var_name]
+            break
+    
+    if biomass_var:
+        growth_analysis = calculator.calculate_growth_rate(
+            biomass_var['times'],
+            biomass_var['values']
+        )
+        results['analyses']['growth_rate'] = {
+            **growth_analysis,
+            'variable_used': biomass_var['display_name']
+        }
+    
+    # Yield calculation
+    product_var = None
+    substrate_var = None
+    
+    for var_name in ['product_kg', 'product_concentration']:
+        if var_name in variables:
+            product_var = variables[var_name]
+            break
+    
+    for var_name in ['glucose', 'glucose_g_l']:
+        if var_name in variables:
+            substrate_var = variables[var_name]
+            break
+    
+    if product_var and substrate_var:
+        # Find common time points or interpolate
+        yield_analysis = calculator.calculate_yield(
+            product_var['values'],
+            substrate_var['values'],
+            product_var['times']  # Assuming same time points for now
+        )
+        results['analyses']['yield'] = {
+            **yield_analysis,
+            'product_variable': product_var['display_name'],
+            'substrate_variable': substrate_var['display_name']
+        }
+    
+    # Peak detection for key variables
+    peaks_analysis = {}
+    for var_name, var_data in variables.items():
+        if var_name in ['od_600', 'do', 'cer', 'product_concentration']:
+            peaks = calculator.detect_peaks(var_data['times'], var_data['values'])
+            if peaks['peak_times']:
+                peaks_analysis[var_data['display_name']] = peaks
+    
+    if peaks_analysis:
+        results['analyses']['peaks'] = peaks_analysis
+    
+    return results
