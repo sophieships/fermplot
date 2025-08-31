@@ -74,10 +74,12 @@ def test_yield_calculation_with_different_time_points():
     assert result['substrate_consumed'] > 0
     assert result['product_formed'] > 0
     
-    # Expected substrate consumed: 13.72 - 0.01 = 13.71
+    # Algorithm uses initial (min time) and final (max time) values
+    # Min time has substrate=13.72, product=0
+    # Max time has substrate=0.05, product=0.24  
+    # Expected substrate consumed: 13.72 - 0.05 = 13.67
     # Expected product formed: 0.24 - 0 = 0.24
-    # Expected yield: 0.24 / 13.71 ≈ 0.017
-    expected_substrate_consumed = 13.72 - 0.01
+    expected_substrate_consumed = 13.72 - 0.05
     expected_product_formed = 0.24 - 0
     
     assert abs(result['substrate_consumed'] - expected_substrate_consumed) < 0.01
