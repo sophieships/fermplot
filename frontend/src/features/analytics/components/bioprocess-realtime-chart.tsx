@@ -5,6 +5,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  TitleComponent,
   ToolboxComponent,
   TooltipComponent,
 } from 'echarts/components';
@@ -14,6 +15,7 @@ import { useTheme } from 'next-themes';
 import { useBioprocessData } from '../hooks/use-bioprocess-data';
 
 echarts.use([
+  TitleComponent,
   ToolboxComponent,
   TooltipComponent,
   GridComponent,
