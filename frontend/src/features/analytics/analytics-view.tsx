@@ -3,6 +3,7 @@ import { Chart } from "@/features/analytics/components/bioprocess-chart-echarts"
 import { BioprocessRealtimeChart } from "@/features/analytics/components/bioprocess-realtime-chart";
 import { SummaryMetrics } from "@/features/analytics/components/summary-metrics";
 import { RecentActivity } from "@/features/analytics/components/recent-activity";
+import { AnalysisSection } from "@/features/analytics/components/analysis-section";
 import { fetchBioprocessGridData, fetchBioprocessChartData } from "@/features/analytics/lib/data";
 import { GridSkeleton, ChartSkeleton } from './analytics-view-skeleton';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,6 +58,9 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
               <BioprocessRealtimeChart fileId={fileId} />
             </CardContent>
           </Card>
+
+          {/* Analysis Section */}
+          <AnalysisSection fileId={fileId} />
 
           {/* Divider */}
           <div className="relative">
