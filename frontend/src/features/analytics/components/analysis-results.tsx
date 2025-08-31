@@ -3,7 +3,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TrendingUp, Activity, Target, Clock, AlertCircle } from "lucide-react";
 
 interface GrowthRateAnalysis {
@@ -82,10 +81,10 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <Alert variant="destructive">
+          <div className="flex items-center gap-2 p-3 rounded-md border border-destructive bg-destructive/10 text-destructive">
             <AlertCircle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+            <span className="text-sm">{error}</span>
+          </div>
         </CardContent>
       </Card>
     );
@@ -119,12 +118,12 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
               </div>
               
               {analyses.growth_rate.error || !analyses.growth_rate.growth_rate ? (
-                <Alert>
+                <div className="flex items-center gap-2 p-3 rounded-md border border-muted bg-muted/50">
                   <AlertCircle className="h-4 w-4" />
-                  <AlertDescription>
+                  <span className="text-sm">
                     {analyses.growth_rate.error || 'Growth rate could not be calculated'}
-                  </AlertDescription>
-                </Alert>
+                  </span>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="space-y-2">
@@ -183,10 +182,10 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
                 </div>
                 
                 {analyses.yield.error ? (
-                  <Alert>
+                  <div className="flex items-center gap-2 p-3 rounded-md border border-muted bg-muted/50">
                     <AlertCircle className="h-4 w-4" />
-                    <AlertDescription>{analyses.yield.error}</AlertDescription>
-                  </Alert>
+                    <span className="text-sm">{analyses.yield.error}</span>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-2">
@@ -252,12 +251,12 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
 
           {/* No Analysis Available */}
           {!analyses.growth_rate && !analyses.yield && (!analyses.peaks || Object.keys(analyses.peaks).length === 0) && (
-            <Alert>
+            <div className="flex items-center gap-2 p-3 rounded-md border border-muted bg-muted/50">
               <AlertCircle className="h-4 w-4" />
-              <AlertDescription>
+              <span className="text-sm">
                 No analysis could be performed. This may be due to insufficient data or missing required variables (OD 600, Product, Glucose).
-              </AlertDescription>
-            </Alert>
+              </span>
+            </div>
           )}
         </CardContent>
       </Card>
