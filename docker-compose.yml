@@ -7,12 +7,6 @@ services:
     container_name: fermplot-backend
     ports:
       - "8000:8000"
-    volumes:
-      - fermplot_data:/app/data
-      - fermplot_uploads:/app/uploads
-    environment:
-      - DATABASE_URL=sqlite:///./data/fermplot.db
-      - UPLOAD_DIR=/app/uploads
     networks:
       - fermplot_network
     # Development: enable auto-reload and mount source; keep data/uploads as named volumes
