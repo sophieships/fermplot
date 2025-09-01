@@ -75,8 +75,9 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   }
 
   // Build chart series and axes from available variables
-  const series: any[] = [];
-  const yAxis: any[] = [];
+  type ESeries = Record<string, unknown>;
+  const series: ESeries[] = [];
+  const yAxis: Record<string, unknown>[] = [];
   const colors = [
     '#3b82f6', // blue
     '#ef4444', // red  
@@ -250,8 +251,8 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   }
 
   // Compute grid padding based on how many axes we stacked on each side
-  const leftAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'left').length;
-  const rightAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'right').length;
+  const leftAxesCountFinal = yAxis.filter((ax) => ax.position === 'left').length;
+  const rightAxesCountFinal = yAxis.filter((ax) => ax.position === 'right').length;
   const gridLeft = `${10 + Math.max(0, leftAxesCountFinal - 1) * 7}%`;
   const gridRight = `${10 + Math.max(0, rightAxesCountFinal - 1) * 7}%`;
 
@@ -273,9 +274,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       backgroundColor: isDark ? '#1f2937' : '#ffffff',
       borderColor: isDark ? '#374151' : '#e5e7eb',
       textStyle: { color: axisColor },
-      formatter: (params: any) => {
+      formatter: (
+        params: Array<{ axisValue: number; value: [number, number | null]; marker: string; seriesName: string }>
+      ) => {
         let tooltip = `<strong>Time: ${params[0]?.axisValue?.toFixed(2)}h</strong><br/>`;
-        params.forEach((param: any) => {
+        params.forEach((param) => {
           const value = param.value[1];
           if (value !== null && value !== undefined) {
             tooltip += `${param.marker} ${param.seriesName}: ${value.toFixed(3)}<br/>`;

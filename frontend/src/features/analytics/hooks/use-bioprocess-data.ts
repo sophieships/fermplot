@@ -65,9 +65,10 @@ export function useBioprocessData(fileId: string | null) {
           console.warn('Could not fetch interpolated data:', interpError);
         }
 
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Failed to fetch data';
         console.error('Error fetching bioprocess data:', err);
-        setError(err.message || 'Failed to fetch data');
+        setError(message);
         setData(null);
         setInterpolatedData(null);
       } finally {

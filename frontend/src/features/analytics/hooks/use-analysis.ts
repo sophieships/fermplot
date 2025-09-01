@@ -68,9 +68,10 @@ export function useAnalysis(fileId: string | null) {
       const result: AnalysisResult = await response.json();
       setData(result);
       
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to run analysis';
       console.error('Error running analysis:', err);
-      setError(err.message || 'Failed to run analysis');
+      setError(message);
       setData(null);
     } finally {
       setLoading(false);
