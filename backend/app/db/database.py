@@ -7,9 +7,13 @@ from pathlib import Path
 DATA_DIR = Path("data")
 DATA_DIR.mkdir(exist_ok=True)
 
-DATABASE_URL = f"sqlite:///./data/fermplot.db"
+# Read database URL from environment with sensible default
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/fermplot.db")
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+# Only pass sqlite-specific connect args when using sqlite
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+
+engine = create_engine(DATABASE_URL, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def get_db():

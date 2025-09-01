@@ -66,3 +66,5 @@ frontend/scripts/performance/results/
 
 # Archived documentation
 .archive/
+
+.review/
