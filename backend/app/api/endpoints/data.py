@@ -83,18 +83,28 @@ async def get_interpolated_data(
         # Interpolate each variable to common grid
         interpolated_data = {}
         for var in raw_data.variables:
-            if len(var['times']) > 1:
+            # Access attributes from TimeSeriesData model
+            times = list(var.times or [])
+            values = list(var.values or [])
+
+            # Skip variables without any points
+            if len(times) == 0 or len(values) == 0:
+                continue
+
+            if len(times) > 1:
                 # Linear interpolation for variables with multiple points
                 interpolated_values = np.interp(
                     time_grid,
-                    var['times'],
-                    var['values']
+                    times,
+                    values
                 )
-                interpolated_data[var['variable_display_name']] = interpolated_values.tolist()
-            elif len(var['times']) == 1:
-                # Single point - use nearest neighbor
-                interpolated_data[var['variable_display_name']] = [
-                    var['values'][0] if abs(t - var['times'][0]) < 0.1 else None
+                interpolated_data[var.variable_display_name] = interpolated_values.tolist()
+            elif len(times) == 1:
+                # Single point - use nearest neighbor with small tolerance
+                single_time = times[0]
+                single_value = values[0]
+                interpolated_data[var.variable_display_name] = [
+                    single_value if abs(t - single_time) < 0.1 else None
                     for t in time_grid
                 ]
         
