@@ -55,3 +55,24 @@ docker compose ps
 - If frontend waits on backend too long, ensure backend health endpoint is reachable at `http://backend:8000/health`.
 - Verify environment: set `ALLOWED_ORIGINS` (comma-separated) for CORS and `UPLOAD_DIR` if customizing uploads path.
 - For a clean rebuild: `docker compose down -v && docker compose build --no-cache && docker compose up`
+
+## Backup & Restore (Optional)
+
+Backup a named volume (example: `fermplot_data`):
+
+```bash
+docker run --rm \
+  -v fermplot_data:/data:ro \
+  -v "$PWD":/backup \
+  alpine sh -c "tar -czf /backup/fermplot_data_$(date +%F).tgz -C /data ."
+```
+
+Restore into a fresh volume:
+
+```bash
+docker volume create fermplot_data
+docker run --rm \
+  -v fermplot_data:/data \
+  -v "$PWD":/backup \
+  alpine sh -c "tar -xzf /backup/fermplot_data_YYYY-MM-DD.tgz -C /data"
+```
