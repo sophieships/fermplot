@@ -44,8 +44,7 @@ export function useBioprocessData(fileId: string | null) {
       
       try {
         // Fetch raw data
-        const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000';
-        const response = await fetch(`${BACKEND_URL}/api/data/${fileId}`);
+        const response = await fetch(`/api/data/${fileId}`);
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           throw new Error(errorData.detail || `Failed to fetch data: ${response.status} ${response.statusText}`);
@@ -56,9 +55,7 @@ export function useBioprocessData(fileId: string | null) {
 
         // Also fetch interpolated data for smoother charts
         try {
-          const interpResponse = await fetch(
-            `${BACKEND_URL}/api/data/${fileId}/interpolated?max_points=1000`
-          );
+          const interpResponse = await fetch(`/api/data/${fileId}/interpolated?max_points=1000`);
           if (interpResponse.ok) {
             const interpData: InterpolatedData = await interpResponse.json();
             setInterpolatedData(interpData);
@@ -111,6 +108,6 @@ export function useBioprocessData(fileId: string | null) {
     loading, 
     error,
     findVariable,
-    getKeyVariables: getKeyVariables(),
+    getKeyVariables: getKeyVariables,
   };
 }

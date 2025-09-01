@@ -65,8 +65,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setBackendResponse(null);
 
     try {
-      const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000';
-      const response = await fetch(`${BACKEND_URL}/api/upload`, {
+      const response = await fetch(`/api/upload`, {
         method: 'POST',
         body: formData,
       });
