@@ -33,5 +33,4 @@ tests/
 .coverage
 htmlcov/
 
-# Documentation
-*.md
+# Documentation (keep markdown by default; exclude only large docs if needed)

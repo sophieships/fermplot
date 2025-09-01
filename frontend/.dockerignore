@@ -23,11 +23,11 @@ Thumbs.db
 .gitignore
 
 # Environment variables
+.env
 .env*.local
 
 # Testing
 coverage/
 .nyc_output
 
-# Documentation
-*.md
+# Documentation (keep markdown by default)
