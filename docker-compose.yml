@@ -16,11 +16,12 @@ services:
     networks:
       - fermplot_network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
+    restart: on-failure:3
 
   frontend:
     build:
@@ -31,13 +32,13 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - BACKEND_URL=http://backend:8000
       - NODE_ENV=production
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - fermplot_network
+    restart: on-failure:3
 
 volumes:
   fermplot_data:
