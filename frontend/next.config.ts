@@ -1,9 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Optimize images
+  output: 'standalone',
   images: {
-    formats: ['image/webp', 'image/avif'],
+    unoptimized: true
+  },
+  // Add environment variable for backend URL
+  env: {
+    BACKEND_URL: process.env.BACKEND_URL || 'http://localhost:8000'
   },
   // Enable compression
   compress: true,
