@@ -1,10 +1,10 @@
-version: '3.8'
-
 services:
   backend:
     build:
       context: ./backend
       dockerfile: ../docker/backend/Dockerfile
+    image: fermplot-backend:latest
+    container_name: fermplot-backend
     ports:
       - "8000:8000"
     volumes:
@@ -26,6 +26,8 @@ services:
     build:
       context: ./frontend
       dockerfile: ../docker/frontend/Dockerfile
+    image: fermplot-frontend:latest
+    container_name: fermplot-frontend
     ports:
       - "3000:3000"
     environment:
