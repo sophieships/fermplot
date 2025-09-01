@@ -41,8 +41,8 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    # Use Next.js standalone server
-    command: ["node", ".next/standalone/server.js"]
+    # Use Next.js standalone server (copied to /app)
+    command: ["node", "server.js"]
     restart: unless-stopped
     networks:
       - fermplot_network
