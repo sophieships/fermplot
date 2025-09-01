@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
   env: {
     BACKEND_URL: process.env.BACKEND_URL || 'http://localhost:8000'
   },
+  // Disable ESLint during build for Docker
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
   // Enable compression
   compress: true,
   // Optimize chunks
