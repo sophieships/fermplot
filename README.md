@@ -153,6 +153,15 @@ Performance results are saved in `frontend/scripts/performance/results/`.
 - DOM Content Loaded
 - Bundle size analysis
 
+## Operations
+
+### Resource Limits (Guidance)
+For local Compose (non‑Swarm), enforce limits cautiously using Docker run‑time flags or Compose v2 fields (for example, `mem_limit`, `cpus`). Right‑size based on profiling rather than arbitrary values. Recommended starting points:
+- Backend: `cpus: 0.5` and `mem_limit: 512m`
+- Frontend: `cpus: 0.5` and `mem_limit: 512m`
+
+Adjust after observing typical memory/CPU usage under expected load.
+
 ## Contributing
 
 ### Development Workflow
