@@ -53,7 +53,8 @@ export function useAnalysis(fileId: string | null) {
     setError(null);
     
     try {
-      const response = await fetch(`http://localhost:8000/api/analyze/${fileId}`, {
+      const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000';
+      const response = await fetch(`${BACKEND_URL}/api/analyze/${fileId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
