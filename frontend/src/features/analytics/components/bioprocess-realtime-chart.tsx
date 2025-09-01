@@ -113,7 +113,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
     series.push({
       name: keyVars.od600.variable_display_name,
       type: 'scatter',
-      data: od600Data.filter(([_, value]) => value !== null),
+      data: od600Data.filter(([, value]) => value !== null),
       yAxisIndex: yAxis.length,
       symbolSize: 6,
       itemStyle: {

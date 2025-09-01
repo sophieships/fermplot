@@ -13,14 +13,14 @@ interface BioprocessData {
   filename: string;
   unified_time: number[];
   variables: TimeSeriesVariable[];
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 interface InterpolatedData {
   file_id: string;
   time_grid: number[];
   data: Record<string, number[]>;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
 }
 
 export function useBioprocessData(fileId: string | null) {
