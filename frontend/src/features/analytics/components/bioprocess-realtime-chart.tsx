@@ -90,7 +90,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   ];
 
   let colorIndex = 0;
-  const keyVars = getKeyVariables;
+  const keyVars = getKeyVariables();
 
   // Track how many axes are on each side to compute non-overlapping offsets
   let leftAxisCount = 0;
