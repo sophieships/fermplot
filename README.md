@@ -75,8 +75,22 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 4. **Open application**
    Navigate to [http://localhost:3000](http://localhost:3000)
 
-### Backend Setup (Coming Soon)
-Backend implementation using FastAPI is currently in development. Check `.claude/implementation-plan.md` for roadmap.
+### Backend Setup
+The backend FastAPI service is available in `backend/` and can be run via Docker Compose.
+
+Quick start with Docker:
+
+```bash
+# From the repo root
+docker compose up --build
+```
+
+Environment configuration:
+- `DATABASE_URL`: Database connection string (default: `sqlite:///./data/fermplot.db`)
+- `UPLOAD_DIR`: Directory for uploaded files (default: `/app/uploads` in container)
+- `ALLOWED_ORIGINS`: Comma-separated CORS origins (default: `http://localhost:3000`)
+
+The frontend proxies `/api/*` requests to the backend via Next.js rewrites; no backend URL needs to be baked at build time.
 
 ## Development
 
