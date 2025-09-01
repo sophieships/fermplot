@@ -17,20 +17,17 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Copy Python packages from builder stage
-COPY --from=builder /root/.local /root/.local
-
-# Make sure scripts in .local are usable
-ENV PATH=/root/.local/bin:$PATH
-
 # Copy application code
 COPY . .
+
+# Install Python dependencies system-wide for runtime
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Create necessary directories
 RUN mkdir -p data uploads \
   && groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /root/.local /app/data /app/uploads
+  && chown -R appuser:appgroup /app /app/data /app/uploads
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
