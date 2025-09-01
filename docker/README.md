@@ -2,7 +2,7 @@
 
 ## Quick Start
 
-1. Build and run all services:
+1. Development (default):
    ```bash
    docker compose up --build
    ```
@@ -13,9 +13,9 @@
 
 ## Development Mode
 
-For development with hot reload:
+2. Production:
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.override.yml up --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
 ## Production Deployment
@@ -27,10 +27,9 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml up --build
 
 2. Update environment variables in `.env`
 
-3. Deploy:
-   ```bash
-   docker compose up -d --build
-   ```
+3. Access:
+   - Frontend: http://localhost:3000
+   - Backend API: http://localhost:8000
 
 ## Data Persistence
 

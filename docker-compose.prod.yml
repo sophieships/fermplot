@@ -2,10 +2,18 @@
 services:
   backend:
     restart: unless-stopped
+    # Production: run with default image CMD or explicitly set
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: []
     
 
   frontend:
     restart: unless-stopped
+    build:
+      target: runner
     environment:
       - NODE_ENV=production
       - NEXT_TELEMETRY_DISABLED=1
+    # Use Next.js standalone server
+    command: ["node", "server.js"]
+    volumes: []
