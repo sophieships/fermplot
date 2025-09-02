@@ -1,5 +1,4 @@
-# Multi-stage build for optimization
-FROM python:3.11-slim as builder
+FROM python:3.11-slim
 
 WORKDIR /app
 
@@ -10,18 +9,10 @@ RUN apt-get update && apt-get install -y \
 
 # Copy requirements first for better caching
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
-
-# Production stage
-FROM python:3.11-slim
-
-WORKDIR /app
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY . .
-
-# Install Python dependencies system-wide for runtime
-RUN pip install --no-cache-dir -r requirements.txt
 
 # Create necessary directories
 RUN mkdir -p data uploads \
@@ -29,15 +20,6 @@ RUN mkdir -p data uploads \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
   && chown -R appuser:appgroup /app /app/data /app/uploads
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request,sys;\n\
-        import json;\n\
-        try:\n\
-            with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n\
-                sys.exit(0 if r.status==200 else 1)\n\
-        except Exception:\n\
-            sys.exit(1)"
 
 # Expose port
 EXPOSE 8000
