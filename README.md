@@ -78,11 +78,15 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 ### Backend Setup
 The backend FastAPI service is available in `backend/` and can be run via Docker Compose.
 
-Quick start with Docker:
+Quick start with Docker (Compose):
 
 ```bash
 # From the repo root
-docker compose up --build
+# Development (hot reload, bind mounts)
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
+
+# Production-like (optimized runner, no bind mounts, with nginx)
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 ```
 
 Environment configuration:
@@ -124,7 +128,7 @@ fermplot-redesign/
 │   ├── src/           # Source code
 │   ├── public/        # Static assets
 │   └── scripts/       # Build and test scripts
-├── backend/           # FastAPI (structure ready)
+├── backend/           # FastAPI service
 ├── data/              # Sample CSV files
 └── docs/              # Documentation
 ```
@@ -188,6 +192,17 @@ docs: update documentation
 refactor: code restructuring
 test: add or update tests
 chore: maintenance tasks
+```
+
+Suggested atomic commit prefixes for clarity (examples):
+```
+feat(auth): add OAuth2 integration
+fix(parser): handle edge case with empty strings
+docs(api): update endpoint documentation
+style(components): fix indentation in header
+refactor(utils): extract common validation logic
+test(auth): add integration tests for login flow
+chore(deps): update React to v18.2.0
 ```
 
 ## Data Format

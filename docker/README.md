@@ -2,9 +2,9 @@
 
 ## Quick Start
 
-1. Development (default):
+1. Development (hot reload):
    ```bash
-   docker compose up --build
+   docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
 2. Access the application:
@@ -13,9 +13,9 @@
 
 ## Development Mode
 
-2. Production:
+2. Production-like:
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 ```
 
 ## Production Deployment
@@ -47,13 +47,13 @@ docker compose ps
 
 - View logs: `docker compose logs [service]`
 - Tail logs: `docker compose logs -f [service]`
-- Rebuild: `docker compose up --build --force-recreate`
+- Rebuild (dev): `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up --build --force-recreate`
 - Clean volumes: `docker compose down -v`
 - Check service health: `docker compose ps`
 - Inspect container health detail: `docker inspect --format='{{json .State.Health}}' <container>`
 - If frontend waits on backend too long, ensure backend health endpoint is reachable at `http://backend:8000/health`.
 - Verify environment: set `ALLOWED_ORIGINS` (comma-separated) for CORS and `UPLOAD_DIR` if customizing uploads path.
-- For a clean rebuild: `docker compose down -v && docker compose build --no-cache && docker compose up`
+- For a clean rebuild (dev): `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v && docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-cache && docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d`
 
 ## Backup & Restore (Optional)
 
