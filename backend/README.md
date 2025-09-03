@@ -1,0 +1,305 @@
+# Backend - FermPlot API
+
+FastAPI backend service for processing and serving bioprocess data.
+
+## Tech Stack
+
+- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.104.1
+- **Language**: Python 3.9+
+- **Database**: SQLAlchemy with SQLite (PostgreSQL ready)
+- **Data Processing**: pandas, numpy, scipy
+- **Server**: Uvicorn with standard extras
+- **File Handling**: python-multipart, aiofiles
+- **Export**: openpyxl for Excel export
+
+## Quick Start
+
+### Local Development
+
+```bash
+# Check for existing virtual environment or create new one
+if [ ! -d ".venv" ]; then
+  python -m venv .venv
+fi
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Start development server
+uvicorn app.main:app --reload --port 8000
+
+# Test the API
+curl http://localhost:8000/health
+```
+
+### Docker Development
+
+For Docker operations, see the complete guide: [`docker/README.md`](../docker/README.md)
+
+```bash
+# Quick start - from project root
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backend
+```
+
+## API Overview
+
+### Base URLs
+
+- **Development**: `http://localhost:8000`
+- **Docker**: `http://localhost:8000` (exposed port)
+- **Health Check**: `GET /health`
+
+For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the server is running.
+
+## Project Structure
+
+```
+backend/
+├── app/              # FastAPI application
+├── sample-data/      # Test CSV files  
+├── tests/            # Pytest tests
+└── requirements.txt  # Python dependencies
+```
+
+For detailed structure: `tree backend/app -I '__pycache__'`
+
+
+## Environment Configuration
+
+### Environment Variables
+
+```bash
+# Database
+DATABASE_URL=sqlite:///./data/fermplot.db  # Default SQLite
+# For PostgreSQL: postgresql://user:pass@localhost/fermplot
+
+# File Storage
+UPLOAD_DIR=./uploads  # Directory for uploaded files
+
+# CORS (comma-separated origins)
+ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+
+# Server Configuration
+HOST=0.0.0.0
+PORT=8000
+```
+
+### Docker Environment
+
+When running in Docker, the following directories are mounted:
+
+- `/app/uploads` - File uploads
+- `/app/data` - Database files
+- `/app/sample-data` - Sample CSV files (read-only)
+
+## Data Processing
+
+
+### Processing Pipeline
+
+1. **CSV Upload** - File validation and initial parsing
+2. **Data Extraction** - Time series identification and unit parsing
+3. **Database Storage** - Structured storage with proper indexing
+4. **API Serving** - JSON responses with filtering and pagination
+
+
+## Development Workflow
+
+### 1. Local Setup
+
+```bash
+# Virtual environment (if not already activated)
+if [ ! -d ".venv" ]; then
+  python -m venv .venv
+fi
+source .venv/bin/activate
+
+# Dependencies
+pip install -r requirements.txt
+
+# Development server (auto-reload)
+uvicorn app.main:app --reload --port 8000 --log-level debug
+```
+
+### 2. Testing
+
+```bash
+# Run all tests
+pytest
+
+# Run with coverage
+pytest --cov=app
+
+# Run specific test file
+pytest tests/test_csv_processor.py -v
+```
+
+### 3. API Development
+
+```bash
+# Start server
+uvicorn app.main:app --reload
+
+# Interactive API docs (Swagger UI)
+open http://localhost:8000/docs
+
+# Alternative API docs (ReDoc)
+open http://localhost:8000/redoc
+```
+
+### 4. Database Management
+
+```bash
+# Initialize database (if needed)
+python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
+
+# Check database location
+ls -la data/fermplot.db
+
+# Reset database
+rm data/fermplot.db  # Warning: deletes all data
+```
+
+## API Testing
+
+### Using curl
+
+```bash
+# Health check
+curl http://localhost:8000/health
+
+# Upload a file
+curl -X POST "http://localhost:8000/api/upload" \
+  -H "Content-Type: multipart/form-data" \
+  -F "file=@sample-data/synthetic_data_01.csv"
+
+# Get data (replace {file_id} with actual ID)
+curl "http://localhost:8000/api/data/{file_id}"
+
+# Analyze data
+curl -X POST "http://localhost:8000/api/analyze/{file_id}" \
+  -H "Content-Type: application/json" \
+  -d '{"analysis_type": "summary_statistics"}'
+```
+
+### Using httpie
+
+```bash
+# Upload
+http -f POST localhost:8000/api/upload file@sample-data/synthetic_data_01.csv
+
+# Get data
+http GET localhost:8000/api/data/{file_id}
+
+# Analysis
+http POST localhost:8000/api/analyze/{file_id} analysis_type=summary_statistics
+```
+
+## Deployment
+
+### Production Setup
+
+```bash
+# Install with production server
+pip install gunicorn
+
+# Run with Gunicorn
+gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
+
+# Or with Uvicorn in production
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+```
+
+### Docker Production
+
+```bash
+# Build production image
+docker build -t fermplot-backend .
+
+# Run production container
+docker run -d \
+  -p 8000:8000 \
+  -v ./uploads:/app/uploads \
+  -v ./data:/app/data \
+  -e DATABASE_URL=sqlite:///./data/fermplot.db \
+  --name fermplot-backend \
+  fermplot-backend
+```
+
+## Monitoring
+
+### Health Checks
+
+```bash
+# Basic health check
+curl http://localhost:8000/health
+
+# Check API response time
+time curl -s http://localhost:8000/health
+```
+
+### Logging
+
+The application uses Python's built-in logging:
+
+```python
+import logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+```
+
+### Performance
+
+- **Database indexes** on time columns for fast filtering
+- **Pandas optimization** for large CSV processing
+- **Async file handling** with aiofiles
+- **Connection pooling** via SQLAlchemy
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Import errors**
+   ```bash
+   # Ensure you're in the backend directory
+   cd backend
+   python -m app.main
+   ```
+
+2. **Database locked**
+   ```bash
+   # SQLite lock - restart the server
+   pkill -f uvicorn
+   uvicorn app.main:app --reload
+   ```
+
+3. **Permission errors**
+   ```bash
+   # Check upload directory permissions
+   ls -la uploads/
+   chmod 755 uploads/
+   ```
+
+4. **Memory issues with large files**
+   ```bash
+   # Increase available memory or process in chunks
+   ulimit -v 4194304  # 4GB virtual memory limit
+   ```
+
+### Development Tips
+
+- Use FastAPI's automatic interactive docs at `/docs`
+- Enable debug logging: `--log-level debug`
+- Test with sample data files for consistent results
+- Use pytest fixtures for database testing
+- Monitor database size in development: `du -sh data/`
+
+## Contributing
+
+1. Follow Python PEP 8 style guidelines
+2. Write tests for new endpoints and functions
+3. Update API documentation for changes
+4. Test with multiple CSV file formats
+5. Ensure database migrations are backward compatible
+6. Follow the commit conventions in the project README
