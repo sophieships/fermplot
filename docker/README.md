@@ -282,6 +282,42 @@ docker exec fermplot-backend df -h
 - Bind mounts allow local development
 - Hot reload enabled for rapid development cycles
 
+## Compression (Production)
+
+Enable gzip in Nginx to reduce payload size for text assets (HTML, JS, CSS, JSON, SVG) and improve load times:
+
+Already configured in `docker/nginx/nginx.conf`:
+- `gzip on;`
+- `gzip_comp_level 2;`
+- `gzip_min_length 1024;`
+- `gzip_vary on;`
+- `gzip_proxied any;`
+- `gzip_types …` (restricted to text MIME types)
+
+Notes:
+- Avoid including `text/event-stream` in `gzip_types` to prevent buffering Server‑Sent Events. If you add an SSE endpoint, disable gzip in that `location` block.
+- Keep compression level modest (2–3) to balance CPU and savings.
+
+### Validate Compression
+
+After starting the prod-like stack:
+
+```bash
+# Start production-like
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+
+# Check homepage is gzipped
+curl -sI -H 'Accept-Encoding: gzip' http://localhost/ | grep -i 'content-encoding\|vary'
+
+# Check a static Next.js chunk is gzipped (adjust path as needed)
+curl -sI -H 'Accept-Encoding: gzip' http://localhost/_next/static/ | head -n 20
+
+# Check API JSON is gzipped
+curl -sI -H 'Accept-Encoding: gzip' http://localhost/api/health | grep -i 'content-encoding\|vary'
+```
+
+Expect `Content-Encoding: gzip` and `Vary: Accept-Encoding` for text responses.
+
 ## Integration Testing
 
 Test the complete Docker stack:
