@@ -70,25 +70,62 @@ docker exec fermplot-backend sh -lc "python - <<'PY'\nimport urllib.request; pri
 
 ## Commit Hygiene
 
-Strive for small, focused commits. Use conventional prefixes.
+### When to Commit
+- **Commit early and often** - small, frequent commits
+- **One logical change per commit** - atomic commits
+- **Don't commit broken code** to main branches
+- **Test before committing**
 
-Examples:
+### Commit Message Structure
 ```
-feat(docker): add base/dev/prod compose split
-fix(frontend): ensure server.js path in runner image
-docs(ops): update README with base/dev/prod commands
-refactor(compose): remove dev bind mounts from prod flow
-chore(ci): add compose config validation step
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
 ```
 
-Suggested common prefixes:
+### Subject Line Rules
+- **Keep under 50 characters**
+- **Use imperative mood** ("Add feature" not "Added feature")
+- **No period at the end**
+- **Capitalize first letter**
+
+### Conventional Commits Types
+- `feat:` - New features
+- `fix:` - Bug fixes
+- `docs:` - Documentation changes
+- `style:` - Code style changes (formatting, etc.)
+- `refactor:` - Code refactoring without functional changes
+- `test:` - Adding or updating tests
+- `chore:` - Build process, dependencies, tooling
+
+### Examples
+
+#### Good Commits
 ```
 feat(auth): add OAuth2 integration
 fix(parser): handle edge case with empty strings
 docs(api): update endpoint documentation
-style(components): fix indentation in header
 refactor(utils): extract common validation logic
-test(auth): add integration tests for login flow
-chore(deps): update React to v18.2.0
 ```
 
+#### Bad Commits
+```
+fixed stuff
+WIP
+updated files
+More changes
+```
+
+### Message Body Best Practices
+- Explain the "why" not just the "what"
+- Wrap at 72 characters
+- Reference issues, when relevant: `Closes #123` or `Fixes #456`
+- For breaking changes: `BREAKING CHANGE: description`
+
+### Quick Reference
+- Each commit = one logical change
+- Clear, descriptive messages
+- Link to issues when relevant
+- Test before committing
