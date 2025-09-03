@@ -1,0 +1,274 @@
+# Frontend - FermPlot
+
+Next.js 15 frontend application for the FermPlot bioprocess data analysis platform.
+
+## Tech Stack
+
+- **Framework**: [Next.js 15](https://nextjs.org/) with App Router
+- **Language**: TypeScript (strict mode)
+- **UI Library**: [shadcn/ui](https://ui.shadcn.com/) with Radix UI primitives
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/) v4 with next-themes
+- **Charts**: [Apache ECharts](https://echarts.apache.org/) via echarts-for-react
+- **Data Grid**: [AG-Grid Community](https://www.ag-grid.com/)
+- **Data Validation**: [Zod](https://zod.dev/) schemas
+- **Testing**: [Vitest](https://vitest.dev/) with happy-dom
+- **Icons**: Tabler Icons and Lucide React
+
+## Quick Start
+
+```bash
+npm install
+npm run dev
+open http://localhost:3000
+```
+
+## Available Scripts
+
+```bash
+# Development
+npm run dev          # Start dev server with Turbopack
+npm run build
+npm run build:analyze # Build with bundle analyzer
+npm run start
+npm run lint
+
+# Testing
+npm run test         # Run tests in watch mode
+npm run test:ui      # Run tests with Vitest UI
+npm run test:run     # Run tests once (CI mode)
+
+# Performance Analysis
+npm run perf         # Analyze production performance
+npm run perf:dev
+npm run perf:compare # Compare with main branch
+npm run perf:verify
+```
+
+## Project Structure
+
+```
+frontend/src/
+├── app/              # Next.js App Router pages
+├── components/       # Shared UI components
+├── features/         # Feature-specific code
+├── hooks/           # Custom React hooks
+└── lib/             # API client, validation, utilities
+```
+
+For detailed structure: `tree frontend/src -I 'node_modules|.next'`
+
+## Development Patterns
+
+### 1. Server Components by Default
+
+```typescript
+// Default: Server Component
+export default async function Page() {
+  // Server-side data fetching
+  const data = await fetchData();
+  return <Component data={data} />;
+}
+
+// Only use client when needed for interactivity
+"use client";
+export function InteractiveComponent() {
+  const [state, setState] = useState();
+  return <div onClick={() => setState(...)}>...</div>;
+}
+```
+
+### 2. Type Safety Requirements
+
+- **No `any` types** - Use proper TypeScript typing
+- **Validate API data** - All external data must use Zod schemas
+- **Explicit interfaces** - Define clear contracts for props and data
+
+```typescript
+// Good: Typed component props
+interface ComponentProps {
+  data: BioprocessData;
+  onSelect: (id: string) => void;
+}
+
+// Good: Zod validation for API responses
+const ApiResponseSchema = z.object({
+  id: z.string(),
+  timestamp: z.coerce.date(),
+  measurements: z.array(MeasurementSchema)
+});
+```
+
+### 3. File Naming Conventions
+
+- **Components**: `component-name.tsx` (kebab-case file, PascalCase export)
+- **Pages**: `page.tsx` (App Router convention)
+- **Hooks**: `use-hook-name.ts`
+- **Types**: `[domain].types.ts`
+- **Schemas**: `[domain].schema.ts`
+
+### 4. Error Boundaries
+
+Each feature is wrapped in error boundaries to prevent cascade failures:
+
+```typescript
+// Feature-level error boundary
+<FeatureErrorBoundary featureName="analytics">
+  <AnalyticsView />
+</FeatureErrorBoundary>
+```
+
+### 5. API Client Pattern
+
+Use the centralized API client in `lib/api/`:
+
+```typescript
+import { bioprocessApi } from '@/lib/api';
+
+// Good: Use typed API methods
+const data = await bioprocessApi.getData(fileId);
+
+// Good: Handle errors with the API client's built-in error handling
+try {
+  const result = await bioprocessApi.analyze(fileId);
+} catch (error) {
+  // Error is properly typed and handled
+}
+```
+
+## Key Features
+
+### Dashboard Layout
+- Collapsible sidebar navigation
+- Responsive design for mobile and desktop
+- Dark/light theme support with system detection
+
+### Data Visualization
+- **ECharts integration** for time-series bioprocess data
+- **AG-Grid** for tabular data display
+- **Real-time updates** for data streams
+
+### Performance Monitoring
+- Built-in performance testing tools in `scripts/performance/`
+- Bundle size analysis with `npm run build:analyze`
+- Lighthouse-based performance metrics
+
+### Testing Strategy
+- **Component tests** with Vitest and happy-dom
+- **API client tests** with comprehensive mocking
+- **Schema validation tests** for data integrity
+
+## Development Workflow
+
+1. **Feature Development**
+   - Create feature branch from main
+   - Develop in `src/features/[feature-name]/`
+   - Write tests alongside components
+   - Use proper TypeScript typing throughout
+
+2. **Testing**
+   ```bash
+   npm run test        # Watch mode during development
+   npm run test:run
+   npm run test:ui
+   ```
+
+3. **Performance**
+   ```bash
+   npm run perf:dev
+   npm run perf:compare # Compare with main
+   ```
+
+4. **Code Quality**
+   ```bash
+   npm run lint
+   npm run build
+   ```
+
+## Configuration Files
+
+- **`next.config.ts`**: Next.js configuration with proxying to backend
+- **`tsconfig.json`**: TypeScript configuration (strict mode)
+- **`vitest.config.ts`**: Vitest testing configuration
+- **`eslint.config.mjs`**: ESLint configuration with Next.js and Unicorn rules
+- **`components.json`**: shadcn/ui configuration
+- **`postcss.config.mjs`**: PostCSS configuration for Tailwind
+
+## Environment Setup
+
+### Prerequisites
+- Node.js 18.0 or higher
+- npm 9.0 or higher
+
+### Development Setup
+```bash
+cd frontend
+npm install
+npm run dev
+
+# In another terminal, start backend (if needed)
+cd ../backend
+# Follow backend setup instructions
+```
+
+### Environment Variables
+
+The frontend uses Next.js rewrites to proxy API requests to the backend. No environment variables are required for basic development.
+
+```typescript
+// next.config.ts handles API proxying
+rewrites: async () => [
+  {
+    source: '/api/:path*',
+    destination: 'http://localhost:8000/api/:path*'
+  }
+]
+```
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Build failures**
+   ```bash
+   # Clear Next.js cache
+   rm -rf .next
+   npm run build
+   ```
+
+2. **Dependency issues**
+   ```bash
+   # Clean install
+   rm -rf node_modules package-lock.json
+   npm cache clean --force
+   npm install
+   ```
+
+3. **TypeScript errors**
+   ```bash
+   # Check for type issues
+   npx tsc --noEmit
+   ```
+
+4. **Performance issues**
+   ```bash
+   # Analyze bundle size
+   npm run build:analyze
+   
+   # Run performance tests
+   npm run perf:dev
+   ```
+
+### Debugging
+
+- Use React Developer Tools browser extension
+- Enable Vitest UI for test debugging: `npm run test:ui`
+- Check Next.js build analysis for bundle size issues
+- Use the performance monitoring tools for runtime analysis
+
+## Contributing
+
+1. Follow the established patterns and conventions
+2. Write tests for new components and features
+3. Ensure TypeScript strict mode compliance
+4. Test performance impact with `npm run perf:compare`
+5. Follow commit standards in [`../README.md`](../README.md#contributing) and [`CLAUDE.md`](../CLAUDE.md#commit-standards)
