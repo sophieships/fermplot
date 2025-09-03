@@ -1,77 +1,305 @@
-# FermPlot Docker Deployment
+# FermPlot Docker Operations
+
+Complete Docker deployment and operations guide for FermPlot development and production.
+
+## Compose Modes Overview
+
+- **Base + Dev**: Hot reload, bind mounts for source, exposed ports for development
+- **Base + Prod**: Optimized runner, no bind mounts, reverse proxy via Nginx
 
 ## Quick Start
 
-1. Development (hot reload):
-   ```bash
-   docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
-   ```
+### Development Mode (Recommended)
 
-2. Access the application:
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:8000
-
-## Development Mode
-
-2. Production-like:
 ```bash
+# Build and start development environment
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
+
+# Access the application
+# Frontend: http://localhost:3000
+# Backend API: http://localhost:8000
+```
+
+### Production-like Mode
+
+```bash
+# Build and start production-like environment  
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+
+# Access via Nginx
+# Frontend: http://localhost or http://localhost:3000
+# Backend: Internal only (proxied by Nginx)
+```
+
+## Development Operations
+
+### Build and Deploy
+
+```bash
+# Build with timestamped image tag
+IMAGE_TAG=dev-$(date +%s) \
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-cache backend frontend
+
+# Start services with same tag
+IMAGE_TAG=$IMAGE_TAG \
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
+```
+
+### Configuration Preview
+
+Always preview merged configurations before deployment:
+
+```bash
+# Preview development configuration
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml config > merged-dev.yml
+
+# Preview production configuration  
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
+```
+
+### Status and Logs
+
+```bash
+# Check service status
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml ps
+
+# Follow logs for specific services
+docker logs -f fermplot-frontend
+docker logs -f fermplot-backend
+
+# Follow all logs
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml logs -f
+```
+
+### Teardown
+
+```bash
+# Stop and remove development containers
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v --remove-orphans
+
+# Stop and remove production containers
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
 ```
 
 ## Production Deployment
 
-1. Copy environment template:
-   ```bash
-   cp .env.example .env
-   ```
+### Build and Deploy Production
 
-2. Update environment variables in `.env`
+```bash
+# Build production images with timestamp
+IMAGE_TAG=prod-$(date +%s) \
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
 
-3. Access:
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:8000
+# Deploy production environment
+IMAGE_TAG=$IMAGE_TAG \
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+```
+
+### Access Points
+
+- **Frontend**: `http://localhost` or `http://localhost:3000`
+- **Backend**: Internal only (proxied through Nginx at `/api/*`)
+
+## Health Checks and Monitoring
+
+### Service Health Checks
+
+```bash
+# Check all container status  
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml ps
+
+# Detailed health inspection
+docker inspect --format='{{json .State.Health}}' fermplot-backend
+docker inspect --format='{{json .State.Health}}' fermplot-frontend
+```
+
+### Application Health
+
+```bash
+# Backend health check (from inside container)
+docker exec fermplot-backend sh -lc "python - <<'PY'
+import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health', timeout=5).read())
+PY"
+
+# Frontend health check (from inside container)  
+docker exec fermplot-frontend sh -lc "[ -f /app/server.js ] && node -v && ls -la /app | sed -n '1,40p'"
+```
+
+### Log Analysis
+
+```bash
+# View recent logs
+docker logs --tail 50 fermplot-backend
+docker logs --tail 50 fermplot-frontend
+
+# Follow logs in real-time
+docker logs -f fermplot-backend
+
+# All services logs with timestamps
+docker compose logs -f -t
+```
+
+## Environment Configuration
+
+### Environment Variables
+
+Key environment variables for deployment:
+
+```bash
+# Database
+DATABASE_URL=sqlite:///./data/fermplot.db
+
+# File uploads
+UPLOAD_DIR=./uploads
+
+# CORS (comma-separated origins)
+ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+
+# Server configuration
+HOST=0.0.0.0
+PORT=8000
+```
+
+### Volume Mounts
+
+- **Development**: Source code bind mounts for hot reload
+- **Production**: Named volumes for data persistence
+- **Data Volume**: `fermplot_data` - Database files
+- **Upload Volume**: `fermplot_uploads` - Uploaded CSV files
 
 ## Data Persistence
 
-- Database: `fermplot_data` volume
-- Uploaded files: `fermplot_uploads` volume
+### Backup Operations
 
-## Health Checks
-
-The backend includes health checks. Check status:
-```bash
-docker compose ps
-```
-
-## Troubleshooting
-
-- View logs: `docker compose logs [service]`
-- Tail logs: `docker compose logs -f [service]`
-- Rebuild (dev): `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up --build --force-recreate`
-- Clean volumes: `docker compose down -v`
-- Check service health: `docker compose ps`
-- Inspect container health detail: `docker inspect --format='{{json .State.Health}}' <container>`
-- If frontend waits on backend too long, ensure backend health endpoint is reachable at `http://backend:8000/health`.
-- Verify environment: set `ALLOWED_ORIGINS` (comma-separated) for CORS and `UPLOAD_DIR` if customizing uploads path.
-- For a clean rebuild (dev): `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v && docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-cache && docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d`
-
-## Backup & Restore (Optional)
-
-Backup a named volume (example: `fermplot_data`):
+Backup database and uploads:
 
 ```bash
+# Backup database volume
 docker run --rm \
   -v fermplot_data:/data:ro \
   -v "$PWD":/backup \
   alpine sh -c "tar -czf /backup/fermplot_data_$(date +%F).tgz -C /data ."
+
+# Backup uploads volume
+docker run --rm \
+  -v fermplot_uploads:/data:ro \
+  -v "$PWD":/backup \
+  alpine sh -c "tar -czf /backup/fermplot_uploads_$(date +%F).tgz -C /data ."
 ```
 
-Restore into a fresh volume:
+### Restore Operations
 
 ```bash
+# Restore database
 docker volume create fermplot_data
 docker run --rm \
   -v fermplot_data:/data \
   -v "$PWD":/backup \
   alpine sh -c "tar -xzf /backup/fermplot_data_YYYY-MM-DD.tgz -C /data"
+
+# Restore uploads
+docker volume create fermplot_uploads  
+docker run --rm \
+  -v fermplot_uploads:/data \
+  -v "$PWD":/backup \
+  alpine sh -c "tar -xzf /backup/fermplot_uploads_YYYY-MM-DD.tgz -C /data"
+```
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Frontend waiting on backend**
+   ```bash
+   # Check backend health endpoint accessibility
+   docker exec fermplot-backend curl http://localhost:8000/health
+   
+   # Verify network connectivity
+   docker exec fermplot-frontend curl http://backend:8000/health
+   ```
+
+2. **CORS errors**
+   ```bash
+   # Check ALLOWED_ORIGINS environment variable
+   docker exec fermplot-backend printenv ALLOWED_ORIGINS
+   
+   # Restart with correct CORS settings
+   ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001" \
+   docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
+   ```
+
+3. **File upload issues**
+   ```bash
+   # Check upload directory permissions
+   docker exec fermplot-backend ls -la /app/uploads
+   
+   # Verify UPLOAD_DIR environment
+   docker exec fermplot-backend printenv UPLOAD_DIR
+   ```
+
+### Complete Rebuild
+
+For troubleshooting issues requiring a fresh start:
+
+```bash
+# Development environment clean rebuild
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v --remove-orphans
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-cache
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
+
+# Production environment clean rebuild  
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache  
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+```
+
+### Performance Tuning
+
+Monitor resource usage:
+
+```bash
+# Container resource usage
+docker stats fermplot-backend fermplot-frontend
+
+# Detailed container inspection
+docker exec fermplot-backend top
+docker exec fermplot-backend df -h
+```
+
+## Security Considerations
+
+### Production Security
+
+- Backend is only accessible through Nginx proxy
+- CORS origins should be configured for production domains
+- Consider adding authentication for production deployments
+- File uploads are sandboxed within containers
+- Database files are persisted in Docker volumes
+
+### Development Security
+
+- Development mode exposes backend directly for debugging
+- Bind mounts allow local development
+- Hot reload enabled for rapid development cycles
+
+## Integration Testing
+
+Test the complete Docker stack:
+
+```bash
+# Start development environment
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
+
+# Test frontend accessibility
+curl -f http://localhost:3000 || echo "Frontend not accessible"
+
+# Test backend API
+curl -f http://localhost:8000/health || echo "Backend not accessible"
+
+# Test file upload (requires sample file)
+curl -X POST -F "file=@backend/sample-data/synthetic_data_01.csv" \
+  http://localhost:8000/api/upload
+
+# Cleanup after testing
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v
 ```

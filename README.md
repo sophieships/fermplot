@@ -41,19 +41,19 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 - **Data Grid**: [AG-Grid Community](https://www.ag-grid.com/)
 - **Validation**: [Zod](https://zod.dev/)
 
-### Backend (Planned)
-- **API Framework**: FastAPI (Python)
-- **Database**: SQLite (PostgreSQL ready)
-- **Data Processing**: pandas, numpy
+### Backend
+- **API Framework**: [FastAPI](https://fastapi.tiangolo.com/) (Python)
+- **Database**: SQLAlchemy with SQLite (PostgreSQL ready)
+- **Data Processing**: pandas, numpy, scipy
+- **Server**: Uvicorn with async support
 
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18.0 or higher
-- npm 9.0 or higher
+- Docker and Docker Compose
 - Git
 
-### Installation
+### Quick Start (Full Stack)
 
 1. **Clone the repository**
    ```bash
@@ -61,170 +61,138 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
    cd fermplot-redesign
    ```
 
-2. **Install frontend dependencies**
+2. **Start the full stack**
    ```bash
-   cd frontend
-   npm install
+   # Development environment (recommended)
+   docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
-3. **Start development server**
-   ```bash
-   npm run dev
-   ```
+3. **Access the application**
+   - Frontend: http://localhost:3000
+   - Backend API: http://localhost:8000
+   - API Documentation: http://localhost:8000/docs
 
-4. **Open application**
-   Navigate to [http://localhost:3000](http://localhost:3000)
+### Individual Development
 
-### Backend Setup
-The backend FastAPI service is available in `backend/` and can be run via Docker Compose.
+For detailed setup instructions for individual components:
 
-Quick start with Docker (Compose):
-
-```bash
-# From the repo root
-# Development (hot reload, bind mounts)
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
-
-# Production-like (optimized runner, no bind mounts, with nginx)
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
-```
-
-Environment configuration:
-- `DATABASE_URL`: Database connection string (default: `sqlite:///./data/fermplot.db`)
-- `UPLOAD_DIR`: Directory for uploaded files (default: `/app/uploads` in container)
-- `ALLOWED_ORIGINS`: Comma-separated CORS origins (default: `http://localhost:3000`)
-
-The frontend proxies `/api/*` requests to the backend via Next.js rewrites; no backend URL needs to be baked at build time.
+- **Frontend Only**: See [`frontend/README.md`](frontend/README.md)
+- **Backend Only**: See [`backend/README.md`](backend/README.md) 
+- **Docker Operations**: See [`docker/README.md`](docker/README.md)
 
 ## Development
 
-### Available Scripts
+For development commands and workflows:
 
-Run these commands from the `frontend/` directory:
-
-```bash
-# Development
-npm run dev          # Start development server with Turbopack
-npm run build        # Create production build
-npm run start        # Start production server
-npm run lint         # Run ESLint
-
-# Testing
-npm run test         # Run tests in watch mode
-npm run test:ui      # Run tests with UI
-npm run test:run     # Run tests once (CI mode)
-
-# Performance
-npm run perf         # Analyze production performance
-npm run perf:dev     # Test development performance
-npm run perf:compare # Compare with main branch
-```
+- **Frontend Development**: See [`frontend/README.md`](frontend/README.md) - Build, test, and performance scripts
+- **Backend Development**: See [`backend/README.md`](backend/README.md) - API development and testing
+- **Docker Operations**: See [`docker/README.md`](docker/README.md) - Container management and deployment
+- **Project Discovery**: Run `bash scripts/discover.sh` to explore current project state
 
 ### Project Structure
 
-```
-fermplot-redesign/
-├── frontend/           # Next.js application
-│   ├── src/           # Source code
-│   ├── public/        # Static assets
-│   └── scripts/       # Build and test scripts
-├── backend/           # FastAPI service
-│   └── sample-data/   # Sample CSV files for testing
-└── docs/              # Documentation
-```
+For current project structure: `bash scripts/discover.sh structure`
+
+- **`frontend/`** - Next.js application with TypeScript
+- **`backend/`** - FastAPI service with Python
+- **`docker/`** - Docker configurations for deployment
+- **`docs/`** - Project documentation
 
 ## Performance Testing
 
-The project includes automated performance testing tools.
+The frontend includes comprehensive performance testing tools for measuring Core Web Vitals and bundle optimization.
 
-### Quick Performance Check
-
-From the `frontend/` directory:
-
-```bash
-# Compare current branch with main
-npm run perf:compare
-
-# Test current development build
-npm run perf:dev
-```
-
-Performance results are saved in `frontend/scripts/performance/results/`.
-
-### Metrics Tracked
-- Total page load time
-- First Contentful Paint
-- DOM Content Loaded
-- Bundle size analysis
+For detailed performance testing documentation: [`frontend/scripts/performance/README.md`](frontend/scripts/performance/README.md)
 
 ## Operations
 
-### Resource Limits (Guidance)
-For local Compose (non‑Swarm), enforce limits cautiously using Docker run‑time flags or Compose v2 fields (for example, `mem_limit`, `cpus`). Right‑size based on profiling rather than arbitrary values. Recommended starting points:
-- Backend: `cpus: 0.5` and `mem_limit: 512m`
-- Frontend: `cpus: 0.5` and `mem_limit: 512m`
+For Docker deployment, monitoring, troubleshooting, and resource management: [`docker/README.md`](docker/README.md)
 
-Adjust after observing typical memory/CPU usage under expected load.
+## Commit Standards
+
+### Commit Structure
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+### Subject Line Rules
+- **Keep under 50 characters**
+- **Use imperative mood** ("Add feature" not "Added feature")
+- **No period at the end**
+- **Capitalize first letter**
+
+### Commit Types
+- `feat:` - New features
+- `fix:` - Bug fixes
+- `docs:` - Documentation changes
+- `style:` - Code style changes (formatting, etc.)
+- `refactor:` - Code refactoring without functional changes
+- `test:` - Adding or updating tests
+- `chore:` - Build process, dependencies, tooling
+
+### Examples
+```bash
+# Good commits
+feat(auth): add OAuth2 integration
+fix(parser): handle edge case with empty strings
+docs(api): update endpoint documentation
+refactor(utils): extract common validation logic
+
+# Bad commits
+fixed stuff
+WIP
+updated files
+More changes
+```
+
+### Best Practices
+- **One logical change per commit** - atomic commits
+- **Test before committing** - don't break builds
+- **Explain the "why"** in commit body when needed
+- **Reference issues** when relevant: `Closes #123` or `Fixes #456`
 
 ## Contributing
 
 ### Development Workflow
 
 1. Create a feature branch from `main`
-2. Make your changes
+2. Make your changes, commiting as you go based on the commit standards in ([Commit Standards](README.md#commit-standards))
 3. Write/update tests as needed
 4. Ensure all tests pass
 5. Submit a pull request
 
-### Code Style
+### Code Standards
 
-- TypeScript with strict mode
-- ESLint configuration enforced
-- Prettier for formatting
-- Conventional commits
+- **TypeScript**: Strict mode enforced
+- **Linting**: ESLint configuration must pass
+- **Testing**: Write tests for new functionality
+- **Commit Standards**: Follow conventional commits - see ([Commit Standards](README.md#commit-standards))
 
-### Commit Convention
-
-```
-feat: add new feature
-fix: resolve bug
-docs: update documentation
-refactor: code restructuring
-test: add or update tests
-chore: maintenance tasks
-```
-
-Suggested atomic commit prefixes for clarity (examples):
-```
-feat(auth): add OAuth2 integration
-fix(parser): handle edge case with empty strings
-docs(api): update endpoint documentation
-style(components): fix indentation in header
-refactor(utils): extract common validation logic
-test(auth): add integration tests for login flow
-chore(deps): update React to v18.2.0
-```
-
-## Data Format
-
-### Supported CSV Structure
-
-The platform processes bioprocess CSV files with:
-- Multiple time columns for different sampling frequencies
-- Measurement columns with units in headers (e.g., "DO (%)", "OD 600")
-- Sparse and dense time series data
-
-Sample data files are available in `backend/sample-data/`.
 
 ## Documentation
 
-- **Development Guide**: See `CLAUDE.md` for detailed development instructions
-- **Architecture**: See `.claude/MVP_ARCHITECTURE.md` for technical architecture
-- **Implementation Plan**: See `.claude/implementation-plan.md` for roadmap
+### For Developers
+- **🚀 Quick Start**: This README for project setup
+- **⚛️ Frontend Development**: [`frontend/README.md`](frontend/README.md) - Next.js setup, patterns, and commands
+- **🐍 Backend Development**: [`backend/README.md`](backend/README.md) - FastAPI setup and development
+- **🐳 Docker Operations**: [`docker/README.md`](docker/README.md) - Complete deployment guide
+- **⚡ Performance Testing**: [`frontend/scripts/performance/README.md`](frontend/scripts/performance/README.md) - Performance analysis tools
+
+### For API Integration
+- **🔌 API Documentation**: [`backend/API.md`](backend/API.md) - Complete API reference with examples
+
+### For AI Agents
+- **🤖 Agent Development Guides**: [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) - Patterns, principles, and discovery methods
+- **📝 Task Tracking**: [`.agents/TODO.md`](.agents/TODO.md) and [`.claude/TODO.md`](.claude/TODO.md)
+- **🔍 Project Discovery**: Run `bash scripts/discover.sh` for current project state
 
 ## License
 
-[License Type] - See LICENSE file for details
+MIT – see `LICENSE` for details
 
 ## Support
 

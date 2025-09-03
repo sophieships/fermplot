@@ -56,8 +56,12 @@ pip-delete-this-directory.txt
 backend/data/
 backend/uploads/
 
-# editor settings
-.claude/
+# ignore agent TODO and settings files
+.claude/TODO.md
+.agents/TODO.md
+.claude/settings.local.json
+
+# ignore .tokenignore, which is used to ignore files for token counting.
 .tokenignore
 
 # Performance test results
