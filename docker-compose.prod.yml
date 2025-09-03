@@ -1,58 +1,19 @@
 services:
   backend:
-    build:
-      context: ./backend
-      dockerfile: ../docker/backend/Dockerfile
-    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-backend
-    # Internal only in prod (proxied by nginx)
-    # ports:
-    #   - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:///./data/fermplot.db
-      - UPLOAD_DIR=/app/uploads
       - ALLOWED_ORIGINS=http://localhost:3000,https://fermplot.com
     volumes:
       - fermplot_data:/app/data
       - fermplot_uploads:/app/uploads
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
     restart: unless-stopped
-    networks:
-      - fermplot_network
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: ../docker/frontend/Dockerfile
       target: runner
-    image: fermplot-frontend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-frontend
-    # Internal only in prod (proxied by nginx)
-    # ports:
-    #   - "3000:3000"
     environment:
       - NODE_ENV=production
-      - NEXT_TELEMETRY_DISABLED=1
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    # Use Next.js standalone server (copied to /app)
-    command: ["node", "server.js"]
     restart: unless-stopped
-    networks:
-      - fermplot_network
 
   nginx:
     image: nginx:alpine
@@ -61,7 +22,7 @@ services:
       backend:
         condition: service_healthy
       frontend:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "80:80"
       - "3000:80"
@@ -70,13 +31,3 @@ services:
     restart: unless-stopped
     networks:
       - fermplot_network
-
-volumes:
-  fermplot_data:
-    driver: local
-  fermplot_uploads:
-    driver: local
-
-networks:
-  fermplot_network:
-    driver: bridge
