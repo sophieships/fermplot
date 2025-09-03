@@ -16,7 +16,8 @@ Act as a senior engineer performing a **production-readiness PR review** for **F
   - `cd frontend && npm ci` (or `npm install`), `npm run lint`, `npm run build`, `npm run start`.
   - Tests: `npm run test` (watch), `npm run test:run` (CI), `npm run test:ui` (UI), performance: `npm run perf`, `npm run perf:dev`, `npm run perf:compare`.
 - Backend commands:
-  - Local via Compose: from repo root `docker compose up -d backend` (dev reload) or `docker compose up -d` (full stack). Prod-like: `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+  - Local via Compose (dev): from repo root `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backend` (reload) or `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d` (full dev stack).
+  - Prod-like: `docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build`.
   - Direct (if not using Docker): `cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - Healthchecks: `/health` on backend; frontend container healthcheck hits `/`.
 - Data directories: Named volumes `fermplot_data` and `fermplot_uploads` in Compose; ensure writable in container.
