@@ -1,82 +1,45 @@
-# FermPlot – Agent Operations Guide
+# fermPlot - Agent Development Guide
 
-This file captures the canonical commands and checks for running the stack in development and production (Compose) and documents our commit hygiene.
+Last reviewed: 2025-09-03
 
-## Compose Modes
+Note: Agent task files `.agents/TODO.md` and `.claude/TODO.md` are agent-scoped and may be empty.
 
-- Base + Dev: hot reload, bind mounts for source, exposed ports.
-- Base + Prod: optimized runner, no bind mounts, reverse proxy via Nginx.
+This guide provides essential patterns, principles, and discovery methods for AI agents working on the fermPlot platform.
 
-Always preview merges:
+## Project Philosophy
+
+fermPlot is a web-based bioprocess data analysis platform for scientists and engineers in biotechnology. The platform processes complex CSV files with multiple time-series measurements at different sampling frequencies and stores the parsed data in a database. Users can then visualize and analyze all of their data in one place.
+
+## Discovery Guide
+
+**Always explore before coding.** Use the discovery script to understand the current project state:
+
+### Quick Project Discovery
 ```bash
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml config > merged-dev.yml
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
+# Run complete project discovery
+bash scripts/discover.sh
+
+# Or run specific sections
+bash scripts/discover.sh overview    # Project overview and git status
+bash scripts/discover.sh structure  # Directory structure  
+bash scripts/discover.sh tech       # Technology stack
+bash scripts/discover.sh api        # API endpoints discovery
+bash scripts/discover.sh dev        # Development environment
+bash scripts/discover.sh data       # Sample data files
+bash scripts/discover.sh docs       # Documentation structure
+bash scripts/discover.sh health     # Quick health check
 ```
 
-## Development
+The discovery script provides:
+- **Current project state** - Always accurate, never stale
+- **Technology stack** - Runtime versions and dependencies
+- **API endpoints** - Live discovery from code
+- **Development environment** - Service status and setup
+- **Documentation map** - Available guides and references
 
-Build and run:
-```bash
-IMAGE_TAG=dev-$(date +%s) \
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-cache backend frontend
+## Commit Standards
 
-IMAGE_TAG=$IMAGE_TAG \
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
-```
-
-Check status and logs:
-```bash
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml ps
-docker logs -f fermplot-frontend
-docker logs -f fermplot-backend
-```
-
-Teardown (dev):
-```bash
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v --remove-orphans
-```
-
-## Production-like
-
-Build and run:
-```bash
-IMAGE_TAG=prod-$(date +%s) \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
-
-IMAGE_TAG=$IMAGE_TAG \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
-```
-
-Access:
-- Frontend via Nginx: http://localhost or http://localhost:3000
-- Backend is internal (proxied by Nginx)
-
-Teardown (prod):
-```bash
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
-```
-
-## Sanity Checks
-
-Frontend (prod):
-```bash
-docker exec fermplot-frontend sh -lc "[ -f /app/server.js ] && node -v && ls -la /app | sed -n '1,40p'"
-```
-
-Backend health:
-```bash
-docker exec fermplot-backend sh -lc "python - <<'PY'\nimport urllib.request; print(urllib.request.urlopen('http://localhost:8000/health', timeout=5).read())\nPY"
-```
-
-## Commit Hygiene
-
-### When to Commit
-- **Commit early and often** - small, frequent commits
-- **One logical change per commit** - atomic commits
-- **Don't commit broken code** to main branches
-- **Test before committing**
-
-### Commit Message Structure
+### Commit Structure
 ```
 <type>(<scope>): <subject>
 
@@ -91,7 +54,7 @@ docker exec fermplot-backend sh -lc "python - <<'PY'\nimport urllib.request; pri
 - **No period at the end**
 - **Capitalize first letter**
 
-### Conventional Commits Types
+### Commit Types
 - `feat:` - New features
 - `fix:` - Bug fixes
 - `docs:` - Documentation changes
@@ -101,31 +64,90 @@ docker exec fermplot-backend sh -lc "python - <<'PY'\nimport urllib.request; pri
 - `chore:` - Build process, dependencies, tooling
 
 ### Examples
-
-#### Good Commits
-```
+```bash
+# Good commits
 feat(auth): add OAuth2 integration
 fix(parser): handle edge case with empty strings
 docs(api): update endpoint documentation
 refactor(utils): extract common validation logic
-```
 
-#### Bad Commits
-```
+# Bad commits
 fixed stuff
 WIP
 updated files
 More changes
 ```
 
-### Message Body Best Practices
-- Explain the "why" not just the "what"
-- Wrap at 72 characters
-- Reference issues, when relevant: `Closes #123` or `Fixes #456`
-- For breaking changes: `BREAKING CHANGE: description`
+### Best Practices
+- **One logical change per commit** - atomic commits
+- **Test before committing** - don't break builds
+- **Explain the "why"** in commit body when needed
+- **Reference issues** when relevant: `Closes #123` or `Fixes #456`
+## Contributing
 
-### Quick Reference
-- Each commit = one logical change
-- Clear, descriptive messages
-- Link to issues when relevant
-- Test before committing
+### Development Workflow
+
+1. Create a feature branch from `main`
+2. Make your changes, commiting as you go based on the commit standards in ([Commit Standards](AGENTS.md#commit-standards))
+3. Write/update tests as needed
+4. Ensure all tests pass
+5. Submit a pull request
+
+### Code Standards
+
+- **TypeScript**: Strict mode enforced
+- **Linting**: ESLint configuration must pass
+- **Testing**: Write tests for new functionality
+- **Commit Standards**: Follow conventional commits - see ([Commit Standards](AGENTS.md#commit-standards))
+
+## Development Patterns
+
+### Frontend Architecture
+
+#### 1. Server Components by Default
+```typescript
+// Default: Server Component
+export default async function Page() {
+  const data = await fetch(...);
+  return <Component data={data} />;
+}
+
+// Only use client when needed
+"use client";
+export function InteractiveComponent() {
+  const [state, setState] = useState();
+  return <div onClick={() => setState(...)}>...</div>;
+}
+```
+
+#### 2. Type Safety Requirements
+- **No `any` types allowed** - Use proper typing
+- **Validate external data** - Use Zod schemas for API responses
+- **Explicit interfaces** - Define clear data contracts
+
+#### 3. Error Boundaries
+Wrap each feature in error boundaries to prevent cascade failures
+
+#### 4. File Naming Conventions
+- **Components**: `component-name.tsx` (kebab-case file, PascalCase export)
+- **Hooks**: `use-hook-name.ts`
+- **Types**: `[domain].types.ts`
+- **Schemas**: `[domain].schema.ts`
+
+## Quick Reference
+
+### Key Documentation
+- **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
+- **API Documentation**: `backend/API.md`
+- **Docker Operations**: `docker/README.md`
+- **Agent Development Guides**: `AGENTS.md` and `CLAUDE.md`
+- **Task Tracking**: `.agents/TODO.md` and `.claude/TODO.md`
+
+### Testing
+- **Frontend**: Vitest (`cd frontend && npm run test`)
+- **Backend**: pytest (`cd backend && pytest`)
+
+### Environment Requirements
+- **Node.js**: 18+ with npm 9+
+- **Python**: 3.9+ (for backend)
+- **Docker**: For full-stack development
