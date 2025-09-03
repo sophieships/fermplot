@@ -1,6 +1,6 @@
 # PR Comment Template (Summary + Details)
 
-> Use this in a single top-level PR comment. Keep it concise; link to the full report in `.review/reviews/PR_REVIEW_<pr_name>.md`.
+> Use this in a single top-level PR comment. Keep it concise; link to the full report in `review/reviews/PR_REVIEW_<pr_name>.md`.
 
 **PR Review — Summary**
 - Merge readiness: [READY / NOT READY / READY WITH FIXES]
@@ -8,7 +8,7 @@
 - Top wins: [1–3 bullets]
 - Next actions (MUST first): [short list with owners if known]
 
-**Full report:** link to `.review/reviews/PR_REVIEW_<pr_name>.md` in the repo
+**Full report:** link to `review/reviews/PR_REVIEW_<pr_name>.md` in the repo
 
 <details>
   <summary>Key Findings (collapsed)</summary>
