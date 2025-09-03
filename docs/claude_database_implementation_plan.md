@@ -1,5 +1,7 @@
 # Bioprocess Data Application - Data Model Design & Implementation Guide
 
+Note: This is a design reference oriented toward PostgreSQL features. The current backend uses SQLite via SQLAlchemy; adapt DDL examples accordingly when implementing.
+
 ## Executive Summary
 
 This document presents four distinct data modeling approaches for a bioprocess engineering data application, analyzes their trade-offs, and provides detailed implementation guidance for the selected approach. The application captures data from laboratory experiments, bioreactors, analytical instruments, and process monitoring systems.
