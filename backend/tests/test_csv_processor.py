@@ -1,0 +1,183 @@
+import pandas as pd
+import numpy as np
+
+from app.core.csv_processor import CSVProcessor
+
+
+def run_processor_on_df(df: pd.DataFrame):
+    """Helper to run CSVProcessor on an in-memory DataFrame.
+    Writes to a temporary CSV string buffer to exercise the file path API.
+    """
+    import tempfile
+    from pathlib import Path
+
+    processor = CSVProcessor()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        p = Path(tmpdir) / "test.csv"
+        df.to_csv(p, index=False)
+        return processor.process_file(str(p))
+
+
+def test_align_when_time_has_nans():
+    # time has a NaN in the middle; values present for all rows
+    df = pd.DataFrame({
+        "Time (h)": [0.0, np.nan, 2.0],
+        "OD 600": [0.1, 0.5, 1.0],
+    })
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    # Expect pairs only where both present: (0, 0.1) and (2, 1.0)
+    od_series = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
+    assert od_series["times"] == [0.0, 2.0]
+    assert od_series["values"] == [0.1, 1.0]
+
+
+def test_align_when_value_has_nans():
+    # value has a NaN in the middle; time present for all rows
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0, 2.0],
+        "OD 600": [0.1, np.nan, 1.0],
+    })
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    od_series = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
+    assert od_series["times"] == [0.0, 2.0]
+    assert od_series["values"] == [0.1, 1.0]
+
+
+def test_multiple_time_groups_and_assignment():
+    # Two time groups, each with its dependent variable to the right
+    # Group 1: Time (0, 1) with A (10, None) -> only (0,10)
+    # Group 2: Time (0.2, 0.4) with B (5, 7) -> (0.2,5) and (0.4,7)
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0, np.nan, np.nan],
+        "A": [10.0, np.nan, np.nan, np.nan],
+        "Time (h).1": [np.nan, np.nan, 0.2, 0.4],
+        "B": [np.nan, np.nan, 5.0, 7.0],
+    })
+
+    # Rename second time col to exactly match how real CSVs look
+    df.columns = ["Time (h)", "A", "Time (h)", "B"]
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+
+    # Check unified time contains points from both groups where pairs exist
+    # A at t=1.0 is NaN, so only 0.0 from group 1 plus 0.2 and 0.4 from group 2
+    assert set(result["unified_time"]) == {0.0, 0.2, 0.4}
+
+    # Find A and B series
+    a_series = [v for v in result["variables"] if v["variable_name"] == "a"][0]
+    b_series = [v for v in result["variables"] if v["variable_name"] == "b"][0]
+
+    assert a_series["times"] == [0.0]
+    assert a_series["values"] == [10.0]
+    assert b_series["times"] == [0.2, 0.4]
+    assert b_series["values"] == [5.0, 7.0]
+
+
+def test_units_and_standardized_names():
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0],
+        "Product (kg)": [0.0, 0.5],
+        "DO (%)": [100.0, 98.0],
+    })
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+
+    # Product (kg) -> product, unit "kg"
+    product = [v for v in result["variables"] if v["variable_name"] == "product"][0]
+    assert product["unit"] == "kg"
+
+    # DO (%) -> do, unit "%"
+    do_series = [v for v in result["variables"] if v["variable_name"] == "do"][0]
+    assert do_series["unit"] == "%"
+
+
+def test_single_point_time_group():
+    df = pd.DataFrame({
+        "Time (h)": [3.0],
+        "Glucose (g/L)": [7.5],
+    })
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
+    assert glucose["times"] == [3.0]
+    assert glucose["values"] == [7.5]
+
+
+def test_no_time_columns_yields_empty_measurements():
+    df = pd.DataFrame({
+        "A": [1, 2, 3],
+        "B": [4, 5, 6],
+    })
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    assert result["measurements"] == []
+    assert result["variables"] == []
+    assert result["unified_time"] == []
+
+
+def test_time_header_case_insensitive_and_numeric_strings():
+    # Lower/upper case time header should be detected; numeric strings should parse
+    df = pd.DataFrame({
+        "tImE (H)": ["0", "2"],
+        "Dry Cell Weight (g/L)": ["0.1", "0.5"],
+    })
+    # Normalize columns to mimic CSV read (pandas won't auto-convert case)
+    df.columns = ["tImE (H)", "Dry Cell Weight (g/L)"]
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    dcv = [v for v in result["variables"] if v["variable_name"] == "dry_cell_weight"][0]
+    assert dcv["times"] == [0.0, 2.0]
+    assert dcv["values"] == [0.1, 0.5]
+
+
+def test_all_nan_variable_is_ignored():
+    # Variable present but entirely NaN -> no measurements for that variable
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0, 2.0],
+        "Glucose (g/L)": [np.nan, np.nan, np.nan],
+    })
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    # No variables should be produced since there are no valid pairs
+    assert result["variables"] == []
+
+
+def test_grouping_sorts_times():
+    # Out-of-order rows; output times should be sorted per variable
+    df = pd.DataFrame({
+        "Time (h)": [2.0, 0.0, 1.0],
+        "OD 600": [2.0, 0.5, 1.2],
+    })
+    result = run_processor_on_df(df)
+    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
+    assert od["times"] == [0.0, 1.0, 2.0]
+    assert od["values"] == [0.5, 1.2, 2.0]
+
+
+def test_sparse_like_example_multi_time_blocks():
+    # Mimic a tiny version of the provided synthetic format:
+    # [Time, OD]  [Time, DO]
+    df = pd.DataFrame({
+        # Group 1 (OD)
+        "Time (h)": [0.0, 4.0, 8.0, np.nan, np.nan],
+        "OD 600": [0.13, 0.45, 1.54, np.nan, np.nan],
+        # Group 2 (DO)
+        "Time (h).1": [np.nan, np.nan, np.nan, 0.28, 0.30],
+        "DO (%)": [np.nan, np.nan, np.nan, 99.31, 99.22],
+    })
+    df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
+
+    result = run_processor_on_df(df)
+    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
+    do = [v for v in result["variables"] if v["variable_name"] == "do"][0]
+
+    assert od["times"] == [0.0, 4.0, 8.0]
+    assert od["values"] == [0.13, 0.45, 1.54]
+    assert do["times"] == [0.28, 0.3]
+    assert do["values"] == [99.31, 99.22]

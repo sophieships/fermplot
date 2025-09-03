@@ -79,28 +79,47 @@ export function useBioprocessData(fileId: string | null) {
     fetchData();
   }, [fileId]);
 
-  // Helper function to find a variable by name pattern
+  // Helper: normalize strings for robust fuzzy matching
+  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  // Helper function to find a variable by loose name pattern
   const findVariable = (namePattern: string) => {
     if (!data) return null;
-    return data.variables.find(v => 
-      v.variable_name.toLowerCase().includes(namePattern.toLowerCase()) ||
-      v.variable_display_name.toLowerCase().includes(namePattern.toLowerCase())
-    );
+    const pat = normalize(namePattern);
+    return data.variables.find(v => {
+      const a = normalize(v.variable_name);
+      const b = normalize(v.variable_display_name);
+      return a.includes(pat) || b.includes(pat);
+    }) || null;
+  };
+
+  // Helper: find variable by requiring all keywords to be present in name or display
+  const findByKeywords = (keywords: string[]) => {
+    if (!data) return null;
+    return data.variables.find(v => {
+      const a = normalize(v.variable_name);
+      const b = normalize(v.variable_display_name);
+      return keywords.every(k => a.includes(k) || b.includes(k));
+    }) || null;
   };
 
   // Helper function to get key bioprocess variables
   const getKeyVariables = () => {
-    if (!data) return {};
+    if (!data) return {} as const;
 
-    return {
-      od600: findVariable('od_600') || findVariable('od 600'),
-      doPercent: findVariable('do') && findVariable('%') ? findVariable('do') : null,
-      ph: findVariable('ph'),
-      temperature: findVariable('temperature') || findVariable('temp'),
-      glucose: findVariable('glucose'),
-      product: findVariable('product'),
-      biomass: findVariable('biomass') || findVariable('dry_cell_weight'),
-    };
+    // Helper to match more robustly against display names as well
+    const has = (v: TimeSeriesVariable | null, s: string) =>
+      !!v && (v.variable_display_name.toLowerCase().includes(s) || v.variable_name.toLowerCase().includes(s));
+
+    const od600 = findByKeywords(['od','600']) || findVariable('od_600');
+    const doPercent = findVariable('do (%)') || findByKeywords(['dissolved','oxygen']) || findVariable('do');
+    const ph = findVariable('ph');
+    const temperature = findVariable('temperature') || findVariable('temp');
+    const glucose = findVariable('glucose');
+    const product = findVariable('product');
+    const biomass = findVariable('biomass') || findByKeywords(['dry','cell','weight']);
+
+    return { od600, doPercent, ph, temperature, glucose, product, biomass } as const;
   };
 
   return { 

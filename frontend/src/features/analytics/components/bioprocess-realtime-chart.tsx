@@ -250,6 +250,55 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
     }
   }
 
+  // Fallback: if no recognized variables matched, auto-pick up to 3 variables with numeric data
+  if (series.length === 0) {
+    const autoCandidates = (data.variables || []).filter(v => (v.times?.length || 0) > 0 && (v.values?.some(val => val !== null && typeof val === 'number')));
+    const pick = autoCandidates.slice(0, 3);
+    pick.forEach((v) => {
+      const pts = v.times.map((t, i) => [t, v.values[i] as number | null]);
+      series.push({
+        name: v.variable_display_name,
+        type: 'line',
+        data: pts,
+        yAxisIndex: yAxis.length,
+        connectNulls: true,
+        lineStyle: { width: 1.5 },
+        itemStyle: { color: colors[colorIndex % colors.length] },
+      } as any);
+      const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
+      yAxis.push({
+        type: 'value',
+        name: v.variable_display_name,
+        position,
+        offset: getOffsetForPosition(position),
+        nameGap: 30,
+        axisLabel: {
+          formatter: '{value}',
+          color: axisColor,
+          margin: 12
+        },
+        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { show: false }
+      });
+      colorIndex++;
+    });
+  }
+
+  // If still no plottable series or no y-axes, render a friendly fallback to avoid ECharts errors
+  if (series.length === 0 || yAxis.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-[360px] bg-card rounded-lg border">
+        <div className="text-center px-4">
+          <p className="text-sm text-muted-foreground mb-1">No plottable variables detected</p>
+          <p className="text-xs text-muted-foreground">
+            Upload a dataset containing OD 600, DO (%), pH, Temperature, or similar variables.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Compute grid padding based on how many axes we stacked on each side
   const leftAxesCountFinal = yAxis.filter((ax) => ax.position === 'left').length;
   const rightAxesCountFinal = yAxis.filter((ax) => ax.position === 'right').length;

@@ -27,26 +27,30 @@ class CSVProcessor:
             
             for time_col_idx, variable_cols in time_groups.items():
                 time_col_name = df.columns[time_col_idx]
-                time_data = df[time_col_name].dropna()
-                
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
-                    var_data = df[var_col_name]
-                    
+
                     # Extract unit from column name if present
                     unit = self._extract_unit(var_col_name)
-                    
-                    # Create measurements for non-null values
-                    for i, (time_val, var_val) in enumerate(zip(time_data, var_data)):
-                        if pd.notna(time_val) and pd.notna(var_val):
-                            unified_time_points.add(float(time_val))
-                            all_measurements.append({
-                                'time_hours': float(time_val),
-                                'variable_name': self._standardize_name(var_col_name),
-                                'variable_display_name': var_col_name,  # Preserve original
-                                'value': float(var_val),
-                                'unit': unit
-                            })
+
+                    # Build a two-column view by POSITION (not name) to handle duplicate
+                    # column labels like repeated "Time (h)" blocks in the CSV.
+                    # Using iloc avoids selecting all columns that share the same label.
+                    subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
+
+                    # Create measurements for rows with both time and value present
+                    for _, row in subset.iterrows():
+                        # Access by position to avoid ambiguity with duplicate labels
+                        time_val = float(row.iloc[0])
+                        var_val = float(row.iloc[1])
+                        unified_time_points.add(time_val)
+                        all_measurements.append({
+                            'time_hours': time_val,
+                            'variable_name': self._standardize_name(var_col_name),
+                            'variable_display_name': var_col_name,  # Preserve original
+                            'value': var_val,
+                            'unit': unit
+                        })
             
             # Sort time points
             unified_time = sorted(list(unified_time_points))
