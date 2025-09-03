@@ -14,10 +14,15 @@ const nextConfig: NextConfig = {
   compress: true,
   // Rewrites: proxy frontend /api/* to backend service
   async rewrites() {
+    // Use environment variable to determine backend target
+    // DOCKER_ENV=true for containers, undefined for local development
+    const target = process.env.DOCKER_ENV === 'true'
+      ? 'http://backend:8000'
+      : 'http://localhost:8000';
     return [
       {
         source: '/api/:path*',
-        destination: 'http://backend:8000/api/:path*',
+        destination: `${target}/api/:path*`,
       },
     ];
   },
