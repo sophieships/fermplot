@@ -75,8 +75,26 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 4. **Open application**
    Navigate to [http://localhost:3000](http://localhost:3000)
 
-### Backend Setup (Coming Soon)
-Backend implementation using FastAPI is currently in development. Check `.claude/implementation-plan.md` for roadmap.
+### Backend Setup
+The backend FastAPI service is available in `backend/` and can be run via Docker Compose.
+
+Quick start with Docker (Compose):
+
+```bash
+# From the repo root
+# Development (hot reload, bind mounts)
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
+
+# Production-like (optimized runner, no bind mounts, with nginx)
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+```
+
+Environment configuration:
+- `DATABASE_URL`: Database connection string (default: `sqlite:///./data/fermplot.db`)
+- `UPLOAD_DIR`: Directory for uploaded files (default: `/app/uploads` in container)
+- `ALLOWED_ORIGINS`: Comma-separated CORS origins (default: `http://localhost:3000`)
+
+The frontend proxies `/api/*` requests to the backend via Next.js rewrites; no backend URL needs to be baked at build time.
 
 ## Development
 
@@ -110,7 +128,7 @@ fermplot-redesign/
 │   ├── src/           # Source code
 │   ├── public/        # Static assets
 │   └── scripts/       # Build and test scripts
-├── backend/           # FastAPI (structure ready)
+├── backend/           # FastAPI service
 ├── data/              # Sample CSV files
 └── docs/              # Documentation
 ```
@@ -139,6 +157,15 @@ Performance results are saved in `frontend/scripts/performance/results/`.
 - DOM Content Loaded
 - Bundle size analysis
 
+## Operations
+
+### Resource Limits (Guidance)
+For local Compose (non‑Swarm), enforce limits cautiously using Docker run‑time flags or Compose v2 fields (for example, `mem_limit`, `cpus`). Right‑size based on profiling rather than arbitrary values. Recommended starting points:
+- Backend: `cpus: 0.5` and `mem_limit: 512m`
+- Frontend: `cpus: 0.5` and `mem_limit: 512m`
+
+Adjust after observing typical memory/CPU usage under expected load.
+
 ## Contributing
 
 ### Development Workflow
@@ -165,6 +192,17 @@ docs: update documentation
 refactor: code restructuring
 test: add or update tests
 chore: maintenance tasks
+```
+
+Suggested atomic commit prefixes for clarity (examples):
+```
+feat(auth): add OAuth2 integration
+fix(parser): handle edge case with empty strings
+docs(api): update endpoint documentation
+style(components): fix indentation in header
+refactor(utils): extract common validation logic
+test(auth): add integration tests for login flow
+chore(deps): update React to v18.2.0
 ```
 
 ## Data Format

@@ -34,8 +34,8 @@ export function UploadStatus({
 
   const timeRangeEntries = Object.entries(time_ranges);
   const totalDuration = timeRangeEntries.length > 0 
-    ? Math.max(...timeRangeEntries.map(([_, range]) => range[1])) - 
-      Math.min(...timeRangeEntries.map(([_, range]) => range[0]))
+    ? Math.max(...timeRangeEntries.map(([, range]) => range[1])) - 
+      Math.min(...timeRangeEntries.map(([, range]) => range[0]))
     : 0;
 
   return (
@@ -119,7 +119,7 @@ export function UploadStatus({
             <div>
               <span className="font-medium">Sampling Frequency:</span>
               <div className="mt-1">
-                {timeRangeEntries.some(([_, range]) => (range[1] - range[0]) / rows_processed < 0.1) 
+                {timeRangeEntries.some(([, range]) => (range[1] - range[0]) / rows_processed < 0.1) 
                   ? "🟢 High-frequency sensors detected" 
                   : "🟡 Standard frequency data"}
               </div>
@@ -156,7 +156,7 @@ export function UploadStatus({
         {/* Fine Print */}
         <div className="text-center pt-4 border-t">
           <p className="text-xs text-muted-foreground">
-            🚀 You'll be automatically redirected to the analysis page, or click "View Analysis" above
+            🚀 You&apos;ll be automatically redirected to the analysis page, or click &quot;View Analysis&quot; above
           </p>
         </div>
       </CardContent>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface GrowthRateAnalysis {
   growth_rate: number | null;
@@ -43,7 +43,7 @@ export function useAnalysis(fileId: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const runAnalysis = async () => {
+  const runAnalysis = useCallback(async () => {
     if (!fileId) {
       setError('No file ID provided');
       return;
@@ -53,7 +53,7 @@ export function useAnalysis(fileId: string | null) {
     setError(null);
     
     try {
-      const response = await fetch(`http://localhost:8000/api/analyze/${fileId}`, {
+      const response = await fetch(`/api/analyze/${fileId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -68,14 +68,15 @@ export function useAnalysis(fileId: string | null) {
       const result: AnalysisResult = await response.json();
       setData(result);
       
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to run analysis';
       console.error('Error running analysis:', err);
-      setError(err.message || 'Failed to run analysis');
+      setError(message);
       setData(null);
     } finally {
       setLoading(false);
     }
-  };
+  }, [fileId]);
 
   // Auto-run analysis when fileId changes
   useEffect(() => {
@@ -85,7 +86,7 @@ export function useAnalysis(fileId: string | null) {
       setData(null);
       setError(null);
     }
-  }, [fileId]);
+  }, [fileId, runAnalysis]);
 
   // Helper function to format growth rate results
   const getGrowthRateText = (growthRate: GrowthRateAnalysis) => {

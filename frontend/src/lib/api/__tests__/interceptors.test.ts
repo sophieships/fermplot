@@ -195,12 +195,7 @@ describe('Built-in Interceptors', () => {
 
   describe('timingInterceptor', () => {
     it('should log response time in development', async () => {
-      const originalEnv = process.env.NODE_ENV;
-      Object.defineProperty(process.env, 'NODE_ENV', {
-        value: 'development',
-        writable: true,
-        configurable: true,
-      });
+      vi.stubEnv('NODE_ENV', 'development');
       const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
       const response = new Response('test', {
@@ -213,11 +208,7 @@ describe('Built-in Interceptors', () => {
       expect(consoleSpy).toHaveBeenCalledWith('[API] GET /test - 123ms');
 
       consoleSpy.mockRestore();
-      Object.defineProperty(process.env, 'NODE_ENV', {
-        value: originalEnv,
-        writable: true,
-        configurable: true,
-      });
+      vi.unstubAllEnvs();
     });
 
     it('should not log if no timing header', async () => {

@@ -75,8 +75,9 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   }
 
   // Build chart series and axes from available variables
-  const series: any[] = [];
-  const yAxis: any[] = [];
+  type ESeries = Record<string, unknown>;
+  const series: ESeries[] = [];
+  const yAxis: Record<string, unknown>[] = [];
   const colors = [
     '#3b82f6', // blue
     '#ef4444', // red  
@@ -89,7 +90,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   ];
 
   let colorIndex = 0;
-  const keyVars = getKeyVariables;
+  const keyVars = getKeyVariables();
 
   // Track how many axes are on each side to compute non-overlapping offsets
   let leftAxisCount = 0;
@@ -112,7 +113,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
     series.push({
       name: keyVars.od600.variable_display_name,
       type: 'scatter',
-      data: od600Data.filter(([_, value]) => value !== null),
+      data: od600Data.filter(([, value]) => value !== null),
       yAxisIndex: yAxis.length,
       symbolSize: 6,
       itemStyle: {
@@ -249,9 +250,58 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
     }
   }
 
+  // Fallback: if no recognized variables matched, auto-pick up to 3 variables with numeric data
+  if (series.length === 0) {
+    const autoCandidates = (data.variables || []).filter(v => (v.times?.length || 0) > 0 && (v.values?.some(val => val !== null && typeof val === 'number')));
+    const pick = autoCandidates.slice(0, 3);
+    pick.forEach((v) => {
+      const pts = v.times.map((t, i) => [t, v.values[i] as number | null]);
+      series.push({
+        name: v.variable_display_name,
+        type: 'line',
+        data: pts,
+        yAxisIndex: yAxis.length,
+        connectNulls: true,
+        lineStyle: { width: 1.5 },
+        itemStyle: { color: colors[colorIndex % colors.length] },
+      });
+      const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
+      yAxis.push({
+        type: 'value',
+        name: v.variable_display_name,
+        position,
+        offset: getOffsetForPosition(position),
+        nameGap: 30,
+        axisLabel: {
+          formatter: '{value}',
+          color: axisColor,
+          margin: 12
+        },
+        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { show: false }
+      });
+      colorIndex++;
+    });
+  }
+
+  // If still no plottable series or no y-axes, render a friendly fallback to avoid ECharts errors
+  if (series.length === 0 || yAxis.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-[360px] bg-card rounded-lg border">
+        <div className="text-center px-4">
+          <p className="text-sm text-muted-foreground mb-1">No plottable variables detected</p>
+          <p className="text-xs text-muted-foreground">
+            Upload a dataset containing OD 600, DO (%), pH, Temperature, or similar variables.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Compute grid padding based on how many axes we stacked on each side
-  const leftAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'left').length;
-  const rightAxesCountFinal = yAxis.filter((ax: any) => ax.position === 'right').length;
+  const leftAxesCountFinal = yAxis.filter((ax) => ax.position === 'left').length;
+  const rightAxesCountFinal = yAxis.filter((ax) => ax.position === 'right').length;
   const gridLeft = `${10 + Math.max(0, leftAxesCountFinal - 1) * 7}%`;
   const gridRight = `${10 + Math.max(0, rightAxesCountFinal - 1) * 7}%`;
 
@@ -273,9 +323,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       backgroundColor: isDark ? '#1f2937' : '#ffffff',
       borderColor: isDark ? '#374151' : '#e5e7eb',
       textStyle: { color: axisColor },
-      formatter: (params: any) => {
+      formatter: (
+        params: Array<{ axisValue: number; value: [number, number | null]; marker: string; seriesName: string }>
+      ) => {
         let tooltip = `<strong>Time: ${params[0]?.axisValue?.toFixed(2)}h</strong><br/>`;
-        params.forEach((param: any) => {
+        params.forEach((param) => {
           const value = param.value[1];
           if (value !== null && value !== undefined) {
             tooltip += `${param.marker} ${param.seriesName}: ${value.toFixed(3)}<br/>`;

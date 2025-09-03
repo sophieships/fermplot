@@ -1,0 +1,50 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend/Dockerfile
+    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
+    container_name: fermplot-backend
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=sqlite:///./data/fermplot.db
+      - UPLOAD_DIR=/app/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend/Dockerfile
+    image: fermplot-frontend:${IMAGE_TAG:-0.0.0}
+    container_name: fermplot-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      - NEXT_TELEMETRY_DISABLED=1
+      - DOCKER_ENV=true
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - fermplot_network
+
+volumes:
+  fermplot_data:
+    driver: local
+  fermplot_uploads:
+    driver: local
+
+networks:
+  fermplot_network:
+    driver: bridge
+

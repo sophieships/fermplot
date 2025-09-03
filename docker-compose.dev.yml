@@ -1,0 +1,26 @@
+services:
+  backend:
+    # Dev: expose port and mount source; overlay data/uploads as named volumes
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - fermplot_data:/app/data
+      - fermplot_uploads:/app/uploads
+    environment:
+      - DEBUG=1
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    restart: on-failure:3
+
+  frontend:
+    build:
+      target: development
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    restart: on-failure:3

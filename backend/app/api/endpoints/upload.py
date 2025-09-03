@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 import uuid
 import shutil
 from pathlib import Path
+import os
 from app.db.database import get_db
 from app.models.bioprocess import UploadedFile, BioprocessMeasurement
 from app.schemas.bioprocess import FileUploadResponse
@@ -12,8 +13,8 @@ import logging
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-UPLOAD_DIR = Path("uploads")
-UPLOAD_DIR.mkdir(exist_ok=True)
+UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
@@ -21,12 +22,13 @@ async def upload_file(
     db: Session = Depends(get_db)
 ):
     # Validate file type
-    if not file.filename.endswith(('.csv', '.CSV')):
+    if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
     
-    # Generate unique ID
+    # Generate unique ID and sanitize filename (strip directories)
     file_id = str(uuid.uuid4())
-    file_path = UPLOAD_DIR / f"{file_id}_{file.filename}"
+    safe_name = Path(file.filename).name
+    file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
     
     # Save file
     with open(file_path, "wb") as buffer:
@@ -42,7 +44,7 @@ async def upload_file(
     # Store file metadata
     db_file = UploadedFile(
         id=file_id,
-        filename=file.filename,
+        filename=safe_name,
         file_size=file_path.stat().st_size,
         status="completed",
         file_metadata=result['metadata']
@@ -74,7 +76,7 @@ async def upload_file(
     
     return FileUploadResponse(
         file_id=file_id,
-        filename=file.filename,
+        filename=safe_name,
         status="completed",
         rows_processed=result['metadata'].get('total_rows', 0),
         columns_detected=result['metadata'].get('original_columns', []),

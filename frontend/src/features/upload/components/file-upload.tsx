@@ -65,7 +65,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setBackendResponse(null);
 
     try {
-      const response = await fetch('http://localhost:8000/api/upload', {
+      const response = await fetch(`/api/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -89,9 +89,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         router.push(`/analytics?file=${data.file_id}`);
       }, 2000);
 
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
       console.error('Upload error:', error);
-      setUploadMessage(`Failed to upload ${file.name}: ${error.message}`);
+      setUploadMessage(`Failed to upload ${file.name}: ${message}`);
       if (onUploadComplete) {
         onUploadComplete(false, file.name);
       }

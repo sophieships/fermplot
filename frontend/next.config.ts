@@ -1,12 +1,31 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV === 'development';
+
 const nextConfig: NextConfig = {
-  // Optimize images
-  images: {
-    formats: ['image/webp', 'image/avif'],
+  output: 'standalone',
+  // Enable image optimization (disable only in dev if ever needed)
+  images: isDev ? { unoptimized: true } : undefined,
+  // Run ESLint in builds except possibly in dev/local CI overrides
+  eslint: {
+    ignoreDuringBuilds: isDev,
   },
   // Enable compression
   compress: true,
+  // Rewrites: proxy frontend /api/* to backend service
+  async rewrites() {
+    // Use environment variable to determine backend target
+    // DOCKER_ENV=true for containers, undefined for local development
+    const target = process.env.DOCKER_ENV === 'true'
+      ? 'http://backend:8000'
+      : 'http://localhost:8000';
+    return [
+      {
+        source: '/api/:path*',
+        destination: `${target}/api/:path*`,
+      },
+    ];
+  },
   // Optimize chunks
   webpack: (config, { isServer }) => {
     if (!isServer) {
@@ -16,7 +35,7 @@ const nextConfig: NextConfig = {
           ...config.optimization.splitChunks?.cacheGroups,
           // Separate ag-grid into its own chunk
           agGrid: {
-            test: /[\\/]node_modules[\\/](ag-grid)/,
+            test: /[\\/]node_modules[\\/](ag-grid|ag-grid-community|ag-grid-react)[\\/]/,
             name: 'ag-grid',
             chunks: 'all',
             priority: 20,
