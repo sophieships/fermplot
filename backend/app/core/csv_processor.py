@@ -7,7 +7,29 @@ import re
 logger = logging.getLogger(__name__)
 
 class CSVProcessor:
-    """Handles complex bioprocess CSV parsing with multiple time columns"""
+    """
+    Handles complex bioprocess CSV parsing with multiple time columns.
+    
+    Supported CSV Format:
+    - Multiple time columns for different measurement frequencies
+    - Online sensors (DO, pH, Temperature) at ~0.02h intervals  
+    - Offline measurements (OD 600, Product) at ~4h intervals
+    - Automatic time column detection and grouping
+    - Unit extraction from column headers (e.g., "DO (%)", "OD 600")
+    - Mixed sampling rates within same file
+    - Headers with units in parentheses format
+    
+    Expected Structure:
+    Time (h) | DO (%) | pH | Time (h) | OD 600 | Product (mg/L)
+    0.00     | 100.0  | 7.0| 0.0      | 0.1    | 0.0
+    0.02     | 99.5   | 7.0| 4.0      | 1.2    | 5.2
+    
+    Output Format:
+    - Normalized time series data grouped by variable
+    - Standardized variable names for database storage
+    - Original display names preserved
+    - Units extracted and stored separately
+    """
     
     def __init__(self):
         self.time_pattern = re.compile(r'time\s*\(h\)', re.IGNORECASE)
