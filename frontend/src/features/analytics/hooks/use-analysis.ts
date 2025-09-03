@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface GrowthRateAnalysis {
   growth_rate: number | null;
@@ -43,7 +43,7 @@ export function useAnalysis(fileId: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const runAnalysis = async () => {
+  const runAnalysis = useCallback(async () => {
     if (!fileId) {
       setError('No file ID provided');
       return;
@@ -76,7 +76,7 @@ export function useAnalysis(fileId: string | null) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [fileId]);
 
   // Auto-run analysis when fileId changes
   useEffect(() => {
@@ -86,7 +86,7 @@ export function useAnalysis(fileId: string | null) {
       setData(null);
       setError(null);
     }
-  }, [fileId]);
+  }, [fileId, runAnalysis]);
 
   // Helper function to format growth rate results
   const getGrowthRateText = (growthRate: GrowthRateAnalysis) => {

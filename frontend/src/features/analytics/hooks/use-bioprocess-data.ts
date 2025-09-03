@@ -108,8 +108,8 @@ export function useBioprocessData(fileId: string | null) {
     if (!data) return {} as const;
 
     // Helper to match more robustly against display names as well
-    const has = (v: TimeSeriesVariable | null, s: string) =>
-      !!v && (v.variable_display_name.toLowerCase().includes(s) || v.variable_name.toLowerCase().includes(s));
+    // const has = (v: TimeSeriesVariable | null, s: string) =>
+    //   !!v && (v.variable_display_name.toLowerCase().includes(s) || v.variable_name.toLowerCase().includes(s));
 
     const od600 = findByKeywords(['od','600']) || findVariable('od_600');
     const doPercent = findVariable('do (%)') || findByKeywords(['dissolved','oxygen']) || findVariable('do');
