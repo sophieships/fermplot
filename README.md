@@ -129,7 +129,7 @@ fermplot-redesign/
 │   ├── public/        # Static assets
 │   └── scripts/       # Build and test scripts
 ├── backend/           # FastAPI service
-├── data/              # Sample CSV files
+│   └── sample-data/   # Sample CSV files for testing
 └── docs/              # Documentation
 ```
 
@@ -214,7 +214,7 @@ The platform processes bioprocess CSV files with:
 - Measurement columns with units in headers (e.g., "DO (%)", "OD 600")
 - Sparse and dense time series data
 
-Sample data files are available in `data/synthetic_data/`.
+Sample data files are available in `backend/sample-data/`.
 
 ## Documentation
 

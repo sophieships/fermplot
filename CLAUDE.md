@@ -1,10 +1,10 @@
-# FermPlot - Claude Code Development Guide
+# fermPlot - Claude Code Development Guide
 
-This guide provides comprehensive instructions for Claude Code instances working on the FermPlot project. It covers the full-stack architecture, development patterns, and conventions.
+This guide provides comprehensive instructions for Claude Code instances working on the fermPlot platform. It covers the full-stack architecture, development patterns, and conventions.
 
 ## Project Overview
 
-FermPlot is a web-based bioprocess data analysis platform for scientists and engineers in biotechnology. The platform processes complex CSV files with multiple time-series measurements at different sampling frequencies, providing visualization and analysis tools.
+FermPlot is a web-based bioprocess data analysis platform for scientists and engineers in biotechnology. The platform processes complex CSV files with multiple time-series measurements at different sampling frequencies and stores the parsed data in a database. Users can then visualize and analyze all of their data in one place.
 
 ## Repository Structure
 
@@ -16,9 +16,8 @@ fermplot-redesign/
 │   └── scripts/      # Performance testing tools
 ├── backend/          # FastAPI application (Python)
 │   ├── app/          # Application code
+│   ├── sample-data/  # Sample bioprocess CSV files for testing
 │   └── tests/        # Backend tests
-├── data/             # Sample bioprocess CSV files
-│   └── synthetic_data/
 ├── docker/           # Docker configurations
 ├── docs/             # Project documentation
 └── .claude/          # Claude Code specific files
@@ -154,7 +153,7 @@ Each feature wrapped in error boundaries to prevent cascade failures
 - Types: `[domain].types.ts`
 - Schemas: `[domain].schema.ts`
 
-## Backend Architecture (To Be Implemented)
+## Backend Architecture
 
 ### Directory Structure
 ```
@@ -193,28 +192,73 @@ The platform handles complex bioprocess CSV files with:
 - Unit extraction from column headers
 
 ### Sample Data Location
-Test data available in `data/synthetic_data/`:
+Test data available in `backend/sample-data/`:
 - synthetic_data_01.csv through synthetic_data_06.csv
 - Each file contains multi-frequency time series data
 
+## Commit Hygiene
+
+### When to Commit
+- **Commit early and often** - small, frequent commits
+- **One logical change per commit** - atomic commits
+- **Don't commit broken code** to main branches
+- **Test before committing**
+
+### Commit Message Structure
+```
+<type>(<scope>): <subject>
+
+<body>
+
+<footer>
+```
+
+### Subject Line Rules
+- **Keep under 50 characters**
+- **Use imperative mood** ("Add feature" not "Added feature")
+- **No period at the end**
+- **Capitalize first letter**
+
+### Conventional Commits Types
+- `feat:` - New features
+- `fix:` - Bug fixes
+- `docs:` - Documentation changes
+- `style:` - Code style changes (formatting, etc.)
+- `refactor:` - Code refactoring without functional changes
+- `test:` - Adding or updating tests
+- `chore:` - Build process, dependencies, tooling
+
+### Examples
+
+#### Good Commits
+```
+feat(auth): add OAuth2 integration
+fix(parser): handle edge case with empty strings
+docs(api): update endpoint documentation
+refactor(utils): extract common validation logic
+```
+
+#### Bad Commits
+```
+fixed stuff
+WIP
+updated files
+More changes
+```
+
+### Message Body Best Practices
+- Explain the "why" not just the "what"
+- Wrap at 72 characters
+- Reference issues, when relevant: `Closes #123` or `Fixes #456`
+- For breaking changes: `BREAKING CHANGE: description`
+
+### Quick Reference
+- Each commit = one logical change
+- Clear, descriptive messages
+- Link to issues when relevant
+- Test before committing
+
 ## Development Workflow
-
-### Git Conventions
-- Feature branches: `feat/feature-name`
-- Bug fixes: `fix/issue-description`
-- Refactoring: `refactor/description`
-- Documentation: `docs/description`
-
-### Commit Messages
-Follow conventional commits:
-```
-feat: add new feature
-fix: resolve bug
-refactor: restructure code
-docs: update documentation
-test: add tests
-chore: maintenance tasks
-```
 
 ### Task Tracking
 Update `.claude/TODO.md` to track progress:
