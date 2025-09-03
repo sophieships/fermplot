@@ -57,7 +57,7 @@ backend/data/
 backend/uploads/
 
 # editor settings
-.claude/settings.local.json
+.claude/
 .tokenignore
 
 # Performance test results
