@@ -264,7 +264,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         connectNulls: true,
         lineStyle: { width: 1.5 },
         itemStyle: { color: colors[colorIndex % colors.length] },
-      } as const satisfies ECharts.SeriesOption);
+      });
       const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
       yAxis.push({
         type: 'value',
