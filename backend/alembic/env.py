@@ -2,11 +2,19 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 import os
+import sys
+from pathlib import Path
 
 from sqlalchemy import engine_from_config, pool
 from alembic import context
 
-# Import metadata from models
+# Ensure project root is on sys.path so `import app...` works even when
+# Alembic runs from the alembic/ directory.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+# Import metadata from models (single Base shared across modules)
 from app.models.bioprocess import Base as BioprocessBase
 
 # this is the Alembic Config object, which provides access to the values within the .ini file in use.
@@ -55,4 +63,3 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     run_migrations_online()
-
