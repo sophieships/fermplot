@@ -181,3 +181,44 @@ def test_sparse_like_example_multi_time_blocks():
     assert od["values"] == [0.13, 0.45, 1.54]
     assert do["times"] == [0.28, 0.3]
     assert do["values"] == [99.31, 99.22]
+
+
+def test_timestamp_columns_basic():
+    # Single timestamp group; times should be converted to hours relative to earliest
+    df = pd.DataFrame({
+        "Timestamp": [
+            "2025-01-01T08:00:00Z",
+            "2025-01-01T10:00:00Z",
+            "2025-01-01T12:30:00Z",
+        ],
+        "Glucose (g/L)": [13.0, 15.0, 18.0],
+    })
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
+    # Expect hours: 0.0, 2.0, 4.5
+    assert glucose["times"] == [0.0, 2.0, 4.5]
+    assert glucose["values"] == [13.0, 15.0, 18.0]
+
+
+def test_mixed_time_and_timestamp_columns():
+    # Mixed groups: hours for OD, timestamps for DO
+    df = pd.DataFrame({
+        # Hours group
+        "Time (h)": [0.0, 4.0],
+        "OD 600": [0.2, 0.8],
+        # Timestamp group
+        "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
+        "DO (%)": [100.0, 98.5],
+    })
+
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
+    do = [v for v in result["variables"] if v["variable_name"] == "do"][0]
+
+    assert od["times"] == [0.0, 4.0]
+    assert od["values"] == [0.2, 0.8]
+    assert do["times"] == [0.0, 1.0]
+    assert do["values"] == [100.0, 98.5]

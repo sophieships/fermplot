@@ -32,13 +32,17 @@ class CSVProcessor:
     """
     
     def __init__(self):
-        self.time_pattern = re.compile(r'time\s*\(h\)', re.IGNORECASE)
+        # Match hour-based time columns like: "Time (h)", "Time (h).1"
+        self.time_hours_pattern = re.compile(r'^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$', re.IGNORECASE)
+        # Match timestamp-based time columns like: "Timestamp", "Timestamp.1"
+        self.timestamp_pattern = re.compile(r'^\s*timestamp(?:\.\d+)?\s*$', re.IGNORECASE)
         
     def process_file(self, file_path: str) -> Dict[str, Any]:
         """Parse CSV with multiple time columns and different sampling frequencies"""
         try:
             # Read CSV
-            df = pd.read_csv(file_path)
+            # Read with utf-8-sig to handle potential BOM in first header
+            df = pd.read_csv(file_path, encoding='utf-8-sig')
             
             # Identify time columns and their associated variables
             time_groups = self._identify_time_groups(df)
@@ -47,8 +51,14 @@ class CSVProcessor:
             all_measurements = []
             unified_time_points = set()
             
-            for time_col_idx, variable_cols in time_groups.items():
+            # First pass: build raw measurements and collect global timestamp base if present
+            all_measurements_raw = []
+            global_ts_base = None
+
+            for time_col_idx, group in time_groups.items():
                 time_col_name = df.columns[time_col_idx]
+                variable_cols = group['variables']
+                kind = group['kind']  # 'hours' or 'timestamp'
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
 
@@ -63,17 +73,72 @@ class CSVProcessor:
                     # Create measurements for rows with both time and value present
                     for _, row in subset.iterrows():
                         # Access by position to avoid ambiguity with duplicate labels
-                        time_val = float(row.iloc[0])
-                        var_val = float(row.iloc[1])
-                        unified_time_points.add(time_val)
-                        all_measurements.append({
-                            'time_hours': time_val,
-                            'variable_name': self._standardize_name(var_col_name),
-                            'variable_display_name': var_col_name,  # Preserve original
-                            'value': var_val,
-                            'unit': unit
-                        })
+                        time_cell = row.iloc[0]
+                        val_cell = row.iloc[1]
+                        try:
+                            var_val = float(val_cell)
+                        except Exception:
+                            # Skip non-numeric measurements for MVP
+                            continue
+
+                        if kind == 'hours':
+                            try:
+                                time_hours = float(time_cell)
+                            except Exception:
+                                continue
+                            unified_time_points.add(time_hours)
+                            all_measurements_raw.append({
+                                'kind': 'hours',
+                                'time_hours': time_hours,
+                                'variable_name': self._standardize_name(var_col_name),
+                                'variable_display_name': var_col_name,
+                                'value': var_val,
+                                'unit': unit
+                            })
+                        else:
+                            # Timestamp: parse and collect global base
+                            ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
+                            if pd.isna(ts):
+                                continue
+                            ts_py = ts.to_pydatetime()
+                            if (global_ts_base is None) or (ts_py < global_ts_base):
+                                global_ts_base = ts_py
+                            all_measurements_raw.append({
+                                'kind': 'timestamp',
+                                'timestamp': ts_py,
+                                'variable_name': self._standardize_name(var_col_name),
+                                'variable_display_name': var_col_name,
+                                'value': var_val,
+                                'unit': unit
+                            })
             
+            # Second pass: convert timestamp rows to hours relative to global base
+            all_measurements = []
+            if global_ts_base is not None:
+                for m in all_measurements_raw:
+                    if m['kind'] == 'timestamp':
+                        hours = (m['timestamp'] - global_ts_base).total_seconds() / 3600.0
+                        m2 = m.copy()
+                        m2['time_hours'] = hours
+                        del m2['timestamp']
+                        del m2['kind']
+                        all_measurements.append(m2)
+                        unified_time_points.add(hours)
+                    else:
+                        # hours-kind stays as-is
+                        m2 = m.copy()
+                        del m2['kind']
+                        all_measurements.append(m2)
+                        unified_time_points.add(m2['time_hours'])
+            else:
+                # No timestamps present; keep hours-only
+                for m in all_measurements_raw:
+                    if m['kind'] == 'hours':
+                        m2 = m.copy()
+                        del m2['kind']
+                        all_measurements.append(m2)
+                        unified_time_points.add(m2['time_hours'])
+
             # Sort time points
             unified_time = sorted(list(unified_time_points))
             
@@ -107,22 +172,30 @@ class CSVProcessor:
                 'metadata': {}
             }
     
-    def _identify_time_groups(self, df: pd.DataFrame) -> Dict[int, List[int]]:
-        """Identify time columns and their associated measurement columns"""
-        time_groups = {}
+    def _identify_time_groups(self, df: pd.DataFrame) -> Dict[int, Dict[str, Any]]:
+        """Identify time columns (hours or timestamp) and their associated measurement columns.
+
+        Returns a mapping: time_col_index -> { kind: 'hours'|'timestamp', variables: [col_idx, ...] }
+        """
+        time_groups: Dict[int, Dict[str, Any]] = {}
         current_time_col = None
-        
+        current_kind = None
+
         for i, col in enumerate(df.columns):
-            if self.time_pattern.search(col):
-                # Found a time column
+            if self.time_hours_pattern.search(str(col)):
                 current_time_col = i
-                time_groups[i] = []
+                current_kind = 'hours'
+                time_groups[i] = {'kind': current_kind, 'variables': []}
+            elif self.timestamp_pattern.search(str(col)):
+                current_time_col = i
+                current_kind = 'timestamp'
+                time_groups[i] = {'kind': current_kind, 'variables': []}
             elif current_time_col is not None:
                 # This column belongs to the current time group
-                # Check if it's not another time column and has data
-                if not self.time_pattern.search(col) and df[col].notna().any():
-                    time_groups[current_time_col].append(i)
-        
+                if not self.time_hours_pattern.search(str(col)) and not self.timestamp_pattern.search(str(col)):
+                    if df.iloc[:, i].notna().any():
+                        time_groups[current_time_col]['variables'].append(i)
+
         return time_groups
     
     def _extract_unit(self, column_name: str) -> Optional[str]:
