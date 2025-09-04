@@ -1,15 +1,36 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: fermplot-db
+    environment:
+      - POSTGRES_DB=fermplot
+      - POSTGRES_USER=fermplot
+      - POSTGRES_PASSWORD=fermplot
+    volumes:
+      - fermplot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fermplot -d fermplot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fermplot_network
+
   backend:
     build:
       context: ./backend
       dockerfile: ../docker/backend/Dockerfile
     image: fermplot-backend:${IMAGE_TAG:-0.0.0}
     container_name: fermplot-backend
+    depends_on:
+      db:
+        condition: service_healthy
     networks:
       - fermplot_network
     environment:
-      - DATABASE_URL=sqlite:///./data/fermplot.db
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_DIR=/app/uploads
+    entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
       interval: 30s
@@ -43,8 +64,9 @@ volumes:
     driver: local
   fermplot_uploads:
     driver: local
+  fermplot_pgdata:
+    driver: local
 
 networks:
   fermplot_network:
     driver: bridge
-
