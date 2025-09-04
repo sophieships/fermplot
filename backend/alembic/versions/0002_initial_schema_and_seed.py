@@ -22,21 +22,42 @@ def upgrade() -> None:
     op.execute('CREATE EXTENSION IF NOT EXISTS "pg_trgm";')
     op.execute('CREATE EXTENSION IF NOT EXISTS "btree_gist";')
 
-    # Enums
-    instrument_status = postgresql.ENUM('active', 'maintenance', 'retired', 'calibration', name='instrument_status')
-    instrument_status.create(op.get_bind(), checkfirst=True)
-
-    experiment_status = postgresql.ENUM('planned', 'running', 'completed', 'failed', 'cancelled', name='experiment_status')
-    experiment_status.create(op.get_bind(), checkfirst=True)
-
-    run_status = postgresql.ENUM('running', 'completed', 'failed', 'aborted', name='run_status')
-    run_status.create(op.get_bind(), checkfirst=True)
-
-    quality_flag = postgresql.ENUM('good', 'suspect', 'bad', name='quality_flag')
-    quality_flag.create(op.get_bind(), checkfirst=True)
-
-    user_role = postgresql.ENUM('admin', 'scientist', 'operator', 'viewer', name='user_role')
-    user_role.create(op.get_bind(), checkfirst=True)
+    # Enums (idempotent creation via DO blocks to avoid DuplicateObject on reruns)
+    op.execute("""
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'instrument_status') THEN
+        CREATE TYPE instrument_status AS ENUM ('active','maintenance','retired','calibration');
+      END IF;
+    END $$;
+    """)
+    op.execute("""
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'experiment_status') THEN
+        CREATE TYPE experiment_status AS ENUM ('planned','running','completed','failed','cancelled');
+      END IF;
+    END $$;
+    """)
+    op.execute("""
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'run_status') THEN
+        CREATE TYPE run_status AS ENUM ('running','completed','failed','aborted');
+      END IF;
+    END $$;
+    """)
+    op.execute("""
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'quality_flag') THEN
+        CREATE TYPE quality_flag AS ENUM ('good','suspect','bad');
+      END IF;
+    END $$;
+    """)
+    op.execute("""
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
+        CREATE TYPE user_role AS ENUM ('admin','scientist','operator','viewer');
+      END IF;
+    END $$;
+    """)
 
     # Reference tables
     op.create_table(
@@ -91,7 +112,7 @@ def upgrade() -> None:
         sa.Column('email', sa.String(255), nullable=False, unique=True),
         sa.Column('first_name', sa.String(100), nullable=False),
         sa.Column('last_name', sa.String(100), nullable=False),
-        sa.Column('role', user_role, nullable=False, server_default='operator'),
+        sa.Column('role', sa.Enum('admin','scientist','operator','viewer', name='user_role', create_type=False), nullable=False, server_default='operator'),
         sa.Column('department', sa.String(100), nullable=True),
         sa.Column('is_active', sa.Boolean, nullable=False, server_default=sa.text('true')),
         sa.Column('password_hash', sa.String(255), nullable=False),
@@ -124,7 +145,7 @@ def upgrade() -> None:
         sa.Column('instrument_type_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('instrument_types.id'), nullable=False),
         sa.Column('facility_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('facilities.id'), nullable=False),
         sa.Column('location_detail', sa.String(200), nullable=True),
-        sa.Column('status', instrument_status, nullable=False, server_default='active'),
+        sa.Column('status', sa.Enum('active','maintenance','retired','calibration', name='instrument_status', create_type=False), nullable=False, server_default='active'),
         sa.Column('installation_date', sa.Date, nullable=True),
         sa.Column('last_calibration_date', sa.TIMESTAMP(timezone=True), nullable=True),
         sa.Column('calibration_due_date', sa.Date, nullable=True),
@@ -192,7 +213,7 @@ def upgrade() -> None:
         sa.Column('actual_start_date', sa.TIMESTAMP(timezone=True), nullable=True),
         sa.Column('planned_end_date', sa.TIMESTAMP(timezone=True), nullable=True),
         sa.Column('actual_end_date', sa.TIMESTAMP(timezone=True), nullable=True),
-        sa.Column('status', experiment_status, nullable=False, server_default='planned'),
+        sa.Column('status', sa.Enum('planned','running','completed','failed','cancelled', name='experiment_status', create_type=False), nullable=False, server_default='planned'),
         sa.Column('tags', postgresql.ARRAY(sa.Text), nullable=True),
         sa.Column('metadata', postgresql.JSONB, nullable=True, server_default=sa.text("'{}'::jsonb")),
         sa.Column('created_by', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id'), nullable=False),
@@ -218,7 +239,7 @@ def upgrade() -> None:
         sa.Column('run_conditions', postgresql.JSONB, nullable=True),
         sa.Column('initial_conditions', postgresql.JSONB, nullable=True),
         sa.Column('final_conditions', postgresql.JSONB, nullable=True),
-        sa.Column('status', run_status, nullable=False, server_default='running'),
+        sa.Column('status', sa.Enum('running','completed','failed','aborted', name='run_status', create_type=False), nullable=False, server_default='running'),
         sa.Column('notes', sa.Text, nullable=True),
         sa.Column('metadata', postgresql.JSONB, nullable=True, server_default=sa.text("'{}'::jsonb")),
         sa.Column('created_at', sa.TIMESTAMP(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP')),
@@ -282,7 +303,7 @@ def upgrade() -> None:
         sa.Column('measurement_type_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('measurement_types.id'), nullable=False),
         sa.Column('time', sa.TIMESTAMP(timezone=True), nullable=False),
         sa.Column('unit_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('units.id'), nullable=True),
-        sa.Column('quality', quality_flag, nullable=False, server_default='good'),
+        sa.Column('quality', sa.Enum('good','suspect','bad', name='quality_flag', create_type=False), nullable=False, server_default='good'),
         sa.Column('metadata', postgresql.JSONB, nullable=True),
         sa.Column('value_numeric', sa.Float, nullable=True),
         sa.Column('value_text', sa.Text, nullable=True),
@@ -394,4 +415,3 @@ def downgrade() -> None:
     # Enums
     for enum_name in ('instrument_status','experiment_status','run_status','quality_flag','user_role'):
         op.execute(f'DROP TYPE IF EXISTS {enum_name};')
-
