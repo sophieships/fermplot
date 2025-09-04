@@ -150,3 +150,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Node.js**: 18+ with npm 9+
 - **Python**: 3.9+ (for backend)
 - **Docker**: For full-stack development
+
+## Sessions System Behaviors
+
+@CLAUDE.sessions.md
