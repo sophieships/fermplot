@@ -60,6 +60,7 @@ backend/uploads/
 .claude/TODO.md
 .agents/TODO.md
 .claude/settings.local.json
+.agents/feat_postgres-migration_status_and_issue_report.md
 
 # ignore .tokenignore, which is used to ignore files for token counting.
 .tokenignore
