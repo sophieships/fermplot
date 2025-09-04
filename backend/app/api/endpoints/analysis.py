@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.bioprocess import BioprocessMeasurement, UploadedFile
+from app.models.domain import Measurement
 from app.core.calculations import BioprocessCalculator
 from typing import Dict, List
+from datetime import timezone
 
 router = APIRouter()
 
@@ -17,26 +19,53 @@ async def analyze_data(
     if not file_record:
         raise HTTPException(404, "File not found")
     
-    # Get all measurements
-    measurements = db.query(BioprocessMeasurement).filter(
-        BioprocessMeasurement.file_id == file_id
-    ).all()
-    
-    if not measurements:
-        raise HTTPException(404, "No data found for file")
-    
-    # Group by variable
+    # Prefer new combined measurements for analysis; fallback to legacy
+    new_rows = db.query(Measurement).filter(
+        Measurement.metadata_json['file_id'].astext == file_id
+    ).order_by(Measurement.time).all()
+
     variables = {}
-    for m in measurements:
-        if m.variable_name not in variables:
-            variables[m.variable_name] = {
-                'times': [],
-                'values': [],
-                'display_name': m.variable_display_name,
-                'unit': m.unit
-            }
-        variables[m.variable_name]['times'].append(m.time_hours)
-        variables[m.variable_name]['values'].append(m.value)
+    if new_rows:
+        t0 = min([r.time for r in new_rows if r.time is not None])
+        if t0.tzinfo is None:
+            t0 = t0.replace(tzinfo=timezone.utc)
+        for r in new_rows:
+            if r.time is None or r.value_numeric is None:
+                continue
+            t = r.time
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            hours = (t - t0).total_seconds() / 3600.0
+            var_name = r.metadata_json.get('variable_name') if r.metadata_json else None
+            disp_name = r.metadata_json.get('variable_display_name') if r.metadata_json else (var_name or '')
+            unit_symbol = r.metadata_json.get('unit_symbol') if r.metadata_json else None
+            if not var_name:
+                continue
+            if var_name not in variables:
+                variables[var_name] = {
+                    'times': [],
+                    'values': [],
+                    'display_name': disp_name,
+                    'unit': unit_symbol
+                }
+            variables[var_name]['times'].append(hours)
+            variables[var_name]['values'].append(r.value_numeric)
+    else:
+        legacy_rows = db.query(BioprocessMeasurement).filter(
+            BioprocessMeasurement.file_id == file_id
+        ).all()
+        if not legacy_rows:
+            raise HTTPException(404, "No data found for file")
+        for m in legacy_rows:
+            if m.variable_name not in variables:
+                variables[m.variable_name] = {
+                    'times': [],
+                    'values': [],
+                    'display_name': m.variable_display_name,
+                    'unit': m.unit
+                }
+            variables[m.variable_name]['times'].append(m.time_hours)
+            variables[m.variable_name]['values'].append(m.value)
     
     calculator = BioprocessCalculator()
     results = {
