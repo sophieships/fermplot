@@ -85,7 +85,7 @@ open _build/html/index.html
 cd backend && uvicorn app.main:app --reload
 
 # Visit generated database docs (when endpoint is implemented)
-open http://localhost:8000/docs/database
+open http://localhost:8000/api/docs/database/
 ```
 
 ## Configuration
