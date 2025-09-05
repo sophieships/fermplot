@@ -146,8 +146,8 @@ discover_api() {
     fi
     
     print_subheader "API Documentation"
-    if [ -f "backend/API.md" ]; then
-        print_success "API documentation available at backend/API.md"
+    if [ -f "backend/docs/API.md" ]; then
+        print_success "API documentation available at backend/docs/API.md"
     else
         print_warning "No API documentation found"
     fi
@@ -251,7 +251,7 @@ discover_docs() {
     [ -f "AGENTS.md" ] && docs_found+=("👥 AGENTS.md - Agent operations")
     [ -f "frontend/README.md" ] && docs_found+=("⚛️  frontend/README.md - Frontend setup")
     [ -f "backend/README.md" ] && docs_found+=("🐍 backend/README.md - Backend setup")
-    [ -f "backend/API.md" ] && docs_found+=("🔌 backend/API.md - API documentation")
+    [ -f "backend/docs/API.md" ] && docs_found+=("🔌 backend/docs/API.md - API documentation")
     [ -f "docker/README.md" ] && docs_found+=("🐳 docker/README.md - Docker operations")
     [ -f ".claude/TODO.md" ] && docs_found+=("📝 .claude/TODO.md - Task tracking")
     

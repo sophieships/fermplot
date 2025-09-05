@@ -43,7 +43,7 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 
 ### Backend
 - **API Framework**: [FastAPI](https://fastapi.tiangolo.com/) (Python)
-- **Database**: SQLAlchemy with SQLite (PostgreSQL ready)
+- **Database**: SQLAlchemy with PostgreSQL
 - **Data Processing**: pandas, numpy, scipy
 - **Server**: Uvicorn with async support
 
@@ -183,7 +183,7 @@ More changes
 - **⚡ Performance Testing**: [`frontend/scripts/performance/README.md`](frontend/scripts/performance/README.md) - Performance analysis tools
 
 ### For API Integration
-- **🔌 API Documentation**: [`backend/API.md`](backend/API.md) - Complete API reference with examples
+- **🔌 API Documentation**: [`backend/docs/API.md`](backend/docs/API.md) - Complete API reference with examples
 
 ### For AI Agents
 - **🤖 Agent Development Guides**: [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) - Patterns, principles, and discovery methods

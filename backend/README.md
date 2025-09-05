@@ -6,7 +6,7 @@ FastAPI backend service for processing and serving bioprocess data.
 
 - **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.104.1
 - **Language**: Python 3.9+
-- **Database**: SQLAlchemy with SQLite (PostgreSQL ready)
+- **Database**: SQLAlchemy with PostgreSQL
 - **Data Processing**: pandas, numpy, scipy
 - **Server**: Uvicorn with standard extras
 - **File Handling**: python-multipart, aiofiles
@@ -71,8 +71,8 @@ For detailed structure: `tree backend/app -I '__pycache__'`
 
 ```bash
 # Database
-DATABASE_URL=sqlite:///./data/fermplot.db  # Default SQLite
-# For PostgreSQL: postgresql://user:pass@localhost/fermplot
+DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot  # PostgreSQL
+# For development: postgresql+psycopg://fermplot:fermplot@localhost:5432/fermplot
 
 # File Storage
 UPLOAD_DIR=./uploads  # Directory for uploaded files
@@ -90,7 +90,7 @@ PORT=8000
 When running in Docker, the following directories are mounted:
 
 - `/app/uploads` - File uploads
-- `/app/data` - Database files
+- `/app/data` - Application data files
 - `/app/sample-data` - Sample CSV files (read-only)
 
 ## Data Processing
@@ -154,11 +154,11 @@ open http://localhost:8000/redoc
 # Initialize database (if needed)
 python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
 
-# Check database location
-ls -la data/fermplot.db
+# Run database migrations
+python -m alembic upgrade head
 
-# Reset database
-rm data/fermplot.db  # Warning: deletes all data
+# Reset database (Warning: deletes all data)
+python -m alembic downgrade base && python -m alembic upgrade head
 ```
 
 ## API Testing
@@ -222,7 +222,7 @@ docker run -d \
   -p 8000:8000 \
   -v ./uploads:/app/uploads \
   -v ./data:/app/data \
-  -e DATABASE_URL=sqlite:///./data/fermplot.db \
+  -e DATABASE_URL=postgresql+psycopg://fermplot:fermplot@postgres:5432/fermplot \
   --name fermplot-backend \
   fermplot-backend
 ```
@@ -269,7 +269,7 @@ logger = logging.getLogger(__name__)
 
 2. **Database locked**
    ```bash
-   # SQLite lock - restart the server
+   # Database connection issues - restart the server
    pkill -f uvicorn
    uvicorn app.main:app --reload
    ```
