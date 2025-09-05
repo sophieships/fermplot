@@ -1,10 +1,15 @@
 services:
   backend:
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
       - ALLOWED_ORIGINS=http://localhost:3000,https://fermplot.com
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     volumes:
       - fermplot_data:/app/data
       - fermplot_uploads:/app/uploads
+    entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
 
@@ -29,5 +34,22 @@ services:
     volumes:
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     restart: unless-stopped
+    networks:
+      - fermplot_network
+
+  db:
+    image: postgres:16-alpine
+    container_name: fermplot-db
+    environment:
+      - POSTGRES_DB=fermplot
+      - POSTGRES_USER=fermplot
+      - POSTGRES_PASSWORD=fermplot
+    volumes:
+      - fermplot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fermplot -d fermplot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - fermplot_network

@@ -55,11 +55,20 @@ pip-delete-this-directory.txt
 # Backend specific
 backend/data/
 backend/uploads/
+backend/venv/
+
+# Sphinx documentation builds  
+backend/docs/sphinx/_build/
+backend/docs/sphinx/_static/doctree/
 
 # ignore agent TODO and settings files
 .claude/TODO.md
 .agents/TODO.md
 .claude/settings.local.json
+.agents/feat_postgres-migration_status_and_issue_report.md
+
+# Claude Code Sessions state (temporary files)
+.claude/state/
 
 # ignore .tokenignore, which is used to ignore files for token counting.
 .tokenignore

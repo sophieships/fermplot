@@ -138,7 +138,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 
 ### Key Documentation
 - **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
-- **API Documentation**: `backend/API.md`
+- **API Documentation**: `backend/docs/API.md`
 - **Docker Operations**: `docker/README.md`
 - **Agent Development Guides**: `AGENTS.md` and `CLAUDE.md`
 - **Task Tracking**: `.agents/TODO.md` and `.claude/TODO.md`

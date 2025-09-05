@@ -10,10 +10,15 @@ DATA_DIR.mkdir(exist_ok=True)
 # Read database URL from environment with sensible default
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/fermplot.db")
 
-# Only pass sqlite-specific connect args when using sqlite
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+# Configure engine
+# Keep SQLite-specific connect args for local dev; add pool_pre_ping for robustness
+is_sqlite = DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    connect_args=connect_args,
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def get_db():
@@ -23,6 +28,4 @@ def get_db():
     finally:
         db.close()
 
-# Create tables
-from app.models.bioprocess import Base
-Base.metadata.create_all(bind=engine)
+from app.models.base import Base  # Ensure models are imported for Alembic's metadata

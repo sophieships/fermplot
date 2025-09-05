@@ -147,7 +147,7 @@ Key environment variables for deployment:
 
 ```bash
 # Database
-DATABASE_URL=sqlite:///./data/fermplot.db
+DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
 
 # File uploads
 UPLOAD_DIR=./uploads

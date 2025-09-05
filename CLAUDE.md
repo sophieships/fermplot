@@ -138,7 +138,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 
 ### Key Documentation
 - **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
-- **API Documentation**: `backend/API.md`
+- **API Documentation**: `backend/docs/API.md`
 - **Docker Operations**: `docker/README.md`
 - **Task Tracking**: `.claude/TODO.md`
 
@@ -150,3 +150,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Node.js**: 18+ with npm 9+
 - **Python**: 3.9+ (for backend)
 - **Docker**: For full-stack development
+
+## Sessions System Behaviors
+
+@CLAUDE.sessions.md

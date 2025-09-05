@@ -459,9 +459,9 @@ curl -X POST "http://localhost:8000/api/analyze/$FILE_ID"
 
 ### Database Storage
 
-- Data is stored in SQLite database by default
+- Data is stored in PostgreSQL database
 - File metadata and individual measurements are stored separately
-- Database location: `./data/fermplot.db`
+- Database managed via Alembic migrations in `backend/alembic/versions/`
 
 ### File Storage
 

@@ -1,6 +1,7 @@
 services:
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
+    entrypoint: ["/app/docker-entrypoint.sh"]
     ports:
       - "8000:8000"
     volumes:

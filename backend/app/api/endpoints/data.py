@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
+from sqlalchemy import and_, String, cast
 from app.db.database import get_db
-from app.models.bioprocess import UploadedFile, BioprocessMeasurement
+from app.models.domain import Measurement, UploadedFile
 from app.schemas.bioprocess import BioprocessDataResponse, TimeSeriesData
 from typing import List, Dict
+from datetime import timezone
 import numpy as np
 
 router = APIRouter()
@@ -19,35 +20,44 @@ async def get_file_data(
     if not file_record:
         raise HTTPException(404, "File not found")
     
-    # Get all measurements for this file
-    measurements = db.query(BioprocessMeasurement).filter(
-        BioprocessMeasurement.file_id == file_id
+    # Prefer new combined measurements path (filter by file_id)
+    new_rows = db.query(Measurement).filter(
+        Measurement.file_id == file_id
     ).order_by(
-        BioprocessMeasurement.variable_name,
-        BioprocessMeasurement.time_hours
+        Measurement.measurement_metadata['variable_name'].astext,
+        Measurement.time_hours
     ).all()
-    
-    # Group by variable
+
     variables_dict = {}
-    unified_time_set = set()
-    
-    for m in measurements:
-        unified_time_set.add(m.time_hours)
-        
-        if m.variable_name not in variables_dict:
-            variables_dict[m.variable_name] = {
-                'variable_name': m.variable_name,
-                'variable_display_name': m.variable_display_name,
-                'unit': m.unit,
-                'times': [],
-                'values': []
-            }
-        
-        variables_dict[m.variable_name]['times'].append(m.time_hours)
-        variables_dict[m.variable_name]['values'].append(m.value)
-    
-    # Convert to sorted lists
-    unified_time = sorted(list(unified_time_set))
+    unified_time = []
+
+    if new_rows:
+        time_set = set()
+        for r in new_rows:
+            if r.time_hours is None or r.value_numeric is None:
+                continue
+            time_set.add(r.time_hours)
+
+            var_name = r.measurement_metadata.get('variable_name') if r.measurement_metadata else None
+            disp_name = r.measurement_metadata.get('variable_display_name') if r.measurement_metadata else (var_name or '')
+            unit_symbol = r.measurement_metadata.get('unit_symbol') if r.measurement_metadata else None
+            if not var_name:
+                # Skip if we cannot determine variable code
+                continue
+            if var_name not in variables_dict:
+                variables_dict[var_name] = {
+                    'variable_name': var_name,
+                    'variable_display_name': disp_name,
+                    'unit': unit_symbol,
+                    'times': [],
+                    'values': []
+                }
+            variables_dict[var_name]['times'].append(r.time_hours)
+            variables_dict[var_name]['values'].append(r.value_numeric)
+
+        unified_time = sorted(list(time_set))
+    # No legacy fallback - all data uses new schema
+
     variables = list(variables_dict.values())
     
     return BioprocessDataResponse(
@@ -55,7 +65,7 @@ async def get_file_data(
         filename=file_record.filename,
         unified_time=unified_time,
         variables=variables,
-        metadata=file_record.file_metadata or {}
+        metadata=file_record.upload_metadata or {}
     )
 
 @router.get("/data/{file_id}/interpolated")

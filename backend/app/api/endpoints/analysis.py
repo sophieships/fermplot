@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db.database import get_db
-from app.models.bioprocess import BioprocessMeasurement, UploadedFile
+from app.models.domain import Measurement, UploadedFile
 from app.core.calculations import BioprocessCalculator
 from typing import Dict, List
+from datetime import timezone
 
 router = APIRouter()
 
@@ -17,26 +18,33 @@ async def analyze_data(
     if not file_record:
         raise HTTPException(404, "File not found")
     
-    # Get all measurements
-    measurements = db.query(BioprocessMeasurement).filter(
-        BioprocessMeasurement.file_id == file_id
-    ).all()
-    
-    if not measurements:
-        raise HTTPException(404, "No data found for file")
-    
-    # Group by variable
+    # Prefer new combined measurements for analysis; fallback to legacy
+    new_rows = db.query(Measurement).filter(
+        Measurement.file_id == file_id
+    ).order_by(Measurement.time_hours).all()
+
     variables = {}
-    for m in measurements:
-        if m.variable_name not in variables:
-            variables[m.variable_name] = {
-                'times': [],
-                'values': [],
-                'display_name': m.variable_display_name,
-                'unit': m.unit
-            }
-        variables[m.variable_name]['times'].append(m.time_hours)
-        variables[m.variable_name]['values'].append(m.value)
+    if new_rows:
+        for r in new_rows:
+            if r.time_hours is None or r.value_numeric is None:
+                continue
+            var_name = r.measurement_metadata.get('variable_name') if r.measurement_metadata else None
+            disp_name = r.measurement_metadata.get('variable_display_name') if r.measurement_metadata else (var_name or '')
+            unit_symbol = r.measurement_metadata.get('unit_symbol') if r.measurement_metadata else None
+            if not var_name:
+                continue
+            if var_name not in variables:
+                variables[var_name] = {
+                    'times': [],
+                    'values': [],
+                    'display_name': disp_name,
+                    'unit': unit_symbol
+                }
+            variables[var_name]['times'].append(r.time_hours)
+            variables[var_name]['values'].append(r.value_numeric)
+    
+    if not variables:
+        raise HTTPException(404, "No measurement data found for file")
     
     calculator = BioprocessCalculator()
     results = {

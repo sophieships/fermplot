@@ -1,0 +1,116 @@
+name: Documentation
+
+on:
+  push:
+    paths:
+      - 'backend/app/models/**'
+      - 'backend/alembic/versions/**'
+      - 'backend/docs/sphinx/**'
+      - 'backend/requirements.txt'
+  pull_request:
+    paths:
+      - 'backend/app/models/**'
+      - 'backend/alembic/versions/**'
+      - 'backend/docs/sphinx/**'
+
+jobs:
+  build-database-docs:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          
+      - name: Set environment variables for docs build
+        run: |
+          echo "DATABASE_URL=postgresql://localhost/fermplot_docs" >> $GITHUB_ENV
+          
+      - name: Build Sphinx documentation
+        run: |
+          cd backend/docs/sphinx
+          make html
+          
+      - name: Check documentation build
+        run: |
+          # Verify key files were generated
+          test -f backend/docs/sphinx/_build/html/index.html
+          test -f backend/docs/sphinx/_build/html/database/models.html
+          echo "Documentation build successful!"
+          
+      - name: Upload documentation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-documentation
+          path: backend/docs/sphinx/_build/html/
+          retention-days: 30
+          
+      - name: Comment on PR with documentation preview
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '📚 Database documentation has been built successfully! Download the artifacts to preview the updated documentation.'
+            })
+
+  validate-docstrings:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pydocstyle
+          
+      - name: Validate model docstrings
+        run: |
+          cd backend
+          # Check that all models have docstrings
+          python -c "
+          import sys
+          from app.models import domain, base
+          import inspect
+          
+          errors = []
+          for name, obj in inspect.getmembers(domain):
+              if inspect.isclass(obj) and hasattr(obj, '__tablename__'):
+                  if not obj.__doc__ or len(obj.__doc__.strip()) < 50:
+                      errors.append(f'Model {name} needs better docstring')
+          
+          if errors:
+              for error in errors:
+                  print(f'ERROR: {error}')
+              sys.exit(1)
+          else:
+              print('All models have adequate docstrings!')
+          "
+          
+      - name: Check docstring style
+        run: |
+          cd backend
+          # Check docstring formatting (ignore some pydocstyle rules for SQLAlchemy models)
+          pydocstyle app/models/ --ignore=D100,D101,D102,D103,D104,D105,D107,D203,D212,D213,D400,D415 || true
