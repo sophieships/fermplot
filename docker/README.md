@@ -75,10 +75,10 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml logs -f
 
 ```bash
 # Stop and remove development containers
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v --remove-orphans
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down
 
 # Stop and remove production containers
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
+docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
 ```
 
 ## Production Deployment
