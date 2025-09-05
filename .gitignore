@@ -68,7 +68,10 @@ backend/docs/sphinx/_static/doctree/
 .agents/feat_postgres-migration_status_and_issue_report.md
 
 # Claude Code Sessions state (temporary files)
-.claude/state/
+.claude/state/context-refinement/
+.claude/state/logging/
+.claude/state/service-documentation/
+.claude/state/current_task.json
 
 # ignore .tokenignore, which is used to ignore files for token counting.
 .tokenignore
