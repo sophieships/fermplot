@@ -28,4 +28,4 @@ def get_db():
     finally:
         db.close()
 
-from app.models.bioprocess import Base  # Ensure models are imported for Alembic's metadata
+from app.models.base import Base  # Ensure models are imported for Alembic's metadata

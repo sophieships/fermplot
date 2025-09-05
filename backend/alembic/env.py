@@ -15,7 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Import metadata from models (single Base shared across modules)
-from app.models.bioprocess import Base as BioprocessBase
+from app.models.base import Base
+from app.models.domain import *  # Ensure all models are imported for metadata
 
 # this is the Alembic Config object, which provides access to the values within the .ini file in use.
 config = context.config
@@ -30,7 +31,7 @@ if db_url:
     config.set_main_option("sqlalchemy.url", db_url)
 
 # add your model's MetaData object here for 'autogenerate' support
-target_metadata = [BioprocessBase.metadata]
+target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
