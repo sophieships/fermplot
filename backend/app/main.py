@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.endpoints import upload, data, analysis
+from app.api.endpoints import upload, data, analysis, docs
 import os
 
 app = FastAPI(title="FermPlot API", version="0.1.0")
@@ -21,6 +21,7 @@ app.add_middleware(
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
+app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 
 @app.get("/")
 def read_root():
