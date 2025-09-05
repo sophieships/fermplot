@@ -31,6 +31,8 @@ jobs:
           cd backend
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          # Install eralchemy for professional ER diagrams (Ubuntu handles pygraphviz fine)
+          pip install eralchemy==1.2.10
           
       - name: Set environment variables for docs build
         run: |
