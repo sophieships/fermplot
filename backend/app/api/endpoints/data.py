@@ -2,8 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, String, cast
 from app.db.database import get_db
-from app.models.bioprocess import UploadedFile, BioprocessMeasurement
-from app.models.domain import Measurement
+from app.models.domain import Measurement, UploadedFile
 from app.schemas.bioprocess import BioprocessDataResponse, TimeSeriesData
 from typing import List, Dict
 from datetime import timezone
@@ -21,37 +20,27 @@ async def get_file_data(
     if not file_record:
         raise HTTPException(404, "File not found")
     
-    # Prefer new combined measurements path (filter by metadata->>'file_id')
+    # Prefer new combined measurements path (filter by file_id)
     new_rows = db.query(Measurement).filter(
-        Measurement.metadata_json['file_id'].astext == file_id
+        Measurement.file_id == file_id
     ).order_by(
-        Measurement.metadata_json['variable_name'].astext,
-        Measurement.time
+        Measurement.measurement_metadata['variable_name'].astext,
+        Measurement.time_hours
     ).all()
 
     variables_dict = {}
     unified_time = []
 
     if new_rows:
-        # Compute base timestamp (earliest) for relative hours
-        t0 = min([row.time for row in new_rows if row.time is not None])
-        # Normalize to UTC if naive
-        if t0.tzinfo is None:
-            t0 = t0.replace(tzinfo=timezone.utc)
-
         time_set = set()
         for r in new_rows:
-            if r.time is None or r.value_numeric is None:
+            if r.time_hours is None or r.value_numeric is None:
                 continue
-            t = r.time
-            if t.tzinfo is None:
-                t = t.replace(tzinfo=timezone.utc)
-            hours = (t - t0).total_seconds() / 3600.0
-            time_set.add(hours)
+            time_set.add(r.time_hours)
 
-            var_name = r.metadata_json.get('variable_name') if r.metadata_json else None
-            disp_name = r.metadata_json.get('variable_display_name') if r.metadata_json else (var_name or '')
-            unit_symbol = r.metadata_json.get('unit_symbol') if r.metadata_json else None
+            var_name = r.measurement_metadata.get('variable_name') if r.measurement_metadata else None
+            disp_name = r.measurement_metadata.get('variable_display_name') if r.measurement_metadata else (var_name or '')
+            unit_symbol = r.measurement_metadata.get('unit_symbol') if r.measurement_metadata else None
             if not var_name:
                 # Skip if we cannot determine variable code
                 continue
@@ -63,33 +52,11 @@ async def get_file_data(
                     'times': [],
                     'values': []
                 }
-            variables_dict[var_name]['times'].append(hours)
+            variables_dict[var_name]['times'].append(r.time_hours)
             variables_dict[var_name]['values'].append(r.value_numeric)
 
         unified_time = sorted(list(time_set))
-    else:
-        # Fallback to legacy table for backward compatibility
-        legacy_rows = db.query(BioprocessMeasurement).filter(
-            BioprocessMeasurement.file_id == file_id
-        ).order_by(
-            BioprocessMeasurement.variable_name,
-            BioprocessMeasurement.time_hours
-        ).all()
-
-        time_set = set()
-        for m in legacy_rows:
-            time_set.add(m.time_hours)
-            if m.variable_name not in variables_dict:
-                variables_dict[m.variable_name] = {
-                    'variable_name': m.variable_name,
-                    'variable_display_name': m.variable_display_name,
-                    'unit': m.unit,
-                    'times': [],
-                    'values': []
-                }
-            variables_dict[m.variable_name]['times'].append(m.time_hours)
-            variables_dict[m.variable_name]['values'].append(m.value)
-        unified_time = sorted(list(time_set))
+    # No legacy fallback - all data uses new schema
 
     variables = list(variables_dict.values())
     
@@ -98,7 +65,7 @@ async def get_file_data(
         filename=file_record.filename,
         unified_time=unified_time,
         variables=variables,
-        metadata=file_record.file_metadata or {}
+        metadata=file_record.upload_metadata or {}
     )
 
 @router.get("/data/{file_id}/interpolated")

@@ -5,8 +5,7 @@ import shutil
 from pathlib import Path
 import os
 from app.db.database import get_db
-from app.models.bioprocess import UploadedFile, BioprocessMeasurement
-from app.models.domain import Measurement, MeasurementType, Unit
+from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
 from app.schemas.bioprocess import FileUploadResponse
 from app.core.csv_processor import CSVProcessor
 import logging
@@ -45,25 +44,13 @@ async def upload_file(
     
     # Store file metadata
     db_file = UploadedFile(
-        id=file_id,
         filename=safe_name,
         file_size=file_path.stat().st_size,
         status="completed",
-        file_metadata=result['metadata']
+        upload_metadata=result['metadata']
     )
     db.add(db_file)
-
-    # Store individual measurements (legacy table)
-    for measurement in result['measurements']:
-        db_measurement = BioprocessMeasurement(
-            file_id=file_id,
-            time_hours=measurement['time_hours'],
-            variable_name=measurement['variable_name'],
-            variable_display_name=measurement['variable_display_name'],
-            value=measurement['value'],
-            unit=measurement['unit']
-        )
-        db.add(db_measurement)
+    db.flush()  # Get the generated file ID
 
     # Also insert into new combined measurements table (dual-write)
     # 1) Prepare lookup maps for measurement_types and units
@@ -108,12 +95,12 @@ async def upload_file(
         ts = base_time + timedelta(hours=hours)
 
         db.add(Measurement(
+            file_id=db_file.id,
             measurement_type_id=mt_id,
-            time=ts,
+            time_hours=hours,
             unit_id=unit_id,
             value_numeric=m['value'],
-            metadata_json={
-                'file_id': file_id,
+            measurement_metadata={
                 'variable_name': m['variable_name'],
                 'variable_display_name': m['variable_display_name'],
                 'unit_symbol': symbol
@@ -132,7 +119,7 @@ async def upload_file(
             ]
     
     return FileUploadResponse(
-        file_id=file_id,
+        file_id=str(db_file.id),
         filename=safe_name,
         status="completed",
         rows_processed=result['metadata'].get('total_rows', 0),
