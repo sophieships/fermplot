@@ -113,6 +113,7 @@ async def get_table_summary():
         raise HTTPException(status_code=500, detail=f"Failed to get table summary: {str(e)}")
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
+@router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
 async def get_database_docs():
     """
     Serve the generated Sphinx HTML documentation for the database schema.
@@ -143,17 +144,20 @@ make html
             </pre>
             <p>Then refresh this page to view the generated documentation.</p>
             <hr>
-            <p><a href="/api/schema">View live schema API →</a></p>
+            <p><a href="/api/docs/schema">View live schema API →</a></p>
         </body>
         </html>
         """)
     
     with open(index_file, 'r', encoding='utf-8') as f:
         content = f.read()
+        # Fix relative links to work with our API structure
+        content = content.replace('href="database/', 'href="/api/docs/database/database/')
+        content = content.replace('src="_static/', 'src="/api/docs/database/_static/')
     
     return HTMLResponse(content)
 
-@router.get("/database/{path:path}", summary="Serve database documentation assets")
+@router.get("/database/{path:path}", summary="Serve database documentation assets")  
 async def get_database_docs_assets(path: str):
     """Serve static assets (CSS, JS, images) for database documentation."""
     file_path = SPHINX_BUILD_DIR / path
