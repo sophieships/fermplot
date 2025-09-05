@@ -13,8 +13,6 @@ The database consists of four main tables that work together to store and organi
    :align: center
    :class: schema-diagram
 
-*Schema diagram will be auto-generated and placed here*
-
 Core Tables
 -----------
 
