@@ -1,5 +1,8 @@
 services:
   backend:
+    image: fermplot-backend:prod
+    build:
+      target: runner
     depends_on:
       db:
         condition: service_healthy
@@ -14,6 +17,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: fermplot-frontend:prod
     build:
       target: runner
     environment:

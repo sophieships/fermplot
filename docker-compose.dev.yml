@@ -1,6 +1,9 @@
 services:
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
+    image: fermplot-backend:dev
+    build:
+      target: development
     entrypoint: ["/app/docker-entrypoint.sh"]
     ports:
       - "8000:8000"
@@ -14,6 +17,7 @@ services:
     restart: on-failure:3
 
   frontend:
+    image: fermplot-frontend:dev
     build:
       target: development
     ports:
