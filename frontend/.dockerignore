@@ -30,4 +30,12 @@ Thumbs.db
 coverage/
 .nyc_output
 
-# Documentation (keep markdown by default)
+# Documentation and development files
+*.md
+README*
+.dockerignore
+Dockerfile
+
+# Performance scripts and development tools
+scripts/performance/
+vitest.config.ts

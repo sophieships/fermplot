@@ -33,4 +33,14 @@ tests/
 .coverage
 htmlcov/
 
-# Documentation (keep markdown by default; exclude only large docs if needed)
+# Documentation and sample data (exclude from production builds)
+docs/
+sample-data/
+sample-data-datetime/
+scripts/
+*.md
+README*
+
+# Additional development files
+.dockerignore
+Dockerfile
