@@ -1,0 +1,687 @@
+schema:
+  name: bioprocess-data-model
+  version: 0.0.0
+  generated_at: 2025-09-10T00:00:00Z
+  description: >
+    Skeleton schema for a bioprocess data platform. Distinguishes versioned templates
+    (ProtocolVersion, RecipeVersion, AssayMethodVersion, ProcessingPipelineVersion)
+    from as-executed data (Run, ProcessStep, RecipeExecution, Measurement, etc.).
+
+  conventions:
+    id_format: ULID             # globally unique, sortable
+    time_format: ISO8601-UTC    # timestamps are UTC with timezone 'Z'
+    units_policy: >
+      Store a canonical base unit plus display unit where applicable; enforce dimensionality.
+    ontology_policy: >
+      Use OntologyTerm to constrain names/labels where possible (analytes, parameters, process types, etc.).
+    immutability:
+      - ProtocolVersion
+      - RecipeVersion
+      - AssayMethodVersion
+      - ProcessingPipelineVersion
+    soft_delete: true
+    audit_fields:
+      - created_at
+      - created_by
+      - modified_at
+      - modified_by
+
+types:
+  # primitive + parametric types used in field declarations
+  - name: string
+  - name: text
+  - name: integer
+  - name: float
+  - name: decimal
+  - name: boolean
+  - name: date
+  - name: datetime
+  - name: ulid
+  - name: unit_ref         # ref to UnitOfMeasure
+  - name: ontology_ref     # ref to OntologyTerm
+  - name: ref              # requires 'entity' property
+  - name: array            # requires 'items' schema
+  - name: json             # opaque JSON blob (validated by application)
+
+entities:
+
+  # --- People / Org / Access context -------------------------------------------------
+
+  Person:
+    description: Human actor (scientist, operator, approver).
+    primary_key: person_id
+    fields:
+      person_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      email: { type: string }
+      org_unit: { type: string }
+      roles: { type: array, items: { type: string } }
+      is_active: { type: boolean, default: true }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  Project:
+    description: Business/technical container above studies/experiments.
+    primary_key: project_id
+    fields:
+      project_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      code: { type: string }
+      description: { type: text }
+      status: { type: string, enum: [draft, active, complete, archived], default: draft }
+      tags: { type: array, items: { type: string } }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+      modified_at: { type: datetime }
+      modified_by: { type: ref, entity: Person }
+
+  Study:
+    description: Scientific objective grouping related runs (screening, DOE, hypothesis tests).
+    primary_key: study_id
+    fields:
+      study_id: { type: ulid, required: true }
+      project_id: { type: ref, entity: Project, required: true }
+      name: { type: string, required: true }
+      objective: { type: text }
+      study_type: { type: string, enum: [screening, doe, hypothesis, validation, other], default: other }
+      start_date: { type: date }
+      end_date: { type: date }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+      modified_at: { type: datetime }
+      modified_by: { type: ref, entity: Person }
+
+  Campaign:
+    description: Operational batch plan grouping similar runs over a time window.
+    primary_key: campaign_id
+    fields:
+      campaign_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      description: { type: text }
+      start_date: { type: date }
+      end_date: { type: date }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+      modified_at: { type: datetime }
+      modified_by: { type: ref, entity: Person }
+
+  # --- Taxonomy / Biology ------------------------------------------------------------
+
+  Organism:
+    description: Taxonomic organism (Genus species).
+    primary_key: organism_id
+    fields:
+      organism_id: { type: ulid, required: true }
+      genus: { type: string, required: true }
+      species: { type: string, required: true }
+      strain_typical: { type: string, description: "Common reference strain (optional)" }
+      ncbi_taxon_id: { type: integer }
+      synonyms: { type: array, items: { type: string } }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  GeneticConstruct:
+    description: Plasmid or genomic construct relevant to a strain.
+    primary_key: construct_id
+    fields:
+      construct_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      sequence_hash: { type: string }
+      description: { type: text }
+      selectable_markers: { type: array, items: { type: string } }
+      origin_of_replication: { type: string }
+      files: { type: array, items: { type: ref, entity: FileArtifact } }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  Strain:
+    description: Specific biological strain with genotype and lineage.
+    primary_key: strain_id
+    fields:
+      strain_id: { type: ulid, required: true }
+      organism_id: { type: ref, entity: Organism, required: true }
+      name: { type: string, required: true }            # e.g., "E. coli K-12 GENO-047"
+      external_name: { type: string }                   # vendor or alias
+      genotype: { type: text }                          # free text / future: structured
+      derived_from_id: { type: ref, entity: Strain }    # lineage
+      constructs: { type: array, items: { type: ref, entity: GeneticConstruct } }
+      storage_location_id: { type: ref, entity: InventoryLocation }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  RunCultureComposition:
+    description: Composition of strains in a run (supports co-culture).
+    primary_key: composition_id
+    fields:
+      composition_id: { type: ulid, required: true }
+      run_id: { type: ref, entity: Run, required: true }
+      strain_id: { type: ref, entity: Strain, required: true }
+      role: { type: string, enum: [primary, helper, contaminant, other], default: primary }
+      fraction: { type: float, description: "Estimated starting fraction 0..1" }
+
+  # --- Products / Specs --------------------------------------------------------------
+
+  Product:
+    description: Intended product or intermediate.
+    primary_key: product_id
+    fields:
+      product_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      code: { type: string }
+      description: { type: text }
+      type: { type: string, enum: [final, intermediate, byproduct, impurity], default: final }
+      analytes: { type: array, items: { type: ref, entity: Analyte } }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  ProductSpec:
+    description: Target quality attributes and acceptance criteria for a product.
+    primary_key: spec_id
+    fields:
+      spec_id: { type: ulid, required: true }
+      product_id: { type: ref, entity: Product, required: true }
+      version: { type: integer, required: true }
+      status: { type: string, enum: [draft, approved, deprecated], default: draft }
+      cqas: { type: array, items: { type: json }, description: "List of attribute spec blocks {analyte_id, test, unit, limits}" }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+      modified_at: { type: datetime }
+      modified_by: { type: ref, entity: Person }
+
+  RunProduct:
+    description: Products intended/produced within a run.
+    primary_key: run_product_id
+    fields:
+      run_product_id: { type: ulid, required: true }
+      run_id: { type: ref, entity: Run, required: true }
+      product_id: { type: ref, entity: Product, required: true }
+      role: { type: string, enum: [intended, intermediate, final, impurity], default: intended }
+
+  # --- Materials / Inventory ---------------------------------------------------------
+
+  Material:
+    description: Generic material definition (chemical, media, consumable, strain aliquot as a material type).
+    primary_key: material_id
+    fields:
+      material_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      category: { type: string, enum: [chemical, media, buffer, consumable, biological, other], default: other }
+      cas_number: { type: string }
+      ontology_id: { type: ontology_ref }
+      default_unit: { type: unit_ref }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  MaterialLot:
+    description: Specific lot/batch of a material.
+    primary_key: lot_id
+    fields:
+      lot_id: { type: ulid, required: true }
+      material_id: { type: ref, entity: Material, required: true }
+      vendor: { type: string }
+      vendor_lot_code: { type: string }
+      received_at: { type: datetime }
+      expiry_date: { type: date }
+      coa_files: { type: array, items: { type: ref, entity: FileArtifact } }
+      status: { type: string, enum: [quarantine, released, rejected, consumed, expired], default: quarantine }
+      current_location_id: { type: ref, entity: InventoryLocation }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  InventoryLocation:
+    description: Physical location hierarchy (site/room/freezer/shelf/box/position).
+    primary_key: location_id
+    fields:
+      location_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      parent_location_id: { type: ref, entity: InventoryLocation }
+      path: { type: string, description: "Cached absolute path for faster queries" }
+
+  InventoryMovement:
+    description: Movement history for lots or containers.
+    primary_key: move_id
+    fields:
+      move_id: { type: ulid, required: true }
+      lot_id: { type: ref, entity: MaterialLot }
+      container_id: { type: ref, entity: Container }
+      from_location_id: { type: ref, entity: InventoryLocation }
+      to_location_id: { type: ref, entity: InventoryLocation }
+      moved_at: { type: datetime, required: true }
+      moved_by: { type: ref, entity: Person }
+
+  # --- Equipment / Vessels -----------------------------------------------------------
+
+  Equipment:
+    description: Physical asset used in processing or analytics (reactor, pump, HPLC, incubator).
+    primary_key: equipment_id
+    fields:
+      equipment_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      serial_number: { type: string }
+      category: { type: string, enum: [vessel, analyzer, pump, sensor, balance, centrifuge, filter, dryer, other], default: other }
+      manufacturer: { type: string }
+      model: { type: string }
+      firmware: { type: string }
+      location_id: { type: ref, entity: InventoryLocation }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  EquipmentCalibrationEvent:
+    description: Calibration state snapshots.
+    primary_key: cal_id
+    fields:
+      cal_id: { type: ulid, required: true }
+      equipment_id: { type: ref, entity: Equipment, required: true }
+      performed_at: { type: datetime, required: true }
+      status: { type: string, enum: [in_tolerance, out_of_tolerance, pending_review], required: true }
+      certificate_files: { type: array, items: { type: ref, entity: FileArtifact } }
+      performed_by: { type: ref, entity: Person }
+
+  EquipmentMaintenanceEvent:
+    description: Preventive/corrective maintenance record.
+    primary_key: maint_id
+    fields:
+      maint_id: { type: ulid, required: true }
+      equipment_id: { type: ref, entity: Equipment, required: true }
+      performed_at: { type: datetime, required: true }
+      type: { type: string, enum: [preventive, corrective, upgrade] }
+      notes: { type: text }
+      performed_by: { type: ref, entity: Person }
+
+  Container:
+    description: Physical container/vessel (bioreactor, flask, plate, tube, well).
+    primary_key: container_id
+    fields:
+      container_id: { type: ulid, required: true }
+      kind: { type: string, enum: [bioreactor, fermenter, shake_flask, plate, well, tube, bottle, bag, column, other], required: true }
+      parent_container_id: { type: ref, entity: Container }
+      equipment_id: { type: ref, entity: Equipment, description: "If container is integrated with equipment (e.g., a reactor)" }
+      max_working_volume: { type: float }
+      volume_unit: { type: unit_ref }
+      geometry: { type: json }
+      location_id: { type: ref, entity: InventoryLocation }
+      created_at: { type: datetime }
+      modified_at: { type: datetime }
+
+  # --- Templates (versioned) ---------------------------------------------------------
+
+  ProtocolVersion:
+    description: Versioned SOP for a process (steps, parameters).
+    primary_key: protocol_version_id
+    fields:
+      protocol_version_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      version: { type: integer, required: true }
+      status: { type: string, enum: [draft, approved, deprecated], default: draft }
+      process_type: { type: string, enum: [upstream, downstream, analytical, formulation, cleaning, other], required: true }
+      steps_spec: { type: array, items: { type: json }, description: "Ordered step templates with parameter schemas" }
+      attachments: { type: array, items: { type: ref, entity: FileArtifact } }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+
+  RecipeVersion:
+    description: Versioned bill-of-materials/spec for media/buffers/eluents.
+    primary_key: recipe_version_id
+    fields:
+      recipe_version_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      version: { type: integer, required: true }
+      status: { type: string, enum: [draft, approved, deprecated], default: draft }
+      solvent_system: { type: string }
+      density: { type: float }
+      density_unit: { type: unit_ref }
+      ingredient_specs: { type: array, items: { type: ref, entity: RecipeIngredientSpec }, required: false }
+      attachments: { type: array, items: { type: ref, entity: FileArtifact } }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+
+  RecipeIngredientSpec:
+    description: Ingredient requirement in a RecipeVersion.
+    primary_key: ingredient_spec_id
+    fields:
+      ingredient_spec_id: { type: ulid, required: true }
+      recipe_version_id: { type: ref, entity: RecipeVersion, required: true }
+      material_id: { type: ref, entity: Material, required: true }
+      target_quantity: { type: float, required: true }
+      unit: { type: unit_ref, required: true }
+      tolerance: { type: float }
+      notes: { type: text }
+
+  AssayMethodVersion:
+    description: Versioned analytical method (HPLC method, OD protocol, etc.).
+    primary_key: method_version_id
+    fields:
+      method_version_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      version: { type: integer, required: true }
+      status: { type: string, enum: [draft, approved, deprecated], default: draft }
+      analytes: { type: array, items: { type: ref, entity: Analyte } }
+      instrument_requirements: { type: json }
+      parameters_schema: { type: json }
+      attachments: { type: array, items: { type: ref, entity: FileArtifact } }
+      owner_id: { type: ref, entity: Person }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+
+  ProcessingPipelineVersion:
+    description: Versioned data processing/analysis pipeline (scripts, notebooks, containers).
+    primary_key: pipeline_version_id
+    fields:
+      pipeline_version_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      version: { type: integer, required: true }
+      status: { type: string, enum: [draft, approved, deprecated], default: draft }
+      runtime: { type: string, enum: [python, r, matlab, container, other], default: python }
+      parameters_schema: { type: json }
+      code_artifacts: { type: array, items: { type: ref, entity: FileArtifact } }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+
+  # --- Executions (runs, steps, parameters, events) ----------------------------------
+
+  Run:
+    description: End-to-end execution instance; contains ordered ProcessSteps.
+    primary_key: run_id
+    fields:
+      run_id: { type: ulid, required: true }
+      study_id: { type: ref, entity: Study, required: true }
+      campaign_id: { type: ref, entity: Campaign }
+      name: { type: string, required: true }
+      planned_start_at: { type: datetime }
+      started_at: { type: datetime }
+      ended_at: { type: datetime }
+      container_id: { type: ref, entity: Container, description: "Primary vessel if applicable" }
+      notes: { type: text }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+      modified_at: { type: datetime }
+      modified_by: { type: ref, entity: Person }
+
+  ProcessStep:
+    description: As-executed unit operation / phase within a run.
+    primary_key: step_id
+    fields:
+      step_id: { type: ulid, required: true }
+      run_id: { type: ref, entity: Run, required: true }
+      name: { type: string, required: true }
+      process_type: { type: string, enum: [upstream, downstream, analytical, formulation, cleaning, other], required: true }
+      order_index: { type: integer, required: true }
+      protocol_version_id: { type: ref, entity: ProtocolVersion }
+      container_id: { type: ref, entity: Container }
+      started_at: { type: datetime }
+      ended_at: { type: datetime }
+      performed_by: { type: ref, entity: Person }
+      deviation_flag: { type: boolean, default: false }
+      notes: { type: text }
+
+  StepEquipmentUse:
+    description: Equipment associated to a step (with role and state snapshot).
+    primary_key: step_equipment_id
+    fields:
+      step_equipment_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      equipment_id: { type: ref, entity: Equipment, required: true }
+      role: { type: string, enum: [primary, auxiliary, sensor, other], default: primary }
+      calibration_status_at_use: { type: string, enum: [in_tolerance, out_of_tolerance, unknown], default: unknown }
+      firmware_at_use: { type: string }
+
+  ParameterSetpoint:
+    description: Target/control parameter values applied during a step.
+    primary_key: setpoint_id
+    fields:
+      setpoint_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      name: { type: string, required: true }         # e.g., temperature, pH, DO
+      value: { type: float, required: true }
+      unit: { type: unit_ref, required: true }
+      control_mode: { type: string, enum: [fixed, profile, ramp, pid, manual], default: fixed }
+      effective_from: { type: datetime }
+      effective_to: { type: datetime }
+
+  EventLog:
+    description: Operational events (alarms, manual interventions, annotations).
+    primary_key: event_id
+    fields:
+      event_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      occurred_at: { type: datetime, required: true }
+      kind: { type: string, enum: [alarm, intervention, annotation, pause, resume, other], required: true }
+      severity: { type: string, enum: [info, warning, critical], default: info }
+      message: { type: text }
+      actor_id: { type: ref, entity: Person }
+
+  TimeSeries:
+    description: Channel-level metadata + pointer to raw time-series storage.
+    primary_key: series_id
+    fields:
+      series_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      channel: { type: string, required: true }           # e.g., temperature, pH, DO, feed_rate
+      unit: { type: unit_ref }
+      sampling_hz: { type: float }
+      storage_pointer: { type: string, required: true }   # URI to columnar/TSDB file
+      stats: { type: json }                                # optional summary (min/max/avg, n)
+
+  Deviation:
+    description: Deviation / nonconformance linked to run/step/template.
+    primary_key: deviation_id
+    fields:
+      deviation_id: { type: ulid, required: true }
+      subject_type: { type: string, enum: [run, step, protocol_version, recipe_version, method_version] }
+      subject_id: { type: ulid }
+      raised_at: { type: datetime, required: true }
+      raised_by: { type: ref, entity: Person }
+      description: { type: text, required: true }
+      severity: { type: string, enum: [minor, major, critical], default: minor }
+      disposition: { type: string, enum: [use_as_is, rework, scrap, investigate, other], default: investigate }
+      closed_at: { type: datetime }
+      closed_by: { type: ref, entity: Person }
+
+  # --- Recipes: as-executed ----------------------------------------------------------
+
+  RecipeExecution:
+    description: As-made record instantiated from a RecipeVersion for a step.
+    primary_key: recipe_exec_id
+    fields:
+      recipe_exec_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      recipe_version_id: { type: ref, entity: RecipeVersion, required: true }
+      solvent_system: { type: string }
+      density: { type: float }
+      density_unit: { type: unit_ref }
+      made_by: { type: ref, entity: Person }
+      started_at: { type: datetime }
+      ended_at: { type: datetime }
+      notes: { type: text }
+
+  IngredientUse:
+    description: Actual ingredient addition made under a RecipeExecution.
+    primary_key: ingredient_use_id
+    fields:
+      ingredient_use_id: { type: ulid, required: true }
+      recipe_exec_id: { type: ref, entity: RecipeExecution, required: true }
+      ingredient_spec_id: { type: ref, entity: RecipeIngredientSpec }  # may be null for ad-hoc
+      material_lot_id: { type: ref, entity: MaterialLot, required: true }
+      quantity: { type: float, required: true }
+      unit: { type: unit_ref, required: true }
+      added_at: { type: datetime }
+      addition_mode: { type: string, enum: [bolus, continuous, pulse, other], default: bolus }
+
+  StepRecipeUse:
+    description: Link a step to one or more recipes (by execution).
+    primary_key: step_recipe_id
+    fields:
+      step_recipe_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      recipe_exec_id: { type: ref, entity: RecipeExecution, required: true }
+      role: { type: string, enum: [media, feed, buffer, eluent, wash, other], default: other }
+
+  # --- Sampling / Measurements -------------------------------------------------------
+
+  Sample:
+    description: Material taken from a run/step at a timestamp and volume.
+    primary_key: sample_id
+    fields:
+      sample_id: { type: ulid, required: true }
+      step_id: { type: ref, entity: ProcessStep, required: true }
+      taken_at: { type: datetime, required: true }
+      process_time_seconds: { type: float, description: "Time since step start" }
+      volume: { type: float }
+      unit: { type: unit_ref }
+      container_id: { type: ref, entity: Container }
+      label: { type: string }
+      notes: { type: text }
+
+  SampleComposition:
+    description: Supports split/aliquot/pooled samples (parent-child composition).
+    primary_key: sample_comp_id
+    fields:
+      sample_comp_id: { type: ulid, required: true }
+      parent_sample_id: { type: ref, entity: Sample, required: true }
+      child_sample_id: { type: ref, entity: Sample, required: true }
+      fraction: { type: float, description: "Proportion of parent in child (0..1)" }
+
+  Analyte:
+    description: Measurable chemical/biological entity.
+    primary_key: analyte_id
+    fields:
+      analyte_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      synonyms: { type: array, items: { type: string } }
+      default_unit: { type: unit_ref }
+      ontology_id: { type: ontology_ref }
+
+  Measurement:
+    description: Result from applying an AssayMethod to a sample (or online reading).
+    primary_key: measurement_id
+    fields:
+      measurement_id: { type: ulid, required: true }
+      sample_id: { type: ref, entity: Sample }
+      step_id: { type: ref, entity: ProcessStep, description: "For online measurements without a discrete sample" }
+      method_version_id: { type: ref, entity: AssayMethodVersion, required: true }
+      analyte_id: { type: ref, entity: Analyte, required: true }
+      value: { type: float }
+      unit: { type: unit_ref }
+      uncertainty: { type: float }
+      replicate_index: { type: integer, description: "Technical replicate number (0-based)" }
+      measured_at: { type: datetime, required: true }
+      instrument_id: { type: ref, entity: Equipment }
+      raw_files: { type: array, items: { type: ref, entity: FileArtifact } }
+      pipeline_version_id: { type: ref, entity: ProcessingPipelineVersion }
+      status: { type: string, enum: [valid, invalid, qc_flagged, below_loq, above_range], default: valid }
+      flags: { type: array, items: { type: string } }
+      notes: { type: text }
+
+  # --- DOE (Design of Experiments) ---------------------------------------------------
+
+  DOEDesign:
+    description: A specific DOE design and matrix.
+    primary_key: design_id
+    fields:
+      design_id: { type: ulid, required: true }
+      study_id: { type: ref, entity: Study, required: true }
+      name: { type: string, required: true }
+      type: { type: string, enum: [full_factorial, fractional, response_surface, definitive_screen, custom], required: true }
+      factors: { type: array, items: { type: ref, entity: DOEFactor } }
+      design_matrix: { type: json }  # rows of factor-level combinations
+      created_at: { type: datetime }
+
+  DOEFactor:
+    description: Experimental factor.
+    primary_key: factor_id
+    fields:
+      factor_id: { type: ulid, required: true }
+      design_id: { type: ref, entity: DOEDesign, required: true }
+      name: { type: string, required: true }
+      kind: { type: string, enum: [categorical, quantitative], required: true }
+      unit: { type: unit_ref }
+      levels: { type: array, items: { type: ref, entity: DOELevel } }
+
+  DOELevel:
+    description: Allowed level/value for a factor.
+    primary_key: level_id
+    fields:
+      level_id: { type: ulid, required: true }
+      factor_id: { type: ref, entity: DOEFactor, required: true }
+      label: { type: string }
+      value: { type: float }  # null for categorical if using label only
+
+  DOERunAssignment:
+    description: Assignment of a design treatment to a run.
+    primary_key: assignment_id
+    fields:
+      assignment_id: { type: ulid, required: true }
+      design_id: { type: ref, entity: DOEDesign, required: true }
+      run_id: { type: ref, entity: Run, required: true }
+      treatment_row_index: { type: integer, required: true } # index into design_matrix
+      randomization_block: { type: string }
+
+  # --- Files / Units / Ontology / Provenance ----------------------------------------
+
+  FileArtifact:
+    description: Reference to a file (raw data, report, image, script).
+    primary_key: file_id
+    fields:
+      file_id: { type: ulid, required: true }
+      uri: { type: string, required: true }          # e.g., s3://bucket/key or gs://...
+      content_type: { type: string }
+      hash: { type: string }
+      description: { type: text }
+      created_at: { type: datetime }
+      created_by: { type: ref, entity: Person }
+
+  UnitOfMeasure:
+    description: Unit registry with dimensionality metadata.
+    primary_key: unit_id
+    fields:
+      unit_id: { type: ulid, required: true }
+      name: { type: string, required: true }         # e.g., "gram"
+      symbol: { type: string }                       # "g"
+      dimension: { type: string }                    # "mass"
+      si_conversion: { type: json }                  # factor/offset to SI base if applicable
+
+  OntologyTerm:
+    description: Controlled vocabulary term.
+    primary_key: term_id
+    fields:
+      term_id: { type: ulid, required: true }
+      name: { type: string, required: true }
+      namespace: { type: string }                    # e.g., CHEBI, SBO, GO, custom
+      iri: { type: string }
+      description: { type: text }
+
+  ProvenanceRecord:
+    description: Link an entity to its generating source(s) and processing pipeline.
+    primary_key: prov_id
+    fields:
+      prov_id: { type: ulid, required: true }
+      subject_type: { type: string }                 # e.g., measurement, timeseries, file
+      subject_id: { type: ulid }
+      source_artifacts: { type: array, items: { type: ref, entity: FileArtifact } }
+      pipeline_version_id: { type: ref, entity: ProcessingPipelineVersion }
+      run_id: { type: ref, entity: Run }
+      step_id: { type: ref, entity: ProcessStep }
+      created_at: { type: datetime }
+
+  # --- Transfers (material/sample movement) ------------------------------------------
+
+  TransferEvent:
+    description: Material movement between containers/samples (feeds, aliquotting, pooling).
+    primary_key: transfer_id
+    fields:
+      transfer_id: { type: ulid, required: true }
+      occurred_at: { type: datetime, required: true }
+      performed_by: { type: ref, entity: Person }
+      from_container_id: { type: ref, entity: Container }
+      to_container_id: { type: ref, entity: Container }
+      from_sample_id: { type: ref, entity: Sample }
+      to_sample_id: { type: ref, entity: Sample }
+      material_lot_id: { type: ref, entity: MaterialLot }
+      quantity: { type: float }
+      unit: { type: unit_ref }
+      notes: { type: text }
