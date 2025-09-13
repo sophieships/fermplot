@@ -18,10 +18,10 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ```bash
 # Check for existing virtual environment or create new one
-if [ ! -d ".venv" ]; then
-  python -m venv .venv
+if [ ! -d "venv" ]; then
+  python -m venv venv
 fi
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
 pip install -r requirements.txt
@@ -110,10 +110,10 @@ When running in Docker, the following directories are mounted:
 
 ```bash
 # Virtual environment (if not already activated)
-if [ ! -d ".venv" ]; then
-  python -m venv .venv
+if [ ! -d "venv" ]; then
+  python -m venv venv
 fi
-source .venv/bin/activate
+source venv/bin/activate
 
 # Dependencies
 pip install -r requirements.txt
