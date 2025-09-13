@@ -15,7 +15,11 @@ os.environ.setdefault('DATABASE_URL', 'postgresql://localhost/fermplot_docs')
 def generate_er_diagram():
     """Generate ER diagram from SQLAlchemy models using eralchemy."""
     try:
-        from eralchemy import render_er
+        # Prefer eralchemy2 if available; fallback to eralchemy
+        try:
+            from eralchemy2 import render_er
+        except ImportError:
+            from eralchemy import render_er
         from app.models.base import Base
         from app.models.domain import Unit, MeasurementType, UploadedFile, Measurement
         
@@ -33,11 +37,11 @@ def generate_er_diagram():
         return True
         
     except ImportError as e:
-        print(f"❌ eralchemy not installed, falling back to PIL diagram")
+        print(f"❌ eralchemy/eralchemy2 not installed, falling back to PIL diagram")
         print(f"   Error: {e}")
         return generate_pil_diagram()
     except Exception as e:
-        print(f"❌ eralchemy failed, falling back to PIL diagram")
+        print(f"❌ eralchemy/eralchemy2 failed, falling back to PIL diagram")
         print(f"   Error: {e}")
         return generate_pil_diagram()
 

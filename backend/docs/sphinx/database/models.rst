@@ -20,6 +20,7 @@ Core Domain Models
    :members:
    :undoc-members:
    :show-inheritance:
+   :noindex:
 
 Model Relationships
 -------------------
