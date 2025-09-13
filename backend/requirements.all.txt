@@ -1,0 +1,9 @@
+# Convenience aggregator for local development only
+-r requirements.base.txt
+-r requirements.dev.txt
+-r requirements.test.txt
+-r requirements.docs.txt
+
+# Optional export support
+openpyxl==3.1.5
+

@@ -1,20 +1,2 @@
-fastapi==0.116.1
-uvicorn[standard]==0.35.0
-pandas==2.3.2
-numpy==1.26.4
-sqlalchemy==2.0.36
-python-multipart==0.0.12
-pydantic==2.10.3
-python-dotenv==1.0.1
-aiofiles==24.1.0
-openpyxl==3.1.5  # For Excel export
-scipy==1.14.1    # For peak detection and interpolation
-alembic==1.16.5
-psycopg[binary]==3.2.10
-pytest==8.4.2
-httpx>=0.28,<0.29
-
-# Documentation (Sphinx 8+ supports Python 3.13)
-sphinx==8.2.3
-sphinx-autodoc-typehints==3.2.0
-sphinx-rtd-theme==3.0.2
+# Default to base runtime requirements
+-r requirements.base.txt
