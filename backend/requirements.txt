@@ -12,6 +12,7 @@ scipy==1.11.4    # For peak detection and interpolation
 alembic==1.13.1
 psycopg[binary]==3.1.18
 pytest
+httpx>=0.23,<0.28
 
 # Documentation
 sphinx==7.2.6
