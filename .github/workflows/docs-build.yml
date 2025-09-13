@@ -76,22 +76,50 @@ jobs:
           test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
 
-      - name: Prepare documentation for upload
+      - name: Prepare minimal documentation bundle
         run: |
-          # Remove unnecessary files before upload
-          cd backend/docs/sphinx/_build/html
-          rm -rf _sources doctrees
-          find . -name ".DS_Store" -delete
-          find . -name "*.pickle" -delete
-          find . -name "*.doctree" -delete
-          echo "✓ Cleaned documentation for upload"
-          echo "📊 Final size: $(du -sh . | cut -f1)"
+          cd backend/docs/sphinx/_build
+
+          # Create minimal bundle directory
+          mkdir -p minimal-docs
+
+          # Copy only essential files
+          # 1. All HTML files
+          cp -r html/*.html minimal-docs/
+          cp -r html/database minimal-docs/
+
+          # 2. Essential CSS and JS for functionality
+          mkdir -p minimal-docs/_static/css
+          mkdir -p minimal-docs/_static/js
+          cp html/_static/css/theme.css minimal-docs/_static/css/
+          cp html/_static/pygments.css minimal-docs/_static/
+          cp html/_static/jquery.js minimal-docs/_static/
+          cp html/_static/js/theme.js minimal-docs/_static/js/
+          cp html/_static/documentation_options.js minimal-docs/_static/
+          cp html/_static/doctools.js minimal-docs/_static/
+          cp html/_static/sphinx_highlight.js minimal-docs/_static/
+          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
+
+          # 3. Search functionality
+          cp html/searchindex.js minimal-docs/
+          cp html/_static/searchtools.js minimal-docs/_static/
+
+          # 4. Essential images only
+          cp html/_static/*.png minimal-docs/_static/
+
+          # 5. ER diagram if it exists
+          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
+
+          echo "✓ Minimal bundle created"
+          echo "📊 Original size: $(du -sh html | cut -f1)"
+          echo "📦 Minimal size: $(du -sh minimal-docs | cut -f1)"
+          echo "📁 File count: $(find minimal-docs -type f | wc -l) files"
 
       - name: Upload documentation artifact
         uses: actions/upload-artifact@v4
         with:
           name: fermplot-docs-${{ github.sha }}
-          path: backend/docs/sphinx/_build/html/
+          path: backend/docs/sphinx/_build/minimal-docs/
           retention-days: 30
 
       - name: Comment PR with preview link
