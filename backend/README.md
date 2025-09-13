@@ -4,8 +4,8 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Tech Stack
 
-- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.104.1
-- **Language**: Python 3.9+
+- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.116.x
+- **Language**: Python 3.13+
 - **Database**: SQLAlchemy with PostgreSQL
 - **Data Processing**: pandas, numpy, scipy
 - **Server**: Uvicorn with standard extras

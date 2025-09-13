@@ -1,5 +1,5 @@
 # Multi-stage build for production optimization
-FROM python:3.11-slim AS base
+FROM python:3.13-slim AS base
 
 # Install system dependencies for building
 FROM base AS builder
@@ -56,7 +56,7 @@ FROM base AS runner
 WORKDIR /app
 
 # Copy only the installed packages from builder stage
-COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
+COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy only necessary application code (excluding docs, tests, sample-data)
