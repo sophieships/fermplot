@@ -76,6 +76,17 @@ jobs:
           test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
 
+      - name: Prepare documentation for upload
+        run: |
+          # Remove unnecessary files before upload
+          cd backend/docs/sphinx/_build/html
+          rm -rf _sources doctrees
+          find . -name ".DS_Store" -delete
+          find . -name "*.pickle" -delete
+          find . -name "*.doctree" -delete
+          echo "✓ Cleaned documentation for upload"
+          echo "📊 Final size: $(du -sh . | cut -f1)"
+
       - name: Upload documentation artifact
         uses: actions/upload-artifact@v4
         with:
