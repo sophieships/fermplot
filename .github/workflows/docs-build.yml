@@ -68,6 +68,16 @@ jobs:
           make html
           echo "✓ Sphinx documentation built"
 
+      - name: Fix schema diagram path
+        run: |
+          cd backend/docs/sphinx/_build/html
+          # Fix the incorrect relative path in database/index.html
+          if [ -f database/index.html ]; then
+            sed -i.bak 's|src="_static/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            rm database/index.html.bak
+            echo "✓ Fixed schema diagram path in database/index.html"
+          fi
+
       - name: Verify critical files
         run: |
           # Ensure key files exist
@@ -75,6 +85,11 @@ jobs:
           test -f backend/docs/sphinx/_build/html/database/models.html
           test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
+
+          # Verify the path was fixed
+          grep -q 'src="../_static/schema-diagram.png"' backend/docs/sphinx/_build/html/database/index.html && \
+            echo "✓ Schema diagram path correctly references parent directory" || \
+            echo "⚠️ Warning: Schema diagram path may not be fixed"
 
       - name: Prepare minimal documentation bundle
         run: |
