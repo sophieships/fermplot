@@ -1,0 +1,97 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'docker/backend/**'
+      - '.github/workflows/ci-backend.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'docker/backend/**'
+      - '.github/workflows/ci-backend.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests (no DB)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run unit tests
+        run: pytest -q backend/tests -m "not integration"
+
+  integration:
+    name: Integration tests (Postgres + Alembic)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fermplot
+          POSTGRES_USER: fermplot
+          POSTGRES_PASSWORD: fermplot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fermplot -d fermplot"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+psycopg://fermplot:fermplot@localhost:5432/fermplot
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Wait for Postgres
+        run: |
+          python - <<'PY'
+          import time, sys
+          import psycopg
+          for i in range(30):
+              try:
+                  with psycopg.connect("postgresql://fermplot:fermplot@localhost:5432/fermplot", connect_timeout=2):
+                      sys.exit(0)
+              except Exception:
+                  time.sleep(2)
+          print("Postgres not ready", file=sys.stderr)
+          sys.exit(1)
+          PY
+
+      - name: Run Alembic migrations
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Run integration tests
+        run: pytest -q backend/tests -m integration
+
