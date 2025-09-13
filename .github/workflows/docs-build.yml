@@ -1,0 +1,46 @@
+name: Docs Build
+
+on:
+  pull_request:
+    paths:
+      - 'backend/docs/**'
+      - 'backend/app/**'
+      - '.github/workflows/docs-build.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'backend/docs/**'
+      - 'backend/app/**'
+      - '.github/workflows/docs-build.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sphinx:
+    name: Build Sphinx docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Build docs (HTML)
+        run: make -C backend/docs/sphinx html
+
+      - name: Upload docs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-docs-html
+          path: backend/docs/sphinx/_build/html
+
