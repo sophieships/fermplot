@@ -71,9 +71,9 @@ jobs:
       - name: Fix schema diagram path
         run: |
           cd backend/docs/sphinx/_build/html
-          # Fix the incorrect relative path in database/index.html
+          # Fix the incorrect path from _images to _static in database/index.html
           if [ -f database/index.html ]; then
-            sed -i.bak 's|src="_static/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
             rm database/index.html.bak
             echo "✓ Fixed schema diagram path in database/index.html"
           fi
@@ -88,7 +88,7 @@ jobs:
 
           # Verify the path was fixed
           grep -q 'src="../_static/schema-diagram.png"' backend/docs/sphinx/_build/html/database/index.html && \
-            echo "✓ Schema diagram path correctly references parent directory" || \
+            echo "✓ Schema diagram path correctly references _static directory" || \
             echo "⚠️ Warning: Schema diagram path may not be fixed"
 
       - name: Prepare minimal documentation bundle
