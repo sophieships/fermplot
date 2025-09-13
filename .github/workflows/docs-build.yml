@@ -32,6 +32,9 @@ jobs:
           cache: 'pip'
           cache-dependency-path: backend/requirements.docs.txt
 
+      - name: Install system dependencies (Graphviz)
+        run: sudo apt-get update && sudo apt-get install -y graphviz libgraphviz-dev
+
       - name: Install docs dependencies only
         run: pip install -r backend/requirements.docs.txt
 
