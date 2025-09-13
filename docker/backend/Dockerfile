@@ -6,29 +6,28 @@ FROM base AS builder
 WORKDIR /app
 
 # Install build dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
-COPY requirements.txt .
+COPY requirements.base.txt ./requirements.base.txt
 
-# Install Python dependencies
-RUN pip install --no-cache-dir --no-compile -r requirements.txt
+# Install runtime Python dependencies into a clean prefix
+# Allow source builds here (builder has toolchain), final images won't include build tooling
+RUN pip install --no-cache-dir --no-compile \
+    --prefix=/install -r requirements.base.txt
 
 # Development stage for hot reload and debugging
 FROM base AS development
 WORKDIR /app
 
-# Install development dependencies and tools
-RUN apt-get update && apt-get install -y \
-    git \
-    curl \
+# Install development dependencies and tools (build-essential needed for numpy/pandas)
+RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy and install Python dependencies (including dev dependencies)
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Reuse runtime dependencies installed in builder to avoid compiling in dev
+COPY --from=builder /install /usr/local
 
 # Copy all application code including docs, tests for development
 COPY . .
@@ -37,10 +36,13 @@ COPY . .
 RUN chmod +x docker-entrypoint.sh
 
 # Create necessary directories and user
-RUN mkdir -p data uploads \
+RUN mkdir -p uploads \
   && groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /app/data /app/uploads
+  && chown -R appuser:appgroup /app /app/uploads \
+  && find /usr/local/lib/python3.13/site-packages -type d -name "tests" -prune -exec rm -rf '{}' + \
+  && find /usr/local/lib/python3.13/site-packages -type d -name "__pycache__" -prune -exec rm -rf '{}' + \
+  && find /usr/local/lib/python3.13/site-packages -type f -name "*.pyi" -delete
 
 # Expose port
 EXPOSE 8000
@@ -55,24 +57,32 @@ CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "
 FROM base AS runner
 WORKDIR /app
 
+# Environment to keep image lean
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Create user/group first so we can COPY with ownership
+RUN groupadd --system appgroup \
+  && useradd --system --create-home --no-log-init -g appgroup appuser
+
 # Copy only the installed packages from builder stage
-COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
-COPY --from=builder /usr/local/bin /usr/local/bin
+COPY --from=builder /install /usr/local
 
 # Copy only necessary application code (excluding docs, tests, sample-data)
-COPY app/ ./app/
-COPY alembic/ ./alembic/
-COPY alembic.ini .
-COPY docker-entrypoint.sh .
+COPY --chown=appuser:appgroup app/ ./app/
+COPY --chown=appuser:appgroup alembic/ ./alembic/
+COPY --chown=appuser:appgroup alembic.ini .
+COPY --chown=appuser:appgroup docker-entrypoint.sh .
 
-# Make entrypoint executable
-RUN chmod +x docker-entrypoint.sh
-
-# Create necessary directories and user
-RUN mkdir -p data uploads \
-  && groupadd --system appgroup \
-  && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /app/data /app/uploads
+# Make entrypoint executable, create runtime dirs, and prune site-packages bloat
+RUN chmod +x docker-entrypoint.sh \
+  && mkdir -p /app/uploads \
+  && chown -R appuser:appgroup /app/uploads \
+  && find /usr/local/lib/python3.13/site-packages -type d -name "tests" -prune -exec rm -rf '{}' + \
+  && find /usr/local/lib/python3.13/site-packages -type d -name "__pycache__" -prune -exec rm -rf '{}' + \
+  && find /usr/local/lib/python3.13/site-packages -type f -name "*.pyi" -delete
 
 # Expose port
 EXPOSE 8000
