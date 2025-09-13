@@ -20,6 +20,11 @@ on:
       - 'backend/requirements*.txt'
   workflow_dispatch:  # Manual trigger option
 
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
 concurrency:
   group: docs-build-${{ github.ref }}
   cancel-in-progress: true

@@ -7,6 +7,11 @@ on:
       - '.github/workflows/docs-validate.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
 jobs:
   validate-docstrings:
     name: Validate Docstring Quality
@@ -62,9 +67,8 @@ jobs:
       - name: Run pydocstyle checks
         run: |
           cd backend
-          # Check docstring style (with appropriate ignores for SQLAlchemy)
+          # Check docstring style using Google convention
           pydocstyle app/ \
-            --ignore=D100,D104,D203,D212,D213 \
             --match='(?!test_|migrations).*\.py' \
             --count \
             --convention=google
