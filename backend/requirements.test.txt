@@ -1,0 +1,6 @@
+-r requirements.base.txt
+
+pytest==8.4.2
+pytest-cov>=6.0
+httpx>=0.28,<0.29
+
