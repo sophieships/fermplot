@@ -31,12 +31,11 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     from app.models.domain import Measurement
 
     with SessionLocal() as db:
-        rows = db.query(Measurement).filter(
-            Measurement.metadata_json['file_id'].astext == file_id
-        ).all()
+        # Measurements should be linked to the uploaded file via foreign key
+        rows = db.query(Measurement).filter(Measurement.file_id == file_id).all()
         # Expect at least two variables x 2 timepoints = 4 rows
         assert len(rows) >= 4
 
         # Sanity check times are within expected window (base + 0h to +2h)
-        times = sorted([r.time for r in rows if r.time is not None])
+        times = sorted([r.time_hours for r in rows if r.time_hours is not None])
         assert times, "No timestamps stored"
