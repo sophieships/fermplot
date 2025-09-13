@@ -56,14 +56,65 @@ For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the
 
 ```
 backend/
-├── app/              # FastAPI application
-├── sample-data/      # Test CSV files  
-├── tests/            # Pytest tests
-└── requirements.txt  # Python dependencies
+├── app/                   # FastAPI application
+├── sample-data/           # Test CSV files
+├── tests/                 # Pytest tests
+├── requirements.txt       # Main requirements (includes base)
+├── requirements.base.txt  # Runtime dependencies only
+├── requirements.test.txt  # Testing dependencies (pytest, coverage)
+├── requirements.docs.txt  # Documentation dependencies (Sphinx)
+├── requirements.dev.txt   # Development tools
+└── requirements.all.txt   # All dependencies (convenience)
 ```
 
 For detailed structure: `tree backend/app -I '__pycache__'`
 
+## Dependencies Management
+
+The project uses a modular approach to Python dependencies for optimized Docker images and faster CI/CD:
+
+### Requirements Files Structure
+
+- **`requirements.base.txt`** - Runtime dependencies only (FastAPI, pandas, SQLAlchemy, etc.)
+  - Used in production Docker images for minimal size
+  - Includes alembic for database migrations in the entrypoint
+
+- **`requirements.test.txt`** - Testing dependencies (pytest, pytest-cov, httpx)
+  - Includes base requirements via `-r requirements.base.txt`
+  - Used in CI workflows for test execution
+
+- **`requirements.docs.txt`** - Documentation dependencies (Sphinx, themes)
+  - Includes base requirements for API introspection
+  - Used in documentation build workflows
+
+- **`requirements.dev.txt`** - Development tools (currently minimal)
+  - For IDE support and development-only packages
+  - Includes base requirements
+
+- **`requirements.all.txt`** - Convenience aggregator for local development
+  - Includes all requirement files for complete local setup
+
+- **`requirements.txt`** - Main file that includes base requirements
+  - Maintained for compatibility with standard tooling
+
+### Usage Examples
+
+```bash
+# Production: minimal runtime dependencies
+pip install -r requirements.base.txt
+
+# Testing: base + test tools
+pip install -r requirements.test.txt
+
+# Documentation: base + Sphinx
+pip install -r requirements.docs.txt
+
+# Local development: everything
+pip install -r requirements.all.txt
+
+# Standard (base only)
+pip install -r requirements.txt
+```
 
 ## Environment Configuration
 

@@ -33,13 +33,23 @@ jobs:
         with:
           python-version: '3.13'
           cache: 'pip'
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.base.txt
+            backend/requirements.test.txt
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Install dependencies (base + test)
+        run: |
+          pip install -r requirements.test.txt
 
-      - name: Run unit tests
-        run: pytest -q tests -m "not integration"
+      - name: Run unit tests with coverage
+        run: pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-coverage
+          path: backend/htmlcov/
 
   integration:
     name: Integration tests (Postgres + Alembic)
@@ -74,10 +84,13 @@ jobs:
         with:
           python-version: '3.13'
           cache: 'pip'
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.base.txt
+            backend/requirements.test.txt
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Install dependencies (base + test)
+        run: |
+          pip install -r requirements.test.txt
 
       - name: Wait for Postgres
         run: |
@@ -97,5 +110,12 @@ jobs:
       - name: Run Alembic migrations
         run: alembic upgrade head
 
-      - name: Run integration tests
-        run: pytest -q tests -m integration
+      - name: Run integration tests with coverage
+        run: pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+
+      - name: Upload integration coverage reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-test-coverage
+          path: backend/htmlcov/
