@@ -1,28 +1,40 @@
-name: Docs Build
+name: Documentation Build
 
 on:
   pull_request:
     paths:
       - 'backend/docs/**'
-      - 'backend/app/**'
+      - 'backend/app/models/**'      # Models affect autodoc
+      - 'backend/app/db/**'           # DB schemas affect docs
+      - 'backend/alembic/versions/**' # Migrations affect schema
       - '.github/workflows/docs-build.yml'
+      - 'backend/requirements*.txt'   # Dependency changes
   push:
-    branches: [ main ]
+    branches: [main]
     paths:
       - 'backend/docs/**'
-      - 'backend/app/**'
+      - 'backend/app/models/**'
+      - 'backend/app/db/**'
+      - 'backend/alembic/versions/**'
       - '.github/workflows/docs-build.yml'
+      - 'backend/requirements*.txt'
+  workflow_dispatch:  # Manual trigger option
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: docs-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  sphinx:
-    name: Build Sphinx docs
+  build-sphinx:
+    name: Build Sphinx Documentation
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -32,14 +44,108 @@ jobs:
           cache: 'pip'
           cache-dependency-path: backend/requirements.docs.txt
 
-      - name: Install docs dependencies only
-        run: pip install -r backend/requirements.docs.txt
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
+          echo "✓ Graphviz installed for ER diagram generation"
 
-      - name: Build docs (HTML)
-        run: make -C backend/docs/sphinx html
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.docs.txt
+          echo "✓ Python dependencies installed"
 
-      - name: Upload docs artifact
+      - name: Generate ER diagram
+        run: |
+          cd backend/docs/sphinx
+          python generate_diagram.py
+          echo "✓ ER diagram generated"
+
+      - name: Build HTML documentation
+        run: |
+          cd backend/docs/sphinx
+          make html
+          echo "✓ Sphinx documentation built"
+
+      - name: Fix schema diagram path
+        run: |
+          cd backend/docs/sphinx/_build/html
+          # Fix the incorrect path from _images to _static in database/index.html
+          if [ -f database/index.html ]; then
+            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            rm database/index.html.bak
+            echo "✓ Fixed schema diagram path in database/index.html"
+          fi
+
+      - name: Verify critical files
+        run: |
+          # Ensure key files exist
+          test -f backend/docs/sphinx/_build/html/index.html
+          test -f backend/docs/sphinx/_build/html/database/models.html
+          test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
+          echo "✓ All critical documentation files generated"
+
+          # Verify the path was fixed
+          grep -q 'src="../_static/schema-diagram.png"' backend/docs/sphinx/_build/html/database/index.html && \
+            echo "✓ Schema diagram path correctly references _static directory" || \
+            echo "⚠️ Warning: Schema diagram path may not be fixed"
+
+      - name: Prepare minimal documentation bundle
+        run: |
+          cd backend/docs/sphinx/_build
+
+          # Create minimal bundle directory
+          mkdir -p minimal-docs
+
+          # Copy only essential files
+          # 1. All HTML files
+          cp -r html/*.html minimal-docs/
+          cp -r html/database minimal-docs/
+
+          # 2. Essential CSS and JS for functionality
+          mkdir -p minimal-docs/_static/css
+          mkdir -p minimal-docs/_static/js
+          cp html/_static/css/theme.css minimal-docs/_static/css/
+          cp html/_static/pygments.css minimal-docs/_static/
+          cp html/_static/jquery.js minimal-docs/_static/
+          cp html/_static/js/theme.js minimal-docs/_static/js/
+          cp html/_static/documentation_options.js minimal-docs/_static/
+          cp html/_static/doctools.js minimal-docs/_static/
+          cp html/_static/sphinx_highlight.js minimal-docs/_static/
+          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
+
+          # 3. Search functionality
+          cp html/searchindex.js minimal-docs/
+          cp html/_static/searchtools.js minimal-docs/_static/
+
+          # 4. Essential images only
+          cp html/_static/*.png minimal-docs/_static/
+
+          # 5. ER diagram if it exists
+          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
+
+          echo "✓ Minimal bundle created"
+          echo "📊 Original size: $(du -sh html | cut -f1)"
+          echo "📦 Minimal size: $(du -sh minimal-docs | cut -f1)"
+          echo "📁 File count: $(find minimal-docs -type f | wc -l) files"
+
+      - name: Upload documentation artifact
         uses: actions/upload-artifact@v4
         with:
-          name: backend-docs-html
-          path: backend/docs/sphinx/_build/html
+          name: fermplot-docs-${{ github.sha }}
+          path: backend/docs/sphinx/_build/minimal-docs/
+          retention-days: 30
+
+      - name: Comment PR with preview link
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifactUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 📚 Documentation Build Successful!\n\n✅ Sphinx docs built successfully\n✅ ER diagram generated\n✅ All critical files verified\n\n[📥 Download Documentation Artifact](${artifactUrl})\n\n> Artifact: \`fermplot-docs-${context.sha.substring(0, 7)}\``
+            });
