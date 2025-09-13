@@ -14,10 +14,10 @@ os.environ.setdefault('DATABASE_URL', 'postgresql://localhost/fermplot_docs')
 
 def generate_er_diagram():
     """Generate ER diagram from SQLAlchemy models using eralchemy2."""
-    from eralchemy2 import render_er
     from app.models.base import Base
     from app.models.domain import (Measurement, MeasurementType, Unit,
                                    UploadedFile)
+    from eralchemy2 import render_er
 
     # Ensure all models are imported so they're in the metadata
     models = [Unit, MeasurementType, UploadedFile, Measurement]
