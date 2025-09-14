@@ -7,11 +7,11 @@ from scipy.interpolate import interp1d
 from typing import Dict, List, Tuple, Optional
 
 class BioprocessCalculator:
-    """Bioprocess-specific calculations handling sparse data"""
+    """Bioprocess-specific calculations handling sparse data."""
     
     @staticmethod
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
-        """Calculate specific growth rate (μ) during exponential phase"""
+        """Calculate specific growth rate (μ) during exponential phase."""
         if len(time) < 3 or len(biomass) < 3:
             return {
                 'growth_rate': None,
@@ -77,7 +77,7 @@ class BioprocessCalculator:
         substrate: List[float],
         time: List[float]
     ) -> Dict:
-        """Calculate yield coefficient accounting for sparse measurements"""
+        """Calculate yield coefficient accounting for sparse measurements."""
         # Remove None values and align time points
         valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
         valid_substrate = [(t, s) for t, s in zip(time, substrate) if s is not None]
@@ -105,7 +105,7 @@ class BioprocessCalculator:
     
     @staticmethod
     def detect_peaks(time: List[float], values: List[float]) -> Dict:
-        """Detect peaks in sparse time series data"""
+        """Detect peaks in sparse time-series data."""
         # Remove None values
         valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]
         

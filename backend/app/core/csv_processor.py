@@ -9,38 +9,38 @@ import re
 logger = logging.getLogger(__name__)
 
 class CSVProcessor:
-    """
-    Handles complex bioprocess CSV parsing with multiple time columns.
-    
-    Supported CSV Format:
+    """Parse bioprocess CSV files with multiple time columns and rates.
+
+    Supported CSV format:
     - Multiple time columns for different measurement frequencies
-    - Online sensors (DO, pH, Temperature) at ~0.02h intervals  
+    - Online sensors (DO, pH, Temperature) at ~0.02h intervals
     - Offline measurements (OD 600, Product) at ~4h intervals
     - Automatic time column detection and grouping
     - Unit extraction from column headers (e.g., "DO (%)", "OD 600")
-    - Mixed sampling rates within same file
+    - Mixed sampling rates within the same file
     - Headers with units in parentheses format
-    
-    Expected Structure:
+
+    Expected structure:
     Time (h) | DO (%) | pH | Time (h) | OD 600 | Product (mg/L)
     0.00     | 100.0  | 7.0| 0.0      | 0.1    | 0.0
     0.02     | 99.5   | 7.0| 4.0      | 1.2    | 5.2
-    
-    Output Format:
-    - Normalized time series data grouped by variable
+
+    Output format:
+    - Normalized time-series data grouped by variable
     - Standardized variable names for database storage
     - Original display names preserved
     - Units extracted and stored separately
     """
     
     def __init__(self):
+        """Initialize compiled patterns for time column detection."""
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(r'^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$', re.IGNORECASE)
         # Match timestamp-based time columns like: "Timestamp", "Timestamp.1"
         self.timestamp_pattern = re.compile(r'^\s*timestamp(?:\.\d+)?\s*$', re.IGNORECASE)
         
     def process_file(self, file_path: str) -> Dict[str, Any]:
-        """Parse CSV with multiple time columns and different sampling frequencies"""
+        """Parse CSV with multiple time columns and sampling frequencies."""
         try:
             # Read CSV
             # Read with utf-8-sig to handle potential BOM in first header
@@ -201,12 +201,12 @@ class CSVProcessor:
         return time_groups
     
     def _extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract unit from column name (e.g., 'DO (%)' -> '%')"""
+        """Extract unit from column name (e.g., 'DO (%)' -> '%')."""
         match = re.search(r'\(([^)]+)\)', column_name)
         return match.group(1) if match else None
     
     def _standardize_name(self, column_name: str) -> str:
-        """Create standardized variable name for database storage"""
+        """Create standardized variable name for database storage."""
         # Remove units in parentheses
         name = re.sub(r'\([^)]+\)', '', column_name)
         # Convert to snake_case
@@ -216,7 +216,7 @@ class CSVProcessor:
         return name
     
     def _group_by_variable(self, measurements: List[Dict]) -> List[Dict]:
-        """Group measurements by variable for time series format"""
+        """Group measurements by variable for time-series format."""
         from collections import defaultdict
         
         grouped = defaultdict(lambda: {
@@ -251,7 +251,7 @@ class CSVProcessor:
         return result
     
     def validate_csv(self, df: pd.DataFrame) -> List[str]:
-        """Validate CSV has required structure"""
+        """Validate CSV has required structure."""
         errors = []
         
         # Check for at least one time column
