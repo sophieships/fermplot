@@ -59,7 +59,13 @@ autodoc_default_options = {
     'undoc-members': False,
     'show-inheritance': True,
     'special-members': '__init__',
-    'exclude-members': '__weakref__'
+    'exclude-members': '__weakref__, id, file_id, measurement_type_id, time_hours, '
+                       'unit_id, quality, measurement_metadata, value_numeric, '
+                       'value_text, value_json, binary_data, code, name, '
+                       'description, default_unit_id, data_type, valid_range_min, '
+                       'valid_range_max, metadata_schema, created_at, updated_at, '
+                       'symbol, unit_type, conversion_factor, base_unit_id, '
+                       'filename, file_size, status, upload_metadata'
 }
 
 # napoleon options for Google/NumPy style docstrings
