@@ -100,6 +100,16 @@ More changes
 - **Testing**: Write tests for new functionality
 - **Commit Standards**: Follow conventional commits - see ([Commit Standards](CLAUDE.md#commit-standards))
 
+## Python Docstrings (Google)
+
+- Use three double quotes and put the summary on the first line, ending with a period.
+- Document public modules, classes, and functions; keep private helpers concise.
+- Prefer Google-style sections when helpful:
+  - Args, Returns/Yields, Raises, Examples.
+- Classes should document public attributes under an "Attributes:" section in the class docstring; avoid per-attribute string literals.
+- Keep style consistent and avoid restating types already present in annotations.
+- pydocstyle with `--convention=google` enforces these rules; Sphinx Napoleon renders them.
+
 ## Development Patterns
 
 ### Frontend Architecture

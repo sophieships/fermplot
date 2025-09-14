@@ -54,7 +54,9 @@ html_static_path = ['_static']
 # autodoc options
 autodoc_default_options = {
     'members': True,
-    'undoc-members': True,
+    # Avoid duplicate empty attribute stubs; we document attributes via
+    # Google-style "Attributes:" sections in class docstrings.
+    'undoc-members': False,
     'show-inheritance': True,
     'special-members': '__init__',
     'exclude-members': '__weakref__'

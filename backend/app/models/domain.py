@@ -46,14 +46,14 @@ class Unit(Base):
     * **Type categorization**: Group units by measurement type
     
     Attributes:
-        id: Primary key UUID, auto-generated
+        id: Primary key UUID, auto-generated.
         symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
-        name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter')
-        unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time')
-        conversion_factor: Multiplier to convert to base unit (optional)
-        base_unit_id: Reference to base unit for conversion (optional, self-referential)
-        created_at: Timestamp of unit creation
-        updated_at: Timestamp of last unit modification
+        name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
+        unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
+        conversion_factor: Multiplier to convert to base unit (optional).
+        base_unit_id: Reference to base unit for conversion (optional, self-referential).
+        created_at: Timestamp of unit creation.
+        updated_at: Timestamp of last unit modification.
     
     Examples:
         Creating a temperature unit:
@@ -108,17 +108,17 @@ class MeasurementType(Base):
     * **Gas analysis**: oxygen_uptake_rate, carbon_dioxide_evolution_rate
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c')
-        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature')
-        description: Detailed description of measurement and methodology
-        default_unit_id: Reference to default unit for this measurement type
-        data_type: Expected data type ('numeric', 'text', 'json', 'binary')
-        valid_range_min: Minimum valid value for numeric measurements
-        valid_range_max: Maximum valid value for numeric measurements  
-        metadata_schema: JSON schema for validating measurement metadata
-        created_at: Timestamp of measurement type creation
-        updated_at: Timestamp of last modification
+        id: Primary key UUID, auto-generated.
+        code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c').
+        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature').
+        description: Detailed description of measurement and methodology.
+        default_unit_id: Reference to default unit for this measurement type.
+        data_type: Expected data type ('numeric', 'text', 'json', 'binary').
+        valid_range_min: Minimum valid value for numeric measurements.
+        valid_range_max: Maximum valid value for numeric measurements.
+        metadata_schema: JSON schema for validating measurement metadata.
+        created_at: Timestamp of measurement type creation.
+        updated_at: Timestamp of last modification.
     
     Examples:
         Creating a dissolved oxygen measurement type:
@@ -184,12 +184,12 @@ class UploadedFile(Base):
     * **User context**: Experiment metadata, batch information, processing notes
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        filename: Original filename of uploaded CSV
-        file_size: Size of uploaded file in bytes
-        status: Processing status ('processing', 'completed', 'failed')
-        upload_metadata: JSONB containing processing and context metadata
-        created_at: Timestamp of initial file upload
+        id: Primary key UUID, auto-generated.
+        filename: Original filename of uploaded CSV.
+        file_size: Size of uploaded file in bytes.
+        status: Processing status ('processing', 'completed', 'failed').
+        upload_metadata: JSONB containing processing and context metadata.
+        created_at: Timestamp of initial file upload.
     
     Examples:
         Creating an uploaded file record:
@@ -256,17 +256,17 @@ class Measurement(Base):
     * Consistent time representation across different sampling frequencies
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        file_id: Reference to source uploaded file (optional for manual entries)
-        measurement_type_id: Reference to measurement type definition
-        time_hours: Time point in hours since experiment start
-        unit_id: Reference to measurement unit (optional if specified in metadata)
-        quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated')
-        measurement_metadata: JSONB containing variable names, units, processing info
-        value_numeric: Numeric measurement value (most common)
-        value_text: Text-based measurement value
-        value_json: JSON/structured measurement value
-        binary_data: Binary measurement data
+        id: Primary key UUID, auto-generated.
+        file_id: Reference to source uploaded file (optional for manual entries).
+        measurement_type_id: Reference to measurement type definition.
+        time_hours: Time point in hours since experiment start.
+        unit_id: Reference to measurement unit (optional if specified in metadata).
+        quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated').
+        measurement_metadata: JSONB containing variable names, units, processing info.
+        value_numeric: Numeric measurement value (most common).
+        value_text: Text-based measurement value.
+        value_json: JSON/structured measurement value.
+        binary_data: Binary measurement data.
     
     Examples:
         Creating a dissolved oxygen measurement:
