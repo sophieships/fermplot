@@ -1,1 +1,1 @@
-# FermPlot Backend Application
+"""FermPlot backend application package."""
