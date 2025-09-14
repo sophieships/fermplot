@@ -17,6 +17,7 @@ async def get_file_data(
     file_id: str,
     db: Session = Depends(get_db)
 ):
+    """Return raw time-series data and metadata for a given upload."""
     # Check file exists
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
@@ -76,7 +77,7 @@ async def get_interpolated_data(
     max_points: int = 1000,
     db: Session = Depends(get_db)
 ):
-    """Get data interpolated to a common time grid for visualization"""
+    """Get data interpolated to a common time grid for visualization."""
     # Get raw data first
     raw_data = await get_file_data(file_id, db)
     

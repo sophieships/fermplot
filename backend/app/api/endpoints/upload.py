@@ -24,6 +24,7 @@ async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
+    """Ingest a CSV file, parse measurements, and persist records."""
     # Validate file type
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")

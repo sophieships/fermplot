@@ -15,6 +15,7 @@ async def analyze_data(
     file_id: str,
     db: Session = Depends(get_db)
 ):
+    """Run growth, yield, and peak analyses for a given upload."""
     # Check file exists
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:

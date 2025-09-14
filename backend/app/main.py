@@ -27,8 +27,10 @@ app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 
 @app.get("/")
 def read_root():
+    """Return basic service status for the API root."""
     return {"message": "FermPlot API is running"}
 
 @app.get("/health")
 def health_check():
+    """Return health check status for readiness/liveness probes."""
     return {"status": "healthy"}
