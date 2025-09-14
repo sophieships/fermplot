@@ -1,3 +1,5 @@
+"""FastAPI application entrypoint configuring routers and CORS."""
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.endpoints import upload, data, analysis, docs

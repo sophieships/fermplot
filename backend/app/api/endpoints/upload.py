@@ -1,3 +1,5 @@
+"""Endpoint for CSV uploads and ingestion into the database."""
+
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from sqlalchemy.orm import Session
 import uuid

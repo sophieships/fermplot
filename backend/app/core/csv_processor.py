@@ -1,3 +1,5 @@
+"""CSV parsing utilities for multi-frequency bioprocess measurements."""
+
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Any, Tuple, Optional

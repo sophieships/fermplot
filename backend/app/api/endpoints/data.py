@@ -1,3 +1,5 @@
+"""Endpoints for retrieving raw and interpolated bioprocess data."""
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, String, cast

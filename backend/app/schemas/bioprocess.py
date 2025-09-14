@@ -1,3 +1,5 @@
+"""Pydantic schemas for bioprocess data responses and time series."""
+
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime

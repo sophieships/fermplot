@@ -1,3 +1,5 @@
+"""Database engine and session configuration for the backend."""
+
 import os
 
 from sqlalchemy import create_engine
