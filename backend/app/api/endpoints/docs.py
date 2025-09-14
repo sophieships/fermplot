@@ -16,16 +16,15 @@ SPHINX_BUILD_DIR = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx
 
 @router.get("/schema", summary="Get live database schema information")
 async def get_database_schema():
-    """
-    Get live database schema information including tables, columns, and relationships.
-    
+    """Get live database schema including tables, columns, and relationships.
+
     Returns current database structure with:
     - Table names and descriptions
     - Column definitions with types and constraints
     - Foreign key relationships
     - Index information
     - Sample row counts
-    
+
     This endpoint provides programmatic access to current database structure,
     complementing the human-readable Sphinx documentation.
     """
@@ -115,17 +114,16 @@ async def get_table_summary():
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
 async def get_database_docs():
-    """
-    Serve the generated Sphinx HTML documentation for the database schema.
-    
+    """Serve generated Sphinx HTML documentation for the database schema.
+
     This endpoint serves the main database documentation page generated from
     SQLAlchemy model docstrings. The documentation includes:
-    
+
     - Complete model definitions with examples
     - Relationship diagrams
     - Usage patterns and best practices
     - Migration history
-    
+
     If documentation hasn't been built yet, returns instructions for building it.
     """
     index_file = SPHINX_BUILD_DIR / "index.html"
@@ -170,12 +168,11 @@ async def get_database_docs_assets(path: str):
 # Build script integration
 @router.post("/build", summary="Trigger documentation build")
 async def build_documentation():
-    """
-    Trigger a rebuild of the Sphinx documentation.
-    
+    """Trigger a rebuild of the Sphinx documentation.
+
     This endpoint can be called to rebuild documentation after model changes.
     Useful for development and CI/CD integration.
-    
+
     Note: Requires Sphinx to be installed and accessible in the environment.
     """
     try:
