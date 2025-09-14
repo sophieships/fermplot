@@ -1,4 +1,13 @@
-"""Database engine and session configuration for the backend."""
+"""Database engine and session configuration for the backend.
+
+This module requires the ``DATABASE_URL`` environment variable to be set to a
+valid Postgres DSN, for example:
+
+    postgresql+psycopg://user:pass@host:5432/dbname
+
+Sphinx docs set a placeholder during build to allow importing modules without
+an active database connection.
+"""
 
 import os
 
@@ -21,7 +30,12 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def get_db():
-    """Yield a SQLAlchemy session and ensure it is closed after use."""
+    """Yield a SQLAlchemy session and ensure it is closed after use.
+
+    Yields:
+        sqlalchemy.orm.Session: Database session bound to the configured engine.
+        The session is always closed on exit.
+    """
     db = SessionLocal()
     try:
         yield db
