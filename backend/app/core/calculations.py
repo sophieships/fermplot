@@ -11,7 +11,26 @@ class BioprocessCalculator:
     
     @staticmethod
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
-        """Calculate specific growth rate (μ) during exponential phase."""
+        """Calculate specific growth rate (μ) during exponential phase.
+
+        Uses a sliding-window linear fit on ``log(biomass)`` vs ``time`` and
+        returns the best positive slope segment by R² score.
+
+        Args:
+            time: Time points in hours.
+            biomass: Biomass or OD-like values at the given times. None or
+                non-positive entries are ignored for the regression.
+
+        Returns:
+            Dict with keys:
+            - growth_rate: Best-fit slope (1/h) over the detected exponential phase,
+              or None when not enough valid points exist.
+            - r_squared: Coefficient of determination for that window, or None.
+            - exponential_phase: Tuple ``(start_hour, end_hour)`` representing the
+              window where the fit was computed, or ``(None, None)``.
+            - doubling_time: ``ln(2) / growth_rate`` if growth_rate > 0, else None.
+            - error: Optional error message when inputs are insufficient.
+        """
         if len(time) < 3 or len(biomass) < 3:
             return {
                 'growth_rate': None,
@@ -77,7 +96,25 @@ class BioprocessCalculator:
         substrate: List[float],
         time: List[float]
     ) -> Dict:
-        """Calculate yield coefficient accounting for sparse measurements."""
+        """Calculate yield coefficient accounting for sparse measurements.
+
+        The algorithm selects the initial and final values by minimum and
+        maximum time, respectively, then computes:
+
+        ``yield = (product_final - product_initial) / (substrate_initial - substrate_final)``
+
+        Args:
+            product: Product values at the given times (may contain None).
+            substrate: Substrate values at the given times (may contain None).
+            time: Time points corresponding to product/substrate entries.
+
+        Returns:
+            Dict with keys:
+            - yield: Calculated yield or 0 if no substrate was consumed.
+            - substrate_consumed: ``substrate_initial - substrate_final`` (>= 0).
+            - product_formed: ``product_final - product_initial``.
+            - error: Optional error message when no valid data exists.
+        """
         # Remove None values and align time points
         valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
         valid_substrate = [(t, s) for t, s in zip(time, substrate) if s is not None]
@@ -105,7 +142,21 @@ class BioprocessCalculator:
     
     @staticmethod
     def detect_peaks(time: List[float], values: List[float]) -> Dict:
-        """Detect peaks in sparse time-series data."""
+        """Detect peaks in sparse time-series data.
+
+        Uses ``scipy.signal.find_peaks`` with a height threshold at the mean of
+        the valid values and a minimum distance proportional to the data length.
+
+        Args:
+            time: Time points in hours.
+            values: Series values; None entries are ignored.
+
+        Returns:
+            Dict with keys:
+            - peak_indices: Indices (into the filtered arrays) of detected peaks.
+            - peak_times: Times at which peaks occur.
+            - peak_values: Values at the detected peaks.
+        """
         # Remove None values
         valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]
         
