@@ -15,7 +15,22 @@ async def analyze_data(
     file_id: str,
     db: Session = Depends(get_db)
 ):
-    """Run growth, yield, and peak analyses for a given upload."""
+    """Run growth, yield, and peak analyses for a given upload.
+
+    Args:
+        file_id: The uploaded file identifier.
+        db: SQLAlchemy session dependency.
+
+    Returns:
+        JSON object with keys:
+        - file_id, filename
+        - analyses: Contains optional results for growth_rate, yield, and peaks
+          depending on available variables. Growth prefers variables in order
+          ['od_600', 'dry_cell_weight', 'biomass'].
+
+    Raises:
+        HTTPException: 404 if file not found or no measurement data is present.
+    """
     # Check file exists
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
