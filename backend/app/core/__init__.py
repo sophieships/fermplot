@@ -1,1 +1,1 @@
-# Core business logic package
+"""Core business logic and data processing package."""

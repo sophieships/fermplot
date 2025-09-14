@@ -1,1 +1,1 @@
-# API package
+"""API package for FastAPI routers and utilities."""
