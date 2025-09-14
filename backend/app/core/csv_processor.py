@@ -1,3 +1,5 @@
+"""CSV parsing utilities for multi-frequency bioprocess measurements."""
+
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Any, Tuple, Optional
@@ -7,38 +9,66 @@ import re
 logger = logging.getLogger(__name__)
 
 class CSVProcessor:
-    """
-    Handles complex bioprocess CSV parsing with multiple time columns.
-    
-    Supported CSV Format:
+    """Parse bioprocess CSV files with multiple time columns and rates.
+
+    Supported CSV format:
     - Multiple time columns for different measurement frequencies
-    - Online sensors (DO, pH, Temperature) at ~0.02h intervals  
+    - Online sensors (DO, pH, Temperature) at ~0.02h intervals
     - Offline measurements (OD 600, Product) at ~4h intervals
     - Automatic time column detection and grouping
     - Unit extraction from column headers (e.g., "DO (%)", "OD 600")
-    - Mixed sampling rates within same file
+    - Mixed sampling rates within the same file
     - Headers with units in parentheses format
-    
-    Expected Structure:
+
+    Expected structure:
     Time (h) | DO (%) | pH | Time (h) | OD 600 | Product (mg/L)
     0.00     | 100.0  | 7.0| 0.0      | 0.1    | 0.0
     0.02     | 99.5   | 7.0| 4.0      | 1.2    | 5.2
-    
-    Output Format:
-    - Normalized time series data grouped by variable
+
+    Output format:
+    - Normalized time-series data grouped by variable
     - Standardized variable names for database storage
     - Original display names preserved
-    - Units extracted and stored separately
+    - Units extracted and stored separately.
     """
     
     def __init__(self):
+        """Initialize compiled patterns for time column detection."""
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(r'^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$', re.IGNORECASE)
         # Match timestamp-based time columns like: "Timestamp", "Timestamp.1"
         self.timestamp_pattern = re.compile(r'^\s*timestamp(?:\.\d+)?\s*$', re.IGNORECASE)
         
     def process_file(self, file_path: str) -> Dict[str, Any]:
-        """Parse CSV with multiple time columns and different sampling frequencies"""
+        """Parse CSV with multiple time columns and sampling frequencies.
+
+        Args:
+            file_path: Path to a CSV file to parse.
+
+        Returns:
+            A dict with the following keys:
+            - success: True if parsing succeeded, False otherwise.
+            - measurements: Flat list of measurement dicts with keys
+              ``variable_name``, ``variable_display_name``, ``time_hours``,
+              ``value``, and optional ``unit``.
+            - unified_time: Sorted list of unique time points (hours) across
+              all variables.
+            - variables: List of per-variable series dicts with fields
+              ``variable_name``, ``variable_display_name``, ``unit``,
+              ``times`` (sorted), and ``values`` (aligned with times).
+            - metadata: Summary information such as counts, time range, and
+              original column headers.
+
+        Raises:
+            Exception: Any unexpected error will be caught and returned as
+            ``success=False`` with an ``error`` message in the payload.
+
+        Examples:
+            >>> proc = CSVProcessor()
+            >>> out = proc.process_file('data.csv')
+            >>> out['success']
+            True
+        """
         try:
             # Read CSV
             # Read with utf-8-sig to handle potential BOM in first header
@@ -173,9 +203,19 @@ class CSVProcessor:
             }
     
     def _identify_time_groups(self, df: pd.DataFrame) -> Dict[int, Dict[str, Any]]:
-        """Identify time columns (hours or timestamp) and their associated measurement columns.
+        """Identify time columns and their dependent measurement columns.
 
-        Returns a mapping: time_col_index -> { kind: 'hours'|'timestamp', variables: [col_idx, ...] }
+        Scans headers to find hour-based (e.g., ``Time (h)``, case-insensitive)
+        and timestamp-based (``Timestamp``) time columns. Columns to the right
+        of a time column belong to that group until the next time column is found.
+
+        Args:
+            df: DataFrame read from the CSV.
+
+        Returns:
+            Mapping of time-column index to a dict with:
+            - kind: ``'hours'`` or ``'timestamp'``
+            - variables: List of column indices belonging to this time group
         """
         time_groups: Dict[int, Dict[str, Any]] = {}
         current_time_col = None
@@ -199,12 +239,30 @@ class CSVProcessor:
         return time_groups
     
     def _extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract unit from column name (e.g., 'DO (%)' -> '%')"""
+        """Extract a unit symbol from a column header.
+
+        Args:
+            column_name: Raw column header (e.g., ``'DO (%)'``).
+
+        Returns:
+            The unit string found inside parentheses (e.g., ``'%'``), or None
+            if no unit pattern is present.
+        """
         match = re.search(r'\(([^)]+)\)', column_name)
         return match.group(1) if match else None
     
     def _standardize_name(self, column_name: str) -> str:
-        """Create standardized variable name for database storage"""
+        """Create standardized variable name for database storage.
+
+        Removes a trailing unit in parentheses and converts to ``snake_case``
+        using ASCII letters, digits, and underscores.
+
+        Args:
+            column_name: Raw column header.
+
+        Returns:
+            Normalized variable name suitable for use as an identifier.
+        """
         # Remove units in parentheses
         name = re.sub(r'\([^)]+\)', '', column_name)
         # Convert to snake_case
@@ -214,7 +272,18 @@ class CSVProcessor:
         return name
     
     def _group_by_variable(self, measurements: List[Dict]) -> List[Dict]:
-        """Group measurements by variable for time series format"""
+        """Group flat measurements into per-variable time series.
+
+        Args:
+            measurements: List of dicts with keys
+                ``variable_name``, ``variable_display_name``, ``time_hours``,
+                ``value``, and optional ``unit``.
+
+        Returns:
+            List of series dicts, one per variable, with fields:
+            ``variable_name``, ``variable_display_name``, ``unit``,
+            ``times`` (sorted), and ``values`` (aligned with times).
+        """
         from collections import defaultdict
         
         grouped = defaultdict(lambda: {
@@ -248,17 +317,30 @@ class CSVProcessor:
         
         return result
     
+    def _is_time_column(self, name: str) -> bool:
+        """Return True if the column name matches a supported time header."""
+        s = str(name)
+        return bool(self.time_hours_pattern.search(s) or self.timestamp_pattern.search(s))
+
     def validate_csv(self, df: pd.DataFrame) -> List[str]:
-        """Validate CSV has required structure"""
+        """Validate that a CSV-like DataFrame has the expected structure.
+
+        Args:
+            df: DataFrame representing CSV contents.
+
+        Returns:
+            A list of human-readable error messages. Empty list means the CSV
+            satisfies minimum structural requirements.
+        """
         errors = []
         
         # Check for at least one time column
-        time_cols = [col for col in df.columns if self.time_pattern.search(col)]
+        time_cols = [col for col in df.columns if self._is_time_column(col)]
         if not time_cols:
             errors.append("No time column found (expected 'Time (h)' or similar)")
         
         # Check for numeric data
-        non_time_cols = [col for col in df.columns if not self.time_pattern.search(col)]
+        non_time_cols = [col for col in df.columns if not self._is_time_column(col)]
         if not non_time_cols:
             errors.append("No measurement columns found")
         

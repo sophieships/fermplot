@@ -222,3 +222,37 @@ def test_mixed_time_and_timestamp_columns():
     assert od["values"] == [0.2, 0.8]
     assert do["times"] == [0.0, 1.0]
     assert do["values"] == [100.0, 98.5]
+
+
+def test_validate_csv_detects_missing_time():
+    df = pd.DataFrame({
+        "A": [1, 2],
+        "B": [3, 4],
+    })
+    proc = CSVProcessor()
+    errors = proc.validate_csv(df)
+    assert any("No time column found" in e for e in errors)
+
+
+def test_validate_csv_ok_with_time_and_data():
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0],
+        "OD 600": [0.1, 0.5],
+    })
+    proc = CSVProcessor()
+    errors = proc.validate_csv(df)
+    assert errors == []
+
+
+def test_identify_time_groups_kinds():
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0],
+        "A": [1.0, 2.0],
+        "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
+        "B": [3.0, 4.0],
+    })
+    proc = CSVProcessor()
+    groups = proc._identify_time_groups(df)
+    # Expect two groups: one hours and one timestamp
+    kinds = {g["kind"] for g in groups.values()}
+    assert kinds == {"hours", "timestamp"}

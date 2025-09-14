@@ -10,7 +10,7 @@ Key Features:
     * File lifecycle tracking
     * UUID-based primary keys for global uniqueness
 
-Example:
+Examples:
     Creating a measurement with metadata:
     
     >>> measurement = Measurement(
@@ -46,16 +46,16 @@ class Unit(Base):
     * **Type categorization**: Group units by measurement type
     
     Attributes:
-        id: Primary key UUID, auto-generated
+        id: Primary key UUID, auto-generated.
         symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
-        name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter')
-        unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time')
-        conversion_factor: Multiplier to convert to base unit (optional)
-        base_unit_id: Reference to base unit for conversion (optional, self-referential)
-        created_at: Timestamp of unit creation
-        updated_at: Timestamp of last unit modification
+        name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
+        unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
+        conversion_factor: Multiplier to convert to base unit (optional).
+        base_unit_id: Reference to base unit for conversion (optional, self-referential).
+        created_at: Timestamp of unit creation.
+        updated_at: Timestamp of last unit modification.
     
-    Example:
+    Examples:
         Creating a temperature unit:
         
         >>> celsius = Unit(
@@ -77,28 +77,20 @@ class Unit(Base):
     __tablename__ = "units"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-    """Primary key UUID, auto-generated on insert."""
     
     symbol = Column(String(20), nullable=False, unique=True)
-    """Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique across all units."""
     
     name = Column(String(100), nullable=False)
-    """Full descriptive name of the unit (e.g., 'degrees Celsius', 'percent')."""
     
     unit_type = Column(String(50), nullable=False)
-    """Category or type of unit (e.g., 'temperature', 'concentration', 'time')."""
     
     conversion_factor = Column(Numeric(15, 6), nullable=True)
-    """Multiplier to convert this unit to its base unit. None if this is a base unit."""
     
     base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    """Reference to base unit for conversion. Self-referential foreign key."""
     
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-    """Timestamp when this unit was created."""
     
     updated_at = Column("updated_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-    """Timestamp when this unit was last modified."""
 
 
 class MeasurementType(Base):
@@ -116,19 +108,19 @@ class MeasurementType(Base):
     * **Gas analysis**: oxygen_uptake_rate, carbon_dioxide_evolution_rate
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c')
-        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature')
-        description: Detailed description of measurement and methodology
-        default_unit_id: Reference to default unit for this measurement type
-        data_type: Expected data type ('numeric', 'text', 'json', 'binary')
-        valid_range_min: Minimum valid value for numeric measurements
-        valid_range_max: Maximum valid value for numeric measurements  
-        metadata_schema: JSON schema for validating measurement metadata
-        created_at: Timestamp of measurement type creation
-        updated_at: Timestamp of last modification
+        id: Primary key UUID, auto-generated.
+        code: Unique internal code (e.g., 'do_percent', 'ph', 'temperature_c').
+        name: Human-readable name (e.g., 'Dissolved Oxygen', 'pH', 'Temperature').
+        description: Detailed description of measurement and methodology.
+        default_unit_id: Reference to default unit for this measurement type.
+        data_type: Expected data type ('numeric', 'text', 'json', 'binary').
+        valid_range_min: Minimum valid value for numeric measurements.
+        valid_range_max: Maximum valid value for numeric measurements.
+        metadata_schema: JSON schema for validating measurement metadata.
+        created_at: Timestamp of measurement type creation.
+        updated_at: Timestamp of last modification.
     
-    Example:
+    Examples:
         Creating a dissolved oxygen measurement type:
         
         >>> do_type = MeasurementType(
@@ -149,37 +141,26 @@ class MeasurementType(Base):
     __tablename__ = "measurement_types"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-    """Primary key UUID, auto-generated on insert."""
     
     code = Column(String(50), nullable=False, unique=True)
-    """Unique internal code for this measurement type (e.g., 'do_percent', 'ph')."""
     
     name = Column(String(100), nullable=False)
-    """Human-readable name for this measurement type (e.g., 'Dissolved Oxygen')."""
     
     description = Column(Text, nullable=True)
-    """Detailed description of the measurement type and methodology."""
     
     default_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    """Reference to the default unit for this measurement type."""
     
     data_type = Column(String(20), nullable=False, server_default='numeric')
-    """Expected data type: 'numeric', 'text', 'json', or 'binary'."""
     
     valid_range_min = Column(Numeric(15, 6), nullable=True)
-    """Minimum valid value for numeric measurements. None if no minimum."""
     
     valid_range_max = Column(Numeric(15, 6), nullable=True)
-    """Maximum valid value for numeric measurements. None if no maximum."""
     
     metadata_schema = Column(JSONB, nullable=True)
-    """JSON schema for validating measurement metadata structure."""
     
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-    """Timestamp when this measurement type was created."""
     
     updated_at = Column("updated_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-    """Timestamp when this measurement type was last modified."""
 
 
 class UploadedFile(Base):
@@ -203,14 +184,14 @@ class UploadedFile(Base):
     * **User context**: Experiment metadata, batch information, processing notes
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        filename: Original filename of uploaded CSV
-        file_size: Size of uploaded file in bytes
-        status: Processing status ('processing', 'completed', 'failed')
-        upload_metadata: JSONB containing processing and context metadata
-        created_at: Timestamp of initial file upload
+        id: Primary key UUID, auto-generated.
+        filename: Original filename of uploaded CSV.
+        file_size: Size of uploaded file in bytes.
+        status: Processing status ('processing', 'completed', 'failed').
+        upload_metadata: JSONB containing processing and context metadata.
+        created_at: Timestamp of initial file upload.
     
-    Example:
+    Examples:
         Creating an uploaded file record:
         
         >>> uploaded_file = UploadedFile(
@@ -232,22 +213,16 @@ class UploadedFile(Base):
     __tablename__ = "uploaded_files"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-    """Primary key UUID, auto-generated on insert."""
     
     filename = Column(String(255), nullable=False)
-    """Original filename of the uploaded CSV file."""
     
     file_size = Column(Integer, nullable=False)
-    """Size of the uploaded file in bytes."""
     
     status = Column(String(20), nullable=False, server_default='completed')
-    """Processing status: 'processing', 'completed', or 'failed'."""
     
     upload_metadata = Column(JSONB, nullable=True)
-    """Flexible metadata about file processing, experiment context, and data characteristics."""
     
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-    """Timestamp when the file was initially uploaded."""
 
 
 class Measurement(Base):
@@ -281,19 +256,19 @@ class Measurement(Base):
     * Consistent time representation across different sampling frequencies
     
     Attributes:
-        id: Primary key UUID, auto-generated
-        file_id: Reference to source uploaded file (optional for manual entries)
-        measurement_type_id: Reference to measurement type definition
-        time_hours: Time point in hours since experiment start
-        unit_id: Reference to measurement unit (optional if specified in metadata)
-        quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated')
-        measurement_metadata: JSONB containing variable names, units, processing info
-        value_numeric: Numeric measurement value (most common)
-        value_text: Text-based measurement value
-        value_json: JSON/structured measurement value
-        binary_data: Binary measurement data
+        id: Primary key UUID, auto-generated.
+        file_id: Reference to source uploaded file (optional for manual entries).
+        measurement_type_id: Reference to measurement type definition.
+        time_hours: Time point in hours since experiment start.
+        unit_id: Reference to measurement unit (optional if specified in metadata).
+        quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated').
+        measurement_metadata: JSONB containing variable names, units, processing info.
+        value_numeric: Numeric measurement value (most common).
+        value_text: Text-based measurement value.
+        value_json: JSON/structured measurement value.
+        binary_data: Binary measurement data.
     
-    Example:
+    Examples:
         Creating a dissolved oxygen measurement:
         
         >>> measurement = Measurement(
@@ -325,34 +300,23 @@ class Measurement(Base):
     __tablename__ = "measurements"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-    """Primary key UUID, auto-generated on insert."""
     
     file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
-    """Reference to source uploaded file. Null for manually entered measurements."""
     
     measurement_type_id = Column(UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False)
-    """Reference to measurement type definition for validation and categorization."""
     
     time_hours = Column(Float, nullable=False)
-    """Time point in hours since experiment start. Float allows sub-minute precision."""
     
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    """Reference to measurement unit. Optional if unit specified in metadata."""
     
     quality = Column(String(20), nullable=False, server_default="good")
-    """Data quality indicator: 'good', 'questionable', 'bad', 'interpolated'."""
     
     measurement_metadata = Column('metadata', JSONB, nullable=True)
-    """Flexible metadata including variable names, units, sensor info, processing details."""
     
     value_numeric = Column(Float, nullable=True)
-    """Numeric measurement value. Used for most bioprocess measurements."""
     
     value_text = Column(Text, nullable=True)
-    """Text-based measurement value. Used for observations, status indicators."""
     
     value_json = Column(JSONB, nullable=True)
-    """JSON/structured measurement value. Used for complex analysis results."""
     
     binary_data = Column(LargeBinary, nullable=True)
-    """Binary measurement data. Used for images, spectral data, raw sensor output."""

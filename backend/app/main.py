@@ -1,3 +1,5 @@
+"""FastAPI application entrypoint configuring routers and CORS."""
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.endpoints import upload, data, analysis, docs
@@ -25,8 +27,10 @@ app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 
 @app.get("/")
 def read_root():
+    """Return basic service status for the API root."""
     return {"message": "FermPlot API is running"}
 
 @app.get("/health")
 def health_check():
+    """Return health check status for readiness/liveness probes."""
     return {"status": "healthy"}

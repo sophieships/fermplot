@@ -1,3 +1,5 @@
+"""Endpoints for retrieving raw and interpolated bioprocess data."""
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, String, cast
@@ -15,6 +17,18 @@ async def get_file_data(
     file_id: str,
     db: Session = Depends(get_db)
 ):
+    """Return raw time-series data and metadata for a given upload.
+
+    Args:
+        file_id: The uploaded file identifier.
+        db: SQLAlchemy session dependency.
+
+    Returns:
+        BioprocessDataResponse containing unified_time, variables, and metadata.
+
+    Raises:
+        HTTPException: 404 if the file record cannot be found.
+    """
     # Check file exists
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
@@ -74,7 +88,26 @@ async def get_interpolated_data(
     max_points: int = 1000,
     db: Session = Depends(get_db)
 ):
-    """Get data interpolated to a common time grid for visualization"""
+    """Get data interpolated to a common time grid for visualization.
+
+    Args:
+        file_id: The uploaded file identifier.
+        max_points: Maximum number of points in the returned time grid; downsampling
+            is applied if the unified time exceeds this size.
+        db: SQLAlchemy session dependency.
+
+    Returns:
+        A JSON object with:
+        - file_id: The file identifier.
+        - time_grid: Evenly spaced grid spanning min..max of unified_time (or the
+          original unified_time if it has <= max_points).
+        - data: Mapping from variable display name to list of interpolated values.
+        - metadata: Original metadata from the file record.
+
+    Notes:
+        For variables with a single data point, nearest-neighbor fill is used
+        with a small tolerance (~0.1 hours) and None elsewhere.
+    """
     # Get raw data first
     raw_data = await get_file_data(file_id, db)
     

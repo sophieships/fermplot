@@ -16,18 +16,23 @@ SPHINX_BUILD_DIR = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx
 
 @router.get("/schema", summary="Get live database schema information")
 async def get_database_schema():
-    """
-    Get live database schema information including tables, columns, and relationships.
-    
+    """Get live database schema including tables, columns, and relationships.
+
     Returns current database structure with:
     - Table names and descriptions
     - Column definitions with types and constraints
     - Foreign key relationships
     - Index information
     - Sample row counts
-    
+
     This endpoint provides programmatic access to current database structure,
     complementing the human-readable Sphinx documentation.
+
+    Returns:
+        A JSON object with keys ``tables``, ``relationships``, and ``metadata``.
+
+    Raises:
+        HTTPException: 500 if database inspection fails.
     """
     try:
         inspector = inspect(engine)
@@ -90,7 +95,15 @@ async def get_database_schema():
 
 @router.get("/schema/tables", summary="Get table list with row counts")
 async def get_table_summary():
-    """Get summary of all tables with basic statistics."""
+    """Get summary of all tables with basic statistics.
+
+    Returns:
+        Object with ``tables``: a list of dicts with ``name``, ``row_count``,
+        and ``column_count`` for each table.
+
+    Raises:
+        HTTPException: 500 if fetching table information fails.
+    """
     try:
         inspector = inspect(engine)
         tables = []
@@ -115,18 +128,21 @@ async def get_table_summary():
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
 async def get_database_docs():
-    """
-    Serve the generated Sphinx HTML documentation for the database schema.
-    
+    """Serve generated Sphinx HTML documentation for the database schema.
+
     This endpoint serves the main database documentation page generated from
     SQLAlchemy model docstrings. The documentation includes:
-    
+
     - Complete model definitions with examples
     - Relationship diagrams
     - Usage patterns and best practices
     - Migration history
-    
+
     If documentation hasn't been built yet, returns instructions for building it.
+
+    Returns:
+        HTMLResponse with rendered documentation or a helper page with build
+        instructions.
     """
     index_file = SPHINX_BUILD_DIR / "index.html"
     
@@ -159,7 +175,17 @@ make html
 
 @router.get("/database/{path:path}", summary="Serve database documentation assets")  
 async def get_database_docs_assets(path: str):
-    """Serve static assets (CSS, JS, images) for database documentation."""
+    """Serve static assets (CSS, JS, images) for database documentation.
+
+    Args:
+        path: Relative path under the Sphinx HTML build directory.
+
+    Returns:
+        FileResponse streaming the requested asset.
+
+    Raises:
+        HTTPException: 404 if the requested asset does not exist.
+    """
     file_path = SPHINX_BUILD_DIR / path
     
     if not file_path.exists() or not file_path.is_file():
@@ -170,13 +196,18 @@ async def get_database_docs_assets(path: str):
 # Build script integration
 @router.post("/build", summary="Trigger documentation build")
 async def build_documentation():
-    """
-    Trigger a rebuild of the Sphinx documentation.
-    
+    """Trigger a rebuild of the Sphinx documentation.
+
     This endpoint can be called to rebuild documentation after model changes.
     Useful for development and CI/CD integration.
-    
+
     Note: Requires Sphinx to be installed and accessible in the environment.
+
+    Returns:
+        JSON describing success or failure and any captured output.
+
+    Raises:
+        HTTPException: 408 on timeout; 500 if Sphinx is missing or build fails.
     """
     try:
         import subprocess
