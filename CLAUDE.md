@@ -102,13 +102,28 @@ More changes
 
 ## Python Docstrings (Google)
 
-- Use three double quotes and put the summary on the first line, ending with a period.
-- Document public modules, classes, and functions; keep private helpers concise.
-- Prefer Google-style sections when helpful:
-  - Args, Returns/Yields, Raises, Examples.
-- Classes should document public attributes under an "Attributes:" section in the class docstring; avoid per-attribute string literals.
-- Keep style consistent and avoid restating types already present in annotations.
-- pydocstyle with `--convention=google` enforces these rules; Sphinx Napoleon renders them.
+- Summary on the first line; then a blank line. End with a period.
+- Document public modules, packages, classes, and functions.
+- Prefer concise one-liners for simple items; add sections when helpful:
+  - Args: parameter names and meaning (don’t repeat types already annotated)
+  - Returns/Yields: semantics of the value(s)
+  - Raises: relevant exceptions surfaced by the API
+  - Examples: short, runnable usage blocks when non-obvious
+- Classes: document public attributes under an "Attributes:" section in the class docstring.
+- Avoid per-attribute string literals after Column assignments; keep a single authoritative Attributes section.
+- Keep style consistent within a file (imperative vs descriptive).
+- Use pydocstyle with `--convention=google`; Sphinx Napoleon renders Google-style sections.
+
+Example (function):
+
+"""Fetch rows for keys.
+
+Args:
+  keys: Sequence of row keys.
+
+Returns:
+  Mapping from key bytes to row tuples.
+"""
 
 ## Development Patterns
 
