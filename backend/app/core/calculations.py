@@ -87,11 +87,19 @@ class BioprocessCalculator:
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
         """Calculate specific growth rate (μ) during exponential phase.
 
-        Uses a two-pass sliding-window approach to identify biologically relevant
-        exponential growth phases. First pass filters windows with significant
-        growth rates (>0.05 h⁻¹) to exclude stationary phase segments. Second
-        pass selects the window with highest R² among candidates, with preference
-        for earlier time windows when R² values are similar.
+        Uses a two-pass sliding-window approach with dual-criteria selection to
+        identify biologically relevant exponential growth phases:
+
+        1. First pass: Filter windows with significant growth rates (>0.05 h⁻¹)
+           and good fits (R² > 0.95) to exclude stationary phase segments.
+
+        2. Second pass: Prioritize maximum growth rate window. Alternative windows
+           are only selected if they have BOTH:
+           - R² improvement > 5%
+           - Growth rate ≥ 70% of maximum (within 30% difference)
+
+        This prevents selection of transition/averaged windows that may have good
+        fits but don't represent true exponential growth phases.
 
         Args:
             time: Time points in hours.
