@@ -8,6 +8,58 @@ from typing import Dict, List, Tuple, Optional
 
 class BioprocessCalculator:
     """Bioprocess-specific calculations handling sparse data."""
+
+    def _select_best_growth_window(self, valid_windows, t, log_x, window_size):
+        """Select best window from valid candidates using current algorithm.
+
+        Args:
+            valid_windows: List of valid window dictionaries with 'r2', 'slope', 'range'
+            t: Time array for fallback algorithm
+            log_x: Log biomass array for fallback algorithm
+            window_size: Window size for fallback algorithm
+
+        Returns:
+            Tuple of (best_r2, best_slope, best_range)
+        """
+        R2_TOLERANCE = 0.01  # R² similarity threshold for preferring earlier windows
+
+        if not valid_windows:
+            # Fallback to original algorithm if no windows meet criteria
+            best_r2 = 0
+            best_slope = 0
+            best_range = (0, 0)
+
+            for i in range(len(t) - window_size + 1):
+                t_window = t[i:i+window_size]
+                log_x_window = log_x[i:i+window_size]
+
+                coeffs = np.polyfit(t_window, log_x_window, 1)
+                slope = coeffs[0]
+
+                y_pred = np.polyval(coeffs, t_window)
+                ss_res = np.sum((log_x_window - y_pred) ** 2)
+                ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
+                r2 = 1 - (ss_res / (ss_tot + 1e-10))
+
+                if r2 > best_r2 and slope > 0:
+                    best_r2 = r2
+                    best_slope = slope
+                    best_range = (float(t[i]), float(t[i+window_size-1]))
+
+            return best_r2, best_slope, best_range
+        else:
+            # Sort by R² descending, then by start time ascending for ties
+            valid_windows.sort(key=lambda x: (-x['r2'], x['range'][0]))
+            best_candidate = valid_windows[0]
+
+            # Check if an earlier window has similar R² (within tolerance)
+            for window in valid_windows[1:]:
+                if (abs(window['r2'] - best_candidate['r2']) < R2_TOLERANCE and
+                    window['range'][0] < best_candidate['range'][0]):
+                    best_candidate = window
+                    break
+
+            return best_candidate['r2'], best_candidate['slope'], best_candidate['range']
     
     @staticmethod
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
@@ -94,43 +146,10 @@ class BioprocessCalculator:
                 })
 
         # Second pass: select best window from valid candidates
-        if not valid_windows:
-            # Fallback to original algorithm if no windows meet criteria
-            best_r2 = 0
-            best_slope = 0
-            best_range = (0, 0)
-
-            for i in range(len(t) - window_size + 1):
-                t_window = t[i:i+window_size]
-                log_x_window = log_x[i:i+window_size]
-
-                coeffs = np.polyfit(t_window, log_x_window, 1)
-                slope = coeffs[0]
-
-                y_pred = np.polyval(coeffs, t_window)
-                ss_res = np.sum((log_x_window - y_pred) ** 2)
-                ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
-                r2 = 1 - (ss_res / (ss_tot + 1e-10))
-
-                if r2 > best_r2 and slope > 0:
-                    best_r2 = r2
-                    best_slope = slope
-                    best_range = (float(t[i]), float(t[i+window_size-1]))
-        else:
-            # Sort by R² descending, then by start time ascending for ties
-            valid_windows.sort(key=lambda x: (-x['r2'], x['range'][0]))
-            best_candidate = valid_windows[0]
-
-            # Check if an earlier window has similar R² (within tolerance)
-            for window in valid_windows[1:]:
-                if (abs(window['r2'] - best_candidate['r2']) < R2_TOLERANCE and
-                    window['range'][0] < best_candidate['range'][0]):
-                    best_candidate = window
-                    break
-
-            best_r2 = best_candidate['r2']
-            best_slope = best_candidate['slope']
-            best_range = best_candidate['range']
+        calc_instance = BioprocessCalculator()
+        best_r2, best_slope, best_range = calc_instance._select_best_growth_window(
+            valid_windows, t, log_x, window_size
+        )
         
         return {
             'growth_rate': best_slope if best_slope > 0 else None,
