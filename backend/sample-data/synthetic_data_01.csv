@@ -1,4 +1,4 @@
-﻿Time (h),OD 600,Product (kg),Time (h),DO (%),Glucose Delivered (kg),Feed Delivered (kg),CER (mmol/L*hr),Vessel Weight (kg),pH,Temperature (C),Agitation (RPM),Base Weight (kg),Vessel Volume (L),Time (h),Glucose (g/L),Dry Cell Weight (g/L),Product Concentration (g/L),Productivity (g/L/h),Yield (%)
+Time (h),OD 600,Product (kg),Time (h).1,DO (%),Glucose Delivered (kg),Feed Delivered (kg),CER (mmol/L*hr),Vessel Weight (kg),pH,Temperature (C),Agitation (RPM),Base Weight (kg),Vessel Volume (L),Time (h).2,Glucose (g/L),Dry Cell Weight (g/L),Product Concentration (g/L),Productivity (g/L/h),Yield (%)
 0,0.13,0,0,100.72,0.92,0,0.2,65.25,7.01,37,130.75,0,67.21,0,13.72,0.04,0,0,0
 4,0.45,0.01,0.02,100.64,0.92,0,0.2,65.25,7.01,37,130.76,0,67.21,4,12.52,0.13,0.15,0.04,1.1
 8,1.54,0.02,0.03,100.56,0.92,0,0.2,65.25,7.01,37.01,130.77,0,67.21,8,7.43,0.46,0.3,0.02,2.2
