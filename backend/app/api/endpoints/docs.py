@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from app.db.database import engine
 from app.models.base import Base
 
@@ -109,9 +109,9 @@ async def get_table_summary():
         tables = []
         
         for table_name in inspector.get_table_names():
-            # Get row count (this is approximate for large tables)
+            # Get row count (SQLAlchemy 2.0 requires text() for raw SQL execution)
             with engine.connect() as conn:
-                result = conn.execute(f"SELECT COUNT(*) FROM {table_name}")
+                result = conn.execute(text(f"SELECT COUNT(*) FROM {table_name}"))
                 row_count = result.scalar()
             
             tables.append({
