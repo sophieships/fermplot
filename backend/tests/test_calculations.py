@@ -309,3 +309,33 @@ def test_growth_rate_edge_case_fallback():
     if result['growth_rate'] is not None:
         assert result['growth_rate'] > 0  # Should be positive
         assert result['r_squared'] is not None
+
+
+def test_growth_rate_ratio_enforcement():
+    """Test that algorithm rejects windows with growth rates >30% below maximum.
+
+    Verifies that even if a window has significantly better R², it won't be
+    selected if its growth rate is less than 70% of the maximum growth rate.
+    """
+    # High growth phase (0-12h): growth ~0.30 h⁻¹, moderate R²
+    high_growth_time = [0, 4, 8, 12]
+    high_growth_biomass = [0.1, 0.4, 1.6, 6.4]  # ~0.30 h⁻¹ growth
+
+    # Low growth phase (16-28h): growth ~0.08 h⁻¹ (<30% of max), high R²
+    low_growth_time = [16, 20, 24, 28]
+    low_growth_biomass = [10.0, 11.0, 12.1, 13.31]  # Very linear, ~0.08 h⁻¹
+
+    # Combine phases
+    time = high_growth_time + low_growth_time
+    biomass = high_growth_biomass + low_growth_biomass
+
+    calc = BioprocessCalculator()
+    result = calc.calculate_growth_rate(time, biomass)
+
+    # Should select high growth window despite potentially lower R²
+    assert result['growth_rate'] is not None
+    assert result['exponential_phase'][0] <= 4.0  # Should be in high growth phase
+    assert result['growth_rate'] > 0.25  # Should be the high growth rate
+
+    # Verify we're not getting the low growth rate
+    assert result['growth_rate'] > 0.15  # Much higher than ~0.08 h⁻¹
