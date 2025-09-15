@@ -247,7 +247,12 @@ def test_growth_rate_with_high_r2_stationary_phase():
 
 
 def test_growth_rate_similar_r2_prefer_earlier():
-    """Test that algorithm prefers earlier windows when R² values are similar."""
+    """Test that algorithm prioritizes maximum growth rate over R² optimization.
+
+    The algorithm now correctly selects the 0-16h window since the 12-28h window's
+    growth rate falls outside the 30% tolerance (only 30% of max) despite having
+    better R². This ensures biological relevance in exponential phase detection.
+    """
     # Two exponential phases with similar R² but different timing
     # Early phase: 0-12h
     early_time = [0, 4, 8, 12]
@@ -267,9 +272,11 @@ def test_growth_rate_similar_r2_prefer_earlier():
     calc = BioprocessCalculator()
     result = calc.calculate_growth_rate(time, biomass)
 
-    # Should prefer earlier exponential phase
+    # Should prefer window with maximum growth rate (0-16h)
+    # The 12-28h window is rejected due to growth rate ratio enforcement
     assert result['growth_rate'] is not None
     assert result['exponential_phase'][0] <= 4.0  # Should start in early phase
+    assert result['growth_rate'] > 0.25  # Should be high growth rate
 
 
 def test_growth_rate_multiple_phases():
