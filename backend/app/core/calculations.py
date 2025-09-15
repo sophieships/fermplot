@@ -13,8 +13,11 @@ class BioprocessCalculator:
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
         """Calculate specific growth rate (μ) during exponential phase.
 
-        Uses a sliding-window linear fit on ``log(biomass)`` vs ``time`` and
-        returns the best positive slope segment by R² score.
+        Uses a two-pass sliding-window approach to identify biologically relevant
+        exponential growth phases. First pass filters windows with significant
+        growth rates (>0.05 h⁻¹) to exclude stationary phase segments. Second
+        pass selects the window with highest R² among candidates, with preference
+        for earlier time windows when R² values are similar.
 
         Args:
             time: Time points in hours.
@@ -58,30 +61,76 @@ class BioprocessCalculator:
         # Take log of biomass
         log_x = np.log(x)
         
-        # Find exponential phase using sliding window
+        # Find exponential phase using two-pass sliding window approach
         window_size = min(5, len(t))  # Adjust window size for sparse data
-        best_r2 = 0
-        best_slope = 0
-        best_range = (0, 0)
-        
+        MIN_GROWTH_RATE = 0.05  # Minimum growth rate to consider exponential phase (1/h)
+        R2_TOLERANCE = 0.01     # R² similarity threshold for preferring earlier windows
+        MIN_R2 = 0.95           # Minimum R² to consider a good fit
+
+        # First pass: identify windows with significant growth rates
+        valid_windows = []
+
         for i in range(len(t) - window_size + 1):
             t_window = t[i:i+window_size]
             log_x_window = log_x[i:i+window_size]
-            
+
             # Linear regression
             coeffs = np.polyfit(t_window, log_x_window, 1)
             slope = coeffs[0]
-            
+
             # Calculate R²
             y_pred = np.polyval(coeffs, t_window)
             ss_res = np.sum((log_x_window - y_pred) ** 2)
             ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
             r2 = 1 - (ss_res / (ss_tot + 1e-10))
-            
-            if r2 > best_r2 and slope > 0:  # Only consider positive growth
-                best_r2 = r2
-                best_slope = slope
-                best_range = (float(t[i]), float(t[i+window_size-1]))
+
+            # Only consider windows with significant growth rate and good fit
+            if slope > MIN_GROWTH_RATE and r2 > MIN_R2:
+                valid_windows.append({
+                    'index': i,
+                    'slope': slope,
+                    'r2': r2,
+                    'range': (float(t[i]), float(t[i+window_size-1]))
+                })
+
+        # Second pass: select best window from valid candidates
+        if not valid_windows:
+            # Fallback to original algorithm if no windows meet criteria
+            best_r2 = 0
+            best_slope = 0
+            best_range = (0, 0)
+
+            for i in range(len(t) - window_size + 1):
+                t_window = t[i:i+window_size]
+                log_x_window = log_x[i:i+window_size]
+
+                coeffs = np.polyfit(t_window, log_x_window, 1)
+                slope = coeffs[0]
+
+                y_pred = np.polyval(coeffs, t_window)
+                ss_res = np.sum((log_x_window - y_pred) ** 2)
+                ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
+                r2 = 1 - (ss_res / (ss_tot + 1e-10))
+
+                if r2 > best_r2 and slope > 0:
+                    best_r2 = r2
+                    best_slope = slope
+                    best_range = (float(t[i]), float(t[i+window_size-1]))
+        else:
+            # Sort by R² descending, then by start time ascending for ties
+            valid_windows.sort(key=lambda x: (-x['r2'], x['range'][0]))
+            best_candidate = valid_windows[0]
+
+            # Check if an earlier window has similar R² (within tolerance)
+            for window in valid_windows[1:]:
+                if (abs(window['r2'] - best_candidate['r2']) < R2_TOLERANCE and
+                    window['range'][0] < best_candidate['range'][0]):
+                    best_candidate = window
+                    break
+
+            best_r2 = best_candidate['r2']
+            best_slope = best_candidate['slope']
+            best_range = best_candidate['range']
         
         return {
             'growth_rate': best_slope if best_slope > 0 else None,
