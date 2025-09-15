@@ -10,7 +10,15 @@ class BioprocessCalculator:
     """Bioprocess-specific calculations handling sparse data."""
 
     def _select_best_growth_window(self, valid_windows, t, log_x, window_size):
-        """Select best window from valid candidates using current algorithm.
+        """Select best window using dual criteria: growth rate and R².
+
+        Prioritizes windows with maximum growth rate. Alternative windows
+        are only selected if they have both:
+        1. Significantly better R² (>5% improvement)
+        2. Growth rate within 30% of maximum (≥70% of max rate)
+
+        This prevents selection of transition/averaged windows that may
+        have good fits but don't represent true exponential growth.
 
         Args:
             valid_windows: List of valid window dictionaries with 'r2', 'slope', 'range'
@@ -21,7 +29,9 @@ class BioprocessCalculator:
         Returns:
             Tuple of (best_r2, best_slope, best_range)
         """
-        R2_TOLERANCE = 0.01  # R² similarity threshold for preferring earlier windows
+        # Constants for dual-criteria selection
+        R2_IMPROVEMENT_THRESHOLD = 0.05  # Minimum R² improvement to consider switch
+        GROWTH_RATE_RATIO_MIN = 0.7      # Must be within 30% of max (≥70% of max)
 
         if not valid_windows:
             # Fallback to original algorithm if no windows meet criteria
@@ -48,18 +58,30 @@ class BioprocessCalculator:
 
             return best_r2, best_slope, best_range
         else:
-            # Sort by R² descending, then by start time ascending for ties
-            valid_windows.sort(key=lambda x: (-x['r2'], x['range'][0]))
-            best_candidate = valid_windows[0]
+            # Find window with maximum growth rate (biological baseline)
+            max_growth_window = max(valid_windows, key=lambda x: x['slope'])
+            max_growth_rate = max_growth_window['slope']
 
-            # Check if an earlier window has similar R² (within tolerance)
-            for window in valid_windows[1:]:
-                if (abs(window['r2'] - best_candidate['r2']) < R2_TOLERANCE and
-                    window['range'][0] < best_candidate['range'][0]):
-                    best_candidate = window
-                    break
+            # Calculate minimum acceptable growth rate (within 30% of max)
+            min_acceptable_growth = max_growth_rate * GROWTH_RATE_RATIO_MIN
 
-            return best_candidate['r2'], best_candidate['slope'], best_candidate['range']
+            # Sort by R² descending for evaluation
+            windows_by_r2 = sorted(valid_windows, key=lambda x: -x['r2'])
+
+            # Check if any window with better R² meets both criteria
+            for window in windows_by_r2:
+                if window == max_growth_window:
+                    continue
+
+                r2_improvement = window['r2'] - max_growth_window['r2']
+
+                # Must have BOTH better R² AND similar growth rate
+                if (r2_improvement > R2_IMPROVEMENT_THRESHOLD and
+                    window['slope'] >= min_acceptable_growth):
+                    return window['r2'], window['slope'], window['range']
+
+            # Default to maximum growth rate window (most biological)
+            return max_growth_window['r2'], max_growth_window['slope'], max_growth_window['range']
     
     @staticmethod
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
