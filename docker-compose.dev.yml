@@ -1,4 +1,8 @@
 services:
+  db:
+    # Expose Postgres to host for pgAdmin
+    ports:
+      - "5433:5432"
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
     image: fermplot-backend:dev
