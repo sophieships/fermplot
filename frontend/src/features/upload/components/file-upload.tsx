@@ -21,7 +21,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [uploadMode, setUploadMode] = useState<'demo' | 'real'>('demo');
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -109,38 +108,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     }
 
     const fileToUpload = selectedFiles[0]; // Handle first file
-
-    if (uploadMode === 'real') {
-      await handleRealUpload(fileToUpload);
-      return;
-    }
-
-    // Demo mode - existing simulation logic
-    setIsUploading(true);
-    setUploadProgress(0);
-    setUploadMessage(null);
-
-    let progress = 0;
-    const interval = setInterval(() => {
-      progress += 10;
-      if (progress <= 100) {
-        setUploadProgress(progress);
-      } else {
-        clearInterval(interval);
-        setIsUploading(false);
-        // Simulate success/failure
-        const success = Math.random() > 0.3; // 70% chance of success
-        if (success) {
-          setUploadMessage(`Successfully uploaded ${fileToUpload.name} (Demo Mode)`);
-          setSelectedFiles([]); // Clear selection on successful upload
-        } else {
-          setUploadMessage(`Failed to upload ${fileToUpload.name}. Please try again. (Demo Mode)`);
-        }
-        if (onUploadComplete) {
-          onUploadComplete(success, fileToUpload.name);
-        }
-      }
-    }, 200);
+    await handleRealUpload(fileToUpload);
   };
 
   const removeFile = (fileName: string) => {
@@ -205,41 +173,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
-      {/* Upload Mode Selection */}
-      {selectedFiles.length > 0 && (
-        <div className="mt-4 p-4 bg-muted/50 rounded-md">
-          <h4 className="text-sm font-medium text-foreground mb-3">Upload Mode:</h4>
-          <div className="flex gap-4">
-            <label className="flex items-center space-x-2 cursor-pointer">
-              <input
-                type="radio"
-                name="uploadMode"
-                value="demo"
-                checked={uploadMode === 'demo'}
-                onChange={() => setUploadMode('demo')}
-                className="text-primary"
-              />
-              <span className="text-sm text-foreground">Demo (Simulation)</span>
-            </label>
-            <label className="flex items-center space-x-2 cursor-pointer">
-              <input
-                type="radio"
-                name="uploadMode"
-                value="real"
-                checked={uploadMode === 'real'}
-                onChange={() => setUploadMode('real')}
-                className="text-primary"
-              />
-              <span className="text-sm text-foreground">Real (Backend API)</span>
-            </label>
-          </div>
-          {uploadMode === 'real' && (
-            <p className="text-xs text-muted-foreground mt-2">
-              ⚠️ Requires backend server running on localhost:8000
-            </p>
-          )}
-        </div>
-      )}
 
       {/* Upload Button */}
       {selectedFiles.length > 0 && !isUploading && (
@@ -271,7 +204,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       )}
 
       {/* Backend Response Display */}
-      {backendResponse && uploadMode === 'real' && (
+      {backendResponse && (
         <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
           <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
             Upload Analysis Complete
