@@ -33,6 +33,31 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --bui
 
 ## Development Operations
 
+### Database Access (pgAdmin)
+
+To connect to the development PostgreSQL database from pgAdmin running on your host, the `db` service is exposed on host port `5433` (the container still listens on `5432`).
+
+Steps:
+
+```bash
+# Rebuild and start dev stack with DB port published
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
+
+# Verify port mapping (optional)
+docker compose -f docker-compose.base.yml -f docker-compose.dev.yml ps
+```
+
+pgAdmin connection settings:
+- Host: `localhost`
+- Port: `5433`
+- Username: `fermplot`
+- Password: `fermplot`
+- Database: `fermplot`
+
+Notes:
+- The backend continues to connect over the internal Docker network at `db:5432`; no code changes are required.
+- If port `5433` is in use, adjust the mapping in `docker-compose.dev.yml`.
+
 ### Build and Deploy
 
 ```bash
