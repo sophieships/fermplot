@@ -10,24 +10,16 @@ class BioprocessCalculator:
     """Bioprocess-specific calculations handling sparse data."""
 
     def _select_best_growth_window(self, valid_windows, t, log_x, window_size):
-        """Select best window using dual criteria: growth rate and R².
-
-        Prioritizes windows with maximum growth rate. Alternative windows
-        are only selected if they have both:
-        1. Significantly better R² (>5% improvement)
-        2. Growth rate within 30% of maximum (≥70% of max rate)
-
-        This prevents selection of transition/averaged windows that may
-        have good fits but don't represent true exponential growth.
+        """Select best growth window using dual criteria: growth rate and R².
 
         Args:
-            valid_windows: List of valid window dictionaries with 'r2', 'slope', 'range'
-            t: Time array for fallback algorithm
-            log_x: Log biomass array for fallback algorithm
-            window_size: Window size for fallback algorithm
+            valid_windows: List of window dictionaries with 'r2', 'slope', 'range' keys.
+            t: Time array for fallback algorithm.
+            log_x: Log biomass array for fallback algorithm.
+            window_size: Window size for fallback algorithm.
 
         Returns:
-            Tuple of (best_r2, best_slope, best_range)
+            Tuple of (best_r2, best_slope, best_range).
         """
         # Constants for dual-criteria selection
         R2_IMPROVEMENT_THRESHOLD = 0.05  # Minimum R² improvement to consider switch
@@ -87,34 +79,20 @@ class BioprocessCalculator:
     def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
         """Calculate specific growth rate (μ) during exponential phase.
 
-        Uses a two-pass sliding-window approach with dual-criteria selection to
-        identify biologically relevant exponential growth phases:
-
-        1. First pass: Filter windows with significant growth rates (>0.05 h⁻¹)
-           and good fits (R² > 0.95) to exclude stationary phase segments.
-
-        2. Second pass: Prioritize maximum growth rate window. Alternative windows
-           are only selected if they have BOTH:
-           - R² improvement > 5%
-           - Growth rate ≥ 70% of maximum (within 30% difference)
-
-        This prevents selection of transition/averaged windows that may have good
-        fits but don't represent true exponential growth phases.
+        Identifies the exponential growth phase using a sliding window approach
+        and returns the growth rate from the best-fit window.
 
         Args:
             time: Time points in hours.
-            biomass: Biomass or OD-like values at the given times. None or
-                non-positive entries are ignored for the regression.
+            biomass: Biomass or OD values. None/non-positive entries are ignored.
 
         Returns:
             Dict with keys:
-            - growth_rate: Best-fit slope (1/h) over the detected exponential phase,
-              or None when not enough valid points exist.
-            - r_squared: Coefficient of determination for that window, or None.
-            - exponential_phase: Tuple ``(start_hour, end_hour)`` representing the
-              window where the fit was computed, or ``(None, None)``.
-            - doubling_time: ``ln(2) / growth_rate`` if growth_rate > 0, else None.
-            - error: Optional error message when inputs are insufficient.
+            - growth_rate: Best-fit slope (1/h) or None if insufficient data.
+            - r_squared: Coefficient of determination or None.
+            - exponential_phase: Tuple (start_hour, end_hour) or (None, None).
+            - doubling_time: ln(2) / growth_rate if positive, else None.
+            - error: Optional error message.
         """
         if len(time) < 3 or len(biomass) < 3:
             return {
@@ -143,7 +121,11 @@ class BioprocessCalculator:
         # Take log of biomass
         log_x = np.log(x)
         
-        # Find exponential phase using two-pass sliding window approach
+        # Two-pass sliding window algorithm:
+        # 1. First pass: Filter windows with significant growth rates (>0.05 1/h)
+        #    and good fits (R² > 0.95) to exclude stationary phase segments
+        # 2. Second pass: Prioritize maximum growth rate. Alternative windows only
+        #    selected if they have both R² improvement >5% AND growth rate ≥70% of max
         window_size = min(5, len(t))  # Adjust window size for sparse data
         MIN_GROWTH_RATE = 0.05  # Minimum growth rate to consider exponential phase (1/h)
         R2_TOLERANCE = 0.01     # R² similarity threshold for preferring earlier windows
@@ -175,7 +157,7 @@ class BioprocessCalculator:
                     'range': (float(t[i]), float(t[i+window_size-1]))
                 })
 
-        # Second pass: select best window from valid candidates
+        # Second pass: select best window using dual criteria (growth rate + R²)
         calc_instance = BioprocessCalculator()
         best_r2, best_slope, best_range = calc_instance._select_best_growth_window(
             valid_windows, t, log_x, window_size
