@@ -136,6 +136,18 @@ HOST=0.0.0.0
 PORT=8000
 ```
 
+### pgAdmin Access (Development)
+
+For local database inspection with pgAdmin, the Postgres container is published on host port `5433` in development. Connect using:
+
+- Host: `localhost`
+- Port: `5433`
+- Username: `fermplot`
+- Password: `fermplot`
+- Database: `fermplot`
+
+Details and verification steps are in `docker/README.md` under "Database Access (pgAdmin)".
+
 ### Docker Environment
 
 When running in Docker, the following directories are mounted:
