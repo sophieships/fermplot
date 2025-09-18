@@ -1,5 +1,5 @@
 import RunsView from "@/features/runs/runs-view";
 
-export default function ProjectsPage() {
+export default function RunsPage() {
   return <RunsView />;
 } 
