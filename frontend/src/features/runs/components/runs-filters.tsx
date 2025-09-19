@@ -1,0 +1,161 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { IconSearch, IconFilter, IconX } from "@tabler/icons-react";
+import { RunStatus, CellLineType, ProcessControlType, RunsFilterState, GroupingOption } from "../types";
+
+interface RunsFiltersProps {
+  filters: RunsFilterState;
+  onFiltersChange: (filters: Partial<RunsFilterState>) => void;
+  groupBy: GroupingOption;
+  onGroupByChange: (groupBy: GroupingOption) => void;
+  totalCount: number;
+  filteredCount: number;
+}
+
+export function RunsFilters({
+  filters,
+  onFiltersChange,
+  groupBy,
+  onGroupByChange,
+  totalCount,
+  filteredCount
+}: RunsFiltersProps) {
+  // Handle search input with debounce (implement debounce hook separately)
+  const handleSearchChange = (value: string) => {
+    onFiltersChange({ searchQuery: value });
+  };
+
+  // Clear all filters
+  const handleClearFilters = () => {
+    onFiltersChange({
+      status: 'all',
+      cellLine: 'all',
+      processControl: 'all',
+      searchQuery: ''
+    });
+  };
+
+  // Check if any filters are active
+  const hasActiveFilters =
+    filters.status !== 'all' ||
+    filters.cellLine !== 'all' ||
+    filters.processControl !== 'all' ||
+    filters.searchQuery.length > 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Filter summary */}
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Showing {filteredCount} of {totalCount} runs
+          {hasActiveFilters && ' (filtered)'}
+        </p>
+        {hasActiveFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleClearFilters}
+            className="text-xs"
+          >
+            <IconX className="h-3 w-3 mr-1" />
+            Clear filters
+          </Button>
+        )}
+      </div>
+
+      {/* Main filter controls */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        {/* Search input */}
+        <div className="relative flex-1 max-w-xs">
+          <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+          <Input
+            placeholder="Search runs..."
+            value={filters.searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        {/* Status filter */}
+        <Select
+          value={filters.status}
+          onValueChange={(value) => onFiltersChange({ status: value as RunStatus | 'all' })}
+        >
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value={RunStatus.PENDING}>Pending</SelectItem>
+            <SelectItem value={RunStatus.RUNNING}>Running</SelectItem>
+            <SelectItem value={RunStatus.COMPLETED}>Completed</SelectItem>
+            <SelectItem value={RunStatus.FAILED}>Failed</SelectItem>
+            <SelectItem value={RunStatus.ABORTED}>Aborted</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Cell Line filter */}
+        <Select
+          value={filters.cellLine}
+          onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
+        >
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Cell Line" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Cell Lines</SelectItem>
+            <SelectItem value={CellLineType.CHO_K1}>CHO-K1</SelectItem>
+            <SelectItem value={CellLineType.CHO_DG44}>CHO-DG44</SelectItem>
+            <SelectItem value={CellLineType.CHO_S}>CHO-S</SelectItem>
+            <SelectItem value={CellLineType.HEK293}>HEK293</SelectItem>
+            <SelectItem value={CellLineType.NS0}>NS0</SelectItem>
+            <SelectItem value={CellLineType.SP20}>SP2/0</SelectItem>
+            <SelectItem value={CellLineType.VERO}>Vero</SelectItem>
+            <SelectItem value={CellLineType.OTHER}>Other</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Process Control filter */}
+        <Select
+          value={filters.processControl}
+          onValueChange={(value) => onFiltersChange({ processControl: value as ProcessControlType | 'all' })}
+        >
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Process Control" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value={ProcessControlType.AUTOMATED}>Automated</SelectItem>
+            <SelectItem value={ProcessControlType.SEMI_AUTOMATED}>Semi-automated</SelectItem>
+            <SelectItem value={ProcessControlType.MANUAL}>Manual</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Group By selector */}
+        <Select
+          value={groupBy}
+          onValueChange={(value) => onGroupByChange(value as GroupingOption)}
+        >
+          <SelectTrigger className="w-[160px]">
+            <SelectValue placeholder="Group by..." />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="experiment">Group by Experiment</SelectItem>
+            <SelectItem value="cellLine">Group by Cell Line</SelectItem>
+            <SelectItem value="status">Group by Status</SelectItem>
+            <SelectItem value="none">No Grouping</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Additional filter button (placeholder for future) */}
+        <Button variant="outline" size="sm">
+          <IconFilter className="h-4 w-4 mr-1" />
+          More filters
+        </Button>
+      </div>
+    </div>
+  );
+}
