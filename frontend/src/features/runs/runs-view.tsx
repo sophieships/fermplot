@@ -135,7 +135,6 @@ function RunsViewContent() {
           loading={loading}
           selectedRunIds={selectedRunIds}
           onSelectionChange={updateSelection}
-          groupBy={groupBy}
           onRowClick={(run) => console.log('Row clicked:', run)}
         />
       )}

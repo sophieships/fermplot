@@ -6,16 +6,38 @@ import {
   ICellRendererParams,
   ValueFormatterParams,
   ModuleRegistry,
-  AllCommunityModule
+  ClientSideRowModelModule,
+  ValidationModule,
+  CellStyleModule,
+  TextFilterModule,
+  NumberFilterModule,
+  DateFilterModule,
+  ExternalFilterModule,
+  RowStyleModule,
+  TooltipModule,
+  themeBalham,
+  colorSchemeDark
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
+import 'ag-grid-community/styles/ag-grid.css';
+import 'ag-grid-community/styles/ag-theme-balham.css';
 
-// Register AG Grid modules
-ModuleRegistry.registerModules([AllCommunityModule]);
+// Register only the required AG Grid modules
+ModuleRegistry.registerModules([
+  ClientSideRowModelModule,
+  ValidationModule,
+  CellStyleModule,
+  TextFilterModule,
+  NumberFilterModule,
+  DateFilterModule,
+  ExternalFilterModule,
+  RowStyleModule,
+  TooltipModule
+]);
 import { useTheme } from 'next-themes';
 import { Badge } from '@/components/ui/badge';
 import { IconChevronRight } from '@tabler/icons-react';
-import { Run, GroupingOption } from '../types';
+import { Run } from '../types';
 import { formatDuration, getStatusColor } from '../lib/mock-data';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +46,6 @@ interface RunsTableProps {
   loading?: boolean;
   selectedRunIds: Set<string>;
   onSelectionChange: (selectedIds: Set<string>) => void;
-  groupBy: GroupingOption;
   onRowClick?: (run: Run) => void;
 }
 
@@ -64,10 +85,9 @@ export function RunsTable({
   runs,
   loading = false,
   onSelectionChange,
-  groupBy,
   onRowClick
 }: RunsTableProps) {
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
@@ -162,19 +182,8 @@ export function RunsTable({
     return [...baseCols, ...measurementCols];
   }, []);
 
-  // Configure grouping based on groupBy prop
-  const getGroupField = () => {
-    switch (groupBy) {
-      case 'experiment':
-        return 'experimentName';
-      case 'cellLine':
-        return 'cellLine';
-      case 'status':
-        return 'status';
-      default:
-        return null;
-    }
-  };
+  // Note: Row grouping is disabled as it requires AG Grid Enterprise
+  // Grouping functionality can be re-implemented with client-side filtering
 
   // Grid options
   const defaultColDef = useMemo(() => ({
@@ -191,18 +200,20 @@ export function RunsTable({
     onSelectionChange(selectedIds);
   };
 
-  // Theme class based on dark/light mode
-  const gridTheme = theme === 'dark' ? 'ag-theme-balham-dark' : 'ag-theme-balham';
+  // Theme configuration following bioprocess-grid pattern
+  const lightTheme = themeBalham;
+  const darkTheme = themeBalham.withPart(colorSchemeDark);
+  const themeClass = resolvedTheme === 'dark' ? darkTheme : lightTheme;
 
   return (
-    <div className={cn(gridTheme, "h-[600px] w-full")}>
+    <div className="ag-theme-balham h-[600px] w-full">
       <AgGridReact
+        theme={themeClass}
         rowData={runs}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
         rowSelection="multiple"
         onSelectionChanged={onSelectionChanged}
-        groupDisplayType="singleColumn"
         animateRows={true}
         pagination={true}
         paginationPageSize={20}
@@ -210,16 +221,6 @@ export function RunsTable({
         loadingOverlayComponent={() => <div>Loading runs...</div>}
         noRowsOverlayComponent={() => <div>No runs found</div>}
         onRowClicked={(event) => onRowClick?.(event.data)}
-        rowGroupPanelShow="always"
-        groupDefaultExpanded={1}
-        autoGroupColumnDef={{
-          headerName: getGroupField() ? `Grouped by ${getGroupField()}` : 'Group',
-          minWidth: 250,
-          cellRendererParams: {
-            suppressCount: false
-          }
-        }}
-        {...(getGroupField() && { rowGroup: [getGroupField()] })}
       />
     </div>
   );
