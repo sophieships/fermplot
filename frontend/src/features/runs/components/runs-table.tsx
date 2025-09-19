@@ -4,9 +4,14 @@ import { useMemo } from 'react';
 import {
   ColDef,
   ICellRendererParams,
-  ValueFormatterParams
+  ValueFormatterParams,
+  ModuleRegistry,
+  AllCommunityModule
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
+
+// Register AG Grid modules
+ModuleRegistry.registerModules([AllCommunityModule]);
 import { useTheme } from 'next-themes';
 import { Badge } from '@/components/ui/badge';
 import { IconChevronRight } from '@tabler/icons-react';
