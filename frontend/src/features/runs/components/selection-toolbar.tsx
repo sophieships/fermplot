@@ -1,0 +1,83 @@
+"use client";
+
+import { Button } from '@/components/ui/button';
+import { IconDownload, IconX, IconTrash } from '@tabler/icons-react';
+import { cn } from '@/lib/utils';
+
+interface SelectionToolbarProps {
+  selectedCount: number;
+  onClearSelection: () => void;
+  onExport: (format: 'csv' | 'json') => void;
+  onDelete?: () => void;
+  className?: string;
+}
+
+export function SelectionToolbar({
+  selectedCount,
+  onClearSelection,
+  onExport,
+  onDelete,
+  className
+}: SelectionToolbarProps) {
+  if (selectedCount === 0) return null;
+
+  return (
+    <div className={cn(
+      "flex items-center justify-between gap-4 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg",
+      className
+    )}>
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <div className="w-2 h-2 bg-blue-500 rounded-full" />
+          <span className="text-sm font-medium text-blue-900 dark:text-blue-100">
+            {selectedCount} {selectedCount === 1 ? 'run' : 'runs'} selected
+          </span>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onClearSelection}
+          className="text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-100 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+        >
+          <IconX className="h-4 w-4 mr-1" />
+          Clear selection
+        </Button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onExport('csv')}
+          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+        >
+          <IconDownload className="h-4 w-4 mr-2" />
+          Export CSV
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onExport('json')}
+          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+        >
+          <IconDownload className="h-4 w-4 mr-2" />
+          Export JSON
+        </Button>
+
+        {onDelete && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onDelete}
+            className="border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50"
+          >
+            <IconTrash className="h-4 w-4 mr-2" />
+            Delete
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import { RunsFilters } from './components/runs-filters';
 import { RunsTable } from './components/runs-table';
 import { RunsSkeleton } from './components/runs-skeleton';
 import { RunsEmptyState } from './components/runs-empty-state';
+import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { getMockRunsData } from './lib/mock-data';
@@ -102,7 +103,14 @@ function RunsViewContent() {
         filteredCount={filteredCount}
       />
 
-      {/* Selection toolbar will be added in next commit */}
+      {/* Selection toolbar */}
+      {selectionCount > 0 && (
+        <SelectionToolbar
+          selectedCount={selectionCount}
+          onClearSelection={clearSelection}
+          onExport={handleExport}
+        />
+      )}
 
       {/* Table or empty state */}
       {filteredRuns.length === 0 ? (
