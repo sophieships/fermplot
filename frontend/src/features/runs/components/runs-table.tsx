@@ -16,6 +16,7 @@ import {
   RowStyleModule,
   TooltipModule,
   RowSelectionModule,
+  PaginationModule,
   themeBalham,
   colorSchemeDark
 } from 'ag-grid-community';
@@ -32,7 +33,8 @@ ModuleRegistry.registerModules([
   ExternalFilterModule,
   RowStyleModule,
   TooltipModule,
-  RowSelectionModule
+  RowSelectionModule,
+  PaginationModule
 ]);
 import { useTheme } from 'next-themes';
 import { Badge } from '@/components/ui/badge';
@@ -223,7 +225,10 @@ export function RunsTable({
         rowSelection="multiple"
         onSelectionChanged={onSelectionChanged}
         suppressRowClickSelection={true}
-        domLayout="autoHeight"
+        pagination={true}
+        paginationPageSize={20}
+        paginationPageSizeSelector={[10, 20, 50, 100]}
+        paginationAutoPageSize={false}
       />
     </div>
   );
