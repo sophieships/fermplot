@@ -104,6 +104,11 @@ export function RunsTable({
   const gridRef = useRef<AgGridReactType>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
+  // Group toggle handler
+  const onToggleGroup = useCallback((groupKey: string) => {
+    setExpandedGroups(prev => toggleGroupExpansion(prev, groupKey));
+  }, []);
+
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
     const baseCols: ColDef[] = [
@@ -239,11 +244,6 @@ export function RunsTable({
     );
     onSelectionChange(selectedIds);
   }, [onSelectionChange]);
-
-  // Group toggle handler
-  const onToggleGroup = useCallback((groupKey: string) => {
-    setExpandedGroups(prev => toggleGroupExpansion(prev, groupKey));
-  }, []);
 
   // Transform data for grouping
   const displayData = useMemo(() => {
