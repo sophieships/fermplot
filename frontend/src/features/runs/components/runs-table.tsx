@@ -4,7 +4,6 @@ import { useMemo, useCallback, useRef, useState } from 'react';
 import {
   ColDef,
   ICellRendererParams,
-  ValueFormatterParams,
   ModuleRegistry,
   ClientSideRowModelModule,
   ValidationModule,
@@ -21,6 +20,7 @@ import {
   colorSchemeDark
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
+import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
 
 // Register only the required AG Grid modules (same as bioprocess-grid)
 ModuleRegistry.registerModules([
@@ -43,14 +43,14 @@ import { Run } from '../types';
 import { formatDuration, getStatusColor } from '../lib/mock-data';
 import { cn } from '@/lib/utils';
 import { GroupingOption } from '../types';
-import { groupData, toggleGroupExpansion, GroupedRow } from '../lib/grouping';
+import { groupData, toggleGroupExpansion } from '../lib/grouping';
 import { GroupHeaderRenderer } from './group-header-renderer';
 
 interface RunsTableProps {
   runs: Run[];
   loading?: boolean;
   onRowClick?: (run: Run) => void;
-  selectedRunIds: Set<string>;
+  selectedRunIds?: Set<string>; // Currently not used in this component but passed from parent
   onSelectionChange: (selectedIds: Set<string>) => void;
   groupBy: GroupingOption;
 }
@@ -97,13 +97,11 @@ export function RunsTable({
   runs,
   loading = false,
   onRowClick,
-  selectedRunIds,
   onSelectionChange,
   groupBy
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
-  const gridRef = useRef<any>(null);
-  const [currentPage, setCurrentPage] = useState(0);
+  const gridRef = useRef<AgGridReactType>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   // Define column definitions
@@ -112,7 +110,7 @@ export function RunsTable({
       {
         field: 'selection',
         headerCheckboxSelection: true,
-        checkboxSelection: (params: any) => params.data?.rowType !== 'group',
+        checkboxSelection: (params: ICellRendererParams) => params.data?.rowType !== 'group',
         width: 50,
         headerName: '',
         pinned: 'left',
@@ -123,7 +121,7 @@ export function RunsTable({
         headerName: 'Run',
         width: 130,
         cellClass: 'font-medium',
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
             return <GroupHeaderRenderer data={params.data} onToggleGroup={onToggleGroup} />;
           }
@@ -134,7 +132,7 @@ export function RunsTable({
         field: 'status',
         headerName: 'Status',
         width: 110,
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return <StatusCellRenderer value={params.data?.data?.status} />;
         }
@@ -143,7 +141,7 @@ export function RunsTable({
         field: 'duration',
         headerName: 'Duration',
         width: 120,
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const duration = params.data?.data?.duration;
           if (!duration) return '--';
@@ -154,7 +152,7 @@ export function RunsTable({
         field: 'cellLine',
         headerName: 'Cell Line',
         width: 110,
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return params.data?.data?.cellLine || '';
         }
@@ -163,7 +161,7 @@ export function RunsTable({
         field: 'vesselVolume',
         headerName: 'Volume',
         width: 90,
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const volume = params.data?.data?.vesselVolume;
           return volume ? `${volume}L` : '';
@@ -173,7 +171,7 @@ export function RunsTable({
         field: 'processControl',
         headerName: 'Control',
         width: 120,
-        cellRenderer: (params: any) => {
+        cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const value = params.data?.data?.processControl;
           if (!value) return '';
@@ -236,17 +234,11 @@ export function RunsTable({
     const selectedNodes = gridRef.current?.api?.getSelectedNodes() || [];
     const selectedIds = new Set(
       selectedNodes
-        .filter((node: any) => node.data?.rowType === 'data' && node.data?.data?.id)
-        .map((node: any) => node.data.data.id)
+        .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
+        .map((node) => node.data.data.id)
     );
     onSelectionChange(selectedIds);
   }, [onSelectionChange]);
-
-  // Pagination change handler
-  const onPaginationChanged = useCallback(() => {
-    const currentPage = gridRef.current?.api?.paginationGetCurrentPage() || 0;
-    setCurrentPage(currentPage);
-  }, []);
 
   // Group toggle handler
   const onToggleGroup = useCallback((groupKey: string) => {
@@ -287,7 +279,6 @@ export function RunsTable({
         paginationPageSize={20}
         paginationPageSizeSelector={[10, 20, 50, 100]}
         paginationAutoPageSize={false}
-        onPaginationChanged={onPaginationChanged}
       />
     </div>
   );
