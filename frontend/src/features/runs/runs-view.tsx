@@ -8,6 +8,7 @@ import { RunsTable } from './components/runs-table';
 import { RunsSkeleton } from './components/runs-skeleton';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { useRunsFilters } from './hooks/use-runs-filters';
+import { useRunsSelection } from './hooks/use-runs-selection';
 import { getMockRunsData } from './lib/mock-data';
 import { Run, GroupingOption } from './types';
 import { exportRuns } from './lib/export';
@@ -44,12 +45,18 @@ function RunsViewContent() {
     filteredCount
   } = useRunsFilters(runs);
 
-  // Note: Selection functionality temporarily disabled
-  // Can be re-implemented with client-side state management
+  const {
+    selectedRunIds,
+    selectedRuns,
+    updateSelection,
+    clearSelection,
+    selectionCount
+  } = useRunsSelection(filteredRuns);
 
   // Handle export
   const handleExport = async (format: 'csv' | 'json') => {
-    await exportRuns(filteredRuns, {
+    const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
+    await exportRuns(runsToExport, {
       format,
       includeMetadata: true,
       includeMeasurements: true
@@ -95,7 +102,7 @@ function RunsViewContent() {
         filteredCount={filteredCount}
       />
 
-      {/* Note: Selection toolbar disabled - requires selection module */}
+      {/* Selection toolbar will be added in next commit */}
 
       {/* Table or empty state */}
       {filteredRuns.length === 0 ? (
@@ -108,6 +115,8 @@ function RunsViewContent() {
           runs={filteredRuns}
           loading={loading}
           onRowClick={(run) => console.log('Row clicked:', run)}
+          selectedRunIds={selectedRunIds}
+          onSelectionChange={updateSelection}
         />
       )}
     </div>
