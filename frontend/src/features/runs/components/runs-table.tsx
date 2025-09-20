@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from 'react';
+import { useMemo, useCallback, useRef } from 'react';
 import {
   ColDef,
   ICellRendererParams,
@@ -45,6 +45,8 @@ interface RunsTableProps {
   runs: Run[];
   loading?: boolean;
   onRowClick?: (run: Run) => void;
+  selectedRunIds: Set<string>;
+  onSelectionChange: (selectedIds: Set<string>) => void;
 }
 
 // Custom cell renderer for expandable measurements
@@ -82,9 +84,12 @@ function StatusCellRenderer({ value }: ICellRendererParams) {
 export function RunsTable({
   runs,
   loading = false,
-  onRowClick
+  onRowClick,
+  selectedRunIds,
+  onSelectionChange
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
+  const gridRef = useRef<any>(null);
 
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
@@ -190,8 +195,12 @@ export function RunsTable({
     suppressHeaderMenuButton: true
   }), []);
 
-  // Note: Row selection disabled - not available with current module set
-  // Selection functionality can be implemented with client-side state management
+  // Selection change handler
+  const onSelectionChanged = useCallback(() => {
+    const selectedNodes = gridRef.current?.api?.getSelectedNodes() || [];
+    const selectedIds = new Set(selectedNodes.map((node: any) => node.data.id));
+    onSelectionChange(selectedIds);
+  }, [onSelectionChange]);
 
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;
@@ -201,6 +210,7 @@ export function RunsTable({
   return (
     <div className="ag-theme-balham h-[600px] w-full">
       <AgGridReact
+        ref={gridRef}
         theme={themeClass}
         rowData={runs}
         columnDefs={columnDefs}
@@ -210,6 +220,9 @@ export function RunsTable({
         loadingOverlayComponent={() => <div>Loading runs...</div>}
         noRowsOverlayComponent={() => <div>No runs found</div>}
         onRowClicked={(event) => onRowClick?.(event.data)}
+        rowSelection="multiple"
+        onSelectionChanged={onSelectionChanged}
+        suppressRowClickSelection={true}
         domLayout="autoHeight"
       />
     </div>
