@@ -19,10 +19,8 @@ import {
   colorSchemeDark
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
-import 'ag-grid-community/styles/ag-grid.css';
-import 'ag-grid-community/styles/ag-theme-balham.css';
 
-// Register only the required AG Grid modules
+// Register only the required AG Grid modules (same as bioprocess-grid)
 ModuleRegistry.registerModules([
   ClientSideRowModelModule,
   ValidationModule,
@@ -44,8 +42,6 @@ import { cn } from '@/lib/utils';
 interface RunsTableProps {
   runs: Run[];
   loading?: boolean;
-  selectedRunIds: Set<string>;
-  onSelectionChange: (selectedIds: Set<string>) => void;
   onRowClick?: (run: Run) => void;
 }
 
@@ -84,7 +80,6 @@ function StatusCellRenderer({ value }: ICellRendererParams) {
 export function RunsTable({
   runs,
   loading = false,
-  onSelectionChange,
   onRowClick
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
@@ -93,18 +88,9 @@ export function RunsTable({
   const columnDefs = useMemo<ColDef[]>(() => {
     const baseCols: ColDef[] = [
       {
-        field: 'selection',
-        headerCheckboxSelection: true,
-        checkboxSelection: true,
-        width: 50,
-        pinned: 'left',
-        headerName: ''
-      },
-      {
         field: 'runNumber',
         headerName: 'Run',
         width: 130,
-        pinned: 'left',
         cellClass: 'font-medium'
       },
       {
@@ -193,12 +179,8 @@ export function RunsTable({
     suppressHeaderMenuButton: true
   }), []);
 
-  // Handle selection changes
-  const onSelectionChanged = (event: { api: { getSelectedNodes: () => Array<{ data: { id: string } }> } }) => {
-    const selectedNodes = event.api.getSelectedNodes();
-    const selectedIds = new Set(selectedNodes.map((node) => node.data.id));
-    onSelectionChange(selectedIds);
-  };
+  // Note: Row selection disabled - not available with current module set
+  // Selection functionality can be implemented with client-side state management
 
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;
@@ -212,15 +194,12 @@ export function RunsTable({
         rowData={runs}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
-        rowSelection="multiple"
-        onSelectionChanged={onSelectionChanged}
         animateRows={true}
-        pagination={true}
-        paginationPageSize={20}
         loading={loading}
         loadingOverlayComponent={() => <div>Loading runs...</div>}
         noRowsOverlayComponent={() => <div>No runs found</div>}
         onRowClicked={(event) => onRowClick?.(event.data)}
+        domLayout="autoHeight"
       />
     </div>
   );
