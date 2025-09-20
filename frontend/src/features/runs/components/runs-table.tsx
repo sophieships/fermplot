@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useCallback, useRef } from 'react';
+import { useMemo, useCallback, useRef, useState } from 'react';
 import {
   ColDef,
   ICellRendererParams,
@@ -92,6 +92,7 @@ export function RunsTable({
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
   const gridRef = useRef<any>(null);
+  const [currentPage, setCurrentPage] = useState(0);
 
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
@@ -204,6 +205,12 @@ export function RunsTable({
     onSelectionChange(selectedIds);
   }, [onSelectionChange]);
 
+  // Pagination change handler
+  const onPaginationChanged = useCallback(() => {
+    const currentPage = gridRef.current?.api?.paginationGetCurrentPage() || 0;
+    setCurrentPage(currentPage);
+  }, []);
+
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;
   const darkTheme = themeBalham.withPart(colorSchemeDark);
@@ -229,6 +236,7 @@ export function RunsTable({
         paginationPageSize={20}
         paginationPageSizeSelector={[10, 20, 50, 100]}
         paginationAutoPageSize={false}
+        onPaginationChanged={onPaginationChanged}
       />
     </div>
   );
