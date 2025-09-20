@@ -15,6 +15,7 @@ import {
   ExternalFilterModule,
   RowStyleModule,
   TooltipModule,
+  RowSelectionModule,
   themeBalham,
   colorSchemeDark
 } from 'ag-grid-community';
@@ -30,7 +31,8 @@ ModuleRegistry.registerModules([
   DateFilterModule,
   ExternalFilterModule,
   RowStyleModule,
-  TooltipModule
+  TooltipModule,
+  RowSelectionModule
 ]);
 import { useTheme } from 'next-themes';
 import { Badge } from '@/components/ui/badge';
@@ -87,6 +89,15 @@ export function RunsTable({
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
     const baseCols: ColDef[] = [
+      {
+        field: 'selection',
+        headerCheckboxSelection: true,
+        checkboxSelection: true,
+        width: 50,
+        headerName: '',
+        pinned: 'left',
+        suppressHeaderMenuButton: false
+      },
       {
         field: 'runNumber',
         headerName: 'Run',
