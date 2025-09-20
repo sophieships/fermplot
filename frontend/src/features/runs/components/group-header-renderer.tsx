@@ -26,7 +26,7 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
   return (
     <div
       className={cn(
-        "flex items-center gap-2 py-2 px-2 w-full",
+        "flex items-center gap-1.5 py-1.5 px-1.5 w-full",
         "bg-gray-50 dark:bg-gray-800/50",
         "border-l-4 border-blue-500",
         "cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50",
@@ -58,15 +58,10 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
 
       {/* Count Badge */}
       <span className={cn(
-        "inline-flex items-center px-2 py-1 rounded-full text-xs font-medium",
+        "inline-flex items-center px-1.5 py-0.5 ml-1 rounded-full text-xs font-medium",
         "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300"
       )}>
         {groupCount} {groupCount === 1 ? 'run' : 'runs'}
-      </span>
-
-      {/* Expansion State Indicator */}
-      <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">
-        {isExpanded ? 'Expanded' : 'Collapsed'}
       </span>
     </div>
   );

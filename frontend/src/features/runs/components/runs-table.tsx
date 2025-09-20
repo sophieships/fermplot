@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useCallback, useRef, useState } from 'react';
+import { useMemo, useCallback, useRef, useState, useEffect } from 'react';
 import {
   ColDef,
   ICellRendererParams,
@@ -16,6 +16,7 @@ import {
   TooltipModule,
   RowSelectionModule,
   PaginationModule,
+  ColumnAutoSizeModule,
   themeBalham,
   colorSchemeDark
 } from 'ag-grid-community';
@@ -34,7 +35,8 @@ ModuleRegistry.registerModules([
   RowStyleModule,
   TooltipModule,
   RowSelectionModule,
-  PaginationModule
+  PaginationModule,
+  ColumnAutoSizeModule
 ]);
 import { useTheme } from 'next-themes';
 import { Badge } from '@/components/ui/badge';
@@ -107,7 +109,30 @@ export function RunsTable({
   // Group toggle handler
   const onToggleGroup = useCallback((groupKey: string) => {
     setExpandedGroups(prev => toggleGroupExpansion(prev, groupKey));
+    // Auto-size after expansion state change
+    setTimeout(() => {
+      if (gridRef.current?.api) {
+        const textColumns = ['runNumber', 'status', 'cellLine', 'processControl'];
+        gridRef.current.api.autoSizeColumns(textColumns);
+      }
+    }, 50);
   }, []);
+
+  // Auto-size text columns function
+  const autoSizeTextColumns = useCallback(() => {
+    if (gridRef.current?.api) {
+      const textColumns = ['runNumber', 'status', 'cellLine', 'processControl'];
+      gridRef.current.api.autoSizeColumns(textColumns);
+    }
+  }, []);
+
+  // Grid ready handler
+  const onGridReady = useCallback(() => {
+    // Auto-size columns after initial render
+    setTimeout(() => {
+      autoSizeTextColumns();
+    }, 100);
+  }, [autoSizeTextColumns]);
 
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
@@ -124,7 +149,7 @@ export function RunsTable({
       {
         field: 'runNumber',
         headerName: 'Run',
-        width: 130,
+        minWidth: 130,
         cellClass: 'font-medium',
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
@@ -250,6 +275,16 @@ export function RunsTable({
     return groupData(runs, groupBy, expandedGroups);
   }, [runs, groupBy, expandedGroups]);
 
+  // Auto-size columns when groupBy changes (not on every expand/collapse)
+  useEffect(() => {
+    if (gridRef.current?.api) {
+      // Small delay to ensure data has been transformed and rendered
+      setTimeout(() => {
+        autoSizeTextColumns();
+      }, 100);
+    }
+  }, [groupBy, autoSizeTextColumns]);
+
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;
   const darkTheme = themeBalham.withPart(colorSchemeDark);
@@ -265,6 +300,7 @@ export function RunsTable({
         defaultColDef={defaultColDef}
         animateRows={true}
         loading={loading}
+        onGridReady={onGridReady}
         loadingOverlayComponent={() => <div>Loading runs...</div>}
         noRowsOverlayComponent={() => <div>No runs found</div>}
         onRowClicked={(event) => {
