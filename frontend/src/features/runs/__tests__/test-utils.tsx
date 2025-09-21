@@ -1,3 +1,4 @@
+import React from 'react';
 import { render, RenderOptions } from '@testing-library/react';
 import { ReactElement } from 'react';
 import { ThemeProvider } from 'next-themes';
@@ -11,9 +12,22 @@ vi.mock('ag-grid-community', () => ({
     __getRegisteredModules: vi.fn(() => []),
   },
   ClientSideRowModelModule: {},
+  ValidationModule: {},
+  CellStyleModule: {},
+  TextFilterModule: {},
+  NumberFilterModule: {},
+  DateFilterModule: {},
+  ExternalFilterModule: {},
+  RowStyleModule: {},
+  TooltipModule: {},
   RowSelectionModule: {},
   PaginationModule: {},
+  ColumnAutoSizeModule: {},
   AllCommunityModule: {},
+  themeBalham: {
+    withPart: vi.fn(() => 'theme-dark'),
+  },
+  colorSchemeDark: {},
   createGrid: vi.fn(() => ({
     destroy: vi.fn(),
     setGridOption: vi.fn(),
@@ -25,6 +39,7 @@ vi.mock('ag-grid-community', () => ({
     refreshCells: vi.fn(),
     sizeColumnsToFit: vi.fn(),
     autoSizeAllColumns: vi.fn(),
+    autoSizeColumns: vi.fn(),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   })),
@@ -33,37 +48,97 @@ vi.mock('ag-grid-community', () => ({
 }));
 
 vi.mock('ag-grid-react', () => ({
-  AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, onRowDataUpdated, rowData, ...props }) => {
-    // Mock AG Grid React component
+  AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, onRowDataUpdated, rowData, rowSelection, ...props }) => {
+    // Mock AG Grid React component with selection simulation
+    const [selectedRows, setSelectedRows] = React.useState(new Set());
+
     const mockGridApi = {
       destroy: vi.fn(),
       setGridOption: vi.fn(),
       getDisplayedRowCount: vi.fn(() => rowData?.length || 0),
-      getSelectedRows: vi.fn(() => []),
+      getSelectedRows: vi.fn(() =>
+        rowData?.filter((row: any) => selectedRows.has(row.data?.id)) || []
+      ),
+      getSelectedNodes: vi.fn(() =>
+        rowData?.filter((row: any) => selectedRows.has(row.data?.id))
+          .map((row: any) => ({ data: row })) || []
+      ),
       setRowData: vi.fn(),
-      getSelectedNodes: vi.fn(() => []),
       forEachNode: vi.fn(),
       refreshCells: vi.fn(),
       sizeColumnsToFit: vi.fn(),
       autoSizeAllColumns: vi.fn(),
+      autoSizeColumns: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     };
 
     // Simulate grid ready event
-    if (onGridReady) {
-      setTimeout(() => onGridReady({ api: mockGridApi, columnApi: {} }), 0);
-    }
+    React.useEffect(() => {
+      if (onGridReady) {
+        onGridReady({ api: mockGridApi, columnApi: {} });
+      }
+    }, [onGridReady]);
+
+    const handleCheckboxChange = (rowId: string, checked: boolean) => {
+      setSelectedRows(prev => {
+        const newSelected = new Set(prev);
+        if (checked) {
+          newSelected.add(rowId);
+        } else {
+          newSelected.delete(rowId);
+        }
+
+        // Trigger selection change callback
+        if (onSelectionChanged) {
+          onSelectionChanged();
+        }
+
+        return newSelected;
+      });
+    };
+
+    const handleHeaderCheckboxChange = (checked: boolean) => {
+      const dataRows = rowData?.filter((row: any) => row.rowType === 'data') || [];
+      setSelectedRows(checked ? new Set(dataRows.map((row: any) => row.data?.id)) : new Set());
+
+      if (onSelectionChanged) {
+        onSelectionChanged();
+      }
+    };
 
     return (
       <div data-testid="ag-grid-mock" data-row-count={rowData?.length || 0}>
-        {props.children}
+        {rowSelection === 'multiple' && (
+          <div data-testid="grid-header">
+            <input
+              type="checkbox"
+              data-testid="header-checkbox"
+              onChange={(e) => handleHeaderCheckboxChange(e.target.checked)}
+            />
+          </div>
+        )}
         <div data-testid="grid-content">
-          {rowData?.map((row: any, index: number) => (
-            <div key={row.id || index} data-testid={`grid-row-${row.id || index}`}>
-              {JSON.stringify(row)}
-            </div>
-          ))}
+          {rowData?.map((row: any, index: number) => {
+            const isDataRow = row.rowType === 'data';
+            const rowId = row.data?.id || row.id || index;
+
+            return (
+              <div key={rowId} data-testid={`grid-row-${rowId}`}>
+                {isDataRow && rowSelection === 'multiple' && (
+                  <input
+                    type="checkbox"
+                    data-testid={`row-checkbox-${rowId}`}
+                    checked={selectedRows.has(row.data?.id)}
+                    onChange={(e) => handleCheckboxChange(row.data?.id, e.target.checked)}
+                  />
+                )}
+                <span data-testid={`row-content-${rowId}`}>
+                  {isDataRow ? row.data?.runNumber : row.groupName}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
     );

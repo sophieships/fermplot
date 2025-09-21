@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
+import React from 'react';
+
+// Make React globally available
+global.React = React;
 
 // Global test setup configuration
 
@@ -65,11 +69,8 @@ Object.defineProperty(window, 'sessionStorage', {
   value: sessionStorageMock,
 });
 
-// Mock setTimeout and setInterval to be synchronous in tests
-vi.stubGlobal('setTimeout', (fn: Function) => fn());
-vi.stubGlobal('setInterval', (fn: Function) => fn());
-vi.stubGlobal('clearTimeout', vi.fn());
-vi.stubGlobal('clearInterval', vi.fn());
+// Don't mock setTimeout/setInterval globally as it interferes with testing-library
+// Individual tests can mock them if needed
 
 // Export cleanup function for tests that need it
 export function resetAllMocks() {
