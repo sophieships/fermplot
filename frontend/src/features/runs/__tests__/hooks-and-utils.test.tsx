@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
-import { renderWithProviders, generateTestRuns, mockFileDownload } from './test-utils';
+import { generateTestRuns, mockFileDownload } from './test-utils';
 
 // Set up DOM for tests
 beforeEach(() => {
