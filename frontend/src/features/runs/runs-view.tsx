@@ -1,7 +1,5 @@
 "use client";
 
-import { Button } from '@/components/ui/button';
-import { IconDownload, IconPlus } from '@tabler/icons-react';
 import { Suspense, useEffect, useState } from 'react';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
@@ -70,25 +68,6 @@ function RunsViewContent() {
 
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Bioprocess Runs</h1>
-          <p className="text-gray-600 dark:text-gray-400 mt-1">
-            Monitor and analyze your bioprocess experiments
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => handleExport('csv')}>
-            <IconDownload className="h-4 w-4 mr-2" />
-            Export
-          </Button>
-          <Button>
-            <IconPlus className="h-4 w-4 mr-2" />
-            New Run
-          </Button>
-        </div>
-      </div>
 
       {/* Summary cards (optional - can be added in future commit) */}
       {/* <RunsSummaryCards runs={filteredRuns} /> */}
@@ -134,7 +113,7 @@ function RunsViewContent() {
 
 export default function RunsView() {
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-4">
       <Suspense fallback={<RunsSkeleton />}>
         <RunsViewContent />
       </Suspense>
