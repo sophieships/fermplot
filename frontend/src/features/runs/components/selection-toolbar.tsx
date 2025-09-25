@@ -1,8 +1,8 @@
 "use client";
 
 import { Button } from '@/components/ui/button';
-import { IconDownload, IconX, IconTrash } from '@tabler/icons-react';
 import { cn } from '@/lib/utils';
+import { IconDownload, IconTrash, IconX } from '@tabler/icons-react';
 
 interface SelectionToolbarProps {
   selectedCount: number;
