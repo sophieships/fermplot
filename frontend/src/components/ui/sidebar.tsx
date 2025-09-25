@@ -311,6 +311,8 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
       className={cn(
         "bg-background relative flex w-full flex-1 flex-col",
         "md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+        // Reduce outer gutters/rounding on larger screens for more canvas
+        "xl:peer-data-[variant=inset]:m-1 2xl:peer-data-[variant=inset]:m-0 2xl:peer-data-[variant=inset]:rounded-none 2xl:peer-data-[variant=inset]:shadow-none",
         className
       )}
       {...props}
