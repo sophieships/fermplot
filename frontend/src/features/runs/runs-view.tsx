@@ -1,23 +1,23 @@
 "use client";
 
-import { useState, useEffect, Suspense } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconDownload, IconPlus } from '@tabler/icons-react';
-import { RunsFilters } from './components/runs-filters';
-import { RunsTable } from './components/runs-table';
-import { RunsSkeleton } from './components/runs-skeleton';
+import { Suspense, useEffect, useState } from 'react';
 import { RunsEmptyState } from './components/runs-empty-state';
+import { RunsFilters } from './components/runs-filters';
+import { RunsSkeleton } from './components/runs-skeleton';
+import { RunsTable } from './components/runs-table';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
-import { getMockRunsData } from './lib/mock-data';
-import { Run, GroupingOption } from './types';
 import { exportRuns } from './lib/export';
+import { getMockRunsData } from './lib/mock-data';
+import { GroupingOption, Run } from './types';
 
 function RunsViewContent() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [loading, setLoading] = useState(true);
-  const [groupBy, setGroupBy] = useState<GroupingOption>('experiment');
+  const [groupBy, setGroupBy] = useState<GroupingOption>('none');
 
   // Load mock data
   useEffect(() => {
