@@ -3,8 +3,9 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { IconSearch, IconFilter, IconX, IconDownload } from "@tabler/icons-react";
-import { RunStatus, CellLineType, ProcessControlType, RunsFilterState, GroupingOption } from "../types";
+import { IconDownload, IconFilter, IconSearch, IconX } from "@tabler/icons-react";
+import { Badge } from "@/components/ui/badge";
+import { CellLineType, GroupingOption, ProcessControlType, RunsFilterState, RunStatus } from "../types";
 
 interface RunsFiltersProps {
   filters: RunsFilterState;
@@ -158,9 +159,59 @@ export function RunsFilters({
         </div>
       </div>
 
-      {/* Secondary: quick clear (chips to come next) */}
+      {/* Secondary: filter chips and clear all */}
       {hasActiveFilters && (
-        <div className="flex items-center">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {filters.status !== 'all' && (
+              <Badge variant="outline" className="pl-2 pr-1">
+                <span>Status: {filters.status}</span>
+                <button
+                  aria-label="Clear status filter"
+                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
+                  onClick={() => onFiltersChange({ status: 'all' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+            {filters.cellLine !== 'all' && (
+              <Badge variant="outline" className="pl-2 pr-1">
+                <span>Cell line: {filters.cellLine}</span>
+                <button
+                  aria-label="Clear cell line filter"
+                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
+                  onClick={() => onFiltersChange({ cellLine: 'all' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+            {filters.processControl !== 'all' && (
+              <Badge variant="outline" className="pl-2 pr-1">
+                <span>Control: {filters.processControl}</span>
+                <button
+                  aria-label="Clear process control filter"
+                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
+                  onClick={() => onFiltersChange({ processControl: 'all' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+            {filters.searchQuery && (
+              <Badge variant="outline" className="pl-2 pr-1">
+                <span>Search: "{filters.searchQuery}"</span>
+                <button
+                  aria-label="Clear search query"
+                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
+                  onClick={() => onFiltersChange({ searchQuery: '' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+          </div>
           <Button
             variant="ghost"
             size="sm"
@@ -168,7 +219,7 @@ export function RunsFilters({
             className="text-xs"
           >
             <IconX className="h-3 w-3 mr-1" />
-            Clear filters
+            Clear all
           </Button>
         </div>
       )}

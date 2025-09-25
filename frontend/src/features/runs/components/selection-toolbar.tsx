@@ -23,7 +23,7 @@ export function SelectionToolbar({
 
   return (
     <div className={cn(
-      "flex items-center justify-between gap-4 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg",
+      "sticky top-0 z-20 flex items-center justify-between gap-4 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg",
       className
     )}>
       <div className="flex items-center gap-3">
@@ -54,16 +54,6 @@ export function SelectionToolbar({
         >
           <IconDownload className="h-4 w-4 mr-2" />
           Export CSV
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onExport('json')}
-          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
-        >
-          <IconDownload className="h-4 w-4 mr-2" />
-          Export JSON
         </Button>
 
         {onDelete && (
