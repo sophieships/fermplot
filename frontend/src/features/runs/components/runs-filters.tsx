@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { IconSearch, IconFilter, IconX } from "@tabler/icons-react";
+import { IconSearch, IconFilter, IconX, IconDownload } from "@tabler/icons-react";
 import { RunStatus, CellLineType, ProcessControlType, RunsFilterState, GroupingOption } from "../types";
 
 interface RunsFiltersProps {
@@ -13,6 +13,8 @@ interface RunsFiltersProps {
   onGroupByChange: (groupBy: GroupingOption) => void;
   totalCount: number;
   filteredCount: number;
+  onExport: () => void;
+  showExport: boolean;
 }
 
 export function RunsFilters({
@@ -21,7 +23,9 @@ export function RunsFilters({
   groupBy,
   onGroupByChange,
   totalCount,
-  filteredCount
+  filteredCount,
+  onExport,
+  showExport
 }: RunsFiltersProps) {
   // Handle search input with debounce (implement debounce hook separately)
   const handleSearchChange = (value: string) => {
@@ -46,28 +50,11 @@ export function RunsFilters({
     filters.searchQuery.length > 0;
 
   return (
-    <div className="space-y-4">
-      {/* Filter summary */}
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Showing {filteredCount} of {totalCount} runs
-          {hasActiveFilters && ' (filtered)'}
-        </p>
-        {hasActiveFilters && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleClearFilters}
-            className="text-xs"
-          >
-            <IconX className="h-3 w-3 mr-1" />
-            Clear filters
-          </Button>
-        )}
-      </div>
-
-      {/* Main filter controls */}
-      <div className="flex flex-col sm:flex-row gap-2">
+    <div className="space-y-2">
+      {/* Main toolbar: filters on left, count/actions on right */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
+        {/* Left: primary filters */}
+        <div className="flex flex-col sm:flex-row gap-2 flex-1">
         {/* Search input */}
         <div className="relative flex-1 max-w-xs">
           <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
@@ -155,7 +142,36 @@ export function RunsFilters({
           <IconFilter className="h-4 w-4 mr-1" />
           More filters
         </Button>
+        </div>
+
+        {/* Right: count and actions */}
+        <div className="flex items-center justify-end gap-2 shrink-0">
+          <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+            Showing {filteredCount} of {totalCount}
+          </p>
+          {showExport && (
+            <Button variant="outline" size="sm" onClick={onExport}>
+              <IconDownload className="h-4 w-4 mr-2" />
+              Export CSV
+            </Button>
+          )}
+        </div>
       </div>
+
+      {/* Secondary: quick clear (chips to come next) */}
+      {hasActiveFilters && (
+        <div className="flex items-center">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleClearFilters}
+            className="text-xs"
+          >
+            <IconX className="h-3 w-3 mr-1" />
+            Clear filters
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

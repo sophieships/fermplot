@@ -80,6 +80,8 @@ function RunsViewContent() {
         onGroupByChange={setGroupBy}
         totalCount={totalCount}
         filteredCount={filteredCount}
+        onExport={() => handleExport('csv')}
+        showExport={selectionCount === 0}
       />
 
       {/* Selection toolbar */}
