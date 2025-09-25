@@ -12,7 +12,7 @@ export function RunsSkeleton() {
       </div>
 
       {/* Table skeleton */}
-      <div className="border rounded-lg">
+      <div className="border rounded-lg" style={{ height: '60vh' }}>
         {/* Header */}
         <div className="flex gap-4 p-4 border-b">
           <Skeleton className="h-4 w-8" />
@@ -24,7 +24,7 @@ export function RunsSkeleton() {
         </div>
 
         {/* Rows */}
-        {Array.from({ length: 10 }).map((_, i) => (
+        {Array.from({ length: 12 }).map((_, i) => (
           <div key={i} className="flex gap-4 p-4 border-b">
             <Skeleton className="h-4 w-8" />
             <Skeleton className="h-4 w-24" />

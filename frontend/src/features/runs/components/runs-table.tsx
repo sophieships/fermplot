@@ -1,27 +1,35 @@
 "use client";
 
-import { useMemo, useCallback, useRef, useState, useEffect } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { IconChevronRight } from '@tabler/icons-react';
 import {
-  ColDef,
-  ICellRendererParams,
-  ModuleRegistry,
-  ClientSideRowModelModule,
-  ValidationModule,
-  CellStyleModule,
-  TextFilterModule,
-  NumberFilterModule,
-  DateFilterModule,
-  ExternalFilterModule,
-  RowStyleModule,
-  TooltipModule,
-  RowSelectionModule,
-  PaginationModule,
-  ColumnAutoSizeModule,
-  themeBalham,
-  colorSchemeDark
+    CellStyleModule,
+    ClientSideRowModelModule,
+    ColDef,
+    colorSchemeDark,
+    ColumnAutoSizeModule,
+    DateFilterModule,
+    ExternalFilterModule,
+    ICellRendererParams,
+    ModuleRegistry,
+    NumberFilterModule,
+    PaginationModule,
+    RowSelectionModule,
+    RowStyleModule,
+    TextFilterModule,
+    themeBalham,
+    TooltipModule,
+    ValidationModule
 } from 'ag-grid-community';
-import { AgGridReact } from 'ag-grid-react';
 import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
+import { AgGridReact } from 'ag-grid-react';
+import { useTheme } from 'next-themes';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { groupData, toggleGroupExpansion } from '../lib/grouping';
+import { formatDuration, getStatusColor } from '../lib/mock-data';
+import { GroupingOption, Run } from '../types';
+import { GroupHeaderRenderer } from './group-header-renderer';
 
 // Register only the required AG Grid modules (same as bioprocess-grid)
 ModuleRegistry.registerModules([
@@ -38,15 +46,6 @@ ModuleRegistry.registerModules([
   PaginationModule,
   ColumnAutoSizeModule
 ]);
-import { useTheme } from 'next-themes';
-import { Badge } from '@/components/ui/badge';
-import { IconChevronRight } from '@tabler/icons-react';
-import { Run } from '../types';
-import { formatDuration, getStatusColor } from '../lib/mock-data';
-import { cn } from '@/lib/utils';
-import { GroupingOption } from '../types';
-import { groupData, toggleGroupExpansion } from '../lib/grouping';
-import { GroupHeaderRenderer } from './group-header-renderer';
 
 interface RunsTableProps {
   runs: Run[];
@@ -316,6 +315,9 @@ export function RunsTable({
   const rowHeight = density === 'compact' ? 28 : 38;
   const headerHeight = density === 'compact' ? 30 : 40;
 
+  // Default pagination size based on viewport height
+  const defaultPageSize = viewportHeight >= 1200 ? 50 : viewportHeight >= 900 ? 20 : 10;
+
   return (
     <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
       <AgGridReact
@@ -340,7 +342,7 @@ export function RunsTable({
         onSelectionChanged={onSelectionChanged}
         suppressRowClickSelection={true}
         pagination={true}
-        paginationPageSize={20}
+        paginationPageSize={defaultPageSize}
         paginationPageSizeSelector={[10, 20, 50, 100]}
         paginationAutoPageSize={false}
       />

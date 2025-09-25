@@ -9,7 +9,7 @@ interface RunsEmptyStateProps {
 export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmptyStateProps) {
   if (hasFilters) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
+      <div className="flex flex-col items-center justify-center py-16 px-4 text-center min-h-[50vh]">
         <IconDatabase className="h-12 w-12 text-gray-400 mb-4" />
         <h3 className="text-lg font-semibold mb-2">No runs match your filters</h3>
         <p className="text-gray-500 dark:text-gray-400 mb-4 max-w-md">
@@ -23,7 +23,7 @@ export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmpty
   }
 
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
+    <div className="flex flex-col items-center justify-center py-16 px-4 text-center min-h-[50vh]">
       <IconDatabase className="h-12 w-12 text-gray-400 mb-4" />
       <h3 className="text-lg font-semibold mb-2">No bioprocess runs yet</h3>
       <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-md">

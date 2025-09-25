@@ -122,7 +122,7 @@ function RunsViewContent() {
 
 export default function RunsView() {
   return (
-    <div className="container mx-auto px-4 py-4">
+    <div className="mx-auto px-4 py-4 2xl:max-w-none 2xl:px-6">
       <Suspense fallback={<RunsSkeleton />}>
         <RunsViewContent />
       </Suspense>
