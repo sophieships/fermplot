@@ -54,7 +54,8 @@ const data = {
     },
     {
       title: "Runs",
-      url: "#",
+      url: "/runs",
+      isActive: false,
       icon: IconRoute2,
       items: [
         {
