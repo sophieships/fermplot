@@ -62,6 +62,12 @@ function RunsViewContent() {
     });
   };
 
+  // Density preference (persist to localStorage)
+  const [density] = useState<'comfortable' | 'compact'>(() => {
+    if (typeof window === 'undefined') return 'comfortable';
+    return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') || 'comfortable';
+  });
+
   if (loading) {
     return <RunsSkeleton />;
   }
@@ -107,6 +113,7 @@ function RunsViewContent() {
           selectedRunIds={selectedRunIds}
           onSelectionChange={updateSelection}
           groupBy={groupBy}
+          density={density}
         />
       )}
     </div>

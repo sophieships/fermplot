@@ -55,6 +55,7 @@ interface RunsTableProps {
   selectedRunIds?: Set<string>; // Currently not used in this component but passed from parent
   onSelectionChange: (selectedIds: Set<string>) => void;
   groupBy: GroupingOption;
+  density?: 'comfortable' | 'compact';
 }
 
 // Custom cell renderer for expandable measurements
@@ -100,7 +101,8 @@ export function RunsTable({
   loading = false,
   onRowClick,
   onSelectionChange,
-  groupBy
+  groupBy,
+  density = 'comfortable'
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
   const gridRef = useRef<AgGridReactType>(null);
@@ -132,6 +134,15 @@ export function RunsTable({
     setTimeout(() => {
       autoSizeTextColumns();
     }, 100);
+  }, [autoSizeTextColumns]);
+
+  // Auto-size key text columns when window resizes
+  useEffect(() => {
+    const onResize = () => {
+      autoSizeTextColumns();
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, [autoSizeTextColumns]);
 
   // Define column definitions
@@ -290,8 +301,23 @@ export function RunsTable({
   const darkTheme = themeBalham.withPart(colorSchemeDark);
   const themeClass = resolvedTheme === 'dark' ? darkTheme : lightTheme;
 
+  // Compute a responsive height: fill viewport minus approximate chrome
+  // Toolbar + paddings ~ 160-220px depending on selection bar/filters.
+  const [viewportHeight, setViewportHeight] = useState<number>(0);
+  useEffect(() => {
+    const updateHeight = () => setViewportHeight(window.innerHeight);
+    updateHeight();
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, []);
+
+  const gridHeightPx = Math.max(360, viewportHeight - 220);
+
+  const rowHeight = density === 'compact' ? 28 : 38;
+  const headerHeight = density === 'compact' ? 30 : 40;
+
   return (
-    <div className="ag-theme-balham h-[600px] w-full">
+    <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
       <AgGridReact
         ref={gridRef}
         theme={themeClass}
@@ -301,6 +327,8 @@ export function RunsTable({
         animateRows={true}
         loading={loading}
         onGridReady={onGridReady}
+        rowHeight={rowHeight}
+        headerHeight={headerHeight}
         loadingOverlayComponent={() => <div>Loading runs...</div>}
         noRowsOverlayComponent={() => <div>No runs found</div>}
         onRowClicked={(event) => {
