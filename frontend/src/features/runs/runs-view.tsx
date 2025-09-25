@@ -73,7 +73,7 @@ function RunsViewContent() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
 
       {/* Summary cards (optional - can be added in future commit) */}
       {/* <RunsSummaryCards runs={filteredRuns} /> */}
@@ -122,7 +122,7 @@ function RunsViewContent() {
 
 export default function RunsView() {
   return (
-    <div className="mx-auto px-4 lg:px-6 2xl:px-8 2xl:max-w-none py-4">
+    <div className="px-4 lg:px-6 2xl:px-8 py-4">
       <Suspense fallback={<RunsSkeleton />}>
         <RunsViewContent />
       </Suspense>
