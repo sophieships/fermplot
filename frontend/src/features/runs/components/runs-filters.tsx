@@ -57,7 +57,7 @@ export function RunsFilters({
         {/* Left: primary filters */}
         <div className="flex flex-col sm:flex-row gap-2 flex-1">
         {/* Search input */}
-        <div className="relative flex-1 max-w-xs">
+        <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
           <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
           <Input
             placeholder="Search runs..."
@@ -72,7 +72,7 @@ export function RunsFilters({
           value={filters.status}
           onValueChange={(value) => onFiltersChange({ status: value as RunStatus | 'all' })}
         >
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px] lg:w-[150px]">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -90,7 +90,7 @@ export function RunsFilters({
           value={filters.cellLine}
           onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
         >
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px] lg:w-[150px]">
             <SelectValue placeholder="Cell Line" />
           </SelectTrigger>
           <SelectContent>
@@ -111,7 +111,7 @@ export function RunsFilters({
           value={filters.processControl}
           onValueChange={(value) => onFiltersChange({ processControl: value as ProcessControlType | 'all' })}
         >
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px] lg:w-[160px]">
             <SelectValue placeholder="Process Control" />
           </SelectTrigger>
           <SelectContent>
@@ -127,7 +127,7 @@ export function RunsFilters({
           value={groupBy}
           onValueChange={(value) => onGroupByChange(value as GroupingOption)}
         >
-          <SelectTrigger className="w-[160px]">
+          <SelectTrigger className="w-[160px] lg:w-[170px]">
             <SelectValue placeholder="Group by..." />
           </SelectTrigger>
           <SelectContent>
