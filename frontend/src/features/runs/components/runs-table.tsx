@@ -110,39 +110,38 @@ export function RunsTable({
   // Group toggle handler
   const onToggleGroup = useCallback((groupKey: string) => {
     setExpandedGroups(prev => toggleGroupExpansion(prev, groupKey));
-    // Auto-size after expansion state change
+    // Ensure columns fit after expansion state change
     setTimeout(() => {
       if (gridRef.current?.api) {
-        const textColumns = ['runNumber', 'status', 'cellLine', 'processControl'];
-        gridRef.current.api.autoSizeColumns(textColumns);
+        gridRef.current.api.sizeColumnsToFit();
       }
     }, 50);
   }, []);
 
-  // Auto-size text columns function
-  const autoSizeTextColumns = useCallback(() => {
+  // Auto-size columns function (now mainly for initialization)
+  const autoSizeColumns = useCallback(() => {
     if (gridRef.current?.api) {
-      const textColumns = ['runNumber', 'status', 'cellLine', 'processControl'];
-      gridRef.current.api.autoSizeColumns(textColumns);
+      // With flex columns, we mainly just ensure proper sizing on load
+      gridRef.current.api.sizeColumnsToFit();
     }
   }, []);
 
   // Grid ready handler
   const onGridReady = useCallback(() => {
-    // Auto-size columns after initial render
+    // Size columns to fit after initial render
     setTimeout(() => {
-      autoSizeTextColumns();
+      autoSizeColumns();
     }, 100);
-  }, [autoSizeTextColumns]);
+  }, [autoSizeColumns]);
 
-  // Auto-size key text columns when window resizes
+  // Size columns to fit when window resizes
   useEffect(() => {
     const onResize = () => {
-      autoSizeTextColumns();
+      autoSizeColumns();
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [autoSizeTextColumns]);
+  }, [autoSizeColumns]);
 
   // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
@@ -159,7 +158,8 @@ export function RunsTable({
       {
         field: 'runNumber',
         headerName: 'Run',
-        minWidth: 130,
+        flex: 1.2,
+        minWidth: 120,
         cellClass: 'font-medium',
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
@@ -171,7 +171,8 @@ export function RunsTable({
       {
         field: 'status',
         headerName: 'Status',
-        width: 110,
+        flex: 1,
+        minWidth: 100,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return <StatusCellRenderer value={params.data?.data?.status} />;
@@ -180,7 +181,8 @@ export function RunsTable({
       {
         field: 'duration',
         headerName: 'Duration',
-        width: 120,
+        flex: 1.1,
+        minWidth: 100,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const duration = params.data?.data?.duration;
@@ -191,7 +193,8 @@ export function RunsTable({
       {
         field: 'cellLine',
         headerName: 'Cell Line',
-        width: 110,
+        flex: 1,
+        minWidth: 100,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return params.data?.data?.cellLine || '';
@@ -200,7 +203,8 @@ export function RunsTable({
       {
         field: 'vesselVolume',
         headerName: 'Volume',
-        width: 90,
+        flex: 0.8,
+        minWidth: 80,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const volume = params.data?.data?.vesselVolume;
@@ -210,7 +214,8 @@ export function RunsTable({
       {
         field: 'processControl',
         headerName: 'Control',
-        width: 120,
+        flex: 1.1,
+        minWidth: 110,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const value = params.data?.data?.processControl;
@@ -226,31 +231,36 @@ export function RunsTable({
       {
         field: 'measurement_od_600',
         headerName: 'OD600',
-        width: 100,
+        flex: 0.9,
+        minWidth: 85,
         cellRenderer: MeasurementCellRenderer
       },
       {
         field: 'measurement_do',
         headerName: 'DO (%)',
-        width: 100,
+        flex: 0.9,
+        minWidth: 85,
         cellRenderer: MeasurementCellRenderer
       },
       {
         field: 'measurement_ph',
         headerName: 'pH',
-        width: 80,
+        flex: 0.8,
+        minWidth: 75,
         cellRenderer: MeasurementCellRenderer
       },
       {
         field: 'measurement_glucose',
         headerName: 'Glucose',
-        width: 100,
+        flex: 0.9,
+        minWidth: 85,
         cellRenderer: MeasurementCellRenderer
       },
       {
         field: 'measurement_product_concentration',
         headerName: 'Titer',
-        width: 100,
+        flex: 0.9,
+        minWidth: 85,
         cellRenderer: MeasurementCellRenderer
       }
     ];
@@ -285,15 +295,15 @@ export function RunsTable({
     return groupData(runs, groupBy, expandedGroups);
   }, [runs, groupBy, expandedGroups]);
 
-  // Auto-size columns when groupBy changes (not on every expand/collapse)
+  // Size columns to fit when groupBy changes (not on every expand/collapse)
   useEffect(() => {
     if (gridRef.current?.api) {
       // Small delay to ensure data has been transformed and rendered
       setTimeout(() => {
-        autoSizeTextColumns();
+        autoSizeColumns();
       }, 100);
     }
-  }, [groupBy, autoSizeTextColumns]);
+  }, [groupBy, autoSizeColumns]);
 
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;
