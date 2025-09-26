@@ -4,23 +4,23 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { IconChevronRight } from '@tabler/icons-react';
 import {
-    CellStyleModule,
-    ClientSideRowModelModule,
-    ColDef,
-    colorSchemeDark,
-    ColumnAutoSizeModule,
-    DateFilterModule,
-    ExternalFilterModule,
-    ICellRendererParams,
-    ModuleRegistry,
-    NumberFilterModule,
-    PaginationModule,
-    RowSelectionModule,
-    RowStyleModule,
-    TextFilterModule,
-    themeBalham,
-    TooltipModule,
-    ValidationModule
+  CellStyleModule,
+  ClientSideRowModelModule,
+  ColDef,
+  colorSchemeDark,
+  ColumnAutoSizeModule,
+  DateFilterModule,
+  ExternalFilterModule,
+  ICellRendererParams,
+  ModuleRegistry,
+  NumberFilterModule,
+  PaginationModule,
+  RowSelectionModule,
+  RowStyleModule,
+  TextFilterModule,
+  themeBalham,
+  TooltipModule,
+  ValidationModule
 } from 'ag-grid-community';
 import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
 import { AgGridReact } from 'ag-grid-react';
@@ -158,7 +158,7 @@ export function RunsTable({
       {
         field: 'runNumber',
         headerName: 'Run',
-        flex: 1.2,
+        flex: 2.7,
         minWidth: 120,
         cellClass: 'font-medium',
         cellRenderer: (params: ICellRendererParams) => {
