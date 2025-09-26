@@ -56,6 +56,16 @@ export function SelectionToolbar({
           Export CSV
         </Button>
 
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onExport('json')}
+          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+        >
+          <IconDownload className="h-4 w-4 mr-2" />
+          Export JSON
+        </Button>
+
         {onDelete && (
           <Button
             variant="outline"

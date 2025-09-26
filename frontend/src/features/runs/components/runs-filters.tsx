@@ -201,7 +201,7 @@ export function RunsFilters({
             )}
             {filters.searchQuery && (
               <Badge variant="outline" className="pl-2 pr-1">
-                <span>Search: "{filters.searchQuery}"</span>
+                <span>Search: &ldquo;{filters.searchQuery}&rdquo;</span>
                 <button
                   aria-label="Clear search query"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"

@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { fireEvent, waitFor, screen, within } from '@testing-library/react';
+import { waitFor, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, generateTestRuns, mockFileDownload } from './test-utils';
+import { renderWithProviders, generateTestRuns } from './test-utils';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
-import { RunsFilters } from '../components/runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { Run, RunsFilterState, RunStatus, CellLineType } from '../types';
 
@@ -57,7 +56,6 @@ describe('Integration Tests', () => {
         };
 
         const {
-          selectedRunIds,
           updateSelection,
           clearSelection,
           selectionCount,

@@ -48,20 +48,20 @@ vi.mock('ag-grid-community', () => ({
 }));
 
 vi.mock('ag-grid-react', () => ({
-  AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, onRowDataUpdated, rowData, rowSelection, ...props }) => {
+  AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, rowData, rowSelection }) => {
     // Mock AG Grid React component with selection simulation
     const [selectedRows, setSelectedRows] = React.useState(new Set());
 
-    const mockGridApi = {
+    const mockGridApi = React.useMemo(() => ({
       destroy: vi.fn(),
       setGridOption: vi.fn(),
       getDisplayedRowCount: vi.fn(() => rowData?.length || 0),
       getSelectedRows: vi.fn(() =>
-        rowData?.filter((row: any) => selectedRows.has(row.data?.id)) || []
+        rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id)) || []
       ),
       getSelectedNodes: vi.fn(() =>
-        rowData?.filter((row: any) => selectedRows.has(row.data?.id))
-          .map((row: any) => ({ data: row })) || []
+        rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id))
+          .map((row: { data?: { id: string } }) => ({ data: row })) || []
       ),
       setRowData: vi.fn(),
       forEachNode: vi.fn(),
@@ -71,14 +71,14 @@ vi.mock('ag-grid-react', () => ({
       autoSizeColumns: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-    };
+    }), [rowData, selectedRows]);
 
     // Simulate grid ready event
     React.useEffect(() => {
       if (onGridReady) {
         onGridReady({ api: mockGridApi, columnApi: {} });
       }
-    }, [onGridReady]);
+    }, [onGridReady, mockGridApi]);
 
     const handleCheckboxChange = (rowId: string, checked: boolean) => {
       setSelectedRows(prev => {
@@ -99,8 +99,8 @@ vi.mock('ag-grid-react', () => ({
     };
 
     const handleHeaderCheckboxChange = (checked: boolean) => {
-      const dataRows = rowData?.filter((row: any) => row.rowType === 'data') || [];
-      setSelectedRows(checked ? new Set(dataRows.map((row: any) => row.data?.id)) : new Set());
+      const dataRows = rowData?.filter((row: { rowType?: string }) => row.rowType === 'data') || [];
+      setSelectedRows(checked ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id)) : new Set());
 
       if (onSelectionChanged) {
         onSelectionChanged();
@@ -119,7 +119,7 @@ vi.mock('ag-grid-react', () => ({
           </div>
         )}
         <div data-testid="grid-content">
-          {rowData?.map((row: any, index: number) => {
+          {rowData?.map((row: { rowType?: string; data?: { id: string }; id?: string }, index: number) => {
             const isDataRow = row.rowType === 'data';
             const rowId = row.data?.id || row.id || index;
 
@@ -311,9 +311,9 @@ export function mockFileDownload() {
     style: { display: '' },
   };
 
-  vi.spyOn(document, 'createElement').mockReturnValue(mockElement as any);
-  vi.spyOn(document.body, 'appendChild').mockImplementation(() => mockElement as any);
-  vi.spyOn(document.body, 'removeChild').mockImplementation(() => mockElement as any);
+  vi.spyOn(document, 'createElement').mockReturnValue(mockElement as HTMLAnchorElement);
+  vi.spyOn(document.body, 'appendChild').mockImplementation(() => mockElement as HTMLAnchorElement);
+  vi.spyOn(document.body, 'removeChild').mockImplementation(() => mockElement as HTMLAnchorElement);
 
   return mockElement;
 }

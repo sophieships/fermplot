@@ -87,10 +87,11 @@ function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
 }
 
 // Status badge renderer
-function StatusCellRenderer({ value }: ICellRendererParams) {
+function StatusCellRenderer({ data }: ICellRendererParams) {
+  const status = data?.data?.status;
   return (
-    <Badge className={cn("text-xs", getStatusColor(value))}>
-      {value}
+    <Badge className={cn("text-xs", getStatusColor(status))}>
+      {status}
     </Badge>
   );
 }
@@ -149,7 +150,7 @@ export function RunsTable({
       {
         field: 'selection',
         headerCheckboxSelection: true,
-        checkboxSelection: (params: ICellRendererParams) => params.data?.rowType !== 'group',
+        checkboxSelection: (params) => params.data?.rowType !== 'group',
         width: 50,
         headerName: '',
         pinned: 'left',
@@ -163,7 +164,7 @@ export function RunsTable({
         cellClass: 'font-medium',
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
-            return <GroupHeaderRenderer data={params.data} onToggleGroup={onToggleGroup} />;
+            return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
           }
           return params.data?.data?.runNumber || '';
         }
@@ -175,7 +176,7 @@ export function RunsTable({
         minWidth: 100,
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
-          return <StatusCellRenderer value={params.data?.data?.status} />;
+          return <StatusCellRenderer {...params} />;
         }
       },
       {
