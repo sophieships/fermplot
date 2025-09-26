@@ -64,8 +64,16 @@ function RunsViewContent() {
 
   // Density preference (persist to localStorage)
   const [density] = useState<'comfortable' | 'compact'>(() => {
-    if (typeof window === 'undefined') return 'comfortable';
-    return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') || 'comfortable';
+    if (typeof window === 'undefined') {
+      return 'comfortable';
+    }
+
+    try {
+      return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') ?? 'comfortable';
+    } catch (error) {
+      console.warn('Unable to read runs density preference:', error);
+      return 'comfortable';
+    }
   });
 
   if (loading) {

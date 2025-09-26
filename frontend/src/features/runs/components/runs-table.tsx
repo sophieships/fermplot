@@ -13,6 +13,7 @@ import {
   ExternalFilterModule,
   ICellRendererParams,
   ModuleRegistry,
+  ValueGetterParams,
   NumberFilterModule,
   PaginationModule,
   RowSelectionModule,
@@ -96,6 +97,15 @@ function StatusCellRenderer({ data }: ICellRendererParams) {
   );
 }
 
+function getMeasurementLatestValue(params: ValueGetterParams, code: string) {
+  if (params.data?.rowType !== 'data') {
+    return null;
+  }
+
+  const measurement = params.data?.data?.measurements?.find((m: { code: string }) => m.code === code);
+  return measurement?.latestValue ?? null;
+}
+
 export function RunsTable({
   runs,
   loading = false,
@@ -162,6 +172,12 @@ export function RunsTable({
         flex: 2.7,
         minWidth: 120,
         cellClass: 'font-medium',
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          return params.data?.data?.runNumber ?? null;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
             return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
@@ -174,6 +190,12 @@ export function RunsTable({
         headerName: 'Status',
         flex: 1,
         minWidth: 100,
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          return params.data?.data?.status ?? null;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return <StatusCellRenderer {...params} />;
@@ -184,6 +206,17 @@ export function RunsTable({
         headerName: 'Duration',
         flex: 1.1,
         minWidth: 100,
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          const duration = params.data?.data?.duration;
+          if (!duration) {
+            return null;
+          }
+
+          return (duration.days * 24 + duration.hours) * 60 + duration.minutes;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const duration = params.data?.data?.duration;
@@ -196,6 +229,12 @@ export function RunsTable({
         headerName: 'Cell Line',
         flex: 1,
         minWidth: 100,
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          return params.data?.data?.cellLine ?? null;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return params.data?.data?.cellLine || '';
@@ -206,6 +245,12 @@ export function RunsTable({
         headerName: 'Volume',
         flex: 0.8,
         minWidth: 80,
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          return params.data?.data?.vesselVolume ?? null;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const volume = params.data?.data?.vesselVolume;
@@ -217,6 +262,12 @@ export function RunsTable({
         headerName: 'Control',
         flex: 1.1,
         minWidth: 110,
+        valueGetter: (params: ValueGetterParams) => {
+          if (params.data?.rowType !== 'data') {
+            return null;
+          }
+          return params.data?.data?.processControl ?? null;
+        },
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           const value = params.data?.data?.processControl;
@@ -234,6 +285,7 @@ export function RunsTable({
         headerName: 'OD600',
         flex: 0.9,
         minWidth: 85,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'od_600'),
         cellRenderer: MeasurementCellRenderer
       },
       {
@@ -241,6 +293,7 @@ export function RunsTable({
         headerName: 'DO (%)',
         flex: 0.9,
         minWidth: 85,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'do'),
         cellRenderer: MeasurementCellRenderer
       },
       {
@@ -248,6 +301,7 @@ export function RunsTable({
         headerName: 'pH',
         flex: 0.8,
         minWidth: 75,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'ph'),
         cellRenderer: MeasurementCellRenderer
       },
       {
@@ -255,6 +309,7 @@ export function RunsTable({
         headerName: 'Glucose',
         flex: 0.9,
         minWidth: 85,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'glucose'),
         cellRenderer: MeasurementCellRenderer
       },
       {
@@ -262,6 +317,7 @@ export function RunsTable({
         headerName: 'Titer',
         flex: 0.9,
         minWidth: 85,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'product_concentration'),
         cellRenderer: MeasurementCellRenderer
       }
     ];
