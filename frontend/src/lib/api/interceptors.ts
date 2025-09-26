@@ -96,10 +96,14 @@ export const interceptors = new InterceptorManager();
 
 // Auth token interceptor
 export const authInterceptor: RequestInterceptor = (config) => {
-  const token = typeof window !== 'undefined' 
-    ? localStorage.getItem('auth_token') 
-    : null;
-  
+  let token: string | null = null;
+
+  try {
+    token = localStorage.getItem('auth_token');
+  } catch {
+    // localStorage not available (SSR, test environment, browser restrictions)
+  }
+
   if (token) {
     return {
       ...config,
@@ -109,7 +113,7 @@ export const authInterceptor: RequestInterceptor = (config) => {
       },
     };
   }
-  
+
   return config;
 };
 

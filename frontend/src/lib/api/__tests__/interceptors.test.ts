@@ -108,7 +108,7 @@ describe('Built-in Interceptors', () => {
   describe('authInterceptor', () => {
     it('should add auth token to headers', async () => {
       const mockToken = 'test-token-123';
-      const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
+      const getItemSpy = vi.spyOn(localStorage, 'getItem');
       getItemSpy.mockReturnValue(mockToken);
 
       const config = { url: '/test', method: 'GET' };
@@ -124,7 +124,7 @@ describe('Built-in Interceptors', () => {
     });
 
     it('should not add header if no token', async () => {
-      const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
+      const getItemSpy = vi.spyOn(localStorage, 'getItem');
       getItemSpy.mockReturnValue(null);
 
       const config = { url: '/test', method: 'GET' };

@@ -1,23 +1,22 @@
 "use client"
 
-import * as React from "react"
-import Image from "next/image"
-import Link from "next/link"
 import {
-  IconCamera,
   IconChartBar,
+  IconChecklist,
   IconDatabase,
-  IconFileAi,
-  IconFileDescription,
+  IconFlask2,
   IconFolder,
   IconHelp,
   IconReport,
+  IconRoute2,
   IconSearch,
   IconSettings,
-  IconUsers,
-  IconFlask2,
   IconUpload,
+  IconUsers
 } from "@tabler/icons-react"
+import Image from "next/image"
+import Link from "next/link"
+import * as React from "react"
 
 import { NavData } from "@/components/nav-data"
 import { NavMain } from "@/components/nav-main"
@@ -37,9 +36,9 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 
-import { SettingsModal } from "./modals/settings-modal"
 import { HelpModal } from "./modals/help-modal"
 import { SearchModal } from "./modals/search-modal"
+import { SettingsModal } from "./modals/settings-modal"
 
 const data = {
   user: {
@@ -48,78 +47,64 @@ const data = {
     avatar: "/user-avatar.svg",
   },
   navMain: [
-    // {
-    //   title: "Schedule",
-    //   url: "#",
-    //   icon: IconCalendar,
-    // },
-    {
-      title: "Analytics",
-      url: "/analytics",
-      icon: IconChartBar,
-    },
     {
       title: "Projects",
       url: "/projects",
       icon: IconFolder,
     },
     {
-      title: "Team",
-      url: "/team",
-      icon: IconUsers,
+      title: "Runs",
+      url: "/runs",
+      isActive: false,
+      icon: IconRoute2,
+      items: [
+        {
+          title: "Run Builder",
+          url: "#",
+        },
+        {
+          title: "Run Templates",
+          url: "#",
+        },
+      ],
+    },
+    {
+      title: "Protocols",
+      url: "#",
+      icon: IconChecklist,
+      items: [
+        {
+          title: "Unit Operations",
+          url: "#",
+        },
+        {
+          title: "Assays",
+          url: "#",
+        },
+        {
+          title: "Batch Recipes",
+          url: "#",
+        },
+        {
+          title: "Media Recipes",
+          url: "#",
+        },
+      ],
     },
     {
       title: "Equipment",
       url: "/equipment",
       icon: IconFlask2,
     },
-  ],
-  navClouds: [
     {
-      title: "Capture",
-      icon: IconCamera,
-      isActive: true,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
+      title: "Analytics",
+      url: "/analytics",
+      icon: IconChartBar,
     },
     {
-      title: "Proposal",
-      icon: IconFileDescription,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
-    },
-    {
-      title: "Prompts",
-      icon: IconFileAi,
-      url: "#",
-      items: [
-        {
-          title: "Active Proposals",
-          url: "#",
-        },
-        {
-          title: "Archived",
-          url: "#",
-        },
-      ],
+      title: "Team",
+      url: "/team",
+      icon: IconUsers,
     },
   ],
   navSecondary: [
