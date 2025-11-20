@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  IconLayoutDashboard,
   IconChartBar,
   IconChecklist,
   IconDatabase,
@@ -47,6 +48,11 @@ const data = {
     avatar: "/user-avatar.svg",
   },
   navMain: [
+    {
+      title: "Dashboard",
+      url: "/",
+      icon: IconLayoutDashboard,
+    },
     {
       title: "Projects",
       url: "/projects",
