@@ -1,26 +1,26 @@
 "use client"
 
-import { useState } from "react"
 import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  DragEndEvent,
+    closestCenter,
+    DndContext,
+    DragEndEvent,
+    KeyboardSensor,
+    PointerSensor,
+    useSensor,
+    useSensors,
 } from "@dnd-kit/core"
 import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  rectSortingStrategy,
+    arrayMove,
+    rectSortingStrategy,
+    SortableContext,
+    sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable"
 import { IconCheck, IconEdit, IconRotateClockwise } from "@tabler/icons-react"
+import { useState } from "react"
 
-import { Button } from "@/components/ui/button"
-import { WIDGET_REGISTRY, WidgetId } from "@/components/dashboard/widget-registry"
 import { SortableWidget } from "@/components/dashboard/sortable-widget"
+import { WIDGET_REGISTRY, WidgetId } from "@/components/dashboard/widget-registry"
+import { Button } from "@/components/ui/button"
 import { useDashboardLayout } from "@/hooks/use-dashboard-layout"
 
 export default function DashboardPage() {
