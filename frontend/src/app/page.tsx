@@ -19,7 +19,7 @@ import {
 import { IconCheck, IconEdit, IconRotateClockwise } from "@tabler/icons-react"
 
 import { Button } from "@/components/ui/button"
-import { WIDGET_REGISTRY } from "@/components/dashboard/widget-registry"
+import { WIDGET_REGISTRY, WidgetId } from "@/components/dashboard/widget-registry"
 import { SortableWidget } from "@/components/dashboard/sortable-widget"
 import { useDashboardLayout } from "@/hooks/use-dashboard-layout"
 
@@ -38,8 +38,8 @@ export default function DashboardPage() {
     const { active, over } = event
 
     if (over && active.id !== over.id) {
-      const oldIndex = layout.indexOf(active.id as any)
-      const newIndex = layout.indexOf(over.id as any)
+      const oldIndex = layout.indexOf(active.id as WidgetId)
+      const newIndex = layout.indexOf(over.id as WidgetId)
       
       updateLayout(arrayMove(layout, oldIndex, newIndex))
     }
