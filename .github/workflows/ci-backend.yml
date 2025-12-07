@@ -37,14 +37,16 @@ jobs:
             backend/requirements.base.txt
             backend/requirements.test.txt
 
-      - name: Setup Python
-        run: uv python install 3.13
+      - name: Setup Python and create virtual environment
+        run: |
+          uv python install 3.13
+          uv venv .venv --python 3.13
 
       - name: Install dependencies (base + test)
-        run: uv pip install --system -r requirements.test.txt
+        run: uv pip install -r requirements.test.txt
 
       - name: Run unit tests with coverage
-        run: pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+        run: .venv/bin/pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
 
       - name: Upload coverage reports
         uses: actions/upload-artifact@v4
@@ -90,15 +92,17 @@ jobs:
             backend/requirements.base.txt
             backend/requirements.test.txt
 
-      - name: Setup Python
-        run: uv python install 3.13
+      - name: Setup Python and create virtual environment
+        run: |
+          uv python install 3.13
+          uv venv .venv --python 3.13
 
       - name: Install dependencies (base + test)
-        run: uv pip install --system -r requirements.test.txt
+        run: uv pip install -r requirements.test.txt
 
       - name: Wait for Postgres
         run: |
-          python - <<'PY'
+          .venv/bin/python - <<'PY'
           import time, sys
           import psycopg
           for i in range(30):
@@ -112,10 +116,10 @@ jobs:
           PY
 
       - name: Run Alembic migrations
-        run: alembic upgrade head
+        run: .venv/bin/alembic upgrade head
 
       - name: Run integration tests with coverage
-        run: pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+        run: .venv/bin/pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
       - name: Upload integration coverage reports
         uses: actions/upload-artifact@v4
