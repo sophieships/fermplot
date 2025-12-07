@@ -1,13 +1,13 @@
 "use client"
 
 import {
-  IconLayoutDashboard,
   IconChartBar,
   IconChecklist,
   IconDatabase,
   IconFlask2,
   IconFolder,
   IconHelp,
+  IconLayoutDashboard,
   IconReport,
   IconRoute2,
   IconSearch,
@@ -64,6 +64,10 @@ const data = {
       isActive: false,
       icon: IconRoute2,
       items: [
+        {
+          title: "Run Viewer",
+          url: "/runs",
+        },
         {
           title: "Run Builder",
           url: "#",
