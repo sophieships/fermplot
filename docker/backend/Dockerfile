@@ -1,6 +1,10 @@
 # Multi-stage build for production optimization
 FROM python:3.13-slim AS base
 
+# Install UV globally in base image for all stages
+# UV is a fast, Rust-based Python package installer (10-100x faster than pip)
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
 # Install system dependencies for building
 FROM base AS builder
 WORKDIR /app
@@ -13,9 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy requirements first for better caching
 COPY requirements.base.txt ./requirements.base.txt
 
-# Install runtime Python dependencies into a clean prefix
-# Allow source builds here (builder has toolchain), final images won't include build tooling
-RUN pip install --no-cache-dir --no-compile \
+# Install runtime Python dependencies into a clean prefix using UV
+# UV provides significantly faster package installation through parallel downloads
+RUN uv pip install --no-cache --compile-bytecode \
     --prefix=/install -r requirements.base.txt
 
 # Development stage for hot reload and debugging
@@ -59,9 +63,7 @@ WORKDIR /app
 
 # Environment to keep image lean
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PYTHONUNBUFFERED=1
 
 # Create user/group first so we can COPY with ownership
 RUN groupadd --system appgroup \
