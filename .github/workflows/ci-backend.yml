@@ -39,8 +39,8 @@ jobs:
 
       - name: Setup Python and create virtual environment
         run: |
-          uv python install 3.12
-          uv venv .venv --python 3.12
+          uv python install 3.13
+          uv venv .venv --python 3.13
 
       - name: Install dependencies (base + test)
         run: uv pip install -r requirements.test.txt
@@ -94,8 +94,8 @@ jobs:
 
       - name: Setup Python and create virtual environment
         run: |
-          uv python install 3.12
-          uv venv .venv --python 3.12
+          uv python install 3.13
+          uv venv .venv --python 3.13
 
       - name: Install dependencies (base + test)
         run: uv pip install -r requirements.test.txt
