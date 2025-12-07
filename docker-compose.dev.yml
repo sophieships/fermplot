@@ -33,4 +33,5 @@ services:
       - ./frontend:/app
       - /app/node_modules
       - /app/.next
+    command: ["bun", "run", "dev"]
     restart: on-failure:3

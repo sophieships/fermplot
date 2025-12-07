@@ -39,3 +39,9 @@ Dockerfile
 # Performance scripts and development tools
 scripts/performance/
 vitest.config.ts
+
+# Prefer bun.lock in Docker builds
+package-lock.json
+
+# Bun cache
+.bun

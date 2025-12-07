@@ -16,6 +16,28 @@ Next.js 15 frontend application for the FermPlot bioprocess data analysis platfo
 
 ## Quick Start
 
+### Using Bun (Recommended)
+
+Bun provides significantly faster package installation and script execution (2-3x faster than npm).
+
+```bash
+# Install Bun if not already installed
+curl -fsSL https://bun.sh/install | bash
+
+# Or with Homebrew
+brew install oven-sh/bun/bun
+
+# Install dependencies
+bun install
+
+# Start development server
+bun run dev
+
+# Open http://localhost:3000
+```
+
+### Using npm (Alternative)
+
 ```bash
 npm install
 npm run dev
@@ -24,25 +46,19 @@ open http://localhost:3000
 
 ## Available Scripts
 
-```bash
-# Development
-npm run dev          # Start dev server with Turbopack
-npm run build
-npm run build:analyze # Build with bundle analyzer
-npm run start
-npm run lint
-
-# Testing
-npm run test         # Run tests in watch mode
-npm run test:ui      # Run tests with Vitest UI
-npm run test:run     # Run tests once (CI mode)
-
-# Performance Analysis
-npm run perf         # Analyze production performance
-npm run perf:dev
-npm run perf:compare # Compare with main branch
-npm run perf:verify
-```
+| Script | Bun Command | npm Command | Description |
+|--------|-------------|-------------|-------------|
+| Dev server | `bun run dev` | `npm run dev` | Start dev server with Turbopack |
+| Build | `bun run build` | `npm run build` | Production build |
+| Bundle analyze | `bun run build:analyze` | `npm run build:analyze` | Build with bundle analyzer |
+| Start | `bun run start` | `npm run start` | Start production server |
+| Lint | `bun run lint` | `npm run lint` | Run ESLint |
+| Test (watch) | `bun run test` | `npm run test` | Run tests in watch mode |
+| Test UI | `bun run test:ui` | `npm run test:ui` | Run tests with Vitest UI |
+| Test (CI) | `bun run test:run` | `npm run test:run` | Run tests once (CI mode) |
+| Perf analyze | `bun run perf` | `npm run perf` | Analyze production performance |
+| Perf dev | `bun run perf:dev` | `npm run perf:dev` | Run dev performance tests |
+| Perf compare | `bun run perf:compare` | `npm run perf:compare` | Compare with main branch |
 
 ## Project Structure
 
@@ -196,10 +212,21 @@ try {
 ## Environment Setup
 
 ### Prerequisites
-- Node.js 18.0 or higher
-- npm 9.0 or higher
+- **Bun** (recommended): Latest version from https://bun.sh
+- **Node.js** (alternative): 18.0 or higher with npm 9.0 or higher
 
-### Development Setup
+### Development Setup with Bun (Recommended)
+```bash
+cd frontend
+bun install
+bun run dev
+
+# In another terminal, start backend (if needed)
+cd ../backend
+# Follow backend setup instructions
+```
+
+### Development Setup with npm (Alternative)
 ```bash
 cd frontend
 npm install
