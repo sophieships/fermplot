@@ -14,7 +14,40 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Quick Start
 
-### Local Development
+### Local Development (with UV - Recommended)
+
+UV provides significantly faster package installation (10-100x faster than pip). Install it first:
+
+```bash
+# Install UV (macOS/Linux)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Or with Homebrew
+brew install uv
+```
+
+Then set up your development environment:
+
+```bash
+cd backend
+
+# Create virtual environment and install dependencies
+uv venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+
+# Install all dev dependencies
+uv pip install -r requirements.all.txt
+
+# Start development server
+uvicorn app.main:app --reload --port 8000
+
+# Test the API
+curl http://localhost:8000/health
+```
+
+### Local Development (with pip - Alternative)
+
+If you prefer using pip:
 
 ```bash
 # Check for existing virtual environment or create new one
@@ -71,7 +104,7 @@ For detailed structure: `tree backend/app -I '__pycache__'`
 
 ## Dependencies Management
 
-The project uses a modular approach to Python dependencies for optimized Docker images and faster CI/CD:
+The project uses a modular approach to Python dependencies for optimized Docker images and faster CI/CD. **UV is the recommended package manager** for faster installation.
 
 ### Requirements Files Structure
 
@@ -97,7 +130,23 @@ The project uses a modular approach to Python dependencies for optimized Docker 
 - **`requirements.txt`** - Main file that includes base requirements
   - Maintained for compatibility with standard tooling
 
-### Usage Examples
+### Installing with UV (Recommended)
+
+```bash
+# Production: minimal runtime dependencies
+uv pip install -r requirements.base.txt
+
+# Testing: base + test tools
+uv pip install -r requirements.test.txt
+
+# Documentation: base + Sphinx
+uv pip install -r requirements.docs.txt
+
+# Local development: everything
+uv pip install -r requirements.all.txt
+```
+
+### Installing with pip (Alternative)
 
 ```bash
 # Production: minimal runtime dependencies
