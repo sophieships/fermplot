@@ -168,12 +168,13 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Task Tracking**: `.claude/TODO.md`
 
 ### Testing
-- **Frontend**: Vitest (`cd frontend && npm run test`)
+- **Frontend**: Vitest (`cd frontend && bun run test`)
 - **Backend**: pytest (`cd backend && pytest`)
 
 ### Environment Requirements
-- **Node.js**: 18+ with npm 9+
-- **Python**: 3.9+ (for backend)
+- **Bun**: For frontend development (faster than npm)
+- **UV**: For backend development (faster than pip)
+- **Python**: 3.13+ (for backend)
 - **Docker**: For full-stack development
 
 ## Sessions System Behaviors

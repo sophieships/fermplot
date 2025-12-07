@@ -12,13 +12,13 @@ Act as a senior engineer performing a **production-readiness PR review** for **F
 - Services & ports: Frontend `:3000`, Backend `:8000` (internal only in prod), Nginx `:80` (and maps `:3000`→frontend in prod compose).
 - API proxy: Next.js rewrite proxies `/api/*` → `http://backend:8000/api/*` (see `frontend/next.config.ts`). CORS origins set via `ALLOWED_ORIGINS` (default includes `http://localhost:3000`).
 - Key env vars: `DATABASE_URL` (default `sqlite:///./data/fermplot.db`), `UPLOAD_DIR` (default `/app/uploads`), `ALLOWED_ORIGINS`, `NODE_ENV`, `NEXT_TELEMETRY_DISABLED`.
-- Frontend commands:
-  - `cd frontend && npm ci` (or `npm install`), `npm run lint`, `npm run build`, `npm run start`.
-  - Tests: `npm run test` (watch), `npm run test:run` (CI), `npm run test:ui` (UI), performance: `npm run perf`, `npm run perf:dev`, `npm run perf:compare`.
+- Frontend commands (Bun recommended, npm as fallback):
+  - `cd frontend && bun install`, `bun run lint`, `bun run build`, `bun run start`.
+  - Tests: `bun run test` (watch), `bun run test:run` (CI), `bun run test:ui` (UI), performance: `bun run perf`, `bun run perf:dev`, `bun run perf:compare`.
 - Backend commands:
   - Local via Compose (dev): from repo root `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backend` (reload) or `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d` (full dev stack).
   - Prod-like: `docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build`.
-  - Direct (if not using Docker): `cd backend && pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+  - Direct (if not using Docker): `cd backend && uv pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - Healthchecks: `/health` on backend; frontend container healthcheck hits `/`.
 - Data directories: Named volumes `fermplot_data` and `fermplot_uploads` in Compose; ensure writable in container.
 

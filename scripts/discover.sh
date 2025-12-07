@@ -158,16 +158,22 @@ discover_dev_environment() {
     print_header "Development Environment"
     
     print_subheader "Runtime Versions"
-    if command_exists node; then
-        print_success "Node.js: $(node --version)"
+    if command_exists bun; then
+        print_success "Bun: $(bun --version)"
     else
-        print_warning "Node.js not installed"
+        print_warning "Bun not installed (recommended for frontend)"
     fi
-    
-    if command_exists npm; then
-        echo "npm: $(npm --version)"
+
+    if command_exists node; then
+        echo "Node.js: $(node --version)"
     else
-        print_warning "npm not available"
+        print_warning "Node.js not available"
+    fi
+
+    if command_exists uv; then
+        print_success "UV: $(uv --version)"
+    else
+        print_warning "UV not installed (recommended for backend)"
     fi
     
     if command_exists python3; then
@@ -191,7 +197,7 @@ discover_dev_environment() {
     if [ -d "frontend/node_modules" ]; then
         print_success "Frontend dependencies installed"
     else
-        print_warning "Frontend dependencies not installed (run: cd frontend && npm install)"
+        print_warning "Frontend dependencies not installed (run: cd frontend && bun install)"
     fi
     
     if [ -d "frontend/.next" ]; then

@@ -169,10 +169,11 @@ Returns:
 - **Task Tracking**: `.agents/TODO.md` and `.claude/TODO.md`
 
 ### Testing
-- **Frontend**: Vitest (`cd frontend && npm run test`)
+- **Frontend**: Vitest (`cd frontend && bun run test`)
 - **Backend**: pytest (`cd backend && pytest`)
 
 ### Environment Requirements
-- **Node.js**: 18+ with npm 9+
+- **Bun**: For frontend development (faster than npm)
+- **UV**: For backend development (faster than pip)
 - **Python**: 3.13+ (for backend)
 - **Docker**: For full-stack development
