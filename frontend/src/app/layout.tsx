@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppSidebar } from "@/components/app-sidebar";
+import { KeyboardShortcutsProvider } from "@/components/keyboard-shortcuts-provider";
+import { KeyboardShortcutsModal } from "@/components/modals/keyboard-shortcuts-modal";
+import { SearchModal } from "@/components/modals/search-modal";
 import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ThemeProvider } from "@/components/theme-provider";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
-//import { PerformanceMonitor } from "@/components/performance-monitor";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -43,14 +45,17 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <SidebarProvider>
-            <AppSidebar variant="inset" />
-            <SidebarInset>
-              <SiteHeader />
-              <FeatureErrorBoundary featureName="Application">
-                {children}
-              </FeatureErrorBoundary>
-            </SidebarInset>
-            {/*<PerformanceMonitor />*/}
+            <KeyboardShortcutsProvider>
+              <AppSidebar variant="inset" />
+              <SidebarInset>
+                <SiteHeader />
+                <FeatureErrorBoundary featureName="Application">
+                  {children}
+                </FeatureErrorBoundary>
+              </SidebarInset>
+              <KeyboardShortcutsModal />
+              <SearchModal />
+            </KeyboardShortcutsProvider>
           </SidebarProvider>
         </ThemeProvider>
       </body>
