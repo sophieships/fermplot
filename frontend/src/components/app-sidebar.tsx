@@ -19,6 +19,7 @@ import Image from "next/image"
 import Link from "next/link"
 import * as React from "react"
 
+import { useKeyboardShortcuts } from "@/components/keyboard-shortcuts-provider"
 import { NavData } from "@/components/nav-data"
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
@@ -38,7 +39,6 @@ import {
 } from "@/components/ui/sidebar"
 
 import { HelpModal } from "./modals/help-modal"
-import { SearchModal } from "./modals/search-modal"
 import { SettingsModal } from "./modals/settings-modal"
 
 const data = {
@@ -134,7 +134,8 @@ const data = {
       title: "Search",
       url: "/search",
       icon: IconSearch,
-      modalContent: <SearchModal />,
+      // Search is controlled by KeyboardShortcutsProvider
+      useKeyboardShortcutsModal: "search" as const,
     },
   ],
   data: [
@@ -157,6 +158,8 @@ const data = {
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const { openModal } = useKeyboardShortcuts();
+
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -192,6 +195,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     {item.modalContent}
                   </DialogContent>
                 </Dialog>
+              ) : item.useKeyboardShortcutsModal ? (
+                <SidebarMenuButton
+                  tooltip={item.title}
+                  onClick={() => openModal(item.useKeyboardShortcutsModal)}
+                >
+                  <item.icon />
+                  <span>{item.title}</span>
+                </SidebarMenuButton>
               ) : (
                 <SidebarMenuButton asChild tooltip={item.title}>
                   <Link href={item.url}>
