@@ -40,6 +40,16 @@ import {
 
 import { HelpModal } from "./modals/help-modal"
 import { SettingsModal } from "./modals/settings-modal"
+import type { ModalId } from "@/lib/keyboard-shortcuts"
+import type { Icon } from "@tabler/icons-react"
+
+interface NavSecondaryItem {
+  title: string;
+  url: string;
+  icon: Icon;
+  modalContent?: React.ReactNode;
+  useKeyboardShortcutsModal?: ModalId;
+}
 
 const data = {
   user: {
@@ -134,10 +144,9 @@ const data = {
       title: "Search",
       url: "/search",
       icon: IconSearch,
-      // Search is controlled by KeyboardShortcutsProvider
-      useKeyboardShortcutsModal: "search" as const,
+      useKeyboardShortcutsModal: "search",
     },
-  ],
+  ] satisfies NavSecondaryItem[],
   data: [
     {
       name: "Upload",
@@ -203,14 +212,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   <item.icon />
                   <span>{item.title}</span>
                 </SidebarMenuButton>
-              ) : (
-                <SidebarMenuButton asChild tooltip={item.title}>
-                  <Link href={item.url}>
-                    <item.icon />
-                    <span>{item.title}</span>
-                  </Link>
-                </SidebarMenuButton>
-              )}
+              ) : null}
             </SidebarMenuItem>
           ))}
         </SidebarMenu>
