@@ -45,9 +45,12 @@ import type { Icon } from "@tabler/icons-react"
 
 interface NavSecondaryItem {
   title: string;
-  url: string;
   icon: Icon;
+  /** URL for navigation. Required unless modalContent or useKeyboardShortcutsModal is set. */
+  url?: string;
+  /** Content to render in a dialog when clicked. */
   modalContent?: React.ReactNode;
+  /** Modal ID to open via keyboard shortcuts provider. */
   useKeyboardShortcutsModal?: ModalId;
 }
 
@@ -142,7 +145,6 @@ const data = {
     },
     {
       title: "Search",
-      url: "/search",
       icon: IconSearch,
       useKeyboardShortcutsModal: "search",
     },
@@ -211,6 +213,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 >
                   <item.icon />
                   <span>{item.title}</span>
+                </SidebarMenuButton>
+              ) : item.url ? (
+                <SidebarMenuButton asChild tooltip={item.title}>
+                  <Link href={item.url}>
+                    <item.icon />
+                    <span>{item.title}</span>
+                  </Link>
                 </SidebarMenuButton>
               ) : null}
             </SidebarMenuItem>

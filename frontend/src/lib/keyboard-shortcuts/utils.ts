@@ -5,11 +5,20 @@
 /**
  * Detect if the user is on macOS.
  *
+ * Uses the modern User-Agent Client Hints API when available,
+ * with a fallback to userAgent string matching for older browsers.
  * Returns false during SSR for hydration safety.
  */
 export function getIsMac(): boolean {
   if (typeof window === "undefined") return false;
-  return navigator.platform.toUpperCase().indexOf("MAC") >= 0;
+
+  // Modern API (Chrome 90+, Edge 90+)
+  if (navigator.userAgentData?.platform) {
+    return navigator.userAgentData.platform.toLowerCase() === "macos";
+  }
+
+  // Fallback for older browsers (Safari, Firefox)
+  return /mac/i.test(navigator.userAgent);
 }
 
 /**
