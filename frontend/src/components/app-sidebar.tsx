@@ -19,6 +19,7 @@ import Image from "next/image"
 import Link from "next/link"
 import * as React from "react"
 
+import { useKeyboardShortcuts } from "@/components/keyboard-shortcuts-provider"
 import { NavData } from "@/components/nav-data"
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
@@ -38,8 +39,20 @@ import {
 } from "@/components/ui/sidebar"
 
 import { HelpModal } from "./modals/help-modal"
-import { SearchModal } from "./modals/search-modal"
 import { SettingsModal } from "./modals/settings-modal"
+import type { ModalId } from "@/lib/keyboard-shortcuts"
+import type { Icon } from "@tabler/icons-react"
+
+interface NavSecondaryItem {
+  title: string;
+  icon: Icon;
+  /** URL for navigation. Required unless modalContent or useKeyboardShortcutsModal is set. */
+  url?: string;
+  /** Content to render in a dialog when clicked. */
+  modalContent?: React.ReactNode;
+  /** Modal ID to open via keyboard shortcuts provider. */
+  useKeyboardShortcutsModal?: ModalId;
+}
 
 const data = {
   user: {
@@ -132,11 +145,10 @@ const data = {
     },
     {
       title: "Search",
-      url: "/search",
       icon: IconSearch,
-      modalContent: <SearchModal />,
+      useKeyboardShortcutsModal: "search",
     },
-  ],
+  ] satisfies NavSecondaryItem[],
   data: [
     {
       name: "Upload",
@@ -157,6 +169,8 @@ const data = {
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const { openModal } = useKeyboardShortcuts();
+
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -192,14 +206,22 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     {item.modalContent}
                   </DialogContent>
                 </Dialog>
-              ) : (
+              ) : item.useKeyboardShortcutsModal ? (
+                <SidebarMenuButton
+                  tooltip={item.title}
+                  onClick={() => openModal(item.useKeyboardShortcutsModal)}
+                >
+                  <item.icon />
+                  <span>{item.title}</span>
+                </SidebarMenuButton>
+              ) : item.url ? (
                 <SidebarMenuButton asChild tooltip={item.title}>
                   <Link href={item.url}>
                     <item.icon />
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
-              )}
+              ) : null}
             </SidebarMenuItem>
           ))}
         </SidebarMenu>
