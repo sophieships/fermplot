@@ -11,7 +11,7 @@ from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
 from app.schemas.bioprocess import FileUploadResponse
 from app.core.csv_processor import CSVProcessor
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,27 +25,22 @@ async def upload_file(
     db: Session = Depends(get_db)
 ):
     """Ingest a CSV file, parse measurements, and persist records."""
-    # Validate file type
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
-    
-    # Generate unique ID and sanitize filename (strip directories)
+
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
-    
-    # Save file
+
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
-    
-    # Process CSV
+
     processor = CSVProcessor()
     result = processor.process_file(str(file_path))
-    
+
     if not result['success']:
         raise HTTPException(400, f"Failed to process CSV: {result['error']}")
-    
-    # Store file metadata
+
     db_file = UploadedFile(
         filename=safe_name,
         file_size=file_path.stat().st_size,
@@ -55,8 +50,7 @@ async def upload_file(
     db.add(db_file)
     db.flush()  # Get the generated file ID
 
-    # Also insert into new combined measurements table (dual-write)
-    # 1) Prepare lookup maps for measurement_types and units
+    # Dual-write to combined measurements table
     codes = sorted({m['variable_name'] for m in result['measurements']})
     symbols = sorted({m['unit'] for m in result['measurements'] if m.get('unit')})
 
@@ -66,10 +60,9 @@ async def upload_file(
     unit_rows = db.query(Unit).filter(Unit.symbol.in_(symbols)).all()
     unit_map = {u.symbol: u.id for u in unit_rows}
 
-    # 2) Determine base timestamp for conversion from hours
     base_str = os.getenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00+00:00")
     try:
-        # Accept trailing Z
+        # Handle trailing Z in ISO format
         if base_str.endswith('Z'):
             base_str = base_str[:-1] + '+00:00'
         base_time = datetime.fromisoformat(base_str)
@@ -78,7 +71,6 @@ async def upload_file(
     except Exception:
         base_time = datetime.now(timezone.utc)
 
-    # 3) Insert combined measurements
     for m in result['measurements']:
         code = m['variable_name']
         mt = type_map.get(code)
@@ -93,9 +85,7 @@ async def upload_file(
         if unit_id is None:
             unit_id = default_unit_id
 
-        # Convert time_hours to timestamp
         hours = float(m['time_hours'])
-        ts = base_time + timedelta(hours=hours)
 
         db.add(Measurement(
             file_id=db_file.id,
@@ -111,8 +101,7 @@ async def upload_file(
         ))
 
     db.commit()
-    
-    # Calculate time ranges for each variable
+
     time_ranges = {}
     for var_data in result['variables']:
         if var_data['times']:
@@ -120,7 +109,7 @@ async def upload_file(
                 min(var_data['times']),
                 max(var_data['times'])
             ]
-    
+
     return FileUploadResponse(
         file_id=str(db_file.id),
         filename=safe_name,

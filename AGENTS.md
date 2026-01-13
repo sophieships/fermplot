@@ -146,7 +146,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 - Classes: document public attributes under an "Attributes:" section in the class docstring.
 - Avoid per-attribute string literals after Column assignments; keep a single authoritative Attributes section.
 - Keep style consistent within a file (imperative vs descriptive).
-- Use pydocstyle with `--convention=google`; Sphinx Napoleon renders Google-style sections.
+- Use `ruff check` (config in `backend/ruff.toml`); Sphinx Napoleon renders Google-style sections.
 
 Example (function):
 

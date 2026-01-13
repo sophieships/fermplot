@@ -124,11 +124,7 @@ export function KeyboardShortcutsProvider({
   );
 }
 
-/**
- * Hook to access keyboard shortcuts context.
- *
- * Must be used within a KeyboardShortcutsProvider.
- */
+/** Access keyboard shortcuts context (requires KeyboardShortcutsProvider). */
 export function useKeyboardShortcuts(): KeyboardShortcutsContextValue {
   const context = React.useContext(KeyboardShortcutsContext);
   if (!context) {

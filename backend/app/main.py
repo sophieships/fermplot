@@ -19,7 +19,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
