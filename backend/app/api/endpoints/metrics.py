@@ -5,6 +5,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -103,18 +104,30 @@ def _apply_sub_metrics(
             detail=f"Unknown sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
-    db.query(MetricHierarchy).filter(
-        MetricHierarchy.parent_metric_id == parent_metric.id
-    ).delete(synchronize_session=False)
+    try:
+        with db.begin_nested():
+            db.query(MetricHierarchy).filter(
+                MetricHierarchy.parent_metric_id == parent_metric.id
+            ).delete(synchronize_session=False)
 
-    for sub_metric in sub_metrics:
-        child_metric = child_metric_by_code[sub_metric.code]
-        db.add(
-            MetricHierarchy(
-                parent_metric_id=parent_metric.id,
-                child_metric_id=child_metric.id,
-                priority=sub_metric.priority,
-            )
+            for sub_metric in sub_metrics:
+                child_metric = child_metric_by_code[sub_metric.code]
+                db.add(
+                    MetricHierarchy(
+                        parent_metric_id=parent_metric.id,
+                        child_metric_id=child_metric.id,
+                        priority=sub_metric.priority,
+                    )
+                )
+    except IntegrityError as e:
+        logger.error(
+            "Integrity error updating sub-metrics for %s: %s",
+            parent_metric.code,
+            e,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Failed to update sub-metrics. Please refresh and try again.",
         )
 
 
