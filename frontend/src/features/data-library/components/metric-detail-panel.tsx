@@ -70,7 +70,6 @@ export function MetricDetailPanel({
 
   return (
     <div className="space-y-6 p-6">
-      {/* Header */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-semibold">{metric.display_name}</h2>
@@ -116,7 +115,6 @@ export function MetricDetailPanel({
 
       <Separator />
 
-      {/* Description */}
       {metric.description && (
         <section>
           <h3 className="text-sm font-medium mb-2">Description</h3>
@@ -124,7 +122,6 @@ export function MetricDetailPanel({
         </section>
       )}
 
-      {/* Properties */}
       <section>
         <h3 className="text-sm font-medium mb-3">Properties</h3>
         <dl className="grid grid-cols-2 gap-4 text-sm">
@@ -152,7 +149,6 @@ export function MetricDetailPanel({
         </dl>
       </section>
 
-      {/* Alternative Names */}
       <section>
         <h3 className="text-sm font-medium mb-2">Alternative Names</h3>
         {metric.alternative_names.length > 0 ? (
@@ -168,7 +164,6 @@ export function MetricDetailPanel({
         )}
       </section>
 
-      {/* Sub-Metrics */}
       {metric.sub_metrics.length > 0 && (
         <section>
           <h3 className="text-sm font-medium mb-2">Sub-Metrics</h3>
@@ -189,7 +184,6 @@ export function MetricDetailPanel({
 
       <Separator />
 
-      {/* Metadata */}
       <section className="text-xs text-muted-foreground space-y-1">
         <p>Created: {new Date(metric.created_at).toLocaleDateString()}</p>
         <p>Updated: {new Date(metric.updated_at).toLocaleDateString()}</p>
