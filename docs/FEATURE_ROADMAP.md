@@ -190,12 +190,19 @@ Enable scientists to compare time-series data across 20+ bioprocess runs simulta
 
 ##### Bulk Data Endpoint
 ```
-GET /api/data/bulk
-Query Parameters:
-  - file_ids: comma-separated UUIDs (required)
-  - metrics: comma-separated metric codes (optional, defaults to all)
-  - interpolated: boolean (optional, default false)
-  - max_points: integer (optional, default 1000 per run)
+POST /api/data/bulk
+Request Body:
+{
+  "file_ids": ["uuid1", "uuid2"],
+  "metrics": ["ph", "do_percent"],       # optional (defaults to all)
+  "interpolated": false,                 # optional
+  "max_points_per_run": 1000             # optional
+}
+
+Limits:
+- max 50 runs per request
+- max 5000 points per run
+- response capped at ~50MB (truncated=true if limited)
 
 Response:
 {
@@ -216,7 +223,8 @@ Response:
     }
   ],
   "unified_metrics": ["ph", "do_percent", "temperature"],
-  "time_range": { "min": 0, "max": 240 }
+  "time_range": { "min": 0, "max": 240 },
+  "truncated": false
 }
 ```
 
@@ -290,7 +298,7 @@ A centralized system for defining, organizing, and standardizing bioprocess metr
 ##### Metric Data Model
 
 ```
-MetricDefinition (extends existing MeasurementType):
+Metric (extends existing MeasurementType):
 ├── code: string (unique, e.g., "ph_online") [EXISTING]
 ├── name: string ("Online pH") [EXISTING - exposed as display_name in API]
 ├── description: string (optional) [EXISTING]
@@ -399,35 +407,33 @@ A metric can be `data_type=numeric` AND `measurement_category=offline_assay` (e.
 When processing CSV uploads, the system resolves column names to canonical metrics:
 
 ```python
-def resolve_metric(column_name: str) -> Optional[MetricDefinition]:
+def resolve_metric(column_name: str) -> ResolveResult:
     """
     Resolution priority:
-    1. Exact match on code
-    2. Exact match on display_name
-    3. Case-insensitive match on alternative_names
-    4. Fuzzy match on alternative_names (>90% similarity)
-    5. Return None (unmapped - user can configure later)
+    1. Exact match on code/name/alias
+    2. Fuzzy match on aliases (>90% similarity)
+    3. Return candidates when ambiguous, or empty list when unresolved
     """
-    # Normalize input
     normalized = normalize_column_name(column_name)
 
-    # Try exact matches first
-    for metric in metrics_library:
-        if metric.code == normalized:
-            return metric
-        if metric.display_name.lower() == normalized.lower():
-            return metric
-        for alias in metric.alternative_names:
-            if alias.lower() == normalized.lower():
-                return metric
+    exact = exact_match(metrics_library, normalized)
+    if exact:
+        return ResolveResult(metric=exact, confidence=100.0, candidates=[(exact, 100.0)])
 
-    # Fuzzy matching for near-matches
-    for metric in metrics_library:
-        for alias in metric.alternative_names:
-            if fuzz.ratio(alias.lower(), normalized.lower()) > 90:
-                return metric
+    candidates = fuzzy_matches(metrics_library, normalized, threshold=90)
+    if not candidates:
+        return ResolveResult(metric=None, confidence=0.0, candidates=[])
 
-    return None
+    candidates.sort(key=lambda c: c.score, reverse=True)
+    if len(candidates) == 1:
+        return ResolveResult(
+            metric=candidates[0].metric,
+            confidence=candidates[0].score,
+            candidates=candidates
+        )
+
+    # Ambiguous: return candidates; caller may auto-pick candidates[0] but must flag
+    return ResolveResult(metric=None, confidence=candidates[0].score, candidates=candidates)
 ```
 
 #### API Specifications
@@ -436,22 +442,25 @@ def resolve_metric(column_name: str) -> Optional[MetricDefinition]:
 
 ```
 GET /api/metrics
-  Query: category, search, limit, offset
-  Response: { metrics: MetricDefinition[], total: number }
+  Query: measurement_category, search, limit, offset, include_inactive, include_unreviewed
+  Response: { metrics: Metric[], total: number }
 
 GET /api/metrics/{code}
-  Response: MetricDefinition
+  Response: Metric
 
 POST /api/metrics
-  Body: MetricDefinition (without code, auto-generated)
-  Response: MetricDefinition
+  Body: Metric (without code, auto-generated)
+  Response: Metric
 
 PUT /api/metrics/{code}
-  Body: Partial<MetricDefinition>
-  Response: MetricDefinition
+  Body: Partial<Metric>
+  Response: Metric
 
 DELETE /api/metrics/{code}
-  Response: 204 No Content
+  Response: 204 No Content (soft delete sets is_active=false)
+
+POST /api/metrics/{code}/review
+  Response: Metric (marks is_reviewed=true)
 ```
 
 ##### Metric Resolution
@@ -460,8 +469,14 @@ DELETE /api/metrics/{code}
 POST /api/metrics/resolve
   Body: { column_names: string[] }
   Response: {
-    resolved: { [column_name]: MetricDefinition },
-    unresolved: string[]
+    resolved: { [column_name]: Metric },
+    unresolved: string[],
+    ambiguous: {
+      [column_name]: {
+        selected: Metric,
+        candidates: Metric[]
+      }
+    }
   }
 ```
 
@@ -876,10 +891,16 @@ class MetricResolveRequest(BaseModel):
     column_names: list[str]
 
 
+class AmbiguousResolution(BaseModel):
+    """Ambiguous match with selected best candidate and alternatives."""
+    selected: MetricResponse
+    candidates: list[MetricResponse]
+
+
 class MetricResolveResponse(BaseModel):
     resolved: dict[str, MetricResponse]
     unresolved: list[str]
-    ambiguous: dict[str, list[MetricResponse]]  # Columns with multiple matches
+    ambiguous: dict[str, AmbiguousResolution]  # Columns with multiple matches
 ```
 
 **Verification**:
@@ -906,7 +927,7 @@ app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 ```
 
 **Detailed tasks**:
-- Implement `GET /api/metrics` - list **active** metrics with filtering by category, search term
+- Implement `GET /api/metrics` - list **active** metrics with filtering by measurement_category, search term
 - Implement `GET /api/metrics/{code}` - get single metric by code
 - Implement `POST /api/metrics` - create new metric (auto-generate code from display_name)
 - Implement `PUT /api/metrics/{code}` - update existing metric
@@ -1116,7 +1137,7 @@ cd backend && pytest tests/services/test_metric_resolver.py -v
 - Return object with:
   - `resolved`: columns with single unambiguous match
   - `unresolved`: columns with no matches
-  - `ambiguous`: columns with multiple matches (requires user selection)
+  - `ambiguous`: columns with multiple matches (includes selected + candidates)
 
 **Endpoint implementation**:
 ```python
@@ -1131,7 +1152,7 @@ async def resolve_metrics(
     Returns:
     - resolved: Columns with single unambiguous match
     - unresolved: Columns with no matches
-    - ambiguous: Columns with multiple matches (requires user selection)
+    - ambiguous: Columns with multiple matches (selected + candidates)
     """
     resolver = MetricResolver(db)
     results = resolver.resolve_batch(request.column_names)
@@ -1144,8 +1165,11 @@ async def resolve_metrics(
         if result.metric is not None:
             resolved[column] = result.metric
         elif len(result.candidates) > 1:
-            # Multiple matches - user must choose
-            ambiguous[column] = [c[0] for c in result.candidates]
+            # Multiple matches - return candidates and recommended match
+            ambiguous[column] = {
+                "selected": result.candidates[0][0],
+                "candidates": [c[0] for c in result.candidates]
+            }
         else:
             unresolved.append(column)
 
@@ -1167,7 +1191,12 @@ curl -X POST http://localhost:8000/api/metrics/resolve \
 # {
 #   "resolved": {"pH": {...}, "DO (%)": {...}},
 #   "unresolved": ["Unknown Column"],
-#   "ambiguous": {"Temp": [{...temperature...}, {...temp_probe...}]}
+#   "ambiguous": {
+#     "Temp": {
+#       "selected": {...temperature...},
+#       "candidates": [{...temperature...}, {...temp_probe...}]
+#     }
+#   }
 # }
 ```
 
@@ -1266,7 +1295,7 @@ cd backend && python -m app.db.seeds.runner metrics
 - Import MetricResolver in csv_processor.py
 - After parsing column headers, resolve each to canonical metric using ResolveResult
 - For **resolved** columns: use `metric.code` as `variable_name`, link `measurement_type_id`
-- For **ambiguous** columns: use highest-confidence match but flag in response
+- For **ambiguous** columns: use highest-confidence match but flag in response (selected + candidates)
 - For **unresolved** columns: **auto-create** new MeasurementType with `is_reviewed=False` (see Design Decisions)
 - **Do NOT skip unresolved columns** - all data is preserved
 - Update upload response to include detailed `resolution_status`
@@ -1281,7 +1310,7 @@ class UploadResponse(BaseModel):
     resolution_status: Dict[str, Any] = Field(default_factory=lambda: {
         "resolved": [],       # Columns matched to existing metrics
         "auto_created": [],   # Columns that created new metric types (pending review)
-        "ambiguous": {}       # Columns needing user disambiguation {col: [candidate_codes]}
+        "ambiguous": {}       # {col: {"selected": code, "candidates": [code, ...]}}
     })
 ```
 
@@ -1293,7 +1322,7 @@ def _resolve_variable(self, column_name: str, resolver: MetricResolver, db: Sess
 
     Returns: (variable_name, status, candidates)
     - status: 'resolved', 'auto_created', or 'ambiguous'
-    - candidates: list of candidate codes if ambiguous, else None
+    - candidates: list of candidate codes (ordered by confidence) if ambiguous, else None
     """
     result = resolver.resolve(column_name)
 
@@ -1322,6 +1351,8 @@ def _resolve_variable(self, column_name: str, resolver: MetricResolver, db: Sess
         db.flush()  # Get ID
         return (new_code, 'auto_created', None)
 ```
+
+When building `resolution_status.ambiguous`, set `selected` to the chosen `variable_name` and `candidates` to the ordered list returned above.
 
 **Frontend UI requirement** (Critical):
 The upload feature MUST prominently display `resolution_status.ambiguous` to users. Without this, ambiguous mappings become silent data quality issues.
@@ -1393,7 +1424,10 @@ export interface Metric {
 export interface MetricResolveResponse {
   resolved: Record<string, Metric>;
   unresolved: string[];
-  ambiguous: Record<string, Metric[]>;
+  ambiguous: Record<string, {
+    selected: Metric;
+    candidates: Metric[];
+  }>;
 }
 ```
 
