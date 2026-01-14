@@ -1,0 +1,83 @@
+import { z } from 'zod';
+
+export const MeasurementCategorySchema = z.enum([
+  'process_variable',
+  'offline_assay',
+  'calculated',
+  'derived',
+]);
+
+export const SubMetricSchema = z.object({
+  code: z.string(),
+  display_name: z.string(),
+  priority: z.number(),
+});
+
+export const MetricSchema = z.object({
+  id: z.string().uuid(),
+  code: z.string(),
+  display_name: z.string(),
+  description: z.string().nullable().optional(),
+  measurement_category: MeasurementCategorySchema.nullable().optional(),
+  default_unit_id: z.string().uuid().nullable().optional(),
+  molar_mass: z.number().nullable().optional(),
+  is_timeseries: z.boolean(),
+  alternative_names: z.array(z.string()),
+  sub_metrics: z.array(SubMetricSchema),
+  is_active: z.boolean(),
+  is_reviewed: z.boolean(),
+  validation_min: z.number().nullable().optional(),
+  validation_max: z.number().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const MetricListResponseSchema = z.object({
+  metrics: z.array(MetricSchema),
+  total: z.number(),
+});
+
+export const MetricResolveResponseSchema = z.object({
+  resolved: z.record(z.string(), MetricSchema),
+  unresolved: z.array(z.string()),
+  ambiguous: z.record(
+    z.string(),
+    z.object({
+      selected: MetricSchema,
+      candidates: z.array(MetricSchema),
+    })
+  ),
+});
+
+// Form validation schema
+export const MetricFormSchema = z
+  .object({
+    display_name: z.string().min(1, 'Display name is required'),
+    description: z.string().max(500).optional().nullable(),
+    measurement_category: MeasurementCategorySchema.optional().nullable(),
+    molar_mass: z.number().min(0).optional().nullable(),
+    is_timeseries: z.boolean().default(true),
+    alternative_names: z.array(z.string()).default([]),
+    validation_min: z.number().optional().nullable(),
+    validation_max: z.number().optional().nullable(),
+  })
+  .refine(
+    (data) => {
+      if (data.validation_min != null && data.validation_max != null) {
+        return data.validation_max > data.validation_min;
+      }
+      return true;
+    },
+    {
+      message: 'Maximum must be greater than minimum',
+      path: ['validation_max'],
+    }
+  );
+
+// Type exports
+export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
+export type SubMetric = z.infer<typeof SubMetricSchema>;
+export type Metric = z.infer<typeof MetricSchema>;
+export type MetricListResponse = z.infer<typeof MetricListResponseSchema>;
+export type MetricResolveResponse = z.infer<typeof MetricResolveResponseSchema>;
+export type MetricFormData = z.infer<typeof MetricFormSchema>;

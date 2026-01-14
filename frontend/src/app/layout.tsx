@@ -9,6 +9,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ThemeProvider } from "@/components/theme-provider";
 import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
+import { QueryProvider } from "@/components/query-provider";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -44,7 +45,8 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <SidebarProvider>
+          <QueryProvider>
+            <SidebarProvider>
             <KeyboardShortcutsProvider>
               <AppSidebar variant="inset" />
               <SidebarInset>
@@ -57,6 +59,7 @@ export default function RootLayout({
               <SearchModal />
             </KeyboardShortcutsProvider>
           </SidebarProvider>
+          </QueryProvider>
         </ThemeProvider>
       </body>
     </html>

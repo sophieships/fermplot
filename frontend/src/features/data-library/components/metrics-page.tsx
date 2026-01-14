@@ -1,0 +1,148 @@
+"use client";
+
+import { useState } from 'react';
+import { useMetrics } from '../hooks/use-metrics';
+import { useMetricMutations } from '../hooks/use-metric-mutations';
+import { MetricsList } from './metrics-list';
+import { MetricsSkeleton } from './metrics-skeleton';
+import { MetricsEmptyState } from './metrics-empty-state';
+import { MetricDetailPanel } from './metric-detail-panel';
+import { MetricForm } from './metric-form';
+import { Button } from '@/components/ui/button';
+import { IconPlus } from '@tabler/icons-react';
+import type { Metric } from '@/lib/validation/metrics.schema';
+
+function EmptySelectionState() {
+  return (
+    <div className="flex h-full items-center justify-center text-center">
+      <div className="space-y-2">
+        <h3 className="text-lg font-semibold text-muted-foreground">
+          Select a metric
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Choose a metric from the list to view its details
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function MetricsPage() {
+  const [selectedMetricCode, setSelectedMetricCode] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
+
+  const {
+    sortedGroups,
+    isLoading,
+    setSearchQuery,
+    metrics,
+  } = useMetrics();
+
+  const { delete: deleteMutation } = useMetricMutations();
+
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+
+  const handleSearchChange = (query: string) => {
+    setInternalSearchQuery(query);
+    setSearchQuery(query);
+  };
+
+  const handleResetSearch = () => {
+    setInternalSearchQuery('');
+    setSearchQuery('');
+  };
+
+  const handleCreate = () => {
+    setEditingMetric(undefined);
+    setFormOpen(true);
+  };
+
+  const handleEdit = () => {
+    const metric = metrics.find(m => m.code === selectedMetricCode);
+    if (metric) {
+      setEditingMetric(metric);
+      setFormOpen(true);
+    }
+  };
+
+  const handleDelete = async (code: string) => {
+    if (confirm(`Are you sure you want to delete the metric "${code}"?`)) {
+      await deleteMutation.mutateAsync(code);
+      if (selectedMetricCode === code) {
+        setSelectedMetricCode(null);
+      }
+    }
+  };
+
+  const handleFormSuccess = () => {
+    setFormOpen(false);
+    setEditingMetric(undefined);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
+        <div className="w-80 flex-shrink-0">
+          <MetricsSkeleton />
+        </div>
+        <div className="flex-1" />
+      </div>
+    );
+  }
+
+  const hasGroups = sortedGroups.length > 0;
+
+  return (
+    <>
+      <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
+        <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
+          <div className="flex h-full flex-col">
+            <div className="flex items-center justify-between border-b p-4">
+              <h2 className="font-semibold">Metrics</h2>
+              <Button size="sm" onClick={handleCreate}>
+                <IconPlus className="mr-1 h-4 w-4" />
+                New
+              </Button>
+            </div>
+            <div className="flex-1 overflow-hidden p-4">
+              {hasGroups ? (
+                <MetricsList
+                  groups={sortedGroups}
+                  selectedMetricCode={selectedMetricCode}
+                  onSelectMetric={setSelectedMetricCode}
+                  searchQuery={internalSearchQuery}
+                  onSearchChange={handleSearchChange}
+                />
+              ) : (
+                <MetricsEmptyState
+                  searchQuery={internalSearchQuery}
+                  onReset={handleResetSearch}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-auto rounded-lg border bg-card">
+          {selectedMetricCode ? (
+            <MetricDetailPanel
+              metricCode={selectedMetricCode}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+            />
+          ) : (
+            <EmptySelectionState />
+          )}
+        </div>
+      </div>
+
+      <MetricForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editingMetric={editingMetric}
+        onSuccess={handleFormSuccess}
+      />
+    </>
+  );
+}
