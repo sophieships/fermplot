@@ -1,4 +1,6 @@
-import { useState } from 'react';
+"use client";
+
+import { useState, useEffect } from 'react';
 import { IconSearch, IconChevronRight } from '@tabler/icons-react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
