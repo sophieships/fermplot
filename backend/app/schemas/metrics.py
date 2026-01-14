@@ -10,16 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class SubMetricInput(BaseModel):
     """Sub-metric reference for create/update requests."""
 
-    code: str
+    code: str = Field(..., min_length=1)
     display_name: Optional[str] = None
-    priority: int = 0
+    priority: int = Field(default=0, ge=0)
 
 
 class SubMetricResponse(BaseModel):
     """Sub-metric response with display name."""
 
-    code: str
-    display_name: str
+    code: str = Field(..., min_length=1)
+    display_name: str = Field(..., min_length=1)
     priority: int
 
 
@@ -118,8 +118,8 @@ class MetricListItem(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: UUID
-    code: str
-    display_name: str = Field(..., alias="name")
+    code: str = Field(..., min_length=1)
+    display_name: str = Field(..., alias="name", min_length=1)
     measurement_category: Optional[
         Literal["process_variable", "offline_assay", "calculated", "derived"]
     ] = None
@@ -134,7 +134,7 @@ class MetricListResponse(BaseModel):
     """Paginated list of metrics."""
 
     metrics: list[MetricListItem]
-    total: int
+    total: int = Field(..., ge=0)
 
 
 class MetricResolveRequest(BaseModel):
