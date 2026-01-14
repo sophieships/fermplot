@@ -17,8 +17,9 @@ logger = logging.getLogger(__name__)
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
-    def __init__(self, db: Optional[Session] = None):
+    def __init__(self, db: Optional[Session] = None, require_db: bool = True):
         self.db = db
+        self.require_db = require_db
         self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
@@ -228,7 +229,7 @@ class CSVProcessor:
         return name
 
     def _normalize_alias(self, column_name: str) -> str:
-        """Normalize column name for alias matching (strip trailing units)."""
+        """Normalize column name for alias matching (strip trailing parenthetical)."""
         normalized = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
         return normalized.strip()
 
@@ -255,6 +256,10 @@ class CSVProcessor:
             'resolved', 'auto_created', 'ambiguous', or 'fallback'.
         """
         if self.resolver is None or self.db is None:
+            if self.require_db:
+                raise RuntimeError(
+                    f"Database session required for metric resolution of '{column_name}'"
+                )
             logger.warning(f"No database session for metric resolution of '{column_name}'")
             return (self._standardize_name(column_name), 'fallback', None)
 
@@ -274,8 +279,11 @@ class CSVProcessor:
             # No match - auto-create new metric type
             new_code = self._standardize_name(column_name)
             if not new_code:
-                logger.warning(f"Unable to auto-create metric for empty column '{column_name}'")
-                return (column_name, 'fallback', None)
+                fallback_code = f"unknown_{abs(hash(column_name)) % 10000:04d}"
+                logger.warning(
+                    f"Column '{repr(column_name)}' produced empty code; using fallback '{fallback_code}'"
+                )
+                return (fallback_code, 'fallback', None)
             new_metric = MeasurementType(
                 code=new_code,
                 name=column_name,
@@ -288,8 +296,13 @@ class CSVProcessor:
                 self.db.add(new_metric)
                 self.db.flush()
                 return (new_code, 'auto_created', None)
-            except IntegrityError:
+            except IntegrityError as e:
                 self.db.rollback()
+                error_str = str(e).lower()
+                if 'unique' not in error_str and 'duplicate' not in error_str:
+                    logger.error(f"Unexpected IntegrityError creating metric {new_code}: {e}")
+                    raise
+
                 # Another request created this metric - fetch and use it
                 existing = self.db.query(MeasurementType).filter(
                     MeasurementType.code == new_code
@@ -297,7 +310,9 @@ class CSVProcessor:
                 if existing:
                     return (existing.code, 'resolved', None)
                 # Metric was deleted between race check; use fallback
-                logger.warning(f"Race condition: metric {new_code} not found after IntegrityError")
+                logger.error(
+                    f"Data integrity issue: metric {new_code} not found after IntegrityError"
+                )
                 return (new_code, 'fallback', None)
 
     def _group_by_variable(self, measurements: list[dict]) -> list[dict]:
