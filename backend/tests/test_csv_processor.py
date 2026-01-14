@@ -1,7 +1,10 @@
+from unittest.mock import MagicMock
+
 import pandas as pd
 import numpy as np
 
 from app.core.csv_processor import CSVProcessor
+from app.services.metric_resolver import ResolveResult
 
 
 def run_processor_on_df(df: pd.DataFrame):
@@ -158,6 +161,36 @@ def test_grouping_sorts_times():
     od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
     assert od["times"] == [0.0, 1.0, 2.0]
     assert od["values"] == [0.5, 1.2, 2.0]
+
+
+def test_resolution_status_fallback_without_db():
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0],
+        "OD 600": [0.1, 0.5],
+    })
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    assert set(result["resolution_status"]["fallback"]) == {"OD 600"}
+
+
+def test_auto_create_adds_alternative_names():
+    processor = CSVProcessor()
+    processor.db = MagicMock()
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    code, status, _ = processor._resolve_variable("Temperature (°C)")
+
+    assert status == "auto_created"
+    assert code == "temperature"
+
+    added_metric = processor.db.add.call_args[0][0]
+    assert "Temperature (°C)" in added_metric.alternative_names
+    assert "Temperature" in added_metric.alternative_names
 
 
 def test_sparse_like_example_multi_time_blocks():

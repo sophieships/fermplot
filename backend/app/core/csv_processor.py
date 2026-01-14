@@ -227,6 +227,24 @@ class CSVProcessor:
         name = re.sub(r'\s+', '_', name)
         return name
 
+    def _normalize_alias(self, column_name: str) -> str:
+        """Normalize column name for alias matching (strip trailing units)."""
+        normalized = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
+        return normalized.strip()
+
+    def _build_alternative_names(self, column_name: str) -> list[str]:
+        """Build alternative names for auto-created metrics."""
+        aliases = []
+        raw = column_name.strip()
+        if raw:
+            aliases.append(raw)
+
+        normalized = self._normalize_alias(column_name)
+        if normalized and normalized.lower() != raw.lower():
+            aliases.append(normalized)
+
+        return aliases
+
     def _resolve_variable(
         self, column_name: str
     ) -> tuple[str, str, list[str] | None]:
@@ -255,12 +273,16 @@ class CSVProcessor:
         else:
             # No match - auto-create new metric type
             new_code = self._standardize_name(column_name)
+            if not new_code:
+                logger.warning(f"Unable to auto-create metric for empty column '{column_name}'")
+                return (column_name, 'fallback', None)
             new_metric = MeasurementType(
                 code=new_code,
                 name=column_name,
                 is_timeseries=True,
                 is_reviewed=False,
-                is_active=True
+                is_active=True,
+                alternative_names=self._build_alternative_names(column_name),
             )
             try:
                 self.db.add(new_metric)
