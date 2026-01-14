@@ -133,8 +133,9 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       }
       onOpenChange(false);
       onSuccess?.();
-    } catch {
-      // Error handled by mutation
+    } catch (error) {
+      // Toast shown by mutation onError; log for debugging
+      console.error('Form submission failed:', error);
     }
   };
 

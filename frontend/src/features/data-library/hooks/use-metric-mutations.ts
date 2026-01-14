@@ -1,6 +1,32 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { metricsAPI, MetricCreateDTO, MetricUpdateDTO } from '@/lib/api/endpoints/metrics';
 import { toast } from 'sonner';
+import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+
+function getErrorMessage(error: unknown, action: string): string {
+  if (isAPIError(error)) {
+    if (error.status === 409) {
+      return 'A metric with this code already exists.';
+    }
+    if (error.status === 401) {
+      return 'Your session has expired. Please log in again.';
+    }
+    if (error.status === 404) {
+      return 'Metric not found. It may have been deleted.';
+    }
+    if (error.status === 422) {
+      const detail = (error.body as { detail?: string })?.detail;
+      return detail || `Invalid data. Please check your inputs.`;
+    }
+  }
+  if (isNetworkError(error)) {
+    return 'Network error. Please check your connection.';
+  }
+  if (isTimeoutError(error)) {
+    return 'Request timed out. Please try again.';
+  }
+  return `Failed to ${action} metric.`;
+}
 
 export function useMetricMutations() {
   const queryClient = useQueryClient();
@@ -16,8 +42,8 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric created successfully');
     },
-    onError: () => {
-      toast.error('Failed to create metric');
+    onError: (error: Error) => {
+      toast.error(getErrorMessage(error, 'create'));
     },
   });
 
@@ -28,8 +54,8 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric updated successfully');
     },
-    onError: () => {
-      toast.error('Failed to update metric');
+    onError: (error: Error) => {
+      toast.error(getErrorMessage(error, 'update'));
     },
   });
 
@@ -39,8 +65,8 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric deleted successfully');
     },
-    onError: () => {
-      toast.error('Failed to delete metric');
+    onError: (error: Error) => {
+      toast.error(getErrorMessage(error, 'delete'));
     },
   });
 
