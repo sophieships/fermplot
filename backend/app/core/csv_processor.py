@@ -1,16 +1,25 @@
 """CSV parsing utilities for multi-frequency bioprocess measurements."""
 
-import pandas as pd
-from typing import Dict, List, Any, Optional
 import logging
 import re
+from typing import Any, Optional
+
+import pandas as pd
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.domain import MeasurementType
+from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
+
 
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
-    def __init__(self):
+    def __init__(self, db: Optional[Session] = None):
+        self.db = db
+        self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
             r'^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$', re.IGNORECASE
@@ -18,7 +27,7 @@ class CSVProcessor:
         # Match timestamp-based time columns like: "Timestamp", "Timestamp.1"
         self.timestamp_pattern = re.compile(r'^\s*timestamp(?:\.\d+)?\s*$', re.IGNORECASE)
 
-    def process_file(self, file_path: str) -> Dict[str, Any]:
+    def process_file(self, file_path: str) -> dict[str, Any]:
         """Parse CSV and return measurements, variables, and metadata."""
         try:
             # utf-8-sig handles potential BOM in first header
@@ -27,9 +36,22 @@ class CSVProcessor:
             time_groups = self._identify_time_groups(df)
 
             all_measurements = []
-            unified_time_points = set()
-            all_measurements_raw = []
+            unified_time_points: set[float] = set()
+            all_measurements_raw: list[dict[str, Any]] = []
             global_ts_base = None
+
+            # Track resolution status per column
+            resolution_cache: dict[str, tuple[str, str, list[str] | None]] = {}
+            resolution_status: dict[str, Any] = {
+                'resolved': [],
+                'auto_created': [],
+                'ambiguous': {},
+                'fallback': []
+            }
+
+            # Track skipped values for data quality feedback
+            skipped_non_numeric = 0
+            skipped_time_parsing = 0
 
             for time_col_idx, group in time_groups.items():
                 variable_cols = group['variables']
@@ -37,6 +59,28 @@ class CSVProcessor:
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
                     unit = self._extract_unit(var_col_name)
+
+                    # Resolve variable name using MetricResolver (cached per column)
+                    if var_col_name not in resolution_cache:
+                        var_name, status, candidates = self._resolve_variable(
+                            var_col_name
+                        )
+                        resolution_cache[var_col_name] = (var_name, status, candidates)
+
+                        # Track resolution status
+                        if status == 'resolved':
+                            resolution_status['resolved'].append(var_col_name)
+                        elif status == 'auto_created':
+                            resolution_status['auto_created'].append(var_col_name)
+                        elif status == 'ambiguous' and candidates:
+                            resolution_status['ambiguous'][var_col_name] = {
+                                'selected': var_name,
+                                'candidates': candidates
+                            }
+                        elif status == 'fallback':
+                            resolution_status['fallback'].append(var_col_name)
+                    else:
+                        var_name, _, _ = resolution_cache[var_col_name]
 
                     # Use iloc to handle duplicate column labels in the CSV
                     subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
@@ -46,20 +90,21 @@ class CSVProcessor:
                         val_cell = row.iloc[1]
                         try:
                             var_val = float(val_cell)
-                        except Exception:
-                            # Skip non-numeric measurements for MVP
+                        except (ValueError, TypeError):
+                            skipped_non_numeric += 1
                             continue
 
                         if kind == 'hours':
                             try:
                                 time_hours = float(time_cell)
-                            except Exception:
+                            except (ValueError, TypeError):
+                                skipped_time_parsing += 1
                                 continue
                             unified_time_points.add(time_hours)
                             all_measurements_raw.append({
                                 'kind': 'hours',
                                 'time_hours': time_hours,
-                                'variable_name': self._standardize_name(var_col_name),
+                                'variable_name': var_name,
                                 'variable_display_name': var_col_name,
                                 'value': var_val,
                                 'unit': unit
@@ -67,6 +112,7 @@ class CSVProcessor:
                         else:
                             ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
                             if pd.isna(ts):
+                                skipped_time_parsing += 1
                                 continue
                             ts_py = ts.to_pydatetime()
                             if (global_ts_base is None) or (ts_py < global_ts_base):
@@ -74,7 +120,7 @@ class CSVProcessor:
                             all_measurements_raw.append({
                                 'kind': 'timestamp',
                                 'timestamp': ts_py,
-                                'variable_name': self._standardize_name(var_col_name),
+                                'variable_name': var_name,
                                 'variable_display_name': var_col_name,
                                 'value': var_val,
                                 'unit': unit
@@ -114,7 +160,9 @@ class CSVProcessor:
                 'time_columns_found': len(time_groups),
                 'variables_found': len(variables_data),
                 'time_range': [min(unified_time), max(unified_time)] if unified_time else [0, 0],
-                'unified_time_points': len(unified_time)
+                'unified_time_points': len(unified_time),
+                'skipped_non_numeric': skipped_non_numeric,
+                'skipped_time_parsing': skipped_time_parsing
             }
 
             return {
@@ -122,21 +170,28 @@ class CSVProcessor:
                 'measurements': all_measurements,
                 'unified_time': unified_time,
                 'variables': variables_data,
-                'metadata': metadata
+                'metadata': metadata,
+                'resolution_status': resolution_status
             }
 
-        except Exception as e:
-            logger.error(f"CSV processing failed: {str(e)}")
+        except (ValueError, pd.errors.ParserError, KeyError) as e:
+            logger.error(f"CSV processing failed: {e}", exc_info=True)
             return {
                 'success': False,
                 'error': str(e),
                 'measurements': [],
-                'metadata': {}
+                'metadata': {},
+                'resolution_status': {
+                    'resolved': [],
+                    'auto_created': [],
+                    'ambiguous': {},
+                    'fallback': []
+                }
             }
 
-    def _identify_time_groups(self, df: pd.DataFrame) -> Dict[int, Dict[str, Any]]:
+    def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""
-        time_groups: Dict[int, Dict[str, Any]] = {}
+        time_groups: dict[int, dict[str, Any]] = {}
         current_time_col = None
         current_kind = None
 
@@ -172,7 +227,58 @@ class CSVProcessor:
         name = re.sub(r'\s+', '_', name)
         return name
 
-    def _group_by_variable(self, measurements: List[Dict]) -> List[Dict]:
+    def _resolve_variable(
+        self, column_name: str
+    ) -> tuple[str, str, list[str] | None]:
+        """Resolve column to canonical metric.
+
+        Returns:
+            Tuple of (variable_name, status, candidates) where status is
+            'resolved', 'auto_created', 'ambiguous', or 'fallback'.
+        """
+        if self.resolver is None or self.db is None:
+            logger.warning(f"No database session for metric resolution of '{column_name}'")
+            return (self._standardize_name(column_name), 'fallback', None)
+
+        result = self.resolver.resolve(column_name)
+
+        if result.metric is not None:
+            return (result.metric.code, 'resolved', None)
+        elif len(result.candidates) > 1:
+            # Ambiguous: multiple matches, use highest-confidence
+            best_match = result.candidates[0][0]
+            return (
+                best_match.code,
+                'ambiguous',
+                [c[0].code for c in result.candidates]
+            )
+        else:
+            # No match - auto-create new metric type
+            new_code = self._standardize_name(column_name)
+            new_metric = MeasurementType(
+                code=new_code,
+                name=column_name,
+                is_timeseries=True,
+                is_reviewed=False,
+                is_active=True
+            )
+            try:
+                self.db.add(new_metric)
+                self.db.flush()
+                return (new_code, 'auto_created', None)
+            except IntegrityError:
+                self.db.rollback()
+                # Another request created this metric - fetch and use it
+                existing = self.db.query(MeasurementType).filter(
+                    MeasurementType.code == new_code
+                ).first()
+                if existing:
+                    return (existing.code, 'resolved', None)
+                # Metric was deleted between race check; use fallback
+                logger.warning(f"Race condition: metric {new_code} not found after IntegrityError")
+                return (new_code, 'fallback', None)
+
+    def _group_by_variable(self, measurements: list[dict]) -> list[dict]:
         """Group flat measurements into per-variable time series."""
         from collections import defaultdict
 
@@ -210,7 +316,7 @@ class CSVProcessor:
         s = str(name)
         return bool(self.time_hours_pattern.search(s) or self.timestamp_pattern.search(s))
 
-    def validate_csv(self, df: pd.DataFrame) -> List[str]:
+    def validate_csv(self, df: pd.DataFrame) -> list[str]:
         """Return list of validation errors, empty if CSV structure is valid."""
         errors = []
 

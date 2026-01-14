@@ -1,0 +1,406 @@
+"""Tests for metrics API endpoints."""
+
+import pytest
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+from datetime import datetime, timezone
+
+from app.schemas.metrics import MetricCreate, MetricUpdate
+
+
+class TestMetricSchemas:
+    """Unit tests for Pydantic schema validators."""
+
+    def test_molar_mass_must_be_positive(self):
+        """Should reject negative molar_mass."""
+        with pytest.raises(ValueError, match="molar_mass must be positive"):
+            MetricCreate(
+                display_name="Test Metric",
+                molar_mass=-1.0
+            )
+
+    def test_molar_mass_zero_rejected(self):
+        """Should reject zero molar_mass."""
+        with pytest.raises(ValueError, match="molar_mass must be positive"):
+            MetricCreate(
+                display_name="Test Metric",
+                molar_mass=0.0
+            )
+
+    def test_molar_mass_positive_allowed(self):
+        """Should accept positive molar_mass."""
+        metric = MetricCreate(
+            display_name="Test Metric",
+            molar_mass=180.16
+        )
+        assert metric.molar_mass == 180.16
+
+    def test_molar_mass_none_allowed(self):
+        """Should accept None molar_mass."""
+        metric = MetricCreate(display_name="Test Metric")
+        assert metric.molar_mass is None
+
+    def test_validation_range_min_less_than_max(self):
+        """Should accept when validation_min < validation_max."""
+        metric = MetricCreate(
+            display_name="Test Metric",
+            validation_min=0.0,
+            validation_max=100.0
+        )
+        assert metric.validation_min == 0.0
+        assert metric.validation_max == 100.0
+
+    def test_validation_range_min_equals_max(self):
+        """Should accept when validation_min == validation_max."""
+        metric = MetricCreate(
+            display_name="Test Metric",
+            validation_min=50.0,
+            validation_max=50.0
+        )
+        assert metric.validation_min == 50.0
+
+    def test_validation_range_min_greater_than_max_rejected(self):
+        """Should reject when validation_min > validation_max."""
+        with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
+            MetricCreate(
+                display_name="Test Metric",
+                validation_min=100.0,
+                validation_max=0.0
+            )
+
+    def test_validation_range_partial_values_allowed(self):
+        """Should accept when only one of min/max is set."""
+        metric_min_only = MetricCreate(
+            display_name="Test Metric",
+            validation_min=0.0
+        )
+        assert metric_min_only.validation_min == 0.0
+        assert metric_min_only.validation_max is None
+
+        metric_max_only = MetricCreate(
+            display_name="Test Metric",
+            validation_max=100.0
+        )
+        assert metric_max_only.validation_max == 100.0
+        assert metric_max_only.validation_min is None
+
+
+class TestMetricUpdateSchema:
+    """Unit tests for MetricUpdate validators."""
+
+    def test_update_molar_mass_must_be_positive(self):
+        """Should reject negative molar_mass in updates."""
+        with pytest.raises(ValueError, match="molar_mass must be positive"):
+            MetricUpdate(molar_mass=-1.0)
+
+    def test_update_validation_range_rejected(self):
+        """Should reject when validation_min > validation_max in updates."""
+        with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
+            MetricUpdate(
+                validation_min=100.0,
+                validation_max=0.0
+            )
+
+    def test_update_partial_fields_allowed(self):
+        """Should accept partial updates with only some fields."""
+        update = MetricUpdate(description="Updated description")
+        assert update.description == "Updated description"
+        assert update.display_name is None
+
+
+class TestGenerateCode:
+    """Unit tests for code generation from display_name."""
+
+    def test_generate_code_lowercase(self):
+        """Should generate lowercase code from display name."""
+        from app.api.endpoints.metrics import _generate_code
+
+        assert _generate_code("Online pH") == "online_ph"
+        assert _generate_code("Temperature") == "temperature"
+
+    def test_generate_code_spaces_to_underscores(self):
+        """Should replace spaces with underscores."""
+        from app.api.endpoints.metrics import _generate_code
+
+        assert _generate_code("Viable Cell Density") == "viable_cell_density"
+
+
+class TestMetricsEndpointsWithMocks:
+    """Tests for metrics endpoints using mocked database."""
+
+    def _create_mock_metric(
+        self,
+        code: str = "test_metric",
+        name: str = "Test Metric",
+        **kwargs
+    ):
+        """Create a mock MeasurementType."""
+        metric = MagicMock()
+        metric.id = kwargs.get("id", uuid4())
+        metric.code = code
+        metric.name = name
+        metric.description = kwargs.get("description")
+        metric.measurement_category = kwargs.get("measurement_category")
+        metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.molar_mass = kwargs.get("molar_mass")
+        metric.is_timeseries = kwargs.get("is_timeseries", True)
+        metric.alternative_names = kwargs.get("alternative_names", [])
+        metric.valid_range_min = kwargs.get("valid_range_min")
+        metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.is_active = kwargs.get("is_active", True)
+        metric.is_reviewed = kwargs.get("is_reviewed", True)
+        metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
+        metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
+        return metric
+
+    @pytest.mark.asyncio
+    async def test_list_metrics_returns_paginated(self):
+        """Should return paginated list of metrics."""
+        from app.api.endpoints.metrics import list_metrics
+
+        mock_db = MagicMock()
+        mock_metrics = [
+            self._create_mock_metric(code="metric_1", name="Metric 1"),
+            self._create_mock_metric(code="metric_2", name="Metric 2"),
+        ]
+
+        mock_query = MagicMock()
+        mock_query.filter.return_value = mock_query
+        mock_query.count.return_value = 2
+        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = mock_metrics
+        mock_db.query.return_value = mock_query
+
+        # Pass explicit values to bypass FastAPI Query defaults
+        result = await list_metrics(
+            category=None,
+            search=None,
+            include_inactive=False,
+            include_unreviewed=False,
+            limit=50,
+            offset=0,
+            db=mock_db
+        )
+
+        assert result.total == 2
+        assert len(result.items) == 2
+
+    @pytest.mark.asyncio
+    async def test_get_metric_not_found_returns_404(self):
+        """Should return 404 when metric code not found."""
+        from app.api.endpoints.metrics import get_metric
+        from fastapi import HTTPException
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+
+        with pytest.raises(HTTPException) as exc_info:
+            await get_metric(code="nonexistent", db=mock_db)
+
+        assert exc_info.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_create_metric_generates_code(self):
+        """Should auto-generate code from display_name."""
+        from app.api.endpoints.metrics import create_metric
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None  # No existing
+        mock_db.query.return_value = mock_query
+
+        # Mock the add and commit
+        mock_db.add = MagicMock()
+        mock_db.commit = MagicMock()
+        mock_db.refresh = MagicMock()
+
+        metric_data = MetricCreate(display_name="New Metric Type")
+
+        # We need to capture what's added
+        added_metric = None
+
+        def capture_add(obj):
+            nonlocal added_metric
+            added_metric = obj
+            # Simulate DB generating values
+            obj.id = uuid4()
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        result = await create_metric(metric_data=metric_data, db=mock_db)
+
+        assert added_metric is not None
+        assert added_metric.code == "new_metric_type"
+
+    @pytest.mark.asyncio
+    async def test_create_metric_duplicate_returns_409(self):
+        """Should return 409 when metric code already exists."""
+        from app.api.endpoints.metrics import create_metric
+        from fastapi import HTTPException
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        # Return existing metric
+        mock_query.filter.return_value.first.return_value = self._create_mock_metric()
+        mock_db.query.return_value = mock_query
+
+        metric_data = MetricCreate(display_name="Test Metric")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_metric(metric_data=metric_data, db=mock_db)
+
+        assert exc_info.value.status_code == 409
+
+    @pytest.mark.asyncio
+    async def test_delete_metric_soft_deletes(self):
+        """Should set is_active=False instead of hard delete."""
+        from app.api.endpoints.metrics import delete_metric
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(is_active=True)
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        await delete_metric(code="test_metric", db=mock_db)
+
+        assert mock_metric.is_active is False
+        mock_db.commit.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_review_metric_sets_flag(self):
+        """Should set is_reviewed=True."""
+        from app.api.endpoints.metrics import review_metric
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(is_reviewed=False)
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        await review_metric(code="test_metric", db=mock_db)
+
+        assert mock_metric.is_reviewed is True
+        mock_db.commit.assert_called_once()
+
+
+class TestResolveMetricsEndpoint:
+    """Tests for the /metrics/resolve endpoint."""
+
+    def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
+        """Create a mock MeasurementType."""
+        metric = MagicMock()
+        metric.id = kwargs.get("id", uuid4())
+        metric.code = code
+        metric.name = name
+        metric.description = kwargs.get("description")
+        metric.measurement_category = kwargs.get("measurement_category")
+        metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.molar_mass = kwargs.get("molar_mass")
+        metric.is_timeseries = kwargs.get("is_timeseries", True)
+        metric.alternative_names = kwargs.get("alternative_names", [])
+        metric.valid_range_min = kwargs.get("valid_range_min")
+        metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.is_active = kwargs.get("is_active", True)
+        metric.is_reviewed = kwargs.get("is_reviewed", True)
+        metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
+        metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
+        return metric
+
+    @pytest.mark.asyncio
+    async def test_resolve_metrics_with_known_columns(self):
+        """Should return resolved metrics for known column names."""
+        from app.api.endpoints.metrics import resolve_metrics
+        from app.schemas.metrics import MetricResolveRequest
+        from app.services.metric_resolver import ResolveResult
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric("ph_online", "Online pH")
+
+        with patch('app.api.endpoints.metrics.MetricResolver') as MockResolver:
+            mock_resolver = MagicMock()
+            mock_resolver.resolve.return_value = ResolveResult(
+                metric=mock_metric,
+                confidence=100.0,
+                candidates=[(mock_metric, 100.0)]
+            )
+            MockResolver.return_value = mock_resolver
+
+            request = MetricResolveRequest(column_names=["pH"])
+            result = await resolve_metrics(request=request, db=mock_db)
+
+            assert "pH" in result.resolved
+            assert result.resolved["pH"].code == "ph_online"
+
+    @pytest.mark.asyncio
+    async def test_resolve_metrics_with_unknown_columns(self):
+        """Should return unresolved for unknown column names."""
+        from app.api.endpoints.metrics import resolve_metrics
+        from app.schemas.metrics import MetricResolveRequest
+        from app.services.metric_resolver import ResolveResult
+
+        mock_db = MagicMock()
+
+        with patch('app.api.endpoints.metrics.MetricResolver') as MockResolver:
+            mock_resolver = MagicMock()
+            mock_resolver.resolve.return_value = ResolveResult(
+                metric=None,
+                confidence=0.0,
+                candidates=[]
+            )
+            MockResolver.return_value = mock_resolver
+
+            request = MetricResolveRequest(column_names=["unknown_column"])
+            result = await resolve_metrics(request=request, db=mock_db)
+
+            assert "unknown_column" in result.unresolved
+            assert len(result.resolved) == 0
+
+    @pytest.mark.asyncio
+    async def test_update_metric_field_mapping(self):
+        """Should correctly map schema fields to model fields."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.metrics import MetricUpdate
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        update_data = MetricUpdate(
+            display_name="Updated Name",
+            validation_min=0.0,
+            validation_max=100.0
+        )
+
+        await update_metric(code="test_metric", metric_data=update_data, db=mock_db)
+
+        # Verify field mapping worked
+        assert mock_metric.name == "Updated Name"
+        assert mock_metric.valid_range_min == 0.0
+        assert mock_metric.valid_range_max == 100.0
+
+    @pytest.mark.asyncio
+    async def test_update_metric_partial_update(self):
+        """Should only update specified fields."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.metrics import MetricUpdate
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric()
+        mock_metric.description = "Original description"
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        # Only update display_name
+        update_data = MetricUpdate(display_name="New Name")
+
+        await update_metric(code="test_metric", metric_data=update_data, db=mock_db)
+
+        assert mock_metric.name == "New Name"
+        # Description should remain unchanged (not set to None)

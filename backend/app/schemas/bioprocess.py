@@ -16,6 +16,7 @@ class ResolutionStatus(BaseModel):
     resolved: List[str] = Field(default_factory=list)
     auto_created: List[str] = Field(default_factory=list)
     ambiguous: Dict[str, AmbiguousResolution] = Field(default_factory=dict)
+    fallback: List[str] = Field(default_factory=list)
 
 
 class FileUploadResponse(BaseModel):
@@ -28,6 +29,8 @@ class FileUploadResponse(BaseModel):
     columns_detected: List[str]
     time_ranges: Dict[str, List[float]]
     resolution_status: Optional[ResolutionStatus] = None
+    skipped_measurements: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
 
 class MeasurementPoint(BaseModel):
     """Single measurement at a specific time."""

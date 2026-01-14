@@ -24,7 +24,9 @@ Examples:
     ... )
 """
 
-from sqlalchemy import Column, String, Text, ForeignKey, Float, Numeric, LargeBinary, Integer
+from sqlalchemy import (
+    Column, String, Text, ForeignKey, Float, Numeric, LargeBinary, Integer, Boolean
+)
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import text
 
@@ -89,7 +91,11 @@ class Unit(Base):
 
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
 
-    updated_at = Column("updated_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+    updated_at = Column(
+        "updated_at", nullable=False,
+        server_default=text('CURRENT_TIMESTAMP'),
+        onupdate=text('CURRENT_TIMESTAMP')
+    )
 
 
 class MeasurementType(Base):
@@ -118,6 +124,12 @@ class MeasurementType(Base):
         metadata_schema: JSON schema for validating measurement metadata.
         created_at: Timestamp of measurement type creation.
         updated_at: Timestamp of last modification.
+        alternative_names: List of alternative names for fuzzy matching (optional).
+        molar_mass: Molar mass for concentration conversions (optional).
+        is_timeseries: Whether this metric is time-series data (default True).
+        measurement_category: Category classification (e.g., 'process_variable').
+        is_active: Whether metric is active for resolution (default True).
+        is_reviewed: Whether metric has been reviewed/validated (default True).
 
     Examples:
         Creating a dissolved oxygen measurement type:
@@ -157,9 +169,55 @@ class MeasurementType(Base):
 
     metadata_schema = Column(JSONB, nullable=True)
 
+    # Metric library fields
+    alternative_names = Column(JSONB, nullable=True, default=list)
+
+    molar_mass = Column(Float, nullable=True)
+
+    is_timeseries = Column(Boolean, nullable=False, server_default='true')
+
+    measurement_category = Column(String(50), nullable=True)
+
+    is_active = Column(Boolean, nullable=False, server_default='true')
+
+    is_reviewed = Column(Boolean, nullable=False, server_default='true')
+
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
 
-    updated_at = Column("updated_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+    updated_at = Column(
+        "updated_at", nullable=False,
+        server_default=text('CURRENT_TIMESTAMP'),
+        onupdate=text('CURRENT_TIMESTAMP')
+    )
+
+
+class MetricHierarchy(Base):
+    """Parent-child relationships between metrics with priority ordering.
+
+    Enables hierarchical organization of metrics (e.g., 'Biomass' contains
+    'OD600', 'Dry Cell Weight', 'Viable Cell Count'). Used for grouping
+    related metrics in the UI and for suggested metric combinations.
+
+    Attributes:
+        parent_metric_id: Reference to parent metric (composite primary key).
+        child_metric_id: Reference to child metric (composite primary key).
+        priority: Display order within parent (lower = higher priority).
+    """
+    __tablename__ = "metric_hierarchies"
+
+    parent_metric_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+
+    child_metric_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+
+    priority = Column(Integer, nullable=False, default=0)
 
 
 class UploadedFile(Base):
@@ -321,3 +379,61 @@ class Measurement(Base):
     value_json = Column(JSONB, nullable=True)
 
     binary_data = Column(LargeBinary, nullable=True)
+
+
+class RunMetric(Base):
+    """Scalar (non-timeseries) metrics at the run level.
+
+    Stores single-value metrics that apply to an entire run rather than
+    time-series data. Examples include: final titer, total yield, peak OD,
+    run duration, or any calculated summary statistics.
+
+    Unlike Measurement which has time_hours (NOT NULL), RunMetric stores
+    values that don't have a specific time point.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        file_id: Reference to the uploaded file (run) this metric belongs to.
+        measurement_type_id: Reference to the metric type definition.
+        value_numeric: Numeric value (most common for scalar metrics).
+        value_text: Text value for non-numeric scalars.
+        value_json: Structured data for complex scalar results.
+        run_metadata: JSONB for additional context about this metric value.
+        created_at: Timestamp of metric creation.
+
+    Examples:
+        Recording final product titer:
+
+        >>> final_titer = RunMetric(
+        ...     file_id=run.id,
+        ...     measurement_type_id=titer_type.id,
+        ...     value_numeric=45.2,
+        ...     run_metadata={
+        ...         'measurement_method': 'HPLC',
+        ...         'sample_time_hours': 96.0
+        ...     }
+        ... )
+    """
+    __tablename__ = "run_metrics"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
+
+    file_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("uploaded_files.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    measurement_type_id = Column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="CASCADE"), nullable=False
+    )
+
+    value_numeric = Column(Float, nullable=True)
+
+    value_text = Column(Text, nullable=True)
+
+    value_json = Column(JSONB, nullable=True)
+
+    run_metadata = Column('metadata', JSONB, nullable=True)
+
+    created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))

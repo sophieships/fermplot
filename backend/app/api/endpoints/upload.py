@@ -1,17 +1,23 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
-from sqlalchemy.orm import Session
-import uuid
-import shutil
-from pathlib import Path
+import logging
 import os
+import shutil
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
+from app.core.csv_processor import CSVProcessor
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
-from app.schemas.bioprocess import FileUploadResponse
-from app.core.csv_processor import CSVProcessor
-import logging
-from datetime import datetime, timezone
+from app.schemas.bioprocess import (
+    AmbiguousResolution,
+    FileUploadResponse,
+    ResolutionStatus,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,10 +41,15 @@ async def upload_file(
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    processor = CSVProcessor()
+    processor = CSVProcessor(db)
     result = processor.process_file(str(file_path))
 
     if not result['success']:
+        # Clean up orphaned file on processing failure
+        try:
+            file_path.unlink()
+        except OSError as cleanup_err:
+            logger.warning(f"Failed to cleanup file {file_path}: {cleanup_err}")
         raise HTTPException(400, f"Failed to process CSV: {result['error']}")
 
     db_file = UploadedFile(
@@ -68,14 +79,17 @@ async def upload_file(
         base_time = datetime.fromisoformat(base_str)
         if base_time.tzinfo is None:
             base_time = base_time.replace(tzinfo=timezone.utc)
-    except Exception:
+    except ValueError as e:
+        logger.warning(f"Invalid IMPORT_BASE_TIME format '{base_str}': {e}. Using current time.")
         base_time = datetime.now(timezone.utc)
 
+    skipped_measurements = []
     for m in result['measurements']:
         code = m['variable_name']
         mt = type_map.get(code)
         if not mt:
-            # Skip unknown measurement types; alternatively, could create a placeholder
+            display = m.get('variable_display_name', code)
+            skipped_measurements.append(f"{display} (code: {code})")
             logger.warning(f"Unknown measurement type code during upload: {code}")
             continue
         mt_id, default_unit_id = mt
@@ -110,11 +124,35 @@ async def upload_file(
                 max(var_data['times'])
             ]
 
+    # Build resolution status from processor result
+    raw_status = result.get('resolution_status', {})
+    ambiguous_map = {
+        col: AmbiguousResolution(
+            selected=data['selected'],
+            candidates=data['candidates']
+        )
+        for col, data in raw_status.get('ambiguous', {}).items()
+    }
+    resolution_status = ResolutionStatus(
+        resolved=raw_status.get('resolved', []),
+        auto_created=raw_status.get('auto_created', []),
+        ambiguous=ambiguous_map
+    )
+
+    # Deduplicate skipped measurements (same type may appear multiple times)
+    skipped_unique = sorted(set(skipped_measurements))
+    warnings = []
+    if skipped_unique:
+        warnings.append(f"Skipped {len(skipped_unique)} unknown measurement types")
+
     return FileUploadResponse(
         file_id=str(db_file.id),
         filename=safe_name,
         status="completed",
         rows_processed=result['metadata'].get('total_rows', 0),
         columns_detected=result['metadata'].get('original_columns', []),
-        time_ranges=time_ranges
+        time_ranges=time_ranges,
+        resolution_status=resolution_status,
+        skipped_measurements=skipped_unique,
+        warnings=warnings,
     )

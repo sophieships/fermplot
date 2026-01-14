@@ -1,0 +1,215 @@
+"""Endpoints for metric resolution and management."""
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
+from app.models.domain import MeasurementType
+from app.schemas.metrics import (
+    AmbiguousMetricResolution,
+    MetricCreate,
+    MetricListResponse,
+    MetricResolveRequest,
+    MetricResolveResponse,
+    MetricResponse,
+    MetricUpdate,
+)
+from app.services.metric_resolver import MetricResolver
+
+router = APIRouter()
+
+
+def _generate_code(display_name: str) -> str:
+    """Generate code from display name by lowercasing and replacing spaces."""
+    return display_name.lower().replace(" ", "_")
+
+
+def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
+    """Retrieve metric by code or raise 404."""
+    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if not metric:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Metric with code '{code}' not found",
+        )
+    return metric
+
+
+@router.get("/metrics", response_model=MetricListResponse)
+async def list_metrics(
+    category: Optional[str] = Query(None, alias="measurement_category"),
+    search: Optional[str] = Query(None),
+    include_inactive: bool = Query(False),
+    include_unreviewed: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """List active metrics with filtering and pagination."""
+    query = db.query(MeasurementType)
+
+    if not include_inactive:
+        query = query.filter(MeasurementType.is_active.is_(True))
+    if not include_unreviewed:
+        query = query.filter(MeasurementType.is_reviewed.is_(True))
+
+    if category:
+        query = query.filter(MeasurementType.measurement_category == category)
+
+    if search:
+        escaped = search.replace('%', r'\%').replace('_', r'\_')
+        search_pattern = f"%{escaped}%"
+        query = query.filter(
+            (MeasurementType.name.ilike(search_pattern, escape='\\'))
+            | (MeasurementType.code.ilike(search_pattern, escape='\\'))
+            | (MeasurementType.description.ilike(search_pattern, escape='\\'))
+        )
+
+    total = query.count()
+    items = query.order_by(MeasurementType.name).offset(offset).limit(limit).all()
+
+    return MetricListResponse(
+        items=[MetricResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/metrics/{code}", response_model=MetricResponse)
+async def get_metric(code: str, db: Session = Depends(get_db)):
+    """Get a single metric by its code."""
+    metric = _get_metric_or_404(code, db)
+    return MetricResponse.model_validate(metric)
+
+
+@router.post(
+    "/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED
+)
+async def create_metric(metric_data: MetricCreate, db: Session = Depends(get_db)):
+    """Create a new metric with auto-generated code from display_name."""
+    code = _generate_code(metric_data.display_name)
+
+    existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Metric with code '{code}' already exists",
+        )
+
+    metric = MeasurementType(
+        code=code,
+        name=metric_data.display_name,
+        description=metric_data.description,
+        measurement_category=metric_data.measurement_category,
+        default_unit_id=metric_data.default_unit_id,
+        molar_mass=metric_data.molar_mass,
+        is_timeseries=metric_data.is_timeseries,
+        alternative_names=metric_data.alternative_names,
+        valid_range_min=metric_data.validation_min,
+        valid_range_max=metric_data.validation_max,
+        is_active=True,
+        is_reviewed=True,
+    )
+
+    db.add(metric)
+    db.commit()
+    db.refresh(metric)
+
+    return MetricResponse.model_validate(metric)
+
+
+@router.put("/metrics/{code}", response_model=MetricResponse)
+async def update_metric(
+    code: str, metric_data: MetricUpdate, db: Session = Depends(get_db)
+):
+    """Update an existing metric."""
+    metric = _get_metric_or_404(code, db)
+
+    update_data = metric_data.model_dump(exclude_unset=True)
+
+    field_mapping = {
+        "display_name": "name",
+        "validation_min": "valid_range_min",
+        "validation_max": "valid_range_max",
+    }
+
+    for schema_field, model_field in field_mapping.items():
+        if schema_field in update_data:
+            update_data[model_field] = update_data.pop(schema_field)
+
+    for field, value in update_data.items():
+        setattr(metric, field, value)
+
+    db.commit()
+    db.refresh(metric)
+
+    return MetricResponse.model_validate(metric)
+
+
+@router.delete("/metrics/{code}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_metric(code: str, db: Session = Depends(get_db)):
+    """Soft delete a metric by setting is_active=False."""
+    metric = _get_metric_or_404(code, db)
+
+    metric.is_active = False
+
+    db.commit()
+
+    return None
+
+
+@router.post("/metrics/{code}/review", response_model=MetricResponse)
+async def review_metric(code: str, db: Session = Depends(get_db)):
+    """Mark an auto-created metric as reviewed."""
+    metric = _get_metric_or_404(code, db)
+
+    metric.is_reviewed = True
+
+    db.commit()
+    db.refresh(metric)
+
+    return MetricResponse.model_validate(metric)
+
+
+@router.post("/metrics/resolve", response_model=MetricResolveResponse)
+async def resolve_metrics(
+    request: MetricResolveRequest,
+    db: Session = Depends(get_db),
+):
+    """Resolve CSV column names to canonical metric definitions.
+
+    Returns:
+        resolved: Successfully matched columns with unambiguous metric.
+        unresolved: Columns with no match above threshold.
+        ambiguous: Columns with multiple matches, includes selected and candidates.
+    """
+    resolver = MetricResolver(db)
+
+    resolved = {}
+    unresolved = []
+    ambiguous = {}
+
+    for column_name in request.column_names:
+        result = resolver.resolve(column_name)
+
+        if result.metric is not None:
+            resolved[column_name] = MetricResponse.model_validate(result.metric)
+        elif len(result.candidates) > 1:
+            best_match = result.candidates[0][0]
+            ambiguous[column_name] = AmbiguousMetricResolution(
+                selected=MetricResponse.model_validate(best_match),
+                candidates=[
+                    MetricResponse.model_validate(c[0]) for c in result.candidates
+                ],
+            )
+        else:
+            unresolved.append(column_name)
+
+    return MetricResolveResponse(
+        resolved=resolved,
+        unresolved=unresolved,
+        ambiguous=ambiguous,
+    )
