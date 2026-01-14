@@ -1,27 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-
-interface AmbiguousResolution {
-  selected: string;
-  candidates: string[];
-}
-
-interface ResolutionStatus {
-  resolved: string[];
-  auto_created: string[];
-  ambiguous: Record<string, AmbiguousResolution>;
-  fallback?: string[];
-}
-
-interface FileUploadResponse {
-  file_id: string;
-  filename: string;
-  status: string;
-  rows_processed: number;
-  columns_detected: string[];
-  time_ranges: Record<string, [number, number]>;
-  resolution_status?: ResolutionStatus;
-}
+import type { FileUploadResponse } from '../types/upload.types';
 
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
@@ -284,13 +263,12 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
                   </ul>
                 </div>
               )}
-              {backendResponse.resolution_status.fallback &&
-                backendResponse.resolution_status.fallback.length > 0 && (
-                  <div>
-                    <span className="font-medium">Fallback:</span>{' '}
-                    {backendResponse.resolution_status.fallback.join(', ')}
-                  </div>
-                )}
+              {backendResponse.resolution_status.fallback.length > 0 && (
+                <div>
+                  <span className="font-medium">Fallback:</span>{' '}
+                  {backendResponse.resolution_status.fallback.join(', ')}
+                </div>
+              )}
             </div>
           )}
         </div>
