@@ -182,7 +182,7 @@ class TestMetricsEndpointsWithMocks:
         )
 
         assert result.total == 2
-        assert len(result.items) == 2
+        assert len(result.metrics) == 2
 
     @pytest.mark.asyncio
     async def test_get_metric_not_found_returns_404(self):

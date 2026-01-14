@@ -1,19 +1,23 @@
 """Endpoints for metric resolution and management."""
 
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, MetricHierarchy
 from app.schemas.metrics import (
     AmbiguousMetricResolution,
     MetricCreate,
+    MetricListItem,
     MetricListResponse,
     MetricResolveRequest,
     MetricResolveResponse,
     MetricResponse,
+    SubMetricInput,
+    SubMetricResponse,
     MetricUpdate,
 )
 from app.services.metric_resolver import MetricResolver
@@ -35,6 +39,83 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
             detail=f"Metric with code '{code}' not found",
         )
     return metric
+
+
+def _fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResponse]:
+    rows = (
+        db.query(MetricHierarchy, MeasurementType)
+        .join(
+            MeasurementType,
+            MetricHierarchy.child_metric_id == MeasurementType.id,
+        )
+        .filter(MetricHierarchy.parent_metric_id == parent_metric_id)
+        .order_by(MetricHierarchy.priority)
+        .all()
+    )
+
+    return [
+        SubMetricResponse(
+            code=child_metric.code,
+            display_name=child_metric.name,
+            priority=link.priority,
+        )
+        for link, child_metric in rows
+    ]
+
+
+def _apply_sub_metrics(
+    db: Session,
+    parent_metric: MeasurementType,
+    sub_metrics: list[SubMetricInput],
+) -> None:
+    codes = [sub_metric.code for sub_metric in sub_metrics]
+    if len(codes) != len(set(codes)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Sub-metric codes must be unique.",
+        )
+
+    if not codes:
+        db.query(MetricHierarchy).filter(
+            MetricHierarchy.parent_metric_id == parent_metric.id
+        ).delete(synchronize_session=False)
+        return
+
+    child_metrics = (
+        db.query(MeasurementType)
+        .filter(MeasurementType.code.in_(codes))
+        .all()
+    )
+    child_metric_by_code = {metric.code: metric for metric in child_metrics}
+    missing = [code for code in codes if code not in child_metric_by_code]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unknown sub-metric codes: {', '.join(sorted(set(missing)))}",
+        )
+
+    db.query(MetricHierarchy).filter(
+        MetricHierarchy.parent_metric_id == parent_metric.id
+    ).delete(synchronize_session=False)
+
+    for sub_metric in sub_metrics:
+        child_metric = child_metric_by_code[sub_metric.code]
+        db.add(
+            MetricHierarchy(
+                parent_metric_id=parent_metric.id,
+                child_metric_id=child_metric.id,
+                priority=sub_metric.priority,
+            )
+        )
+
+
+def _build_metric_response(
+    db: Session,
+    metric: MeasurementType,
+) -> MetricResponse:
+    response = MetricResponse.model_validate(metric)
+    response.sub_metrics = _fetch_sub_metrics(db, metric.id)
+    return response
 
 
 @router.get("/metrics", response_model=MetricListResponse)
@@ -71,10 +152,8 @@ async def list_metrics(
     items = query.order_by(MeasurementType.name).offset(offset).limit(limit).all()
 
     return MetricListResponse(
-        items=[MetricResponse.model_validate(item) for item in items],
+        metrics=[MetricListItem.model_validate(item) for item in items],
         total=total,
-        limit=limit,
-        offset=offset,
     )
 
 
@@ -82,7 +161,7 @@ async def list_metrics(
 async def get_metric(code: str, db: Session = Depends(get_db)):
     """Get a single metric by its code."""
     metric = _get_metric_or_404(code, db)
-    return MetricResponse.model_validate(metric)
+    return _build_metric_response(db, metric)
 
 
 @router.post(
@@ -115,10 +194,15 @@ async def create_metric(metric_data: MetricCreate, db: Session = Depends(get_db)
     )
 
     db.add(metric)
+    db.flush()
+
+    if metric_data.sub_metrics:
+        _apply_sub_metrics(db, metric, metric_data.sub_metrics)
+
     db.commit()
     db.refresh(metric)
 
-    return MetricResponse.model_validate(metric)
+    return _build_metric_response(db, metric)
 
 
 @router.put("/metrics/{code}", response_model=MetricResponse)
@@ -129,6 +213,7 @@ async def update_metric(
     metric = _get_metric_or_404(code, db)
 
     update_data = metric_data.model_dump(exclude_unset=True)
+    sub_metrics = update_data.pop("sub_metrics", None)
 
     field_mapping = {
         "display_name": "name",
@@ -143,10 +228,13 @@ async def update_metric(
     for field, value in update_data.items():
         setattr(metric, field, value)
 
+    if sub_metrics is not None:
+        _apply_sub_metrics(db, metric, sub_metrics)
+
     db.commit()
     db.refresh(metric)
 
-    return MetricResponse.model_validate(metric)
+    return _build_metric_response(db, metric)
 
 
 @router.delete("/metrics/{code}", status_code=status.HTTP_204_NO_CONTENT)
@@ -171,7 +259,7 @@ async def review_metric(code: str, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(metric)
 
-    return MetricResponse.model_validate(metric)
+    return _build_metric_response(db, metric)
 
 
 @router.post("/metrics/resolve", response_model=MetricResolveResponse)

@@ -7,6 +7,22 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class SubMetricInput(BaseModel):
+    """Sub-metric reference for create/update requests."""
+
+    code: str
+    display_name: Optional[str] = None
+    priority: int = 0
+
+
+class SubMetricResponse(BaseModel):
+    """Sub-metric response with display name."""
+
+    code: str
+    display_name: str
+    priority: int
+
+
 class MetricBase(BaseModel):
     """Base schema for metric data with DB-to-API field mapping."""
 
@@ -44,7 +60,7 @@ class MetricBase(BaseModel):
 class MetricCreate(MetricBase):
     """Schema for creating a new metric. Code is auto-generated from display_name."""
 
-    pass
+    sub_metrics: list[SubMetricInput] = Field(default_factory=list)
 
 
 class MetricUpdate(BaseModel):
@@ -61,6 +77,7 @@ class MetricUpdate(BaseModel):
     molar_mass: Optional[float] = None
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
+    sub_metrics: Optional[list[SubMetricInput]] = None
     validation_min: Optional[float] = Field(None, alias="valid_range_min")
     validation_max: Optional[float] = Field(None, alias="valid_range_max")
 
@@ -88,19 +105,36 @@ class MetricResponse(MetricBase):
 
     id: UUID
     code: str
+    sub_metrics: list[SubMetricResponse] = Field(default_factory=list)
     is_active: bool = True
     is_reviewed: bool = True
     created_at: datetime
     updated_at: datetime
 
 
+class MetricListItem(BaseModel):
+    """Summary metric fields for list views."""
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID
+    code: str
+    display_name: str = Field(..., alias="name")
+    measurement_category: Optional[
+        Literal["process_variable", "offline_assay", "calculated", "derived"]
+    ] = None
+    default_unit_id: Optional[UUID] = None
+    is_timeseries: bool = True
+    is_active: bool = True
+    is_reviewed: bool = True
+    updated_at: datetime
+
+
 class MetricListResponse(BaseModel):
     """Paginated list of metrics."""
 
-    items: list[MetricResponse]
+    metrics: list[MetricListItem]
     total: int
-    limit: int
-    offset: int
 
 
 class MetricResolveRequest(BaseModel):
