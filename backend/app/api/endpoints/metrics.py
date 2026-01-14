@@ -1,5 +1,6 @@
 """Endpoints for metric resolution and management."""
 
+import logging
 from typing import Optional
 from uuid import UUID
 
@@ -21,6 +22,8 @@ from app.schemas.metrics import (
     MetricUpdate,
 )
 from app.services.metric_resolver import MetricResolver
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
