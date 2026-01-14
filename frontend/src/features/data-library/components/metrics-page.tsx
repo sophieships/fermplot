@@ -9,7 +9,8 @@ import { MetricsEmptyState } from './metrics-empty-state';
 import { MetricDetailPanel } from './metric-detail-panel';
 import { MetricForm } from './metric-form';
 import { Button } from '@/components/ui/button';
-import { IconPlus } from '@tabler/icons-react';
+import { IconPlus, IconAlertCircle } from '@tabler/icons-react';
+import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
 
 function EmptySelectionState() {
@@ -35,8 +36,11 @@ export function MetricsPage() {
   const {
     sortedGroups,
     isLoading,
+    isError,
+    error,
     setSearchQuery,
     metrics,
+    refetch,
   } = useMetrics();
 
   const { delete: deleteMutation } = useMetricMutations();
@@ -79,6 +83,23 @@ export function MetricsPage() {
     setFormOpen(false);
     setEditingMetric(undefined);
   };
+
+  if (isError) {
+    return (
+      <div className="flex h-[calc(100vh-4rem)] items-center justify-center p-4">
+        <div className="text-center space-y-4">
+          <IconAlertCircle className="h-12 w-12 text-destructive mx-auto" />
+          <h2 className="text-lg font-semibold">Failed to load metrics</h2>
+          <p className="text-sm text-muted-foreground max-w-md">
+            {isNetworkError(error)
+              ? 'Please check your internet connection.'
+              : 'There was a problem loading the metric library.'}
+          </p>
+          <Button onClick={() => refetch()}>Try Again</Button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
