@@ -290,24 +290,40 @@ A centralized system for defining, organizing, and standardizing bioprocess metr
 ##### Metric Data Model
 
 ```
-MetricDefinition:
-├── code: string (unique, e.g., "ph_online")
-├── display_name: string ("Online pH")
-├── description: string (optional)
-├── category: enum (process_variable, offline_assay, calculated, derived)
-├── default_unit: Unit reference
-├── base_unit: Unit reference (for conversions)
-├── molar_mass: float (for concentration conversions)
-├── is_timeseries: boolean
-├── validation_range: { min, max } (optional)
-├── alternative_names: string[] (for CSV column matching)
+MetricDefinition (extends existing MeasurementType):
+├── code: string (unique, e.g., "ph_online") [EXISTING]
+├── name: string ("Online pH") [EXISTING - exposed as display_name in API]
+├── description: string (optional) [EXISTING]
+├── measurement_category: enum (process_variable, offline_assay, calculated, derived) [NEW]
+│   └── Note: Distinct from data_type which controls storage format
+├── default_unit_id: UUID reference [EXISTING]
+├── data_type: enum (numeric, text, json, binary) [EXISTING - storage format]
+├── molar_mass: float (for concentration conversions) [NEW]
+├── is_timeseries: boolean [NEW]
+│   └── When false, values stored in run_metrics table instead of measurements
+├── valid_range_min/max: float (optional) [EXISTING]
+├── alternative_names: string[] (for CSV column matching) [NEW]
 │   └── ["pH_PV", "pH_PV_Primary", "pH_online", "Online pH Process Value"]
-├── sub_metrics: MetricDefinition[] (hierarchical, priority-ordered)
-│   └── [
-│         { code: "ph_pv_primary", display_name: "pH PV Primary", ... },
-│         { code: "ph_pv_secondary", display_name: "pH PV Secondary", ... }
-│       ]
-└── metadata_schema: JSON Schema (for additional fields)
+├── is_active: boolean [NEW - soft delete support]
+├── is_reviewed: boolean [NEW - admin review flag for auto-created metrics]
+├── metadata_schema: JSON Schema [EXISTING - do not re-add]
+└── created_at, updated_at [EXISTING]
+
+MetricHierarchy (NEW junction table for sub-metrics):
+├── parent_metric_id: UUID FK → measurement_types.id
+├── child_metric_id: UUID FK → measurement_types.id
+├── priority: integer (ordering)
+└── PRIMARY KEY (parent_metric_id, child_metric_id)
+
+RunMetric (NEW table for scalar/non-timeseries metrics):
+├── id: UUID
+├── file_id: UUID FK → uploaded_files.id
+├── measurement_type_id: UUID FK → measurement_types.id
+├── value_numeric: float (nullable)
+├── value_text: text (nullable)
+├── value_json: JSONB (nullable)
+├── metadata: JSONB (nullable)
+└── created_at: timestamp
 ```
 
 ##### Metric Categories
@@ -318,6 +334,28 @@ MetricDefinition:
 | `offline_assay` | Lab measurements, discrete | Titer, VCD, Glucose, Lactate |
 | `calculated` | Derived from process variables | OUR, CER, RQ |
 | `derived` | User-defined formulas | Specific productivity, Yield |
+
+##### Field Distinction: data_type vs measurement_category
+
+These two fields serve different purposes and should not be confused:
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ data_type (storage format - EXISTING):                              │
+│   • numeric - stored in value_numeric column                        │
+│   • text - stored in value_text column                              │
+│   • json - stored in value_json column                              │
+│   • binary - stored in binary_data column                           │
+│                                                                     │
+│ measurement_category (scientific classification - NEW):             │
+│   • process_variable - online sensors, continuous (pH, DO, Temp)    │
+│   • offline_assay - lab measurements, discrete (Titer, VCD)         │
+│   • calculated - derived from process variables (OUR, CER, RQ)      │
+│   • derived - user-defined formulas (Specific productivity, Yield)  │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+A metric can be `data_type=numeric` AND `measurement_category=offline_assay` (e.g., Titer is a number from a lab measurement).
 
 ##### User Interface
 
@@ -431,24 +469,46 @@ POST /api/metrics/resolve
 
 ```sql
 -- Extend existing measurement_types table
+-- NOTE: metadata_schema already exists - do not re-add
 ALTER TABLE measurement_types ADD COLUMN IF NOT EXISTS
     alternative_names JSONB DEFAULT '[]',
-    sub_metrics JSONB DEFAULT '[]',
     molar_mass FLOAT,
     is_timeseries BOOLEAN DEFAULT true,
-    metadata_schema JSONB;
+    measurement_category VARCHAR(50),
+    is_active BOOLEAN DEFAULT true,
+    is_reviewed BOOLEAN DEFAULT true;
 
--- Create metric_aliases view for efficient lookup
-CREATE MATERIALIZED VIEW metric_aliases AS
-SELECT
-    mt.id,
-    mt.code,
-    mt.name as display_name,
-    unnest(mt.alternative_names) as alias
-FROM measurement_types mt
-WITH DATA;
+-- Junction table for sub-metric relationships (replaces JSONB sub_metrics)
+CREATE TABLE metric_hierarchies (
+    parent_metric_id UUID REFERENCES measurement_types(id) ON DELETE CASCADE,
+    child_metric_id UUID REFERENCES measurement_types(id) ON DELETE CASCADE,
+    priority INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (parent_metric_id, child_metric_id)
+);
 
-CREATE INDEX idx_metric_aliases_alias ON metric_aliases(lower(alias));
+-- Table for scalar (non-timeseries) metrics at run level
+CREATE TABLE run_metrics (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    file_id UUID NOT NULL REFERENCES uploaded_files(id),
+    measurement_type_id UUID NOT NULL REFERENCES measurement_types(id),
+    value_numeric FLOAT,
+    value_text TEXT,
+    value_json JSONB,
+    metadata JSONB,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- GIN index for efficient JSONB array searches (simpler than materialized view)
+CREATE INDEX idx_mt_alternative_names ON measurement_types
+  USING GIN (alternative_names jsonb_path_ops);
+
+-- Partial index for active metrics only
+CREATE INDEX idx_mt_active ON measurement_types (code)
+  WHERE is_active = true;
+
+-- Index for unreviewed metrics (admin workflow)
+CREATE INDEX idx_mt_unreviewed ON measurement_types (created_at)
+  WHERE is_reviewed = false;
 ```
 
 #### Technical Implementation
@@ -627,9 +687,13 @@ Visual unit operation flows with mass balance tracking.
 |----------|--------|-----------|
 | Chart library | ECharts | Already in use, supports connect() for sync |
 | Grid virtualization | react-window | Lightweight, proven for large lists |
-| State management | React Query | Caching, background refresh, optimistic updates |
+| State management | @tanstack/react-query | Caching, background refresh, optimistic updates |
 | Drag-and-drop | dnd-kit | Already in use for dashboard widgets |
-| Fuzzy matching | python-Levenshtein | Fast string similarity for metric resolution |
+| Fuzzy matching | rapidfuzz | Fast string similarity, pure Python, better maintained than python-Levenshtein |
+| Sub-metric storage | Junction table | Referential integrity over JSONB arrays |
+| Scalar metrics | run_metrics table | Separate storage for non-timeseries data |
+| Metric deletion | Soft delete | Preserve FK integrity, allow recovery |
+| Unknown metrics | Auto-create + review flag | Balance usability with data quality (see Design Decisions) |
 
 ---
 
@@ -648,16 +712,53 @@ Work is organized into self-contained chunks suitable for Claude Code agent sess
 - `backend/app/models/domain.py`
 
 **Detailed tasks**:
-- Add `alternative_names: Mapped[Optional[list]] = mapped_column(JSONB, default=[])` - array of strings for CSV column matching
-- Add `sub_metrics: Mapped[Optional[dict]] = mapped_column(JSONB, default=[])` - array of metric objects with priority ordering
+- Add `alternative_names: Mapped[Optional[list]] = mapped_column(JSONB, default=list)` - array of strings for CSV column matching
 - Add `molar_mass: Mapped[Optional[float]] = mapped_column(Float)` - for concentration unit conversions
 - Add `is_timeseries: Mapped[bool] = mapped_column(Boolean, default=True)` - distinguish time-series from scalar metrics
-- Add `metadata_schema: Mapped[Optional[dict]] = mapped_column(JSONB)` - JSON Schema for custom fields
-- Add `category: Mapped[Optional[str]] = mapped_column(String(50))` - one of: process_variable, offline_assay, calculated, derived
+- Add `measurement_category: Mapped[Optional[str]] = mapped_column(String(50))` - scientific classification (NOT storage format, see Field Distinction above)
+- Add `is_active: Mapped[bool] = mapped_column(Boolean, default=True)` - soft delete support
+- Add `is_reviewed: Mapped[bool] = mapped_column(Boolean, default=True)` - admin review flag for auto-created metrics
+- **DO NOT add `metadata_schema`** - already exists at line 158 of domain.py
+- **DO NOT add `sub_metrics` as JSONB** - use MetricHierarchy junction table instead (see below)
+
+**New Model - MetricHierarchy** (add to domain.py):
+```python
+class MetricHierarchy(Base):
+    """Parent-child relationships between metrics with priority ordering."""
+    __tablename__ = "metric_hierarchies"
+
+    parent_metric_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    child_metric_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        primary_key=True
+    )
+    priority = Column(Integer, nullable=False, default=0)
+```
+
+**New Model - RunMetric** (add to domain.py):
+```python
+class RunMetric(Base):
+    """Scalar (non-timeseries) metrics at the run level."""
+    __tablename__ = "run_metrics"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
+    file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=False)
+    measurement_type_id = Column(UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False)
+    value_numeric = Column(Float, nullable=True)
+    value_text = Column(Text, nullable=True)
+    value_json = Column(JSONB, nullable=True)
+    metadata = Column(JSONB, nullable=True)
+    created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+```
 
 **Verification**:
 ```bash
-cd backend && python -c "from app.models.domain import MeasurementType; print('OK')"
+cd backend && python -c "from app.models.domain import MeasurementType, MetricHierarchy, RunMetric; print('OK')"
 ```
 
 ---
@@ -684,86 +785,184 @@ cd backend && alembic upgrade head && alembic downgrade -1 && alembic upgrade he
 ---
 
 #### Chunk 1.3: Pydantic Schemas for Metrics API
-**Scope**: Create request/response schemas for metrics endpoints
+**Scope**: Create request/response schemas for metrics endpoints with proper field mapping
 
 **Files to create**:
 - `backend/app/schemas/metrics.py`
 
 **Detailed tasks**:
-- Create `MetricBase` schema with common fields
+- Create `MetricBase` schema with field aliases mapping DB → API names
 - Create `MetricCreate` schema (without id/code)
 - Create `MetricUpdate` schema (all fields optional)
-- Create `MetricResponse` schema (includes id, code, timestamps)
+- Create `MetricResponse` schema (includes id, code, timestamps, sub_metrics from junction table)
+- Create `SubMetricResponse` for hierarchy data
 - Create `MetricListResponse` schema with pagination
 - Create `MetricResolveRequest` schema (list of column names)
-- Create `MetricResolveResponse` schema (resolved + unresolved)
+- Create `MetricResolveResponse` schema (resolved + unresolved + **ambiguous**)
 
-**Schema structure**:
+**Schema structure with field mapping**:
 ```python
+from pydantic import BaseModel, Field
+from typing import Optional, Literal
+from uuid import UUID
+from datetime import datetime
+
 class MetricBase(BaseModel):
-    display_name: str
+    # Map DB 'name' to API 'display_name' for clarity
+    display_name: str = Field(..., alias="name")
     description: Optional[str] = None
-    category: Literal["process_variable", "offline_assay", "calculated", "derived"]
+    measurement_category: Optional[Literal[
+        "process_variable", "offline_assay", "calculated", "derived"
+    ]] = None
     default_unit_id: Optional[UUID] = None
     molar_mass: Optional[float] = None
     is_timeseries: bool = True
-    alternative_names: list[str] = []
-    sub_metrics: list[dict] = []
-    validation_min: Optional[float] = None
-    validation_max: Optional[float] = None
+    alternative_names: list[str] = Field(default_factory=list)
+    # Map DB field names to API field names
+    validation_min: Optional[float] = Field(None, alias="valid_range_min")
+    validation_max: Optional[float] = Field(None, alias="valid_range_max")
+
+    class Config:
+        populate_by_name = True  # Allow both alias and field name
+
+
+class MetricCreate(MetricBase):
+    """Create metric - code auto-generated from display_name."""
+    pass
+
+
+class MetricUpdate(BaseModel):
+    """Update metric - all fields optional."""
+    display_name: Optional[str] = Field(None, alias="name")
+    description: Optional[str] = None
+    measurement_category: Optional[str] = None
+    default_unit_id: Optional[UUID] = None
+    molar_mass: Optional[float] = None
+    is_timeseries: Optional[bool] = None
+    alternative_names: Optional[list[str]] = None
+    validation_min: Optional[float] = Field(None, alias="valid_range_min")
+    validation_max: Optional[float] = Field(None, alias="valid_range_max")
+
+    class Config:
+        populate_by_name = True
+
+
+class SubMetricResponse(BaseModel):
+    """Child metric in hierarchy."""
+    code: str
+    display_name: str = Field(..., alias="name")
+    priority: int
+
+    class Config:
+        populate_by_name = True
+
+
+class MetricResponse(MetricBase):
+    """Full metric response with sub-metrics from junction table."""
+    id: UUID
+    code: str
+    sub_metrics: list[SubMetricResponse] = Field(default_factory=list)
+    is_active: bool = True
+    is_reviewed: bool = True
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+        populate_by_name = True
+
+
+class MetricResolveRequest(BaseModel):
+    column_names: list[str]
+
+
+class MetricResolveResponse(BaseModel):
+    resolved: dict[str, MetricResponse]
+    unresolved: list[str]
+    ambiguous: dict[str, list[MetricResponse]]  # Columns with multiple matches
 ```
 
 **Verification**:
 ```bash
-cd backend && python -c "from app.schemas.metrics import MetricCreate, MetricResponse; print('OK')"
+cd backend && python -c "from app.schemas.metrics import MetricCreate, MetricResponse, MetricResolveResponse; print('OK')"
 ```
 
 ---
 
 #### Chunk 1.4: Metrics CRUD API Endpoints
-**Scope**: Implement REST endpoints for metric management
+**Scope**: Implement REST endpoints for metric management with soft delete
 
 **Files to create**:
 - `backend/app/api/endpoints/metrics.py`
 
 **Files to modify**:
-- `backend/app/api/router.py` (add metrics router)
+- `backend/app/main.py` (add metrics router - NOT router.py which doesn't exist)
+
+**main.py modification**:
+```python
+from app.api.endpoints import upload, data, analysis, docs, metrics
+# ...
+app.include_router(metrics.router, prefix="/api", tags=["metrics"])
+```
 
 **Detailed tasks**:
-- Implement `GET /api/metrics` - list metrics with filtering by category, search term
+- Implement `GET /api/metrics` - list **active** metrics with filtering by category, search term
 - Implement `GET /api/metrics/{code}` - get single metric by code
 - Implement `POST /api/metrics` - create new metric (auto-generate code from display_name)
 - Implement `PUT /api/metrics/{code}` - update existing metric
-- Implement `DELETE /api/metrics/{code}` - soft delete or remove metric
-- Add router to main API router
+- Implement `DELETE /api/metrics/{code}` - **soft delete** (set is_active=False, preserves FK integrity)
 
 **Endpoint details**:
 ```python
-@router.get("/", response_model=MetricListResponse)
+@router.get("/metrics", response_model=MetricListResponse)
 async def list_metrics(
-    category: Optional[str] = Query(None),
+    category: Optional[str] = Query(None, alias="measurement_category"),
     search: Optional[str] = Query(None),
+    include_inactive: bool = Query(False),  # Opt-in to see soft-deleted
+    include_unreviewed: bool = Query(False),  # Opt-in to see auto-created pending review
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db)
 ):
-    """List metrics with optional filtering."""
+    """List metrics with optional filtering. Excludes soft-deleted and unreviewed by default."""
+    query = db.query(MeasurementType)
+    if not include_inactive:
+        query = query.filter(MeasurementType.is_active == True)
+    if not include_unreviewed:
+        query = query.filter(MeasurementType.is_reviewed == True)
+    # ... rest of filtering
 
-@router.get("/{code}", response_model=MetricResponse)
+@router.get("/metrics/{code}", response_model=MetricResponse)
 async def get_metric(code: str, db: Session = Depends(get_db)):
     """Get a single metric by code."""
 
-@router.post("/", response_model=MetricResponse, status_code=201)
+@router.post("/metrics", response_model=MetricResponse, status_code=201)
 async def create_metric(metric: MetricCreate, db: Session = Depends(get_db)):
-    """Create a new metric definition."""
+    """Create a new metric definition. Code auto-generated from display_name."""
 
-@router.put("/{code}", response_model=MetricResponse)
+@router.put("/metrics/{code}", response_model=MetricResponse)
 async def update_metric(code: str, metric: MetricUpdate, db: Session = Depends(get_db)):
     """Update an existing metric."""
 
-@router.delete("/{code}", status_code=204)
+@router.delete("/metrics/{code}", status_code=204)
 async def delete_metric(code: str, db: Session = Depends(get_db)):
-    """Delete a metric."""
+    """Soft delete a metric (set is_active=False). Preserves FK references."""
+    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if not metric:
+        raise HTTPException(404, "Metric not found")
+    metric.is_active = False
+    db.commit()
+    return Response(status_code=204)
+
+@router.post("/metrics/{code}/review", response_model=MetricResponse)
+async def review_metric(code: str, db: Session = Depends(get_db)):
+    """Mark an auto-created metric as reviewed (admin action)."""
+    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if not metric:
+        raise HTTPException(404, "Metric not found")
+    metric.is_reviewed = True
+    db.commit()
+    return metric
 ```
 
 **Verification**:
@@ -774,29 +973,47 @@ cd backend && pytest tests/api/test_metrics.py -v
 ---
 
 #### Chunk 1.5: Metric Resolver Service
-**Scope**: Create service for resolving CSV column names to canonical metrics
+**Scope**: Create service for resolving CSV column names to canonical metrics with disambiguation
 
 **Files to create**:
 - `backend/app/services/__init__.py` (if not exists)
 - `backend/app/services/metric_resolver.py`
 
-**Detailed tasks**:
-- Create `MetricResolver` class with constructor taking db session
-- Implement `_load_aliases()` to cache all metric codes, names, and aliases
-- Implement `_normalize(column_name)` to standardize input (lowercase, strip, remove units)
-- Implement `resolve(column_name)` with priority: exact code → exact name → case-insensitive alias → fuzzy match
-- Implement `resolve_batch(column_names)` for multiple columns
-- Add fuzzy matching using Levenshtein distance (threshold 90%)
+**Dependencies to add** (backend/requirements.base.txt):
+```
+rapidfuzz>=3.0.0
+```
 
-**Full implementation**:
+**Detailed tasks**:
+- Create `ResolveResult` dataclass to hold metric, confidence, and all candidates
+- Create `MetricResolver` class with constructor taking db session
+- Implement `_load()` to cache only **active** metrics
+- Implement `_normalize(column_name)` to standardize input (lowercase, strip, remove units)
+- Implement `resolve(column_name)` returning ResolveResult with disambiguation support
+- Implement `resolve_batch(column_names)` for multiple columns
+- **Critical**: When multiple metrics match above threshold, return ALL candidates instead of arbitrary pick
+
+**Full implementation with disambiguation**:
 ```python
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass
 from sqlalchemy.orm import Session
 from rapidfuzz import fuzz
 from app.models.domain import MeasurementType
 
+
+@dataclass
+class ResolveResult:
+    """Result of metric resolution."""
+    metric: Optional[MeasurementType]  # None if unresolved OR ambiguous
+    confidence: float
+    candidates: List[Tuple[MeasurementType, float]]  # All matches above threshold
+
+
 class MetricResolver:
     """Resolve CSV column names to canonical metric definitions."""
+
+    FUZZY_THRESHOLD = 90  # Minimum similarity score
 
     def __init__(self, db: Session):
         self.db = db
@@ -805,8 +1022,10 @@ class MetricResolver:
         self._load()
 
     def _load(self):
-        """Load all metrics and build lookup caches."""
-        self._metrics = self.db.query(MeasurementType).all()
+        """Load all active metrics and build lookup caches."""
+        self._metrics = self.db.query(MeasurementType).filter(
+            MeasurementType.is_active == True
+        ).all()
         for metric in self._metrics:
             self._exact_cache[metric.code.lower()] = metric
             self._exact_cache[metric.name.lower()] = metric
@@ -816,26 +1035,64 @@ class MetricResolver:
     def _normalize(self, column_name: str) -> str:
         """Normalize column name for matching."""
         import re
+        # Remove unit suffix in parentheses: "Temperature (°C)" → "Temperature"
         name = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
         return name.strip().lower()
 
-    def resolve(self, column_name: str) -> Optional[MeasurementType]:
-        """Resolve a column name to a metric definition."""
-        normalized = self._normalize(column_name)
-        if normalized in self._exact_cache:
-            return self._exact_cache[normalized]
+    def resolve(self, column_name: str) -> ResolveResult:
+        """
+        Resolve a column name to a metric definition.
 
-        best_match = None
-        best_score = 0
+        Returns ResolveResult with:
+        - metric: The matched metric (None if unresolved OR ambiguous)
+        - confidence: Match confidence (100 for exact, fuzzy score otherwise)
+        - candidates: All metrics matching above threshold (for disambiguation UI)
+        """
+        normalized = self._normalize(column_name)
+
+        # Try exact match first
+        if normalized in self._exact_cache:
+            return ResolveResult(
+                metric=self._exact_cache[normalized],
+                confidence=100.0,
+                candidates=[(self._exact_cache[normalized], 100.0)]
+            )
+
+        # Fuzzy matching - collect ALL candidates above threshold
+        candidates: List[Tuple[MeasurementType, float]] = []
+
         for metric in self._metrics:
+            best_score = 0.0
             for alias in [metric.code, metric.name] + (metric.alternative_names or []):
                 score = fuzz.ratio(normalized, alias.lower())
-                if score > best_score and score >= 90:
-                    best_score = score
-                    best_match = metric
-        return best_match
+                best_score = max(best_score, score)
 
-    def resolve_batch(self, column_names: List[str]) -> Dict[str, Optional[MeasurementType]]:
+            if best_score >= self.FUZZY_THRESHOLD:
+                candidates.append((metric, best_score))
+
+        # Sort by score descending
+        candidates.sort(key=lambda x: x[1], reverse=True)
+
+        if len(candidates) == 0:
+            # No matches - unresolved
+            return ResolveResult(metric=None, confidence=0.0, candidates=[])
+        elif len(candidates) == 1:
+            # Single unambiguous match
+            return ResolveResult(
+                metric=candidates[0][0],
+                confidence=candidates[0][1],
+                candidates=candidates
+            )
+        else:
+            # AMBIGUOUS: Multiple matches above threshold
+            # Return None for metric - caller must handle disambiguation
+            return ResolveResult(
+                metric=None,
+                confidence=candidates[0][1],
+                candidates=candidates
+            )
+
+    def resolve_batch(self, column_names: List[str]) -> Dict[str, ResolveResult]:
         """Resolve multiple column names."""
         return {name: self.resolve(name) for name in column_names}
 ```
@@ -848,7 +1105,7 @@ cd backend && pytest tests/services/test_metric_resolver.py -v
 ---
 
 #### Chunk 1.6: Metric Resolution API Endpoint
-**Scope**: Add endpoint for resolving column names to metrics
+**Scope**: Add endpoint for resolving column names to metrics with ambiguity handling
 
 **Files to modify**:
 - `backend/app/api/endpoints/metrics.py`
@@ -856,30 +1113,82 @@ cd backend && pytest tests/services/test_metric_resolver.py -v
 **Detailed tasks**:
 - Add `POST /api/metrics/resolve` endpoint
 - Accept list of column names in request body
-- Return object with `resolved` (column→metric mapping) and `unresolved` (list of unmapped columns)
+- Return object with:
+  - `resolved`: columns with single unambiguous match
+  - `unresolved`: columns with no matches
+  - `ambiguous`: columns with multiple matches (requires user selection)
+
+**Endpoint implementation**:
+```python
+@router.post("/metrics/resolve", response_model=MetricResolveResponse)
+async def resolve_metrics(
+    request: MetricResolveRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Resolve column names to metrics.
+
+    Returns:
+    - resolved: Columns with single unambiguous match
+    - unresolved: Columns with no matches
+    - ambiguous: Columns with multiple matches (requires user selection)
+    """
+    resolver = MetricResolver(db)
+    results = resolver.resolve_batch(request.column_names)
+
+    resolved = {}
+    unresolved = []
+    ambiguous = {}
+
+    for column, result in results.items():
+        if result.metric is not None:
+            resolved[column] = result.metric
+        elif len(result.candidates) > 1:
+            # Multiple matches - user must choose
+            ambiguous[column] = [c[0] for c in result.candidates]
+        else:
+            unresolved.append(column)
+
+    return MetricResolveResponse(
+        resolved=resolved,
+        unresolved=unresolved,
+        ambiguous=ambiguous
+    )
+```
 
 **Verification**:
 ```bash
+# Test with ambiguous input (e.g., "Temp" might match Temperature and Temp_Probe)
 curl -X POST http://localhost:8000/api/metrics/resolve \
   -H "Content-Type: application/json" \
-  -d '{"column_names": ["pH", "DO (%)", "Unknown Column"]}'
+  -d '{"column_names": ["pH", "DO (%)", "Temp", "Unknown Column"]}'
+
+# Expected response includes ambiguous field:
+# {
+#   "resolved": {"pH": {...}, "DO (%)": {...}},
+#   "unresolved": ["Unknown Column"],
+#   "ambiguous": {"Temp": [{...temperature...}, {...temp_probe...}]}
+# }
 ```
 
 ---
 
 #### Chunk 1.7: Seed Database with Common Metrics
-**Scope**: Create seed data for standard bioprocess metrics
+**Scope**: Create seed data for standard bioprocess metrics with CLI command
 
 **Files to create**:
 - `backend/app/db/seeds/__init__.py`
 - `backend/app/db/seeds/metrics.py`
+- `backend/app/db/seeds/runner.py` (CLI entry point)
 
 **Detailed tasks**:
 - Define process variables: pH, DO, Temperature, Agitation, Pressure, Air Flow, O2 Flow
 - Define offline assays: Product Titer, VCD, Viability, Glucose, Lactate, Ammonia, Osmolality
 - Define calculated metrics: OUR, CER, RQ, kLa
 - Include alternative_names for each (common variations from different bioreactor vendors)
-- Create `seed_metrics(db: Session)` function
+- Create `seed_metrics(db: Session, dry_run: bool)` function with idempotent INSERT ... ON CONFLICT logic
+- Create CLI runner with `--dry-run` option
+- Mark seeded metrics as `is_reviewed=True` (pre-approved)
 
 **Seed data example**:
 ```python
@@ -887,30 +1196,67 @@ COMMON_METRICS = [
     {
         "code": "ph_online",
         "name": "Online pH",
-        "category": "process_variable",
+        "measurement_category": "process_variable",
         "is_timeseries": True,
+        "is_reviewed": True,  # Pre-approved standard metric
         "alternative_names": ["pH", "pH_PV", "pH_PV_Primary", "pH_online", "Online pH Process Value"]
     },
     {
         "code": "do_percent",
         "name": "Dissolved Oxygen",
-        "category": "process_variable",
+        "measurement_category": "process_variable",
         "is_timeseries": True,
+        "is_reviewed": True,
         "alternative_names": ["DO", "DO (%)", "Dissolved oxygen (%)", "DO_PV", "pO2"]
     },
     # ... more metrics
 ]
 ```
 
+**CLI runner** (runner.py):
+```python
+"""CLI for seeding database with initial data."""
+import click
+from sqlalchemy.orm import Session
+from app.db.database import get_db
+from app.db.seeds.metrics import seed_metrics
+
+
+@click.group()
+def cli():
+    """Database seeding commands."""
+    pass
+
+
+@cli.command()
+@click.option('--dry-run', is_flag=True, help='Show what would be seeded without committing')
+def metrics(dry_run: bool):
+    """Seed standard bioprocess metrics."""
+    db = next(get_db())
+    try:
+        result = seed_metrics(db, dry_run=dry_run)
+        click.echo(f"Created: {result['created']}, Updated: {result['updated']}, Skipped: {result['skipped']}")
+        if not dry_run:
+            db.commit()
+            click.echo("Committed successfully.")
+    finally:
+        db.close()
+
+
+if __name__ == '__main__':
+    cli()
+```
+
 **Verification**:
 ```bash
-cd backend && python -c "from app.db.seeds.metrics import seed_metrics; print('OK')"
+cd backend && python -m app.db.seeds.runner metrics --dry-run
+cd backend && python -m app.db.seeds.runner metrics
 ```
 
 ---
 
 #### Chunk 1.8: Integrate Resolver into CSV Processor
-**Scope**: Use MetricResolver during CSV upload to normalize column names
+**Scope**: Use MetricResolver during CSV upload to normalize column names and handle unknowns gracefully
 
 **Files to modify**:
 - `backend/app/core/csv_processor.py`
@@ -918,14 +1264,69 @@ cd backend && python -c "from app.db.seeds.metrics import seed_metrics; print('O
 
 **Detailed tasks**:
 - Import MetricResolver in csv_processor.py
-- After parsing column headers, resolve each to canonical metric
-- Store resolved metric_type_id on each measurement
-- Track unresolved columns in processing result
-- Update upload response to include `unmapped_columns` list
+- After parsing column headers, resolve each to canonical metric using ResolveResult
+- For **resolved** columns: use `metric.code` as `variable_name`, link `measurement_type_id`
+- For **ambiguous** columns: use highest-confidence match but flag in response
+- For **unresolved** columns: **auto-create** new MeasurementType with `is_reviewed=False` (see Design Decisions)
+- **Do NOT skip unresolved columns** - all data is preserved
+- Update upload response to include detailed `resolution_status`
+
+**Updated upload response schema**:
+```python
+class UploadResponse(BaseModel):
+    file_id: UUID
+    filename: str
+    variables: List[str]
+    time_range: Dict[str, Any]
+    resolution_status: Dict[str, Any] = Field(default_factory=lambda: {
+        "resolved": [],       # Columns matched to existing metrics
+        "auto_created": [],   # Columns that created new metric types (pending review)
+        "ambiguous": {}       # Columns needing user disambiguation {col: [candidate_codes]}
+    })
+```
+
+**CSV Processor integration**:
+```python
+def _resolve_variable(self, column_name: str, resolver: MetricResolver, db: Session) -> Tuple[str, str, Optional[List[str]]]:
+    """
+    Resolve column to metric.
+
+    Returns: (variable_name, status, candidates)
+    - status: 'resolved', 'auto_created', or 'ambiguous'
+    - candidates: list of candidate codes if ambiguous, else None
+    """
+    result = resolver.resolve(column_name)
+
+    if result.metric is not None:
+        # Single unambiguous match
+        return (result.metric.code, 'resolved', None)
+    elif len(result.candidates) > 1:
+        # Ambiguous - use highest-confidence match but flag it
+        best_match = result.candidates[0][0]
+        return (
+            best_match.code,
+            'ambiguous',
+            [c[0].code for c in result.candidates]
+        )
+    else:
+        # No match - auto-create new metric type
+        new_code = self._standardize_name(column_name)
+        new_metric = MeasurementType(
+            code=new_code,
+            name=column_name,
+            is_timeseries=True,
+            is_reviewed=False,  # Flag for admin review
+            is_active=True
+        )
+        db.add(new_metric)
+        db.flush()  # Get ID
+        return (new_code, 'auto_created', None)
+```
 
 **Verification**:
-- Upload CSV with known metric names → verify metrics are linked
-- Upload CSV with unknown column → verify it appears in unmapped_columns
+- Upload CSV with known metric names → verify `resolution_status.resolved` populated
+- Upload CSV with unknown column → verify new metric created with `is_reviewed=False`
+- Upload CSV with ambiguous column (e.g., "Temp") → verify `resolution_status.ambiguous` populated
 
 ---
 
@@ -939,29 +1340,81 @@ cd backend && python -c "from app.db.seeds.metrics import seed_metrics; print('O
 - `frontend/src/lib/api/client.ts`
 
 **Detailed tasks**:
-- Define TypeScript types matching backend schemas
+- Define TypeScript types matching backend schemas (note field mappings)
 - Implement `getMetrics(params)`, `getMetric(code)`, `createMetric(data)`, `updateMetric(code, data)`, `deleteMetric(code)`
 - Add Zod schemas for response validation
 
-**Types**:
+**Types** (updated to match backend):
 ```typescript
+export interface SubMetric {
+  code: string;
+  display_name: string;
+  priority: number;
+}
+
 export interface Metric {
   id: string;
   code: string;
-  display_name: string;
+  display_name: string;  // Maps from backend 'name'
   description?: string;
-  category: 'process_variable' | 'offline_assay' | 'calculated' | 'derived';
+  measurement_category?: 'process_variable' | 'offline_assay' | 'calculated' | 'derived';
   default_unit_id?: string;
   molar_mass?: number;
   is_timeseries: boolean;
   alternative_names: string[];
   sub_metrics: SubMetric[];
+  is_active: boolean;
+  is_reviewed: boolean;
+  validation_min?: number;  // Maps from backend 'valid_range_min'
+  validation_max?: number;  // Maps from backend 'valid_range_max'
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MetricResolveResponse {
+  resolved: Record<string, Metric>;
+  unresolved: string[];
+  ambiguous: Record<string, Metric[]>;
 }
 ```
 
 **Verification**:
 ```bash
 cd frontend && bun run test -- --grep "metrics"
+```
+
+---
+
+#### Chunk 1.9b: Add Required Dependencies
+**Scope**: Add missing npm and pip packages required by new features
+
+**Files to modify**:
+- `backend/requirements.base.txt`
+- `frontend/package.json`
+
+**Backend dependencies** (add to requirements.base.txt):
+```
+rapidfuzz>=3.0.0
+click>=8.0.0
+```
+
+**Frontend dependencies** (add to package.json):
+```json
+{
+  "dependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "react-window": "^1.8.10"
+  },
+  "devDependencies": {
+    "@types/react-window": "^1.8.8"
+  }
+}
+```
+
+**Verification**:
+```bash
+cd backend && pip install -r requirements.base.txt && python -c "import rapidfuzz; import click; print('OK')"
+cd frontend && bun install && bun run build
 ```
 
 ---
@@ -1034,7 +1487,7 @@ cd frontend && bun run test -- --grep "metrics"
 ### Feature 2: Multi-Run Comparison
 
 #### Chunk 2.1: Bulk Data API Endpoint
-**Scope**: Create endpoint for fetching data from multiple runs at once
+**Scope**: Create endpoint for fetching data from multiple runs at once with safety limits
 
 **Files to modify**:
 - `backend/app/api/endpoints/data.py`
@@ -1044,25 +1497,77 @@ cd frontend && bun run test -- --grep "metrics"
 
 **Detailed tasks**:
 - Create BulkDataRequest and BulkDataResponse schemas
-- Implement `GET /api/data/bulk` endpoint
-- Accept comma-separated file_ids as query parameter
-- Return unified response with all runs
+- Implement `POST /api/data/bulk` endpoint (POST avoids URL length limits)
+- Accept file_ids as JSON array in request body
+- Add `MAX_RUNS = 50` limit to prevent OOM
+- Return unified response with all runs, flag if data was truncated
+
+**Schema definitions**:
+```python
+from pydantic import BaseModel, Field
+from typing import List, Optional, Dict, Any
+from uuid import UUID
+
+class BulkDataRequest(BaseModel):
+    """Request for bulk data retrieval."""
+    file_ids: List[UUID] = Field(..., max_length=50, description="Max 50 runs per request")
+    metrics: Optional[List[str]] = None
+    interpolated: bool = False
+    max_points_per_run: int = Field(1000, ge=100, le=5000)
+
+
+class RunData(BaseModel):
+    """Data for a single run."""
+    file_id: UUID
+    filename: str
+    variables: List[Dict[str, Any]]
+    metadata: Dict[str, Any]
+
+
+class BulkDataResponse(BaseModel):
+    """Response containing data for multiple runs."""
+    runs: List[RunData]
+    unified_metrics: List[str]
+    time_range: Dict[str, float]
+    truncated: bool = False  # True if data was limited
+```
 
 **Endpoint signature**:
 ```python
-@router.get("/bulk", response_model=BulkDataResponse)
+MAX_RUNS = 50
+
+@router.post("/data/bulk", response_model=BulkDataResponse)
 async def get_bulk_data(
-    file_ids: str = Query(..., description="Comma-separated file UUIDs"),
-    metrics: Optional[str] = Query(None),
-    interpolated: bool = Query(False),
-    max_points: int = Query(1000, ge=100, le=5000),
+    request: BulkDataRequest,
     db: Session = Depends(get_db)
 ) -> BulkDataResponse:
+    """
+    Retrieve data for multiple files in a single request.
+
+    Limits:
+    - Maximum 50 runs per request
+    - Maximum 5000 points per run
+    - Total response capped at ~50MB
+    """
+    if len(request.file_ids) > MAX_RUNS:
+        raise HTTPException(
+            400,
+            f"Maximum {MAX_RUNS} runs per request. Received {len(request.file_ids)}."
+        )
+    # ... implementation with LTTB downsampling
 ```
 
 **Verification**:
 ```bash
-curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
+# Valid request
+curl -X POST http://localhost:8000/api/data/bulk \
+  -H "Content-Type: application/json" \
+  -d '{"file_ids": ["uuid1", "uuid2", "uuid3"]}'
+
+# Should return 400 for >50 runs
+curl -X POST http://localhost:8000/api/data/bulk \
+  -H "Content-Type: application/json" \
+  -d '{"file_ids": ["uuid1", ... 51 uuids]}'
 ```
 
 ---
@@ -1105,7 +1610,7 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 ---
 
 #### Chunk 2.4: Frontend Small Multiples Grid
-**Scope**: Create virtualized grid of mini-charts for comparison
+**Scope**: Create virtualized grid of mini-charts for comparison with accessible styling
 
 **Files to create**:
 - `frontend/src/features/comparison/components/small-multiples-grid.tsx`
@@ -1113,14 +1618,57 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 - `frontend/src/features/comparison/lib/color-palette.ts`
 
 **Detailed tasks**:
-- Create color palette generator for 20+ distinct colors
+- Create color palette generator with **pattern differentiation** for accessibility
 - Create MiniChart component (simplified ECharts)
 - Create SmallMultiplesGrid with react-window VariableSizeGrid
 - Handle responsive layout (3-4 columns)
 
+**Color palette with patterns** (for colorblind accessibility):
+```typescript
+interface SeriesStyle {
+  color: string;
+  lineStyle: 'solid' | 'dashed' | 'dotted';
+  symbol: 'circle' | 'rect' | 'triangle' | 'diamond';
+}
+
+/**
+ * Generate distinct styles for up to 24 series.
+ * Uses color + pattern combinations for accessibility.
+ *
+ * Human perception can only distinguish ~12 colors reliably.
+ * For 20+ runs, we combine 8 colors × 3 line styles.
+ *
+ * - First 8: solid lines with distinct colors
+ * - Next 8: dashed lines with same colors
+ * - Next 8: dotted lines with same colors
+ */
+export function getSeriesStyles(count: number): SeriesStyle[] {
+  const baseColors = [
+    '#5470c6', '#91cc75', '#fac858', '#ee6666',
+    '#73c0de', '#3ba272', '#fc8452', '#9a60b4'
+  ];
+
+  const patterns: Array<'solid' | 'dashed' | 'dotted'> = ['solid', 'dashed', 'dotted'];
+  const symbols: Array<'circle' | 'rect' | 'triangle' | 'diamond'> = [
+    'circle', 'rect', 'triangle', 'diamond'
+  ];
+
+  const styles: SeriesStyle[] = [];
+  for (let i = 0; i < count; i++) {
+    styles.push({
+      color: baseColors[i % baseColors.length],
+      lineStyle: patterns[Math.floor(i / baseColors.length) % patterns.length],
+      symbol: symbols[i % symbols.length]
+    });
+  }
+  return styles;
+}
+```
+
 **Verification**:
 - Render grid with 6 test runs
 - Verify virtualization (inspect DOM - only visible cells rendered)
+- Verify distinct line patterns visible in overlay mode
 
 ---
 
@@ -1144,7 +1692,7 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 ---
 
 #### Chunk 2.6: Frontend Synchronized Zoom
-**Scope**: Coordinate zoom/pan across all charts in grid mode
+**Scope**: Coordinate zoom/pan across all charts in grid mode with proper cleanup
 
 **Files to create**:
 - `frontend/src/features/comparison/hooks/use-synchronized-zoom.ts`
@@ -1154,10 +1702,54 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 - Use ECharts `connect` API to link chart instances
 - Create unique group ID for comparison session
 - Handle zoom events to keep state in sync
+- **Critical**: Add explicit cleanup in useEffect to prevent memory leaks
+
+**Chart sync implementation with cleanup**:
+```typescript
+import * as echarts from 'echarts';
+import { useEffect, useRef, useCallback } from 'react';
+
+/**
+ * Hook for synchronizing zoom/pan across multiple ECharts instances.
+ * Properly cleans up connections on unmount to prevent memory leaks.
+ */
+export function useSynchronizedCharts(groupId: string) {
+  const instancesRef = useRef<echarts.ECharts[]>([]);
+
+  const registerChart = useCallback((instance: echarts.ECharts) => {
+    if (!instancesRef.current.includes(instance)) {
+      instancesRef.current.push(instance);
+      echarts.connect(groupId);
+    }
+  }, [groupId]);
+
+  const unregisterChart = useCallback((instance: echarts.ECharts) => {
+    const idx = instancesRef.current.indexOf(instance);
+    if (idx > -1) {
+      instancesRef.current.splice(idx, 1);
+    }
+  }, []);
+
+  // Cleanup on unmount - CRITICAL to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      instancesRef.current.forEach(instance => {
+        if (!instance.isDisposed()) {
+          instance.dispose();
+        }
+      });
+      instancesRef.current = [];
+    };
+  }, [groupId]);
+
+  return { registerChart, unregisterChart };
+}
+```
 
 **Verification**:
 - Display grid of 4+ charts
 - Zoom on one chart, verify all charts zoom together
+- Navigate away and back, verify no memory leaks (check browser dev tools)
 
 ---
 
@@ -1233,6 +1825,75 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 
 ---
 
+#### Chunk 2.11: Aggregated Metrics Endpoint
+**Scope**: Provide summary statistics for comparison metadata table
+
+**Files to create**:
+- `backend/app/schemas/aggregates.py`
+
+**Files to modify**:
+- `backend/app/api/endpoints/data.py`
+
+**Detailed tasks**:
+- Create AggregateRequest and AggregateResponse schemas
+- Implement `POST /api/data/aggregates` endpoint
+- Support aggregation functions: mean, min, max, first, last, std
+- Use SQL aggregates for efficiency (not Python)
+
+**Schema definitions**:
+```python
+from pydantic import BaseModel
+from typing import List, Dict, Optional, Literal
+from uuid import UUID
+
+class AggregateRequest(BaseModel):
+    file_ids: List[UUID]
+    metrics: List[str]
+    aggregations: List[Literal['mean', 'min', 'max', 'first', 'last', 'std']] = ['mean']
+
+
+class RunAggregate(BaseModel):
+    file_id: UUID
+    filename: str
+    duration_hours: float
+    aggregates: Dict[str, Dict[str, float]]  # {metric_code: {agg_name: value}}
+
+
+class AggregateResponse(BaseModel):
+    runs: List[RunAggregate]
+```
+
+**Endpoint implementation**:
+```python
+@router.post("/data/aggregates", response_model=AggregateResponse)
+async def get_aggregates(
+    request: AggregateRequest,
+    db: Session = Depends(get_db)
+) -> AggregateResponse:
+    """
+    Calculate aggregate statistics for multiple runs.
+
+    Used by comparison metadata table to show summary columns like:
+    - pH (Mean): 7.312
+    - DO (Min): 25.4
+    - Duration: 9d 13h
+    """
+    # Use SQL aggregates for efficiency
+    # SELECT file_id, AVG(value_numeric), MIN(value_numeric), MAX(value_numeric)
+    # FROM measurements
+    # WHERE file_id IN (...) AND measurement_type_id IN (...)
+    # GROUP BY file_id, measurement_type_id
+```
+
+**Verification**:
+```bash
+curl -X POST http://localhost:8000/api/data/aggregates \
+  -H "Content-Type: application/json" \
+  -d '{"file_ids": ["uuid1", "uuid2"], "metrics": ["ph", "do_percent"], "aggregations": ["mean", "min", "max"]}'
+```
+
+---
+
 ### Feature 3-5: Future Chunks (Outlined)
 
 #### Feature 3: Dynamic Column Addition
@@ -1251,6 +1912,124 @@ curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
 - Chunk 5.2: Experiments CRUD API
 - Chunk 5.3: Experiment list page
 - Chunk 5.4: Experiment detail view
+
+---
+
+## Design Decisions
+
+This section documents key architectural decisions made during roadmap review, including tradeoffs and potential gotchas.
+
+### 1. Metric CRUD: Admin-Only Access
+
+**Decision**: Metric library management (create/update/delete) is admin-only. Regular users can view metrics and upload data, but cannot modify the canonical metric definitions.
+
+**Rationale**:
+- Prevents duplicate/conflicting metric definitions from different users
+- Maintains data consistency across the organization
+- Reduces risk of metric "pollution" from typos or ad-hoc naming
+
+**Tradeoffs**:
+- Slower iteration on new metrics (requires admin action)
+- May frustrate power users who want to add custom metrics quickly
+
+**Mitigation**: Auto-created metrics (from unrecognized CSV columns) are flagged with `is_reviewed=False` and surfaced to admins for review. This balances usability with data quality.
+
+**Gotcha**: Ensure admin role checking is implemented before deploying metric CRUD endpoints. Without auth, any user could modify metrics.
+
+---
+
+### 2. Unknown Metrics: Auto-Create with Review Flag
+
+**Decision**: When CSV upload contains unrecognized column names, automatically create new MeasurementType entries with `is_reviewed=False`. Data is always preserved.
+
+**Rationale**:
+- **Never lose data** - blocking uploads frustrates users
+- **Maintain quality** - `is_reviewed=False` flag alerts admins to review auto-created metrics
+- **Enable workflow** - admins can merge duplicates, add aliases, or delete junk metrics
+
+**Alternatives considered**:
+1. *Block upload* - Too frustrating, prevents legitimate new data
+2. *Store raw, map later* - Requires additional schema complexity (unmapped_measurements table)
+3. *Silent auto-create* - No review = metric pollution over time
+
+**Tradeoffs**:
+- Potential for metric proliferation if many CSVs have unique column names
+- Requires admin workflow to periodically review `is_reviewed=False` metrics
+
+**Gotcha**: The `_standardize_name()` function generates codes from column names. Ensure it produces consistent, slug-like codes (lowercase, underscores) to minimize near-duplicates.
+
+---
+
+### 3. Ambiguous Matches: Use Best Match, Flag for Review
+
+**Decision**: When metric resolution finds multiple candidates above 90% similarity threshold, use the highest-confidence match but include the column in `resolution_status.ambiguous` for user awareness.
+
+**Rationale**:
+- **Keep uploads flowing** - Don't block on edge cases
+- **Preserve user awareness** - Ambiguous mappings are surfaced in response
+- **Allow correction** - Users can re-upload or manually fix if needed
+
+**Alternatives considered**:
+1. *Show modal during upload* - Blocks the upload flow, bad UX for batch uploads
+2. *Reject upload* - Too strict, frustrates users with near-matches
+3. *Silent highest-confidence* - Users unaware of potential mismatches
+
+**Tradeoffs**:
+- Possible silent incorrect mapping if user ignores ambiguous warnings
+- Requires frontend to display `resolution_status.ambiguous` clearly
+
+**Gotcha**: The 90% threshold may need tuning. Too low = false positives, too high = missed matches. Consider making it configurable per-deployment.
+
+---
+
+### 4. Sub-Metrics: Junction Table vs JSONB
+
+**Decision**: Use `metric_hierarchies` junction table instead of JSONB array in MeasurementType.
+
+**Rationale**:
+- **Referential integrity** - FK constraints ensure child metrics exist
+- **Bidirectional queries** - Easy to find "all parents of metric X"
+- **No denormalization** - Single source of truth for metric definitions
+
+**Tradeoffs**:
+- Additional table and joins required
+- Slightly more complex queries for "get metric with children"
+
+**Gotcha**: When deleting a metric, the `ON DELETE CASCADE` on `metric_hierarchies` will remove hierarchy relationships. This is intentional but may surprise users expecting soft-delete to preserve relationships.
+
+---
+
+### 5. Scalar Metrics: Separate Table
+
+**Decision**: Non-timeseries metrics (e.g., final titer, batch duration) are stored in `run_metrics` table, not `measurements`.
+
+**Rationale**:
+- `measurements.time_hours` is non-nullable and required for timeseries data
+- Scalar metrics don't have a time dimension
+- Separate table allows different query patterns and indexing
+
+**Tradeoffs**:
+- Two tables to query for "all data about a run"
+- Frontend must handle both timeseries and scalar data types
+
+**Gotcha**: The `is_timeseries` flag on MeasurementType determines which table receives the data. If this flag is wrong, data goes to the wrong table.
+
+---
+
+### 6. Soft Delete for Metrics
+
+**Decision**: DELETE `/api/metrics/{code}` sets `is_active=False` instead of removing the row.
+
+**Rationale**:
+- Preserves FK integrity (measurements reference measurement_type_id)
+- Allows recovery of accidentally deleted metrics
+- Maintains audit trail
+
+**Tradeoffs**:
+- "Deleted" metrics still exist in database, consuming space
+- Queries must filter `WHERE is_active = true` (handled by default in API)
+
+**Gotcha**: If a metric is soft-deleted but later a new metric with the same code is needed, the old one must be hard-deleted first (admin action) or the new one needs a different code.
 
 ---
 
