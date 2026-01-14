@@ -62,6 +62,18 @@ class MetricCreate(MetricBase):
 
     sub_metrics: list[SubMetricInput] = Field(default_factory=list)
 
+    @field_validator("sub_metrics")
+    @classmethod
+    def sub_metric_codes_must_be_unique(
+        cls, v: list[SubMetricInput]
+    ) -> list[SubMetricInput]:
+        """Validate sub-metric codes are unique within the list."""
+        if v:
+            codes = [sm.code for sm in v]
+            if len(codes) != len(set(codes)):
+                raise ValueError("Sub-metric codes must be unique")
+        return v
+
 
 class MetricUpdate(BaseModel):
     """Schema for updating a metric. All fields optional."""
@@ -87,6 +99,18 @@ class MetricUpdate(BaseModel):
         """Validate molar_mass is positive if provided."""
         if v is not None and v <= 0:
             raise ValueError("molar_mass must be positive")
+        return v
+
+    @field_validator("sub_metrics")
+    @classmethod
+    def sub_metric_codes_must_be_unique(
+        cls, v: Optional[list[SubMetricInput]]
+    ) -> Optional[list[SubMetricInput]]:
+        """Validate sub-metric codes are unique within the list."""
+        if v:
+            codes = [sm.code for sm in v]
+            if len(codes) != len(set(codes)):
+                raise ValueError("Sub-metric codes must be unique")
         return v
 
     @model_validator(mode="after")
