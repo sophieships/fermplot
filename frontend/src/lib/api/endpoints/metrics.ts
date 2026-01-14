@@ -18,6 +18,12 @@ export interface MetricsListParams {
   offset?: number;
 }
 
+export interface SubMetricDTO {
+  code: string;
+  display_name: string;
+  priority: number;
+}
+
 export interface MetricCreateDTO {
   display_name: string;
   description?: string | null;
@@ -26,6 +32,7 @@ export interface MetricCreateDTO {
   molar_mass?: number | null;
   is_timeseries?: boolean;
   alternative_names?: string[];
+  sub_metrics?: SubMetricDTO[];
   validation_min?: number | null;
   validation_max?: number | null;
 }

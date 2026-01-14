@@ -120,6 +120,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       molar_mass: molarMass ? parseFloat(molarMass) : null,
       is_timeseries: isTimeseries,
       alternative_names: alternativeNames,
+      sub_metrics: subMetrics,
       validation_min: validationMin ? parseFloat(validationMin) : null,
       validation_max: validationMax ? parseFloat(validationMax) : null,
     };
