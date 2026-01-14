@@ -12,6 +12,7 @@ interface ResolutionStatus {
   resolved: string[];
   auto_created: string[];
   ambiguous: Record<string, AmbiguousResolution>;
+  fallback?: string[];
 }
 
 interface FileUploadResponse {

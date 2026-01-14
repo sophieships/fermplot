@@ -10,6 +10,7 @@ interface ResolutionStatus {
   resolved: string[];
   auto_created: string[];
   ambiguous: Record<string, AmbiguousResolution>;
+  fallback?: string[];
 }
 
 interface FileUploadResponse {
@@ -254,6 +255,44 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
           <div className="mt-3 text-xs text-green-600 dark:text-green-400">
             🚀 Redirecting to analytics in a moment...
           </div>
+          {backendResponse.resolution_status && (
+            <div className="mt-4 border-t border-green-200/60 pt-3 text-xs text-green-700 dark:text-green-300">
+              <div className="font-medium mb-2">Metric Resolution</div>
+              {backendResponse.resolution_status.auto_created.length > 0 && (
+                <div className="mb-2">
+                  <span className="font-medium">Auto-created:</span>{' '}
+                  {backendResponse.resolution_status.auto_created.join(', ')}
+                </div>
+              )}
+              {Object.keys(backendResponse.resolution_status.ambiguous).length > 0 && (
+                <div className="mb-2">
+                  <div className="font-medium">Ambiguous:</div>
+                  <ul className="mt-1 space-y-1">
+                    {Object.entries(backendResponse.resolution_status.ambiguous).map(
+                      ([column, data]) => (
+                        <li key={column}>
+                          {column} → {data.selected}
+                          {data.candidates.length > 1 && (
+                            <span className="text-green-600 dark:text-green-400">
+                              {' '}
+                              (candidates: {data.candidates.join(', ')})
+                            </span>
+                          )}
+                        </li>
+                      )
+                    )}
+                  </ul>
+                </div>
+              )}
+              {backendResponse.resolution_status.fallback &&
+                backendResponse.resolution_status.fallback.length > 0 && (
+                  <div>
+                    <span className="font-medium">Fallback:</span>{' '}
+                    {backendResponse.resolution_status.fallback.join(', ')}
+                  </div>
+                )}
+            </div>
+          )}
         </div>
       )}
 
