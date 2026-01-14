@@ -31,6 +31,15 @@ export function MetricsList({
     new Set(groups.map((g) => g.category))
   );
 
+  // Expand new categories when groups change (e.g., after filtering)
+  useEffect(() => {
+    setOpenCategories((prev) => {
+      const next = new Set(prev);
+      groups.forEach((g) => next.add(g.category));
+      return next;
+    });
+  }, [groups]);
+
   const toggleCategory = (category: string) => {
     setOpenCategories((prev) => {
       const next = new Set(prev);
