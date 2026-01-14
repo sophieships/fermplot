@@ -3,6 +3,17 @@ import { CheckCircle, FileText, Clock, BarChart3, Download } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
+interface AmbiguousResolution {
+  selected: string;
+  candidates: string[];
+}
+
+interface ResolutionStatus {
+  resolved: string[];
+  auto_created: string[];
+  ambiguous: Record<string, AmbiguousResolution>;
+}
+
 interface FileUploadResponse {
   file_id: string;
   filename: string;
@@ -10,6 +21,7 @@ interface FileUploadResponse {
   rows_processed: number;
   columns_detected: string[];
   time_ranges: Record<string, [number, number]>;
+  resolution_status?: ResolutionStatus;
 }
 
 interface UploadStatusProps {

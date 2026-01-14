@@ -1,7 +1,22 @@
 """Pydantic schemas for bioprocess data responses and time series."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
+
+class AmbiguousResolution(BaseModel):
+    """Ambiguous metric resolution with selected and candidate codes."""
+
+    selected: str
+    candidates: List[str]
+
+
+class ResolutionStatus(BaseModel):
+    """Resolution summary for uploaded CSV columns."""
+
+    resolved: List[str] = Field(default_factory=list)
+    auto_created: List[str] = Field(default_factory=list)
+    ambiguous: Dict[str, AmbiguousResolution] = Field(default_factory=dict)
+
 
 class FileUploadResponse(BaseModel):
     """Response for successful CSV upload and ingestion."""
@@ -12,6 +27,7 @@ class FileUploadResponse(BaseModel):
     rows_processed: int
     columns_detected: List[str]
     time_ranges: Dict[str, List[float]]
+    resolution_status: Optional[ResolutionStatus] = None
 
 class MeasurementPoint(BaseModel):
     """Single measurement at a specific time."""

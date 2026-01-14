@@ -1,6 +1,17 @@
 import React, { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
+interface AmbiguousResolution {
+  selected: string;
+  candidates: string[];
+}
+
+interface ResolutionStatus {
+  resolved: string[];
+  auto_created: string[];
+  ambiguous: Record<string, AmbiguousResolution>;
+}
+
 interface FileUploadResponse {
   file_id: string;
   filename: string;
@@ -8,6 +19,7 @@ interface FileUploadResponse {
   rows_processed: number;
   columns_detected: string[];
   time_ranges: Record<string, [number, number]>;
+  resolution_status?: ResolutionStatus;
 }
 
 interface FileUploadProps {
