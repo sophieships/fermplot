@@ -1323,10 +1323,29 @@ def _resolve_variable(self, column_name: str, resolver: MetricResolver, db: Sess
         return (new_code, 'auto_created', None)
 ```
 
+**Frontend UI requirement** (Critical):
+The upload feature MUST prominently display `resolution_status.ambiguous` to users. Without this, ambiguous mappings become silent data quality issues.
+
+Required UI behavior:
+- If `resolution_status.ambiguous` is non-empty, show a warning banner/toast after upload
+- Banner should list affected columns and their candidate metrics
+- Provide action to view details or navigate to Data Library to resolve
+- Do NOT hide this in a collapsed section or require user to expand to see it
+
+Example warning:
+```
+⚠️ 2 columns were mapped with uncertainty:
+  • "Temp" → matched to "Temperature (°C)" (also matched: "Temp Probe", "Temperature (K)")
+  • "OD" → matched to "Optical Density" (also matched: "OD600", "OD_offline")
+
+  [View Details] [Dismiss]
+```
+
 **Verification**:
 - Upload CSV with known metric names → verify `resolution_status.resolved` populated
 - Upload CSV with unknown column → verify new metric created with `is_reviewed=False`
 - Upload CSV with ambiguous column (e.g., "Temp") → verify `resolution_status.ambiguous` populated
+- **Verify warning banner appears for ambiguous columns** - this is critical for data quality
 
 ---
 
