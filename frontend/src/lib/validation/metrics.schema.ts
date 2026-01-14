@@ -44,10 +44,24 @@ export const MetricListItemSchema = MetricSchema.pick({
   updated_at: true,
 });
 
-export const MetricListResponseSchema = z.object({
+const MetricListResponseBaseSchema = z.object({
   metrics: z.array(MetricListItemSchema),
   total: z.number(),
 });
+
+export const MetricListResponseSchema = z.preprocess((value) => {
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (!('metrics' in obj) && 'items' in obj) {
+      return {
+        metrics: obj.items,
+        total: obj.total,
+      };
+    }
+  }
+
+  return value;
+}, MetricListResponseBaseSchema);
 
 export const MetricResolveResponseSchema = z.object({
   resolved: z.record(z.string(), MetricSchema),
