@@ -78,6 +78,12 @@ def _apply_sub_metrics(
             detail="Sub-metric codes must be unique.",
         )
 
+    if parent_metric.code in codes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A metric cannot be its own sub-metric.",
+        )
+
     if not codes:
         db.query(MetricHierarchy).filter(
             MetricHierarchy.parent_metric_id == parent_metric.id
