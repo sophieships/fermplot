@@ -633,59 +633,624 @@ Visual unit operation flows with mass balance tracking.
 
 ---
 
-## Implementation Timeline
+## Work Chunks
 
-### Phase 1: Foundation (Weeks 1-3)
+Work is organized into self-contained chunks suitable for Claude Code agent sessions. Each chunk has clear scope, files to modify, and verification steps.
 
-**Week 1: Metric Library Backend**
-- [ ] Extend MeasurementType model with new fields
-- [ ] Create Alembic migration
-- [ ] Implement metrics CRUD endpoints
-- [ ] Create MetricResolver service
-- [ ] Seed database with common bioprocess metrics
+---
 
-**Week 2: Metric Library Frontend**
-- [ ] Build metrics list page
-- [ ] Implement metric detail panel
-- [ ] Create alternative names editor
-- [ ] Add sub-metrics drag-to-reorder
-- [ ] Connect to backend API
+### Feature 1: Rich Metric Library
 
-**Week 3: CSV Integration**
-- [ ] Integrate MetricResolver into CSV processor
-- [ ] Add "unmapped columns" warning in upload
-- [ ] Create column mapping UI for unmapped columns
-- [ ] Write integration tests
+#### Chunk 1.1: Database Schema Extension
+**Scope**: Extend MeasurementType model with new fields for metric library
 
-### Phase 2: Multi-Run Comparison (Weeks 4-6)
+**Files to modify**:
+- `backend/app/models/domain.py`
 
-**Week 4: Backend & Basic UI**
-- [ ] Implement bulk data endpoint
-- [ ] Create comparison page route
-- [ ] Build run selection from runs table
-- [ ] Implement basic small multiples grid
+**Detailed tasks**:
+- Add `alternative_names: Mapped[Optional[list]] = mapped_column(JSONB, default=[])` - array of strings for CSV column matching
+- Add `sub_metrics: Mapped[Optional[dict]] = mapped_column(JSONB, default=[])` - array of metric objects with priority ordering
+- Add `molar_mass: Mapped[Optional[float]] = mapped_column(Float)` - for concentration unit conversions
+- Add `is_timeseries: Mapped[bool] = mapped_column(Boolean, default=True)` - distinguish time-series from scalar metrics
+- Add `metadata_schema: Mapped[Optional[dict]] = mapped_column(JSONB)` - JSON Schema for custom fields
+- Add `category: Mapped[Optional[str]] = mapped_column(String(50))` - one of: process_variable, offline_assay, calculated, derived
 
-**Week 5: Advanced Features**
-- [ ] Add virtualization for 20+ runs
-- [ ] Implement overlay mode
-- [ ] Add synchronized zoom/pan
-- [ ] Create metric selector toolbar
+**Verification**:
+```bash
+cd backend && python -c "from app.models.domain import MeasurementType; print('OK')"
+```
 
-**Week 6: Polish & Testing**
-- [ ] Add export functionality
-- [ ] Implement URL state persistence
-- [ ] Performance testing with 50+ runs
-- [ ] Write E2E tests
+---
 
-### Phase 3: Enhanced Features (Weeks 7-10)
-- Dynamic column addition
-- Event annotations
-- Experiment grouping
+#### Chunk 1.2: Database Migration
+**Scope**: Create and apply Alembic migration for schema changes
 
-### Phase 4: Advanced Analytics (Weeks 11+)
-- SPC control charts
-- Data lineage
-- Custom formulas
+**Files to create**:
+- `backend/alembic/versions/xxxx_add_metric_library_fields.py`
+
+**Detailed tasks**:
+- Run `cd backend && alembic revision --autogenerate -m "add_metric_library_fields"`
+- Review generated migration - ensure it adds all new columns
+- Add downgrade logic to remove columns
+- Test migration: `alembic upgrade head`
+- Test rollback: `alembic downgrade -1`
+- Re-apply: `alembic upgrade head`
+
+**Verification**:
+```bash
+cd backend && alembic upgrade head && alembic downgrade -1 && alembic upgrade head
+```
+
+---
+
+#### Chunk 1.3: Pydantic Schemas for Metrics API
+**Scope**: Create request/response schemas for metrics endpoints
+
+**Files to create**:
+- `backend/app/schemas/metrics.py`
+
+**Detailed tasks**:
+- Create `MetricBase` schema with common fields
+- Create `MetricCreate` schema (without id/code)
+- Create `MetricUpdate` schema (all fields optional)
+- Create `MetricResponse` schema (includes id, code, timestamps)
+- Create `MetricListResponse` schema with pagination
+- Create `MetricResolveRequest` schema (list of column names)
+- Create `MetricResolveResponse` schema (resolved + unresolved)
+
+**Schema structure**:
+```python
+class MetricBase(BaseModel):
+    display_name: str
+    description: Optional[str] = None
+    category: Literal["process_variable", "offline_assay", "calculated", "derived"]
+    default_unit_id: Optional[UUID] = None
+    molar_mass: Optional[float] = None
+    is_timeseries: bool = True
+    alternative_names: list[str] = []
+    sub_metrics: list[dict] = []
+    validation_min: Optional[float] = None
+    validation_max: Optional[float] = None
+```
+
+**Verification**:
+```bash
+cd backend && python -c "from app.schemas.metrics import MetricCreate, MetricResponse; print('OK')"
+```
+
+---
+
+#### Chunk 1.4: Metrics CRUD API Endpoints
+**Scope**: Implement REST endpoints for metric management
+
+**Files to create**:
+- `backend/app/api/endpoints/metrics.py`
+
+**Files to modify**:
+- `backend/app/api/router.py` (add metrics router)
+
+**Detailed tasks**:
+- Implement `GET /api/metrics` - list metrics with filtering by category, search term
+- Implement `GET /api/metrics/{code}` - get single metric by code
+- Implement `POST /api/metrics` - create new metric (auto-generate code from display_name)
+- Implement `PUT /api/metrics/{code}` - update existing metric
+- Implement `DELETE /api/metrics/{code}` - soft delete or remove metric
+- Add router to main API router
+
+**Endpoint details**:
+```python
+@router.get("/", response_model=MetricListResponse)
+async def list_metrics(
+    category: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db)
+):
+    """List metrics with optional filtering."""
+
+@router.get("/{code}", response_model=MetricResponse)
+async def get_metric(code: str, db: Session = Depends(get_db)):
+    """Get a single metric by code."""
+
+@router.post("/", response_model=MetricResponse, status_code=201)
+async def create_metric(metric: MetricCreate, db: Session = Depends(get_db)):
+    """Create a new metric definition."""
+
+@router.put("/{code}", response_model=MetricResponse)
+async def update_metric(code: str, metric: MetricUpdate, db: Session = Depends(get_db)):
+    """Update an existing metric."""
+
+@router.delete("/{code}", status_code=204)
+async def delete_metric(code: str, db: Session = Depends(get_db)):
+    """Delete a metric."""
+```
+
+**Verification**:
+```bash
+cd backend && pytest tests/api/test_metrics.py -v
+```
+
+---
+
+#### Chunk 1.5: Metric Resolver Service
+**Scope**: Create service for resolving CSV column names to canonical metrics
+
+**Files to create**:
+- `backend/app/services/__init__.py` (if not exists)
+- `backend/app/services/metric_resolver.py`
+
+**Detailed tasks**:
+- Create `MetricResolver` class with constructor taking db session
+- Implement `_load_aliases()` to cache all metric codes, names, and aliases
+- Implement `_normalize(column_name)` to standardize input (lowercase, strip, remove units)
+- Implement `resolve(column_name)` with priority: exact code → exact name → case-insensitive alias → fuzzy match
+- Implement `resolve_batch(column_names)` for multiple columns
+- Add fuzzy matching using Levenshtein distance (threshold 90%)
+
+**Full implementation**:
+```python
+from typing import Dict, List, Optional
+from sqlalchemy.orm import Session
+from rapidfuzz import fuzz
+from app.models.domain import MeasurementType
+
+class MetricResolver:
+    """Resolve CSV column names to canonical metric definitions."""
+
+    def __init__(self, db: Session):
+        self.db = db
+        self._exact_cache: Dict[str, MeasurementType] = {}
+        self._metrics: List[MeasurementType] = []
+        self._load()
+
+    def _load(self):
+        """Load all metrics and build lookup caches."""
+        self._metrics = self.db.query(MeasurementType).all()
+        for metric in self._metrics:
+            self._exact_cache[metric.code.lower()] = metric
+            self._exact_cache[metric.name.lower()] = metric
+            for alias in metric.alternative_names or []:
+                self._exact_cache[alias.lower()] = metric
+
+    def _normalize(self, column_name: str) -> str:
+        """Normalize column name for matching."""
+        import re
+        name = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
+        return name.strip().lower()
+
+    def resolve(self, column_name: str) -> Optional[MeasurementType]:
+        """Resolve a column name to a metric definition."""
+        normalized = self._normalize(column_name)
+        if normalized in self._exact_cache:
+            return self._exact_cache[normalized]
+
+        best_match = None
+        best_score = 0
+        for metric in self._metrics:
+            for alias in [metric.code, metric.name] + (metric.alternative_names or []):
+                score = fuzz.ratio(normalized, alias.lower())
+                if score > best_score and score >= 90:
+                    best_score = score
+                    best_match = metric
+        return best_match
+
+    def resolve_batch(self, column_names: List[str]) -> Dict[str, Optional[MeasurementType]]:
+        """Resolve multiple column names."""
+        return {name: self.resolve(name) for name in column_names}
+```
+
+**Verification**:
+```bash
+cd backend && pytest tests/services/test_metric_resolver.py -v
+```
+
+---
+
+#### Chunk 1.6: Metric Resolution API Endpoint
+**Scope**: Add endpoint for resolving column names to metrics
+
+**Files to modify**:
+- `backend/app/api/endpoints/metrics.py`
+
+**Detailed tasks**:
+- Add `POST /api/metrics/resolve` endpoint
+- Accept list of column names in request body
+- Return object with `resolved` (column→metric mapping) and `unresolved` (list of unmapped columns)
+
+**Verification**:
+```bash
+curl -X POST http://localhost:8000/api/metrics/resolve \
+  -H "Content-Type: application/json" \
+  -d '{"column_names": ["pH", "DO (%)", "Unknown Column"]}'
+```
+
+---
+
+#### Chunk 1.7: Seed Database with Common Metrics
+**Scope**: Create seed data for standard bioprocess metrics
+
+**Files to create**:
+- `backend/app/db/seeds/__init__.py`
+- `backend/app/db/seeds/metrics.py`
+
+**Detailed tasks**:
+- Define process variables: pH, DO, Temperature, Agitation, Pressure, Air Flow, O2 Flow
+- Define offline assays: Product Titer, VCD, Viability, Glucose, Lactate, Ammonia, Osmolality
+- Define calculated metrics: OUR, CER, RQ, kLa
+- Include alternative_names for each (common variations from different bioreactor vendors)
+- Create `seed_metrics(db: Session)` function
+
+**Seed data example**:
+```python
+COMMON_METRICS = [
+    {
+        "code": "ph_online",
+        "name": "Online pH",
+        "category": "process_variable",
+        "is_timeseries": True,
+        "alternative_names": ["pH", "pH_PV", "pH_PV_Primary", "pH_online", "Online pH Process Value"]
+    },
+    {
+        "code": "do_percent",
+        "name": "Dissolved Oxygen",
+        "category": "process_variable",
+        "is_timeseries": True,
+        "alternative_names": ["DO", "DO (%)", "Dissolved oxygen (%)", "DO_PV", "pO2"]
+    },
+    # ... more metrics
+]
+```
+
+**Verification**:
+```bash
+cd backend && python -c "from app.db.seeds.metrics import seed_metrics; print('OK')"
+```
+
+---
+
+#### Chunk 1.8: Integrate Resolver into CSV Processor
+**Scope**: Use MetricResolver during CSV upload to normalize column names
+
+**Files to modify**:
+- `backend/app/core/csv_processor.py`
+- `backend/app/api/endpoints/upload.py`
+
+**Detailed tasks**:
+- Import MetricResolver in csv_processor.py
+- After parsing column headers, resolve each to canonical metric
+- Store resolved metric_type_id on each measurement
+- Track unresolved columns in processing result
+- Update upload response to include `unmapped_columns` list
+
+**Verification**:
+- Upload CSV with known metric names → verify metrics are linked
+- Upload CSV with unknown column → verify it appears in unmapped_columns
+
+---
+
+#### Chunk 1.9: Frontend API Client for Metrics
+**Scope**: Add metrics endpoints to frontend API client
+
+**Files to create**:
+- `frontend/src/lib/api/endpoints/metrics.ts`
+
+**Files to modify**:
+- `frontend/src/lib/api/client.ts`
+
+**Detailed tasks**:
+- Define TypeScript types matching backend schemas
+- Implement `getMetrics(params)`, `getMetric(code)`, `createMetric(data)`, `updateMetric(code, data)`, `deleteMetric(code)`
+- Add Zod schemas for response validation
+
+**Types**:
+```typescript
+export interface Metric {
+  id: string;
+  code: string;
+  display_name: string;
+  description?: string;
+  category: 'process_variable' | 'offline_assay' | 'calculated' | 'derived';
+  default_unit_id?: string;
+  molar_mass?: number;
+  is_timeseries: boolean;
+  alternative_names: string[];
+  sub_metrics: SubMetric[];
+}
+```
+
+**Verification**:
+```bash
+cd frontend && bun run test -- --grep "metrics"
+```
+
+---
+
+#### Chunk 1.10: Frontend Metrics List Page
+**Scope**: Create main metrics library page with list and search
+
+**Files to create**:
+- `frontend/src/app/(dashboard)/data-library/metrics/page.tsx`
+- `frontend/src/features/data-library/components/metrics-page.tsx`
+- `frontend/src/features/data-library/components/metrics-list.tsx`
+- `frontend/src/features/data-library/hooks/use-metrics.ts`
+
+**Detailed tasks**:
+- Create page route at /data-library/metrics
+- Create useMetrics hook with React Query
+- Build left panel with collapsible category groups
+- Add search input with debounced filtering
+- Handle loading and error states
+
+**Verification**:
+- Navigate to /data-library/metrics
+- See list of seeded metrics grouped by category
+- Search filters list correctly
+
+---
+
+#### Chunk 1.11: Frontend Metric Detail Panel
+**Scope**: Create detail view for selected metric
+
+**Files to create**:
+- `frontend/src/features/data-library/components/metric-detail-panel.tsx`
+- `frontend/src/features/data-library/hooks/use-metric-detail.ts`
+
+**Detailed tasks**:
+- Display all metric properties in organized sections
+- Show alternative names as chips/tags
+- Show sub-metrics in priority order
+- Add Edit and Delete buttons
+
+**Verification**:
+- Select metric in list
+- Detail panel shows correct data
+
+---
+
+#### Chunk 1.12: Frontend Metric Form (Create/Edit)
+**Scope**: Form for creating and editing metrics
+
+**Files to create**:
+- `frontend/src/features/data-library/components/metric-form.tsx`
+- `frontend/src/features/data-library/components/alternative-names-editor.tsx`
+- `frontend/src/features/data-library/components/sub-metrics-editor.tsx`
+- `frontend/src/features/data-library/hooks/use-metric-mutations.ts`
+
+**Detailed tasks**:
+- Create modal form with all metric fields
+- Create alternative-names-editor: chip input with add/remove
+- Create sub-metrics-editor: drag-to-reorder list using dnd-kit
+- Form validation with Zod schema
+- Handle create and update mutations
+
+**Verification**:
+- Click "New Metric", fill form, submit
+- Verify metric appears in list
+- Edit existing metric, verify changes persist
+
+---
+
+### Feature 2: Multi-Run Comparison
+
+#### Chunk 2.1: Bulk Data API Endpoint
+**Scope**: Create endpoint for fetching data from multiple runs at once
+
+**Files to modify**:
+- `backend/app/api/endpoints/data.py`
+
+**Files to create**:
+- `backend/app/schemas/bulk_data.py`
+
+**Detailed tasks**:
+- Create BulkDataRequest and BulkDataResponse schemas
+- Implement `GET /api/data/bulk` endpoint
+- Accept comma-separated file_ids as query parameter
+- Return unified response with all runs
+
+**Endpoint signature**:
+```python
+@router.get("/bulk", response_model=BulkDataResponse)
+async def get_bulk_data(
+    file_ids: str = Query(..., description="Comma-separated file UUIDs"),
+    metrics: Optional[str] = Query(None),
+    interpolated: bool = Query(False),
+    max_points: int = Query(1000, ge=100, le=5000),
+    db: Session = Depends(get_db)
+) -> BulkDataResponse:
+```
+
+**Verification**:
+```bash
+curl "http://localhost:8000/api/data/bulk?file_ids=uuid1,uuid2,uuid3"
+```
+
+---
+
+#### Chunk 2.2: Frontend Comparison Page Route
+**Scope**: Create comparison page and basic structure
+
+**Files to create**:
+- `frontend/src/app/(dashboard)/analytics/compare/page.tsx`
+- `frontend/src/features/comparison/components/comparison-page.tsx`
+- `frontend/src/features/comparison/types/comparison.types.ts`
+
+**Detailed tasks**:
+- Create page route at /analytics/compare
+- Accept run IDs from URL query params (?runs=uuid1,uuid2)
+- Create basic page structure with header, toolbar, chart area, metadata area
+
+**Verification**:
+- Navigate to /analytics/compare?runs=test-uuid
+- See basic page structure
+
+---
+
+#### Chunk 2.3: Frontend Bulk Data Hook
+**Scope**: Create hook for fetching and caching comparison data
+
+**Files to create**:
+- `frontend/src/features/comparison/hooks/use-comparison-data.ts`
+- `frontend/src/lib/api/endpoints/bulk-data.ts`
+
+**Detailed tasks**:
+- Create `getBulkData(fileIds, options)` API function
+- Create `useComparisonData(runIds, metrics)` hook with React Query
+- Handle loading, error, success states
+
+**Verification**:
+- Use hook in comparison page
+- Verify data fetches correctly
+
+---
+
+#### Chunk 2.4: Frontend Small Multiples Grid
+**Scope**: Create virtualized grid of mini-charts for comparison
+
+**Files to create**:
+- `frontend/src/features/comparison/components/small-multiples-grid.tsx`
+- `frontend/src/features/comparison/components/mini-chart.tsx`
+- `frontend/src/features/comparison/lib/color-palette.ts`
+
+**Detailed tasks**:
+- Create color palette generator for 20+ distinct colors
+- Create MiniChart component (simplified ECharts)
+- Create SmallMultiplesGrid with react-window VariableSizeGrid
+- Handle responsive layout (3-4 columns)
+
+**Verification**:
+- Render grid with 6 test runs
+- Verify virtualization (inspect DOM - only visible cells rendered)
+
+---
+
+#### Chunk 2.5: Frontend Overlay Chart Mode
+**Scope**: Create single chart with all runs overlaid
+
+**Files to create**:
+- `frontend/src/features/comparison/components/overlay-chart.tsx`
+
+**Detailed tasks**:
+- Create ECharts configuration for multi-series line chart
+- Color-code each series using palette
+- Create interactive legend with run IDs
+- Support zoom/pan with dataZoom
+
+**Verification**:
+- Switch to overlay mode
+- See all runs on single chart
+- Toggle series via legend
+
+---
+
+#### Chunk 2.6: Frontend Synchronized Zoom
+**Scope**: Coordinate zoom/pan across all charts in grid mode
+
+**Files to create**:
+- `frontend/src/features/comparison/hooks/use-synchronized-zoom.ts`
+- `frontend/src/features/comparison/lib/chart-sync.ts`
+
+**Detailed tasks**:
+- Use ECharts `connect` API to link chart instances
+- Create unique group ID for comparison session
+- Handle zoom events to keep state in sync
+
+**Verification**:
+- Display grid of 4+ charts
+- Zoom on one chart, verify all charts zoom together
+
+---
+
+#### Chunk 2.7: Frontend Comparison Toolbar
+**Scope**: Create toolbar with metric selector and view toggle
+
+**Files to create**:
+- `frontend/src/features/comparison/components/comparison-toolbar.tsx`
+- `frontend/src/features/comparison/hooks/use-comparison-state.ts`
+
+**Detailed tasks**:
+- Create state hook for selected metrics, view mode
+- Build multi-select dropdown for metrics
+- Build toggle button group for view mode (Grid | Overlay)
+- Add export dropdown (PNG, CSV)
+
+**Verification**:
+- Select/deselect metrics
+- Toggle between grid and overlay views
+
+---
+
+#### Chunk 2.8: Frontend Runs Table Integration
+**Scope**: Add "Compare Selected" action to runs table
+
+**Files to modify**:
+- `frontend/src/features/runs/components/selection-toolbar.tsx`
+
+**Detailed tasks**:
+- Add "Compare Selected" button to selection toolbar
+- Enable only when 2+ runs selected
+- On click, navigate to /analytics/compare with selected run IDs
+
+**Verification**:
+- Select 3 runs in table
+- Click "Compare Selected"
+- Navigate to comparison page with those runs
+
+---
+
+#### Chunk 2.9: Frontend Comparison Metadata Table
+**Scope**: Create summary table below charts showing run metadata
+
+**Files to create**:
+- `frontend/src/features/comparison/components/comparison-metadata.tsx`
+
+**Detailed tasks**:
+- Create AG-Grid table with run summaries
+- Columns: Run ID, Duration, and aggregated metrics
+- Row click highlights corresponding chart
+
+**Verification**:
+- Table shows all selected runs
+- Aggregated metrics display
+
+---
+
+#### Chunk 2.10: URL State Persistence
+**Scope**: Persist comparison state in URL for sharing
+
+**Files to modify**:
+- `frontend/src/features/comparison/hooks/use-comparison-state.ts`
+
+**Detailed tasks**:
+- Store runs in URL: `?runs=uuid1,uuid2,uuid3`
+- Store selected metrics: `&metrics=ph,do,temp`
+- Store view mode: `&view=grid` or `&view=overlay`
+- Handle browser back/forward navigation
+
+**Verification**:
+- Change settings, refresh page - state persists
+- Copy URL and open in new tab - same state
+
+---
+
+### Feature 3-5: Future Chunks (Outlined)
+
+#### Feature 3: Dynamic Column Addition
+- Chunk 3.1: Column configuration state hook
+- Chunk 3.2: Add column dropdown UI
+- Chunk 3.3: Backend aggregated metrics endpoint
+
+#### Feature 4: Event Annotations
+- Chunk 4.1: Event database model
+- Chunk 4.2: Events CRUD API
+- Chunk 4.3: Chart event markers
+- Chunk 4.4: Event creation UI
+
+#### Feature 5: Experiment Grouping
+- Chunk 5.1: Experiment database model
+- Chunk 5.2: Experiments CRUD API
+- Chunk 5.3: Experiment list page
+- Chunk 5.4: Experiment detail view
 
 ---
 
