@@ -11,11 +11,11 @@ import {
   IconAlertCircle,
 } from '@tabler/icons-react';
 import { useMetricDetail } from '../hooks/use-metric-detail';
-import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
+import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
 
 interface MetricDetailPanelProps {
   metricCode: string;
-  onEdit: () => void;
+  onEdit: (metric: Metric) => void;
   onDelete: (code: string) => void;
 }
 
@@ -74,7 +74,7 @@ export function MetricDetailPanel({
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-semibold">{metric.display_name}</h2>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={onEdit}>
+            <Button variant="outline" size="sm" onClick={() => onEdit(metric)}>
               <IconEdit className="h-4 w-4 mr-2" />
               Edit
             </Button>
@@ -169,6 +169,7 @@ export function MetricDetailPanel({
           <h3 className="text-sm font-medium mb-2">Sub-Metrics</h3>
           <ol className="list-decimal list-inside space-y-1 text-sm">
             {metric.sub_metrics
+              .slice()
               .sort((a, b) => a.priority - b.priority)
               .map((sub) => (
                 <li key={sub.code}>

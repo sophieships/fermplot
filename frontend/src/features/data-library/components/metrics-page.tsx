@@ -33,15 +33,8 @@ export function MetricsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
 
-  const {
-    sortedGroups,
-    isLoading,
-    isError,
-    error,
-    setSearchQuery,
-    metrics,
-    refetch,
-  } = useMetrics();
+  const { sortedGroups, isLoading, isError, error, setSearchQuery, refetch } =
+    useMetrics();
 
   const { delete: deleteMutation } = useMetricMutations();
 
@@ -62,20 +55,23 @@ export function MetricsPage() {
     setFormOpen(true);
   };
 
-  const handleEdit = () => {
-    const metric = metrics.find(m => m.code === selectedMetricCode);
-    if (metric) {
-      setEditingMetric(metric);
-      setFormOpen(true);
-    }
+  const handleEdit = (metric: Metric) => {
+    setEditingMetric(metric);
+    setFormOpen(true);
   };
 
   const handleDelete = async (code: string) => {
-    if (confirm(`Are you sure you want to delete the metric "${code}"?`)) {
+    if (!confirm(`Are you sure you want to delete the metric "${code}"?`)) {
+      return;
+    }
+
+    try {
       await deleteMutation.mutateAsync(code);
       if (selectedMetricCode === code) {
         setSelectedMetricCode(null);
       }
+    } catch (error) {
+      console.error('Failed to delete metric:', error);
     }
   };
 
