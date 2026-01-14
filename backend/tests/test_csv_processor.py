@@ -14,7 +14,7 @@ def run_processor_on_df(df: pd.DataFrame):
     import tempfile
     from pathlib import Path
 
-    processor = CSVProcessor()
+    processor = CSVProcessor(db=None, require_db=False)
     with tempfile.TemporaryDirectory() as tmpdir:
         p = Path(tmpdir) / "test.csv"
         df.to_csv(p, index=False)
@@ -174,8 +174,7 @@ def test_resolution_status_fallback_without_db():
 
 
 def test_auto_create_adds_alternative_names():
-    processor = CSVProcessor()
-    processor.db = MagicMock()
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()
     processor.resolver.resolve.return_value = ResolveResult(
         metric=None,
@@ -188,9 +187,56 @@ def test_auto_create_adds_alternative_names():
     assert status == "auto_created"
     assert code == "temperature"
 
+    processor.db.add.assert_called_once()
+    processor.db.flush.assert_called_once()
+
     added_metric = processor.db.add.call_args[0][0]
     assert "Temperature (°C)" in added_metric.alternative_names
     assert "Temperature" in added_metric.alternative_names
+
+
+def test_empty_standardized_name_returns_fallback():
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Column "(kg)" standardizes to empty string
+    code, status, _ = processor._resolve_variable("(kg)")
+
+    assert status == "fallback"
+    assert code.startswith("unknown_")
+    processor.db.add.assert_not_called()
+
+
+def test_integrity_error_recovery_on_concurrent_create():
+    from sqlalchemy.exc import IntegrityError
+
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Simulate unique constraint violation on flush
+    processor.db.flush.side_effect = IntegrityError(
+        "duplicate key", None, Exception("unique constraint")
+    )
+
+    existing_metric = MagicMock()
+    existing_metric.code = "temperature"
+    processor.db.query.return_value.filter.return_value.first.return_value = existing_metric
+
+    code, status, _ = processor._resolve_variable("Temperature (C)")
+
+    assert status == "resolved"
+    assert code == "temperature"
+    processor.db.rollback.assert_called_once()
 
 
 def test_sparse_like_example_multi_time_blocks():
