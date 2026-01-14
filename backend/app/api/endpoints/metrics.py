@@ -5,7 +5,8 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -46,16 +47,23 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
 
 
 def _fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResponse]:
-    rows = (
-        db.query(MetricHierarchy, MeasurementType)
-        .join(
-            MeasurementType,
-            MetricHierarchy.child_metric_id == MeasurementType.id,
+    try:
+        rows = (
+            db.query(MetricHierarchy, MeasurementType)
+            .join(
+                MeasurementType,
+                MetricHierarchy.child_metric_id == MeasurementType.id,
+            )
+            .filter(MetricHierarchy.parent_metric_id == parent_metric_id)
+            .order_by(MetricHierarchy.priority)
+            .all()
         )
-        .filter(MetricHierarchy.parent_metric_id == parent_metric_id)
-        .order_by(MetricHierarchy.priority)
-        .all()
-    )
+    except OperationalError as e:
+        logger.error("Database error fetching sub-metrics for %s: %s", parent_metric_id, e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database temporarily unavailable. Please try again.",
+        )
 
     return [
         SubMetricResponse(
@@ -135,7 +143,14 @@ def _build_metric_response(
     db: Session,
     metric: MeasurementType,
 ) -> MetricResponse:
-    response = MetricResponse.model_validate(metric)
+    try:
+        response = MetricResponse.model_validate(metric)
+    except ValidationError as e:
+        logger.error("Validation error building response for metric %s: %s", metric.code, e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to load metric '{metric.code}'. Please contact support.",
+        )
     response.sub_metrics = _fetch_sub_metrics(db, metric.id)
     return response
 
@@ -216,7 +231,14 @@ async def create_metric(metric_data: MetricCreate, db: Session = Depends(get_db)
     )
 
     db.add(metric)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Metric with code '{code}' already exists",
+        )
 
     if metric_data.sub_metrics:
         _apply_sub_metrics(db, metric, metric_data.sub_metrics)
