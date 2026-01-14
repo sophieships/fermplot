@@ -182,7 +182,7 @@ class TestMetricsEndpointsWithMocks:
         )
 
         assert result.total == 2
-        assert len(result.items) == 2
+        assert len(result.metrics) == 2
 
     @pytest.mark.asyncio
     async def test_get_metric_not_found_returns_404(self):
@@ -404,3 +404,152 @@ class TestResolveMetricsEndpoint:
 
         assert mock_metric.name == "New Name"
         # Description should remain unchanged (not set to None)
+
+
+class TestSubMetricSchemas:
+    """Unit tests for sub-metric schema validators."""
+
+    def test_sub_metric_input_rejects_empty_code(self):
+        """Should reject sub-metric with empty code."""
+        from app.schemas.metrics import SubMetricInput
+
+        with pytest.raises(ValueError):
+            SubMetricInput(code="", priority=1)
+
+    def test_sub_metric_input_rejects_negative_priority(self):
+        """Should reject sub-metric with negative priority."""
+        from app.schemas.metrics import SubMetricInput
+
+        with pytest.raises(ValueError):
+            SubMetricInput(code="valid_code", priority=-1)
+
+    def test_sub_metric_input_accepts_valid_data(self):
+        """Should accept valid sub-metric input."""
+        from app.schemas.metrics import SubMetricInput
+
+        sub = SubMetricInput(code="valid_code", priority=0)
+        assert sub.code == "valid_code"
+        assert sub.priority == 0
+
+    def test_metric_create_rejects_duplicate_sub_metric_codes(self):
+        """Should reject create with duplicate sub-metric codes."""
+        from app.schemas.metrics import SubMetricInput
+
+        with pytest.raises(ValueError, match="unique"):
+            MetricCreate(
+                display_name="Test Metric",
+                sub_metrics=[
+                    SubMetricInput(code="child_a", priority=1),
+                    SubMetricInput(code="child_a", priority=2),
+                ]
+            )
+
+    def test_metric_update_rejects_duplicate_sub_metric_codes(self):
+        """Should reject update with duplicate sub-metric codes."""
+        from app.schemas.metrics import SubMetricInput
+
+        with pytest.raises(ValueError, match="unique"):
+            MetricUpdate(
+                sub_metrics=[
+                    SubMetricInput(code="child_a", priority=1),
+                    SubMetricInput(code="child_a", priority=2),
+                ]
+            )
+
+
+class TestSubMetricsEndpoints:
+    """Tests for sub-metrics endpoint functionality."""
+
+    def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
+        """Create a mock MeasurementType."""
+        metric = MagicMock()
+        metric.id = kwargs.get("id", uuid4())
+        metric.code = code
+        metric.name = name
+        metric.description = kwargs.get("description")
+        metric.measurement_category = kwargs.get("measurement_category")
+        metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.molar_mass = kwargs.get("molar_mass")
+        metric.is_timeseries = kwargs.get("is_timeseries", True)
+        metric.alternative_names = kwargs.get("alternative_names", [])
+        metric.valid_range_min = kwargs.get("valid_range_min")
+        metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.is_active = kwargs.get("is_active", True)
+        metric.is_reviewed = kwargs.get("is_reviewed", True)
+        metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
+        metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
+        return metric
+
+    @pytest.mark.asyncio
+    async def test_create_metric_with_self_reference_returns_422(self):
+        """Should reject sub_metrics containing the parent's own code."""
+        from app.api.endpoints.metrics import create_metric
+        from app.schemas.metrics import SubMetricInput
+        from fastapi import HTTPException
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+        mock_db.add = MagicMock()
+        mock_db.flush = MagicMock()
+
+        def capture_add(obj):
+            obj.id = uuid4()
+            obj.code = "parent_metric"
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        metric_data = MetricCreate(
+            display_name="Parent Metric",
+            sub_metrics=[SubMetricInput(code="parent_metric", priority=1)]
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_metric(metric_data=metric_data, db=mock_db)
+
+        assert exc_info.value.status_code == 422
+        assert "own sub-metric" in exc_info.value.detail
+
+    @pytest.mark.asyncio
+    async def test_create_metric_with_unknown_sub_metric_returns_422(self):
+        """Should reject sub_metrics referencing non-existent metric codes."""
+        from app.api.endpoints.metrics import create_metric
+        from app.schemas.metrics import SubMetricInput
+        from fastapi import HTTPException
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+
+        # First call: check existing metric (returns None)
+        # Second call: fetch child metrics (returns empty list)
+        def query_side_effect(model):
+            result = MagicMock()
+            result.filter.return_value.first.return_value = None
+            result.filter.return_value.all.return_value = []
+            return result
+
+        mock_db.query.side_effect = query_side_effect
+        mock_db.add = MagicMock()
+        mock_db.flush = MagicMock()
+
+        def capture_add(obj):
+            obj.id = uuid4()
+            obj.code = "parent_metric"
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        metric_data = MetricCreate(
+            display_name="Parent Metric",
+            sub_metrics=[SubMetricInput(code="nonexistent_child", priority=1)]
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_metric(metric_data=metric_data, db=mock_db)
+
+        assert exc_info.value.status_code == 422
+        assert "Unknown sub-metric codes" in exc_info.value.detail

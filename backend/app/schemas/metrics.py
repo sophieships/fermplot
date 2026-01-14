@@ -7,6 +7,22 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class SubMetricInput(BaseModel):
+    """Sub-metric reference for create/update requests."""
+
+    code: str = Field(..., min_length=1)
+    display_name: Optional[str] = None
+    priority: int = Field(default=0, ge=0)
+
+
+class SubMetricResponse(BaseModel):
+    """Sub-metric response with display name."""
+
+    code: str = Field(..., min_length=1)
+    display_name: str = Field(..., min_length=1)
+    priority: int
+
+
 class MetricBase(BaseModel):
     """Base schema for metric data with DB-to-API field mapping."""
 
@@ -44,7 +60,19 @@ class MetricBase(BaseModel):
 class MetricCreate(MetricBase):
     """Schema for creating a new metric. Code is auto-generated from display_name."""
 
-    pass
+    sub_metrics: list[SubMetricInput] = Field(default_factory=list)
+
+    @field_validator("sub_metrics")
+    @classmethod
+    def sub_metric_codes_must_be_unique(
+        cls, v: list[SubMetricInput]
+    ) -> list[SubMetricInput]:
+        """Validate sub-metric codes are unique within the list."""
+        if v:
+            codes = [sm.code for sm in v]
+            if len(codes) != len(set(codes)):
+                raise ValueError("Sub-metric codes must be unique")
+        return v
 
 
 class MetricUpdate(BaseModel):
@@ -61,6 +89,7 @@ class MetricUpdate(BaseModel):
     molar_mass: Optional[float] = None
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
+    sub_metrics: Optional[list[SubMetricInput]] = None
     validation_min: Optional[float] = Field(None, alias="valid_range_min")
     validation_max: Optional[float] = Field(None, alias="valid_range_max")
 
@@ -70,6 +99,18 @@ class MetricUpdate(BaseModel):
         """Validate molar_mass is positive if provided."""
         if v is not None and v <= 0:
             raise ValueError("molar_mass must be positive")
+        return v
+
+    @field_validator("sub_metrics")
+    @classmethod
+    def sub_metric_codes_must_be_unique(
+        cls, v: Optional[list[SubMetricInput]]
+    ) -> Optional[list[SubMetricInput]]:
+        """Validate sub-metric codes are unique within the list."""
+        if v:
+            codes = [sm.code for sm in v]
+            if len(codes) != len(set(codes)):
+                raise ValueError("Sub-metric codes must be unique")
         return v
 
     @model_validator(mode="after")
@@ -88,19 +129,36 @@ class MetricResponse(MetricBase):
 
     id: UUID
     code: str
+    sub_metrics: list[SubMetricResponse] = Field(default_factory=list)
     is_active: bool = True
     is_reviewed: bool = True
     created_at: datetime
     updated_at: datetime
 
 
+class MetricListItem(BaseModel):
+    """Summary metric fields for list views."""
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID
+    code: str = Field(..., min_length=1)
+    display_name: str = Field(..., alias="name", min_length=1)
+    measurement_category: Optional[
+        Literal["process_variable", "offline_assay", "calculated", "derived"]
+    ] = None
+    default_unit_id: Optional[UUID] = None
+    is_timeseries: bool = True
+    is_active: bool = True
+    is_reviewed: bool = True
+    updated_at: datetime
+
+
 class MetricListResponse(BaseModel):
     """Paginated list of metrics."""
 
-    items: list[MetricResponse]
-    total: int
-    limit: int
-    offset: int
+    metrics: list[MetricListItem]
+    total: int = Field(..., ge=0)
 
 
 class MetricResolveRequest(BaseModel):
