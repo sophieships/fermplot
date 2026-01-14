@@ -53,6 +53,15 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
   const [validationMax, setValidationMax] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const parseFiniteNumber = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+
   useEffect(() => {
     if (open) {
       if (editingMetric) {
@@ -91,12 +100,31 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       newErrors.description = 'Description must be 500 characters or less';
     }
 
-    if (molarMass && parseFloat(molarMass) < 0) {
-      newErrors.molarMass = 'Molar mass must be positive';
+    if (molarMass.trim()) {
+      const molarValue = parseFiniteNumber(molarMass);
+      if (molarValue === null) {
+        newErrors.molarMass = 'Molar mass must be a number';
+      } else if (molarValue < 0) {
+        newErrors.molarMass = 'Molar mass must be positive';
+      }
     }
 
-    const minVal = validationMin ? parseFloat(validationMin) : null;
-    const maxVal = validationMax ? parseFloat(validationMax) : null;
+    let minVal: number | null = null;
+    let maxVal: number | null = null;
+
+    if (validationMin.trim()) {
+      minVal = parseFiniteNumber(validationMin);
+      if (minVal === null) {
+        newErrors.validationMin = 'Minimum must be a number';
+      }
+    }
+
+    if (validationMax.trim()) {
+      maxVal = parseFiniteNumber(validationMax);
+      if (maxVal === null) {
+        newErrors.validationMax = 'Maximum must be a number';
+      }
+    }
 
     if (minVal !== null && maxVal !== null && maxVal <= minVal) {
       newErrors.validationMax = 'Maximum must be greater than minimum';
@@ -117,12 +145,12 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       display_name: displayName.trim(),
       description: description.trim() || null,
       measurement_category: category || null,
-      molar_mass: molarMass ? parseFloat(molarMass) : null,
+      molar_mass: parseFiniteNumber(molarMass),
       is_timeseries: isTimeseries,
       alternative_names: alternativeNames,
       sub_metrics: subMetrics,
-      validation_min: validationMin ? parseFloat(validationMin) : null,
-      validation_max: validationMax ? parseFloat(validationMax) : null,
+      validation_min: parseFiniteNumber(validationMin),
+      validation_max: parseFiniteNumber(validationMax),
     };
 
     try {
@@ -260,7 +288,11 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
                 value={validationMin}
                 onChange={(e) => setValidationMin(e.target.value)}
                 placeholder="Minimum value"
+                className={errors.validationMin ? 'border-destructive' : ''}
               />
+              {errors.validationMin && (
+                <p className="text-sm text-destructive">{errors.validationMin}</p>
+              )}
             </div>
 
             <div className="space-y-2">
