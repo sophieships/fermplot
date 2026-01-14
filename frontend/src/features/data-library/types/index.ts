@@ -1,5 +1,6 @@
 export type {
   Metric,
+  MetricListItem,
   SubMetric,
   MeasurementCategory,
   MetricListResponse,

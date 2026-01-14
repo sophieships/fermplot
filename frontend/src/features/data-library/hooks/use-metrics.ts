@@ -11,7 +11,7 @@ export function useMetrics() {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<MeasurementCategory | undefined>(undefined);
   const [includeInactive, setIncludeInactive] = useState(false);
-  const [includeUnreviewed, setIncludeUnreviewed] = useState(true);
+  const [includeUnreviewed, setIncludeUnreviewed] = useState(false);
 
   const query = useQuery({
     queryKey: [

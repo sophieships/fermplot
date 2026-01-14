@@ -1,4 +1,4 @@
-import type { Metric, MeasurementCategory } from '@/lib/validation/metrics.schema';
+import type { MetricListItem, MeasurementCategory } from '@/lib/validation/metrics.schema';
 
 export const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
   process_variable: 'Process Variables',
@@ -17,13 +17,13 @@ export const CATEGORY_ORDER: MeasurementCategory[] = [
 export type MetricGroup = {
   category: MeasurementCategory | 'uncategorized';
   label: string;
-  metrics: Metric[];
+  metrics: MetricListItem[];
 };
 
 export function groupMetricsByCategory(
-  metrics: Metric[]
-): Map<MeasurementCategory | 'uncategorized', Metric[]> {
-  const grouped = new Map<MeasurementCategory | 'uncategorized', Metric[]>();
+  metrics: MetricListItem[]
+): Map<MeasurementCategory | 'uncategorized', MetricListItem[]> {
+  const grouped = new Map<MeasurementCategory | 'uncategorized', MetricListItem[]>();
 
   metrics.forEach((metric) => {
     const category = metric.measurement_category ?? 'uncategorized';
@@ -35,7 +35,7 @@ export function groupMetricsByCategory(
 }
 
 export function getSortedMetricGroups(
-  groupedMetrics: Map<MeasurementCategory | 'uncategorized', Metric[]>
+  groupedMetrics: Map<MeasurementCategory | 'uncategorized', MetricListItem[]>
 ): MetricGroup[] {
   const groups: MetricGroup[] = [];
 

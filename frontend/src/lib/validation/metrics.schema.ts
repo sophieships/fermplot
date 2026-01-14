@@ -32,8 +32,20 @@ export const MetricSchema = z.object({
   updated_at: z.string(),
 });
 
+export const MetricListItemSchema = MetricSchema.pick({
+  id: true,
+  code: true,
+  display_name: true,
+  measurement_category: true,
+  default_unit_id: true,
+  is_timeseries: true,
+  is_active: true,
+  is_reviewed: true,
+  updated_at: true,
+});
+
 export const MetricListResponseSchema = z.object({
-  metrics: z.array(MetricSchema),
+  metrics: z.array(MetricListItemSchema),
   total: z.number(),
 });
 
@@ -78,6 +90,7 @@ export const MetricFormSchema = z
 export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
 export type SubMetric = z.infer<typeof SubMetricSchema>;
 export type Metric = z.infer<typeof MetricSchema>;
+export type MetricListItem = z.infer<typeof MetricListItemSchema>;
 export type MetricListResponse = z.infer<typeof MetricListResponseSchema>;
 export type MetricResolveResponse = z.infer<typeof MetricResolveResponseSchema>;
 export type MetricFormData = z.infer<typeof MetricFormSchema>;
