@@ -50,18 +50,34 @@ The `/code-simplifier` skill should:
 
 ## Subagent Orchestration
 
-### Preferred Approach (Isolated Worktrees)
-Run subagents in isolated worktrees to avoid cross-branch conflicts:
+### Preferred Approach: Parallel Batch Execution
+
+Since groups work on separate files and only simplify (no functional changes), run multiple `/code-simplifier` subagents in parallel within each batch, collect changes in the working tree, verify, then organize into branches for PRs.
+
+| Batch | Groups | Area | Verification |
+|-------|--------|------|--------------|
+| A | 7, 8, 9, 10 | Frontend libs & hooks | `bun run build && bun run check && bun run typecheck` |
+| B | 1, 2, 3, 4, 5, 6 | Frontend shell & components | `bun run build && bun run check && bun run typecheck` |
+| C | 11, 12, 13, 14, 15 | Frontend features | `bun run build && bun run check && bun run typecheck` |
+| D | 16, 17, 18, 19, 20, 21 | Backend | `ruff check && pytest` |
+
+**Workflow per batch:**
+1. Launch subagents in parallel for all groups in the batch
+2. Collect all changes in working tree on main
+3. Verify with area-specific commands
+4. Create branches: stage each group's files and commit to `simplify/<group>` branch
+5. Push and create PRs for each branch
+6. Update TODO.md with completion status and PR links
+
+### Alternative: Isolated Worktrees
+
+For fully isolated parallel execution, use git worktrees:
 
 ```bash
 git switch main && git pull
-
 git worktree add ../fermplot-redesign-simplify-<group> -b simplify/<group>
 # Run /code-simplifier inside that worktree
 ```
-
-### If Using a Single Worktree
-Run groups sequentially and keep the working tree clean between groups.
 
 ---
 
