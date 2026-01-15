@@ -1,6 +1,7 @@
 'use client';
 
-import * as React from 'react';
+import { Fragment, useMemo } from 'react';
+
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import {
   Dialog,
@@ -24,7 +25,7 @@ const CATEGORY_ORDER: ShortcutCategory[] = ['navigation', 'actions', 'modals'];
 export function KeyboardShortcutsModal() {
   const { shortcuts, isModalOpen, closeModal, isMac } = useKeyboardShortcuts();
 
-  const shortcutsByCategory = React.useMemo(() => {
+  const shortcutsByCategory = useMemo(() => {
     const grouped: Record<ShortcutCategory, typeof shortcuts> = {
       navigation: [],
       actions: [],
@@ -51,7 +52,7 @@ export function KeyboardShortcutsModal() {
         <div className="space-y-4">
           {CATEGORY_ORDER.filter((category) => shortcutsByCategory[category].length > 0).map(
             (category, index) => (
-              <React.Fragment key={category}>
+              <Fragment key={category}>
                 {index > 0 && <Separator />}
                 <div>
                   <h3 className="mb-2 text-sm font-medium text-muted-foreground">
@@ -68,7 +69,7 @@ export function KeyboardShortcutsModal() {
                     ))}
                   </div>
                 </div>
-              </React.Fragment>
+              </Fragment>
             )
           )}
         </div>

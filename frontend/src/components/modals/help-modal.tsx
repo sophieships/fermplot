@@ -7,7 +7,6 @@ export function HelpModal() {
         <DialogTitle>Get Help</DialogTitle>
       </DialogHeader>
       <div>
-        {/* Modal content will go here */}
         <p>Help information will be displayed here.</p>
       </div>
     </>
