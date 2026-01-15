@@ -1,3 +1,5 @@
+'use client';
+
 import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useState } from 'react';
@@ -7,7 +9,7 @@ interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
 }
 
-const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
+export default function FileUpload({ onUploadComplete }: FileUploadProps): React.ReactElement {
   const router = useRouter();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -16,23 +18,21 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files) {
-      const files = Array.from(event.target.files);
-      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
-      setUploadMessage(null);
-    }
-  };
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
+    if (!event.target.files) return;
+    const files = Array.from(event.target.files);
+    setSelectedFiles((prev) => [...prev, ...files]);
+    setUploadMessage(null);
+  }
 
   const handleDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setIsDragOver(false);
-    if (event.dataTransfer.files) {
-      const files = Array.from(event.dataTransfer.files);
-      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
-      setUploadMessage(null);
-    }
+    if (!event.dataTransfer.files) return;
+    const files = Array.from(event.dataTransfer.files);
+    setSelectedFiles((prev) => [...prev, ...files]);
+    setUploadMessage(null);
   }, []);
 
   const handleDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
@@ -47,7 +47,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setIsDragOver(false);
   }, []);
 
-  const handleRealUpload = async (file: File) => {
+  async function uploadFile(file: File): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -57,7 +57,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setBackendResponse(null);
 
     try {
-      const response = await fetch(`/api/upload`, {
+      const response = await fetch('/api/upload', {
         method: 'POST',
         body: formData,
       });
@@ -73,12 +73,8 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
       );
       setSelectedFiles([]);
+      onUploadComplete?.(true, data.filename);
 
-      if (onUploadComplete) {
-        onUploadComplete(true, data.filename);
-      }
-
-      // Navigate to analytics with file_id after a brief delay to show success message
       setTimeout(() => {
         router.push(`/analytics?file=${data.file_id}`);
       }, 2000);
@@ -86,45 +82,40 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error('Upload error:', error);
       setUploadMessage(`Failed to upload ${file.name}: ${message}`);
-      if (onUploadComplete) {
-        onUploadComplete(false, file.name);
-      }
+      onUploadComplete?.(false, file.name);
     } finally {
       setIsUploading(false);
       setUploadProgress(100);
     }
-  };
+  }
 
-  const handleUpload = async () => {
+  async function handleUpload(): Promise<void> {
     if (selectedFiles.length === 0) {
       setUploadMessage('Please select a file to upload.');
       return;
     }
+    await uploadFile(selectedFiles[0]);
+  }
 
-    const fileToUpload = selectedFiles[0]; // Handle first file
-    await handleRealUpload(fileToUpload);
-  };
+  function removeFile(fileName: string): void {
+    setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
+  }
 
-  const removeFile = (fileName: string) => {
-    setSelectedFiles((prevFiles) => prevFiles.filter((file) => file.name !== fileName));
-  };
+  const isSuccess = uploadMessage?.includes('Successfully');
+  const dropZoneClasses = isDragOver
+    ? 'border-primary bg-primary/10'
+    : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
 
   return (
     <div className="max-w-xl mx-auto p-6 bg-card shadow-lg rounded-lg border">
       <h2 className="text-2xl font-semibold text-center text-foreground mb-6">Upload Your Files</h2>
 
-      {/* Drag and Drop Area */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Drop zone uses label/input for keyboard access */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
-        className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors duration-200 ease-in-out
-                    ${
-                      isDragOver
-                        ? 'border-primary bg-primary/10'
-                        : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background'
-                    }`}
+        className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors duration-200 ease-in-out ${dropZoneClasses}`}
       >
         <input
           type="file"
@@ -143,14 +134,13 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </label>
       </div>
 
-      {/* Selected Files Display */}
       {selectedFiles.length > 0 && (
         <div className="mt-6">
           <h3 className="text-lg font-medium text-foreground mb-2">Selected Files:</h3>
           <ul className="space-y-2">
-            {selectedFiles.map((file, index) => (
+            {selectedFiles.map((file) => (
               <li
-                key={index}
+                key={`${file.name}-${file.size}-${file.lastModified}`}
                 className="flex justify-between items-center p-3 bg-muted rounded-md shadow-sm"
               >
                 <div>
@@ -173,15 +163,12 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
-      {/* Upload Button */}
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 text-center">
           <button
             type="button"
             onClick={handleUpload}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md
-                       transition-all duration-150 ease-in-out transform hover:scale-105
-                       disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
             disabled={isUploading || selectedFiles.length === 0}
           >
             Upload
@@ -189,7 +176,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
-      {/* Progress Bar */}
       {isUploading && (
         <div className="mt-6">
           <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
@@ -203,7 +189,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
-      {/* Backend Response Display */}
       {backendResponse && (
         <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
           <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
@@ -246,63 +231,75 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
             </div>
           </div>
           <div className="mt-3 text-xs text-green-600 dark:text-green-400">
-            🚀 Redirecting to analytics in a moment...
+            Redirecting to analytics in a moment...
           </div>
           {backendResponse.resolution_status && (
-            <div className="mt-4 border-t border-green-200/60 pt-3 text-xs text-green-700 dark:text-green-300">
-              <div className="font-medium mb-2">Metric Resolution</div>
-              {backendResponse.resolution_status.auto_created.length > 0 && (
-                <div className="mb-2">
-                  <span className="font-medium">Auto-created:</span>{' '}
-                  {backendResponse.resolution_status.auto_created.join(', ')}
-                </div>
-              )}
-              {Object.keys(backendResponse.resolution_status.ambiguous).length > 0 && (
-                <div className="mb-2">
-                  <div className="font-medium">Ambiguous:</div>
-                  <ul className="mt-1 space-y-1">
-                    {Object.entries(backendResponse.resolution_status.ambiguous).map(
-                      ([column, data]) => (
-                        <li key={column}>
-                          {column} → {data.selected}
-                          {data.candidates.length > 1 && (
-                            <span className="text-green-600 dark:text-green-400">
-                              {' '}
-                              (candidates: {data.candidates.join(', ')})
-                            </span>
-                          )}
-                        </li>
-                      )
-                    )}
-                  </ul>
-                </div>
-              )}
-              {backendResponse.resolution_status.fallback.length > 0 && (
-                <div>
-                  <span className="font-medium">Fallback:</span>{' '}
-                  {backendResponse.resolution_status.fallback.join(', ')}
-                </div>
-              )}
-            </div>
+            <ResolutionStatusDisplay status={backendResponse.resolution_status} />
           )}
         </div>
       )}
 
-      {/* Success/Error Messages */}
       {uploadMessage && (
         <div
-          className={`mt-4 p-3 rounded-md text-sm text-center
-                       ${
-                         uploadMessage.includes('Successfully')
-                           ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-                           : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'
-                       }`}
+          className={`mt-4 p-3 rounded-md text-sm text-center ${
+            isSuccess
+              ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400'
+              : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'
+          }`}
         >
           {uploadMessage}
         </div>
       )}
     </div>
   );
-};
+}
 
-export default FileUpload;
+interface ResolutionStatusDisplayProps {
+  status: NonNullable<FileUploadResponse['resolution_status']>;
+}
+
+function ResolutionStatusDisplay({
+  status,
+}: ResolutionStatusDisplayProps): React.ReactElement | null {
+  const hasAutoCreated = status.auto_created.length > 0;
+  const hasAmbiguous = Object.keys(status.ambiguous).length > 0;
+  const hasFallback = status.fallback.length > 0;
+
+  if (!hasAutoCreated && !hasAmbiguous && !hasFallback) {
+    return null;
+  }
+
+  return (
+    <div className="mt-4 border-t border-green-200/60 pt-3 text-xs text-green-700 dark:text-green-300">
+      <div className="font-medium mb-2">Metric Resolution</div>
+      {hasAutoCreated && (
+        <div className="mb-2">
+          <span className="font-medium">Auto-created:</span> {status.auto_created.join(', ')}
+        </div>
+      )}
+      {hasAmbiguous && (
+        <div className="mb-2">
+          <div className="font-medium">Ambiguous:</div>
+          <ul className="mt-1 space-y-1">
+            {Object.entries(status.ambiguous).map(([column, data]) => (
+              <li key={column}>
+                {column} &rarr; {data.selected}
+                {data.candidates.length > 1 && (
+                  <span className="text-green-600 dark:text-green-400">
+                    {' '}
+                    (candidates: {data.candidates.join(', ')})
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {hasFallback && (
+        <div>
+          <span className="font-medium">Fallback:</span> {status.fallback.join(', ')}
+        </div>
+      )}
+    </div>
+  );
+}

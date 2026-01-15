@@ -6,15 +6,15 @@ import FileUpload from '@/features/upload/components/file-upload';
 export default function UploadView() {
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
-  const handleUploadComplete = (success: boolean, fileName?: string) => {
-    if (success && fileName) {
-      setUploadStatus(`Successfully uploaded ${fileName}.`);
-    } else if (!success && fileName) {
-      setUploadStatus(`Upload failed for ${fileName}.`);
-    } else if (!success) {
-      setUploadStatus('Upload failed.');
+  function handleUploadComplete(success: boolean, fileName?: string): void {
+    if (!success) {
+      setUploadStatus(fileName ? `Upload failed for ${fileName}.` : 'Upload failed.');
+      return;
     }
-  };
+    if (fileName) {
+      setUploadStatus(`Successfully uploaded ${fileName}.`);
+    }
+  }
 
   return (
     <div className="container mx-auto px-4 py-8">
