@@ -7,9 +7,6 @@ export default function UploadView() {
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
   const handleUploadComplete = (success: boolean, fileName?: string) => {
-    console.log('Upload complete callback in parent:');
-    console.log('Success:', success);
-    console.log('File Name:', fileName);
     if (success && fileName) {
       setUploadStatus(`Successfully uploaded ${fileName}.`);
     } else if (!success && fileName) {
