@@ -34,12 +34,12 @@ Track the progress of code simplification across fermplot-redesign.
 
 | Status | Group | Description | Branch | PR |
 |--------|-------|-------------|--------|-----|
-| [ ] | 1 | App Shell & Root Routes | `simplify/frontend-app-shell` | |
-| [ ] | 2 | Dashboard Route Pages | `simplify/frontend-dashboard-pages` | |
-| [ ] | 3 | Layout & Navigation | `simplify/frontend-layout` | |
-| [ ] | 4 | Dashboard Widgets | `simplify/frontend-widgets` | |
-| [ ] | 5 | Modals | `simplify/frontend-modals` | |
-| [ ] | 6 | UI Primitives | `simplify/frontend-ui` | |
+| [x] | 1 | App Shell & Root Routes | `simplify/frontend-app-shell` | [#41](https://github.com/sophieships/fermplot-redesign/pull/41) |
+| [x] | 2 | Dashboard Route Pages | `simplify/frontend-dashboard-pages` | [#42](https://github.com/sophieships/fermplot-redesign/pull/42) |
+| [x] | 3 | Layout & Navigation | `simplify/frontend-layout` | [#43](https://github.com/sophieships/fermplot-redesign/pull/43) |
+| [x] | 4 | Dashboard Widgets | `simplify/frontend-widgets` | [#44](https://github.com/sophieships/fermplot-redesign/pull/44) |
+| [x] | 5 | Modals | `simplify/frontend-modals` | [#45](https://github.com/sophieships/fermplot-redesign/pull/45) |
+| [x] | 6 | UI Primitives | `simplify/frontend-ui` | [#46](https://github.com/sophieships/fermplot-redesign/pull/46) |
 
 **Verification:** `cd frontend && bun run build && bun run check && bun run typecheck`
 
