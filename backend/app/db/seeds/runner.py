@@ -8,16 +8,15 @@ from app.models.domain import MeasurementType
 
 
 @click.group()
-def cli():
+def cli() -> None:
     """Database seed commands."""
-    pass
 
 
 @cli.command()
 @click.option(
     "--dry-run", is_flag=True, help="Show what would be created without making changes"
 )
-def metrics(dry_run: bool):
+def metrics(dry_run: bool) -> None:
     """Seed common bioprocess metrics."""
     from app.db.database import SessionLocal
 
@@ -32,28 +31,28 @@ def metrics(dry_run: bool):
         db.close()
 
 
-def seed_metrics(db: Session, dry_run: bool = False):
+def seed_metrics(db: Session, dry_run: bool = False) -> None:
     """Insert or update metrics with idempotent upsert."""
-    metrics_data = get_metrics()
     created = 0
     updated = 0
 
-    for metric_data in metrics_data:
+    for metric_data in get_metrics():
         code = metric_data["code"]
         existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
 
         if existing:
+            updated += 1
+            action = "UPDATE"
             if not dry_run:
                 for key, value in metric_data.items():
                     setattr(existing, key, value)
-            updated += 1
-            click.echo(f"  [UPDATE] {code}")
         else:
-            if not dry_run:
-                new_metric = MeasurementType(**metric_data)
-                db.add(new_metric)
             created += 1
-            click.echo(f"  [CREATE] {code}")
+            action = "CREATE"
+            if not dry_run:
+                db.add(MeasurementType(**metric_data))
+
+        click.echo(f"  [{action}] {code}")
 
     if not dry_run:
         db.commit()
