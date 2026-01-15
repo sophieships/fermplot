@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsSkeleton } from './components/runs-skeleton';
@@ -15,6 +16,7 @@ import type { GroupingOption, Run } from './types';
 function RunsViewContent() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
 
   // Load mock data
@@ -24,8 +26,9 @@ function RunsViewContent() {
         setLoading(true);
         const data = await getMockRunsData();
         setRuns(data.runs);
-      } catch (error) {
-        console.error('Failed to load runs:', error);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to load runs';
+        setError(message);
       } finally {
         setLoading(false);
       }
@@ -75,6 +78,17 @@ function RunsViewContent() {
     return <RunsSkeleton />;
   }
 
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-12 text-center">
+        <p className="text-destructive mb-4">Error loading runs: {error}</p>
+        <Button variant="outline" onClick={() => window.location.reload()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* Summary cards (optional - can be added in future commit) */}
@@ -108,7 +122,7 @@ function RunsViewContent() {
         <RunsTable
           runs={filteredRuns}
           loading={loading}
-          onRowClick={(run) => console.log('Row clicked:', run)}
+          onRowClick={() => {}}
           selectedRunIds={selectedRunIds}
           onSelectionChange={updateSelection}
           groupBy={groupBy}
