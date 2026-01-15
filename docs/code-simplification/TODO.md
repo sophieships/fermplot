@@ -47,11 +47,11 @@ Track the progress of code simplification across fermplot-redesign.
 
 | Status | Group | Description | Branch | PR |
 |--------|-------|-------------|--------|-----|
-| [ ] | 11 | Feature: Analytics | `simplify/frontend-feature-analytics` | |
-| [ ] | 12 | Feature: Runs | `simplify/frontend-feature-runs` | |
-| [ ] | 13 | Feature: Data Library | `simplify/frontend-feature-data-library` | |
-| [ ] | 14 | Feature: Upload | `simplify/frontend-feature-upload` | |
-| [ ] | 15 | Feature: Misc Views | `simplify/frontend-feature-misc` | |
+| [x] | 11 | Feature: Analytics | `simplify/frontend-feature-analytics` | [#47](https://github.com/sophieships/fermplot-redesign/pull/47) |
+| [x] | 12 | Feature: Runs | `simplify/frontend-feature-runs` | [#48](https://github.com/sophieships/fermplot-redesign/pull/48) |
+| [x] | 13 | Feature: Data Library | `simplify/frontend-feature-data-library` | [#49](https://github.com/sophieships/fermplot-redesign/pull/49) |
+| [x] | 14 | Feature: Upload | `simplify/frontend-feature-upload` | [#50](https://github.com/sophieships/fermplot-redesign/pull/50) |
+| [-] | 15 | Feature: Misc Views | `simplify/frontend-feature-misc` | Already minimal |
 
 **Verification:** `cd frontend && bun run build && bun run check && bun run typecheck`
 
