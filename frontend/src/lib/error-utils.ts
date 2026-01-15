@@ -10,20 +10,6 @@ export class AppError extends Error {
   }
 }
 
-export class NetworkError extends AppError {
-  constructor(message: string, details?: unknown) {
-    super(message, 'NETWORK_ERROR', 503, details);
-    this.name = 'NetworkError';
-  }
-}
-
-export class ValidationError extends AppError {
-  constructor(message: string, details?: unknown) {
-    super(message, 'VALIDATION_ERROR', 400, details);
-    this.name = 'ValidationError';
-  }
-}
-
 export class AuthenticationError extends AppError {
   constructor(message: string, details?: unknown) {
     super(message, 'AUTHENTICATION_ERROR', 401, details);
@@ -50,12 +36,8 @@ export function isAppError(error: unknown): error is AppError {
 }
 
 export function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === 'string') {
-    return error;
-  }
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
   return 'An unexpected error occurred';
 }
 

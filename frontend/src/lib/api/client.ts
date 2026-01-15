@@ -10,27 +10,27 @@ class APIClient {
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
     this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
     this.defaultTimeout = defaultTimeout;
-    this.defaultHeaders = {
-      'Content-Type': 'application/json',
-    };
+    this.defaultHeaders = { 'Content-Type': 'application/json' };
   }
 
   private buildURL(endpoint: string, params?: Record<string, string | number | boolean>): string {
-    // Use a base URL that works in both browser and Node environments
-    const baseUrl = this.baseURL.startsWith('http')
-      ? this.baseURL
-      : typeof window !== 'undefined'
-        ? `${window.location.origin}${this.baseURL}`
-        : `http://localhost:3000${this.baseURL}`;
+    let baseUrl: string;
+    if (this.baseURL.startsWith('http')) {
+      baseUrl = this.baseURL;
+    } else if (typeof window !== 'undefined') {
+      baseUrl = `${window.location.origin}${this.baseURL}`;
+    } else {
+      baseUrl = `http://localhost:3000${this.baseURL}`;
+    }
 
     const url = new URL(`${baseUrl}${endpoint}`);
 
     if (params) {
-      Object.entries(params).forEach(([key, value]) => {
+      for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null) {
           url.searchParams.append(key, String(value));
         }
-      });
+      }
     }
 
     return url.toString();
@@ -58,7 +58,6 @@ class APIClient {
   ): Promise<Response> {
     const { promise: timeoutPromise, controller } = this.createTimeoutPromise(timeout);
 
-    // Apply request interceptors
     const interceptedConfig = await interceptors.applyRequestInterceptors({
       ...config,
       url,
@@ -69,36 +68,27 @@ class APIClient {
         fetch(interceptedConfig.url, {
           ...interceptedConfig,
           signal: controller.signal,
-          headers: {
-            ...this.defaultHeaders,
-            ...interceptedConfig.headers,
-          },
+          headers: { ...this.defaultHeaders, ...interceptedConfig.headers },
         }),
         timeoutPromise,
       ]);
 
-      // Apply response interceptors
       const interceptedResponse = await interceptors.applyResponseInterceptors(
         response,
         interceptedConfig
       );
 
       if (!interceptedResponse.ok) {
-        let body: unknown;
         const contentType = interceptedResponse.headers.get('content-type');
-
-        if (contentType?.includes('application/json')) {
-          body = await interceptedResponse.json();
-        } else {
-          body = await interceptedResponse.text();
-        }
+        const body = contentType?.includes('application/json')
+          ? await interceptedResponse.json()
+          : await interceptedResponse.text();
 
         throw new APIError(interceptedResponse.status, interceptedResponse.statusText, body);
       }
 
       return interceptedResponse;
     } catch (error) {
-      // Apply error interceptors
       const interceptedError = await interceptors.applyErrorInterceptors(
         error as Error,
         interceptedConfig
@@ -118,7 +108,6 @@ class APIClient {
 
   async request<T = unknown>(endpoint: string, config: RequestConfig = {}): Promise<T> {
     const { params, schema, timeout = this.defaultTimeout, retry = {}, ...fetchConfig } = config;
-
     const url = this.buildURL(endpoint, params);
 
     const {
@@ -126,7 +115,6 @@ class APIClient {
       delay = 1000,
       shouldRetry = (error, attempt) => {
         if (error instanceof APIError) {
-          // Retry on server errors (5xx) and rate limiting (429)
           return (error.status >= 500 || error.status === 429) && attempt < times;
         }
         if (error instanceof NetworkError || error instanceof TimeoutError) {
@@ -141,7 +129,6 @@ class APIClient {
     for (let attempt = 0; attempt < times; attempt++) {
       try {
         if (attempt > 0) {
-          // Exponential backoff with jitter
           const backoffDelay = delay * 2 ** (attempt - 1);
           const jitter = Math.random() * 0.3 * backoffDelay;
           await new Promise((resolve) => setTimeout(resolve, backoffDelay + jitter));
@@ -149,20 +136,15 @@ class APIClient {
 
         const response = await this.attemptRequest(url, fetchConfig, timeout);
 
-        // Handle empty responses
         const contentLength = response.headers.get('content-length');
-        const contentType = response.headers.get('content-type');
-
         if (contentLength === '0' || response.status === 204) {
           return null as T;
         }
 
-        let data: unknown;
-        if (contentType?.includes('application/json')) {
-          data = await response.json();
-        } else {
-          data = await response.text();
-        }
+        const contentType = response.headers.get('content-type');
+        const data: unknown = contentType?.includes('application/json')
+          ? await response.json()
+          : await response.text();
 
         if (schema) {
           try {
@@ -175,7 +157,6 @@ class APIClient {
         return data as T;
       } catch (error) {
         lastError = error;
-
         if (!shouldRetry(error, attempt + 1)) {
           throw error;
         }
@@ -185,7 +166,6 @@ class APIClient {
     throw lastError;
   }
 
-  // Convenience methods
   get<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {
     return this.request<T>(endpoint, { ...config, method: 'GET' });
   }
@@ -218,16 +198,15 @@ class APIClient {
     return this.request<T>(endpoint, { ...config, method: 'DELETE' });
   }
 
-  // File upload support
   async upload<T = unknown>(
     endpoint: string,
     formData: FormData,
     config?: RequestConfig
   ): Promise<T> {
     const { headers = {}, ...restConfig } = config || {};
+    const headersRecord = headers as Record<string, string>;
 
     // Remove Content-Type to let browser set it with boundary for multipart
-    const headersRecord = headers as Record<string, string>;
     const headersWithoutContentType = Object.fromEntries(
       Object.entries(headersRecord).filter(([key]) => key !== 'Content-Type')
     );
@@ -241,8 +220,5 @@ class APIClient {
   }
 }
 
-// Create singleton instance
 export const apiClient = new APIClient();
-
-// Export for testing or custom instances
 export { APIClient };

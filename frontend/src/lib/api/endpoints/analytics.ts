@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { apiClient } from '../client';
 
-// Analytics-specific schemas
 const TimeSeriesDataPointSchema = z.object({
   timestamp: z.string().datetime(),
   value: z.number(),
@@ -47,22 +46,18 @@ const ComparisonDataSchema = z.object({
   parameters: z.array(z.string()),
 });
 
-// Types
 export type TimeSeriesData = z.infer<typeof TimeSeriesDataSchema>;
 export type SummaryMetrics = z.infer<typeof SummaryMetricsSchema>;
 export type RecentActivity = z.infer<typeof RecentActivitySchema>;
 export type ComparisonData = z.infer<typeof ComparisonDataSchema>;
 
-// API endpoints
 export const analyticsAPI = {
-  // Get summary metrics
   getSummaryMetrics: (dateRange?: { start: string; end: string }) =>
     apiClient.get<SummaryMetrics>('/analytics/summary', {
       params: dateRange,
       schema: SummaryMetricsSchema,
     }),
 
-  // Get time series data for a batch
   getTimeSeries: (params: {
     batchId: string;
     parameter: 'yield' | 'cellDensity' | 'temperature' | 'pH' | 'dissolvedOxygen';
@@ -82,7 +77,6 @@ export const analyticsAPI = {
       schema: TimeSeriesDataSchema,
     }),
 
-  // Get multiple time series for comparison
   getMultipleTimeSeries: (params: {
     batchIds: string[];
     parameters: string[];
@@ -92,14 +86,12 @@ export const analyticsAPI = {
       schema: z.array(TimeSeriesDataSchema),
     }),
 
-  // Get recent activity
   getRecentActivity: (limit: number = 10) =>
     apiClient.get<RecentActivity[]>('/analytics/activity', {
       params: { limit },
       schema: z.array(RecentActivitySchema),
     }),
 
-  // Get batch comparison data
   getBatchComparison: (batchIds: string[]) =>
     apiClient.post<ComparisonData>(
       '/analytics/compare',
@@ -109,7 +101,6 @@ export const analyticsAPI = {
       }
     ),
 
-  // Get trend analysis
   getTrendAnalysis: (params: {
     parameter: string;
     dateRange: { start: string; end: string };
@@ -128,7 +119,6 @@ export const analyticsAPI = {
       },
     }),
 
-  // Get correlations between parameters
   getCorrelations: (params: { batchId: string; parameters: string[] }) =>
     apiClient.get<{
       correlations: Array<{
@@ -144,7 +134,6 @@ export const analyticsAPI = {
       },
     }),
 
-  // Export analytics report
   exportReport: (params: {
     batchIds?: string[];
     dateRange: { start: string; end: string };
@@ -160,7 +149,6 @@ export const analyticsAPI = {
       },
     }),
 
-  // Get predictions based on current data
   getPredictions: (batchId: string) =>
     apiClient.get<{
       estimatedCompletion: string;
