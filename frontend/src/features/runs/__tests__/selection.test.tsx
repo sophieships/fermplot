@@ -1,12 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { waitFor, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, generateTestRuns } from './test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import { Run } from '../types';
+import type { Run } from '../types';
+import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Selection Functionality', () => {
   let mockRuns: Run[];
@@ -126,11 +125,7 @@ describe('Selection Functionality', () => {
 
     it('should display singular form for single selection', () => {
       renderWithProviders(
-        <SelectionToolbar
-          selectedCount={1}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-        />
+        <SelectionToolbar selectedCount={1} onClearSelection={vi.fn()} onExport={vi.fn()} />
       );
 
       expect(screen.getByText('1 run selected')).toBeInTheDocument();
@@ -138,11 +133,7 @@ describe('Selection Functionality', () => {
 
     it('should not render when no items are selected', () => {
       renderWithProviders(
-        <SelectionToolbar
-          selectedCount={0}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-        />
+        <SelectionToolbar selectedCount={0} onClearSelection={vi.fn()} onExport={vi.fn()} />
       );
 
       // The component returns null when selectedCount is 0, so it won't render any toolbar content
@@ -173,11 +164,7 @@ describe('Selection Functionality', () => {
       const mockOnExport = vi.fn();
 
       renderWithProviders(
-        <SelectionToolbar
-          selectedCount={2}
-          onClearSelection={vi.fn()}
-          onExport={mockOnExport}
-        />
+        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={mockOnExport} />
       );
 
       // Test CSV export
@@ -199,27 +186,24 @@ describe('Selection Functionality', () => {
       return (
         <div>
           <div data-testid="selection-count">{selection.selectionCount}</div>
-          <div data-testid="selected-ids">
-            {Array.from(selection.selectedRunIds).join(',')}
-          </div>
+          <div data-testid="selected-ids">{Array.from(selection.selectedRunIds).join(',')}</div>
           <div data-testid="is-all-selected">{selection.isAllSelected.toString()}</div>
           <div data-testid="is-indeterminate">{selection.isIndeterminate.toString()}</div>
           <button
+            type="button"
             data-testid="toggle-run-1"
             onClick={() => selection.toggleRunSelection('test-run-1')}
           >
             Toggle Run 1
           </button>
           <button
+            type="button"
             data-testid="select-all"
-            onClick={() => selection.selectAll(runs.map(r => r.id))}
+            onClick={() => selection.selectAll(runs.map((r) => r.id))}
           >
             Select All
           </button>
-          <button
-            data-testid="clear-selection"
-            onClick={selection.clearSelection}
-          >
+          <button type="button" data-testid="clear-selection" onClick={selection.clearSelection}>
             Clear
           </button>
         </div>
@@ -351,11 +335,7 @@ describe('Selection Functionality', () => {
       const mockExport = vi.fn();
 
       renderWithProviders(
-        <SelectionToolbar
-          selectedCount={2}
-          onClearSelection={vi.fn()}
-          onExport={mockExport}
-        />
+        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={mockExport} />
       );
 
       // Test CSV export

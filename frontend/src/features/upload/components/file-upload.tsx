@@ -1,5 +1,6 @@
-import React, { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import type React from 'react';
+import { useCallback, useState } from 'react';
 import type { FileUploadResponse } from '../types/upload.types';
 
 interface FileUploadProps {
@@ -18,7 +19,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.files) {
       const files = Array.from(event.target.files);
-      setSelectedFiles(prevFiles => [...prevFiles, ...files]);
+      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
       setUploadMessage(null);
     }
   };
@@ -29,7 +30,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
     setIsDragOver(false);
     if (event.dataTransfer.files) {
       const files = Array.from(event.dataTransfer.files);
-      setSelectedFiles(prevFiles => [...prevFiles, ...files]);
+      setSelectedFiles((prevFiles) => [...prevFiles, ...files]);
       setUploadMessage(null);
     }
   }, []);
@@ -49,7 +50,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   const handleRealUpload = async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    
+
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
@@ -68,9 +69,11 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
 
       const data: FileUploadResponse = await response.json();
       setBackendResponse(data);
-      setUploadMessage(`Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`);
+      setUploadMessage(
+        `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
+      );
       setSelectedFiles([]);
-      
+
       if (onUploadComplete) {
         onUploadComplete(true, data.filename);
       }
@@ -79,7 +82,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       setTimeout(() => {
         router.push(`/analytics?file=${data.file_id}`);
       }, 2000);
-
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error('Upload error:', error);
@@ -104,7 +106,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
   };
 
   const removeFile = (fileName: string) => {
-    setSelectedFiles(prevFiles => prevFiles.filter(file => file.name !== fileName));
+    setSelectedFiles((prevFiles) => prevFiles.filter((file) => file.name !== fileName));
   };
 
   return (
@@ -112,14 +114,16 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
       <h2 className="text-2xl font-semibold text-center text-foreground mb-6">Upload Your Files</h2>
 
       {/* Drag and Drop Area */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Drop zone uses label/input for keyboard access */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors duration-200 ease-in-out
-                    ${isDragOver 
-                      ? 'border-primary bg-primary/10' 
-                      : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background'
+                    ${
+                      isDragOver
+                        ? 'border-primary bg-primary/10'
+                        : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background'
                     }`}
       >
         <input
@@ -131,7 +135,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         />
         <label htmlFor="file-browse-input" className="cursor-pointer">
           <p className="text-muted-foreground">
-            {isDragOver ? "Release to drop files" : "Drag & drop files here, or click to browse"}
+            {isDragOver ? 'Release to drop files' : 'Drag & drop files here, or click to browse'}
           </p>
           <span className="mt-2 block text-sm text-primary hover:text-primary/80">
             Browse for files
@@ -145,7 +149,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
           <h3 className="text-lg font-medium text-foreground mb-2">Selected Files:</h3>
           <ul className="space-y-2">
             {selectedFiles.map((file, index) => (
-              <li key={index} className="flex justify-between items-center p-3 bg-muted rounded-md shadow-sm">
+              <li
+                key={index}
+                className="flex justify-between items-center p-3 bg-muted rounded-md shadow-sm"
+              >
                 <div>
                   <p className="text-sm font-medium text-foreground">{file.name}</p>
                   <p className="text-xs text-muted-foreground">
@@ -153,6 +160,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => removeFile(file.name)}
                   className="text-destructive hover:text-destructive/80 font-semibold text-sm transition-colors"
                   aria-label={`Remove ${file.name}`}
@@ -165,11 +173,11 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
         </div>
       )}
 
-
       {/* Upload Button */}
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 text-center">
           <button
+            type="button"
             onClick={handleUpload}
             className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md
                        transition-all duration-150 ease-in-out transform hover:scale-105
@@ -204,25 +212,31 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-green-700 dark:text-green-400">Rows Processed:</span>
-              <span className="font-mono text-green-800 dark:text-green-300">{backendResponse.rows_processed}</span>
+              <span className="font-mono text-green-800 dark:text-green-300">
+                {backendResponse.rows_processed}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-green-700 dark:text-green-400">Columns Detected:</span>
-              <span className="font-mono text-green-800 dark:text-green-300">{backendResponse.columns_detected.length}</span>
+              <span className="font-mono text-green-800 dark:text-green-300">
+                {backendResponse.columns_detected.length}
+              </span>
             </div>
             <div className="mt-3">
               <span className="text-green-700 dark:text-green-400">Time Ranges:</span>
               <div className="mt-1 max-h-24 overflow-y-auto">
-                {Object.entries(backendResponse.time_ranges).slice(0, 5).map(([variable, range]) => (
-                  <div key={variable} className="flex justify-between text-xs">
-                    <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
-                      {variable}:
-                    </span>
-                    <span className="font-mono text-green-700 dark:text-green-300">
-                      {range[0].toFixed(1)}h - {range[1].toFixed(1)}h
-                    </span>
-                  </div>
-                ))}
+                {Object.entries(backendResponse.time_ranges)
+                  .slice(0, 5)
+                  .map(([variable, range]) => (
+                    <div key={variable} className="flex justify-between text-xs">
+                      <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
+                        {variable}:
+                      </span>
+                      <span className="font-mono text-green-700 dark:text-green-300">
+                        {range[0].toFixed(1)}h - {range[1].toFixed(1)}h
+                      </span>
+                    </div>
+                  ))}
                 {Object.keys(backendResponse.time_ranges).length > 5 && (
                   <div className="text-xs text-green-600 dark:text-green-400 italic">
                     ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
@@ -276,10 +290,13 @@ const FileUpload: React.FC<FileUploadProps> = ({ onUploadComplete }) => {
 
       {/* Success/Error Messages */}
       {uploadMessage && (
-        <div className={`mt-4 p-3 rounded-md text-sm text-center
-                       ${uploadMessage.includes('Successfully') 
-                         ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400' 
-                         : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'}`}
+        <div
+          className={`mt-4 p-3 rounded-md text-sm text-center
+                       ${
+                         uploadMessage.includes('Successfully')
+                           ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400'
+                           : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'
+                       }`}
         >
           {uploadMessage}
         </div>

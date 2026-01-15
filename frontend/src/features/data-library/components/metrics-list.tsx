@@ -1,14 +1,10 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from 'react';
-import { IconSearch, IconChevronRight } from '@tabler/icons-react';
-import { Input } from '@/components/ui/input';
+import { IconChevronRight, IconSearch } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { MetricGroup } from '../lib/category-helpers';
 
@@ -35,7 +31,9 @@ export function MetricsList({
   useEffect(() => {
     setOpenCategories((prev) => {
       const next = new Set(prev);
-      groups.forEach((g) => next.add(g.category));
+      for (const g of groups) {
+        next.add(g.category);
+      }
       return next;
     });
   }, [groups]);
@@ -88,6 +86,7 @@ export function MetricsList({
             <CollapsibleContent className="mt-1 space-y-1 pl-6">
               {group.metrics.map((metric) => (
                 <button
+                  type="button"
                   key={metric.code}
                   onClick={() => onSelectMetric(metric.code)}
                   className={cn(
@@ -97,9 +96,7 @@ export function MetricsList({
                 >
                   <div className="flex-1 overflow-hidden">
                     <div className="truncate">{metric.display_name}</div>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {metric.code}
-                    </div>
+                    <div className="truncate text-xs text-muted-foreground">{metric.code}</div>
                   </div>
                   {!metric.is_active && (
                     <Badge variant="outline" className="text-xs">
