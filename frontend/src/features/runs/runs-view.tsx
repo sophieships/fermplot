@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 import { Suspense, useEffect, useState } from 'react';
 import { RunsEmptyState } from './components/runs-empty-state';
@@ -10,7 +10,7 @@ import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
 import { getMockRunsData } from './lib/mock-data';
-import { GroupingOption, Run } from './types';
+import type { GroupingOption, Run } from './types';
 
 function RunsViewContent() {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -41,16 +41,11 @@ function RunsViewContent() {
     filteredRuns,
     hasActiveFilters,
     totalCount,
-    filteredCount
+    filteredCount,
   } = useRunsFilters(runs);
 
-  const {
-    selectedRunIds,
-    selectedRuns,
-    updateSelection,
-    clearSelection,
-    selectionCount
-  } = useRunsSelection(filteredRuns);
+  const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
+    useRunsSelection(filteredRuns);
 
   // Handle export
   const handleExport = async (format: 'csv' | 'json') => {
@@ -58,7 +53,7 @@ function RunsViewContent() {
     await exportRuns(runsToExport, {
       format,
       includeMetadata: true,
-      includeMeasurements: true
+      includeMeasurements: true,
     });
   };
 
@@ -82,7 +77,6 @@ function RunsViewContent() {
 
   return (
     <div className="space-y-4">
-
       {/* Summary cards (optional - can be added in future commit) */}
       {/* <RunsSummaryCards runs={filteredRuns} /> */}
 
@@ -109,10 +103,7 @@ function RunsViewContent() {
 
       {/* Table or empty state */}
       {filteredRuns.length === 0 ? (
-        <RunsEmptyState
-          hasFilters={hasActiveFilters}
-          onClearFilters={clearFilters}
-        />
+        <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
       ) : (
         <RunsTable
           runs={filteredRuns}
@@ -136,4 +127,4 @@ export default function RunsView() {
       </Suspense>
     </div>
   );
-} 
+}

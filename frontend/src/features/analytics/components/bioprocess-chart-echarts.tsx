@@ -1,16 +1,16 @@
-"use client";
-import ReactEChartsCore from 'echarts-for-react/lib/core';
-import * as echarts from 'echarts/core';
+'use client';
+import { BarChart } from 'echarts/charts';
 import {
-  ToolboxComponent,
-  TooltipComponent,
   GridComponent,
   LegendComponent,
+  ToolboxComponent,
+  TooltipComponent,
 } from 'echarts/components';
-import { BarChart } from 'echarts/charts';
+import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
+import type { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
 
 echarts.use([
   ToolboxComponent,
@@ -18,7 +18,7 @@ echarts.use([
   GridComponent,
   LegendComponent,
   BarChart,
-  CanvasRenderer
+  CanvasRenderer,
 ]);
 
 interface BioprocessChartEchartsProps {
@@ -26,138 +26,136 @@ interface BioprocessChartEchartsProps {
 }
 
 export function Chart({ data }: BioprocessChartEchartsProps) {
-    const { resolvedTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
-    // Theme-based colors
-    const isDark = resolvedTheme === 'dark';
-    const backgroundColor = isDark ? '#18181b' : '#fff';
-    const axisColor = isDark ? '#e5e7eb' : '#333';
-    const gridColor = isDark ? '#27272a' : '#e5e7eb';
-    const legendTextColor = isDark ? '#e5e7eb' : '#333';
-    const labelTextColor = isDark ? '#e5e7eb' : '#333';
-    const barColors = isDark
-        ? ['#60a5fa', '#34d399', '#fbbf24']
-        : ['#2563eb', '#22c55e', '#f59e42'];
-    const tooltipBackgroundColor = isDark ? '#23272e' : '#fff';
-    const tooltipBorderColor = isDark ? '#52525b' : '#d1d5db';
+  // Theme-based colors
+  const isDark = resolvedTheme === 'dark';
+  const backgroundColor = isDark ? '#18181b' : '#fff';
+  const axisColor = isDark ? '#e5e7eb' : '#333';
+  const gridColor = isDark ? '#27272a' : '#e5e7eb';
+  const legendTextColor = isDark ? '#e5e7eb' : '#333';
+  const labelTextColor = isDark ? '#e5e7eb' : '#333';
+  const barColors = isDark ? ['#60a5fa', '#34d399', '#fbbf24'] : ['#2563eb', '#22c55e', '#f59e42'];
+  const tooltipBackgroundColor = isDark ? '#23272e' : '#fff';
+  const tooltipBorderColor = isDark ? '#52525b' : '#d1d5db';
 
-    const labelOption = {
-        show: true,
-        position: 'top',
-        fontSize: 12,
+  const labelOption = {
+    show: true,
+    position: 'top',
+    fontSize: 12,
+    color: labelTextColor,
+    formatter: '{c}',
+  };
+
+  // Prepare data for each metric
+  const batchIds = data.map((row) => row.batchId);
+  const initialSubstrate = data.map((row) => row.initialSubstrateConcentration);
+  const finalYield = data.map((row) => row.finalProductYield);
+  const peakDensity = data.map((row) => row.peakCellDensity);
+
+  const option = {
+    backgroundColor,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {
+        type: 'shadow',
+      },
+      textStyle: {
         color: labelTextColor,
-        formatter: '{c}',
-    };
+      },
+      backgroundColor: tooltipBackgroundColor,
+      borderColor: tooltipBorderColor,
+      borderWidth: 1,
+      extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.15);',
+    },
+    legend: {
+      data: ['Initial Substrate (g/L)', 'Final Yield (g/L)', 'Peak Cell Density (OD600)'],
+      top: 10,
+      textStyle: {
+        color: legendTextColor,
+        fontWeight: 'bold',
+      },
+    },
+    toolbox: {
+      show: true,
+      orient: 'vertical',
+      left: 'right',
+      top: 'center',
+      feature: {
+        mark: { show: true },
+        dataView: { show: true, readOnly: false },
+        magicType: { show: true, type: ['line', 'bar', 'stack'] },
+        restore: { show: true },
+        saveAsImage: { show: true },
+      },
+      iconStyle: {
+        borderColor: legendTextColor,
+      },
+    },
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '8%',
+      containLabel: true,
+    },
+    xAxis: [
+      {
+        type: 'category',
+        axisTick: { show: false },
+        data: batchIds,
+        name: 'Batch ID',
+        nameLocation: 'middle',
+        nameGap: 30,
+        axisLine: { lineStyle: { color: axisColor } },
+        axisLabel: { color: axisColor },
+        nameTextStyle: { color: axisColor },
+      },
+    ],
+    yAxis: [
+      {
+        type: 'value',
+        name: 'Value',
+        axisLine: { lineStyle: { color: axisColor } },
+        splitLine: { lineStyle: { color: gridColor } },
+        axisLabel: { color: axisColor },
+        nameTextStyle: { color: axisColor },
+      },
+    ],
+    series: [
+      {
+        name: 'Initial Substrate (g/L)',
+        type: 'bar',
+        label: labelOption,
+        emphasis: { focus: 'series' },
+        data: initialSubstrate,
+        itemStyle: { color: barColors[0] },
+      },
+      {
+        name: 'Final Yield (g/L)',
+        type: 'bar',
+        label: labelOption,
+        emphasis: { focus: 'series' },
+        data: finalYield,
+        itemStyle: { color: barColors[1] },
+      },
+      {
+        name: 'Peak Cell Density (OD600)',
+        type: 'bar',
+        label: labelOption,
+        emphasis: { focus: 'series' },
+        data: peakDensity,
+        itemStyle: { color: barColors[2] },
+      },
+    ],
+  };
 
-    // Prepare data for each metric
-    const batchIds = data.map(row => row.batchId);
-    const initialSubstrate = data.map(row => row.initialSubstrateConcentration);
-    const finalYield = data.map(row => row.finalProductYield);
-    const peakDensity = data.map(row => row.peakCellDensity);
-
-    const option = {
-        backgroundColor,
-        tooltip: {
-            trigger: 'axis',
-            axisPointer: {
-                type: 'shadow',
-            },
-            textStyle: {
-                color: labelTextColor,
-            },
-            backgroundColor: tooltipBackgroundColor,
-            borderColor: tooltipBorderColor,
-            borderWidth: 1,
-            extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.15);',
-        },
-        legend: {
-            data: ['Initial Substrate (g/L)', 'Final Yield (g/L)', 'Peak Cell Density (OD600)'],
-            top: 10,
-            textStyle: {
-                color: legendTextColor,
-                fontWeight: 'bold',
-            },
-        },
-        toolbox: {
-            show: true,
-            orient: 'vertical',
-            left: 'right',
-            top: 'center',
-            feature: {
-                mark: { show: true },
-                dataView: { show: true, readOnly: false },
-                magicType: { show: true, type: ['line', 'bar', 'stack'] },
-                restore: { show: true },
-                saveAsImage: { show: true },
-            },
-            iconStyle: {
-                borderColor: legendTextColor,
-            },
-        },
-        grid: {
-            left: '3%',
-            right: '4%',
-            bottom: '8%',
-            containLabel: true,
-        },
-        xAxis: [
-            {
-                type: 'category',
-                axisTick: { show: false },
-                data: batchIds,
-                name: 'Batch ID',
-                nameLocation: 'middle',
-                nameGap: 30,
-                axisLine: { lineStyle: { color: axisColor } },
-                axisLabel: { color: axisColor },
-                nameTextStyle: { color: axisColor },
-            },
-        ],
-        yAxis: [
-            {
-                type: 'value',
-                name: 'Value',
-                axisLine: { lineStyle: { color: axisColor } },
-                splitLine: { lineStyle: { color: gridColor } },
-                axisLabel: { color: axisColor },
-                nameTextStyle: { color: axisColor },
-            },
-        ],
-        series: [
-            {
-                name: 'Initial Substrate (g/L)',
-                type: 'bar',
-                label: labelOption,
-                emphasis: { focus: 'series' },
-                data: initialSubstrate,
-                itemStyle: { color: barColors[0] },
-            },
-            {
-                name: 'Final Yield (g/L)',
-                type: 'bar',
-                label: labelOption,
-                emphasis: { focus: 'series' },
-                data: finalYield,
-                itemStyle: { color: barColors[1] },
-            },
-            {
-                name: 'Peak Cell Density (OD600)',
-                type: 'bar',
-                label: labelOption,
-                emphasis: { focus: 'series' },
-                data: peakDensity,
-                itemStyle: { color: barColors[2] },
-            },
-        ],
-    };
-
-    return (
-        <ReactEChartsCore
-            echarts={echarts}
-            option={option}
-            notMerge={true}
-            lazyUpdate={true}
-            style={{ height: 350, width: '100%' }}
-        />
-    );
+  return (
+    <ReactEChartsCore
+      echarts={echarts}
+      option={option}
+      notMerge={true}
+      lazyUpdate={true}
+      style={{ height: 350, width: '100%' }}
+    />
+  );
 }

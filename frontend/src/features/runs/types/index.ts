@@ -4,7 +4,7 @@ export enum RunStatus {
   RUNNING = 'running',
   COMPLETED = 'completed',
   FAILED = 'failed',
-  ABORTED = 'aborted'
+  ABORTED = 'aborted',
 }
 
 // Common cell lines used in bioprocess
@@ -16,14 +16,14 @@ export enum CellLineType {
   NS0 = 'NS0',
   SP20 = 'SP2/0',
   VERO = 'Vero',
-  OTHER = 'Other'
+  OTHER = 'Other',
 }
 
 // Process control modes
 export enum ProcessControlType {
   AUTOMATED = 'automated',
   MANUAL = 'manual',
-  SEMI_AUTOMATED = 'semi-automated'
+  SEMI_AUTOMATED = 'semi-automated',
 }
 
 // Measurement categories based on database schema
@@ -33,7 +33,7 @@ export enum MeasurementCategory {
   DISSOLVED_GAS = 'dissolved_gas',
   FEED = 'feed',
   ENVIRONMENTAL = 'environmental',
-  PRODUCTIVITY = 'productivity'
+  PRODUCTIVITY = 'productivity',
 }
 
 // Duration type for run times

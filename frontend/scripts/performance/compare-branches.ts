@@ -5,7 +5,7 @@ import { generateComparison } from './compare.js';
 function main(): void {
   console.log('🔍 Performance Branch Comparison');
   console.log('='.repeat(50));
-  
+
   try {
     generateComparison();
   } catch (error) {
@@ -14,4 +14,4 @@ function main(): void {
   }
 }
 
-main(); 
+main();

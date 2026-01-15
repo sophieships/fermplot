@@ -1,9 +1,16 @@
 'use client';
 
+import { AlertCircle } from 'lucide-react';
 import React from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertCircle } from 'lucide-react';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -53,15 +60,14 @@ function DefaultErrorFallback({ error, reset }: { error: Error; reset: () => voi
             <CardTitle>Something went wrong</CardTitle>
           </div>
           <CardDescription>
-            An unexpected error occurred. Please try again or contact support if the problem persists.
+            An unexpected error occurred. Please try again or contact support if the problem
+            persists.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Error details</summary>
-            <pre className="mt-2 overflow-auto p-2 bg-muted rounded text-xs">
-              {error.message}
-            </pre>
+            <pre className="mt-2 overflow-auto p-2 bg-muted rounded text-xs">{error.message}</pre>
           </details>
         </CardContent>
         <CardFooter>

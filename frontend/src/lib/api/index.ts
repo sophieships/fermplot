@@ -1,37 +1,34 @@
 // Core exports
-export { apiClient, APIClient } from './client';
-export * from './errors';
-export * from './types';
-export { 
-  interceptors, 
-  setupDefaultInterceptors,
-  type RequestInterceptor,
-  type ResponseInterceptor,
-  type ErrorInterceptor,
-} from './interceptors';
+export { APIClient, apiClient } from './client';
+export type {
+  ComparisonData,
+  RecentActivity,
+  SummaryMetrics,
+  TimeSeriesData,
+} from './endpoints/analytics';
+export { analyticsAPI } from './endpoints/analytics';
+// Re-export commonly used types
+export type {
+  BioprocessFilters,
+  CreateBioprocessDTO,
+  UpdateBioprocessDTO,
+} from './endpoints/bioprocess';
 
 // Endpoint exports
 export { bioprocessAPI } from './endpoints/bioprocess';
-export { analyticsAPI } from './endpoints/analytics';
-export { equipmentAPI } from './endpoints/equipment';
-export { filesAPI } from './endpoints/files';
-
-// Re-export commonly used types
-export type {
-  CreateBioprocessDTO,
-  UpdateBioprocessDTO,
-  BioprocessFilters,
-} from './endpoints/bioprocess';
-
-export type {
-  TimeSeriesData,
-  SummaryMetrics,
-  RecentActivity,
-  ComparisonData,
-} from './endpoints/analytics';
-
 export type {
   CreateEquipmentDTO,
-  UpdateEquipmentDTO,
   LogUsageDTO,
+  UpdateEquipmentDTO,
 } from './endpoints/equipment';
+export { equipmentAPI } from './endpoints/equipment';
+export { filesAPI } from './endpoints/files';
+export * from './errors';
+export {
+  type ErrorInterceptor,
+  interceptors,
+  type RequestInterceptor,
+  type ResponseInterceptor,
+  setupDefaultInterceptors,
+} from './interceptors';
+export * from './types';

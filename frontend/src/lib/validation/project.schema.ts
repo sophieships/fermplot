@@ -9,12 +9,7 @@ export const ProjectStatusSchema = z.enum([
   'cancelled',
 ]);
 
-export const ProjectPrioritySchema = z.enum([
-  'low',
-  'medium',
-  'high',
-  'critical',
-]);
+export const ProjectPrioritySchema = z.enum(['low', 'medium', 'high', 'critical']);
 
 export const ProjectMilestoneSchema = z.object({
   id: z.string().uuid(),
@@ -39,22 +34,19 @@ export const ProjectSchema = z.object({
   teamMemberIds: z.array(z.string().uuid()),
   batchIds: z.array(BatchIdSchema).optional(),
   milestones: z.array(ProjectMilestoneSchema).optional(),
-  budget: z.object({
-    allocated: z.number().positive(),
-    spent: z.number().nonnegative(),
-    currency: z.string().length(3),
-  }).optional(),
+  budget: z
+    .object({
+      allocated: z.number().positive(),
+      spent: z.number().nonnegative(),
+      currency: z.string().length(3),
+    })
+    .optional(),
   tags: z.array(z.string()).optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
 
-export const DataSetTypeSchema = z.enum([
-  'raw',
-  'processed',
-  'analyzed',
-  'reference',
-]);
+export const DataSetTypeSchema = z.enum(['raw', 'processed', 'analyzed', 'reference']);
 
 export const DataSetSchema = z.object({
   id: z.string().uuid(),
@@ -79,20 +71,26 @@ export const DataSetSchema = z.object({
 });
 
 export const DataQuerySchema = z.object({
-  filters: z.object({
-    type: DataSetTypeSchema.optional(),
-    projectId: z.string().uuid().optional(),
-    batchId: BatchIdSchema.optional(),
-    dateRange: z.object({
-      start: z.string().datetime(),
-      end: z.string().datetime(),
-    }).optional(),
-    tags: z.array(z.string()).optional(),
-  }).optional(),
-  sort: z.object({
-    field: z.enum(['name', 'uploadedAt', 'size', 'accessCount']),
-    order: z.enum(['asc', 'desc']),
-  }).optional(),
+  filters: z
+    .object({
+      type: DataSetTypeSchema.optional(),
+      projectId: z.string().uuid().optional(),
+      batchId: BatchIdSchema.optional(),
+      dateRange: z
+        .object({
+          start: z.string().datetime(),
+          end: z.string().datetime(),
+        })
+        .optional(),
+      tags: z.array(z.string()).optional(),
+    })
+    .optional(),
+  sort: z
+    .object({
+      field: z.enum(['name', 'uploadedAt', 'size', 'accessCount']),
+      order: z.enum(['asc', 'desc']),
+    })
+    .optional(),
   pagination: z.object({
     page: z.number().positive(),
     limit: z.number().positive().max(100),

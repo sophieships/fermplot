@@ -1,15 +1,7 @@
 import { z } from 'zod';
 import { QualitySchema } from './common.schema';
 
-export const MeasurementUnitSchema = z.enum([
-  'g/L',
-  'OD600',
-  'pH',
-  '°C',
-  'rpm',
-  'L/min',
-  '%',
-]);
+export const MeasurementUnitSchema = z.enum(['g/L', 'OD600', 'pH', '°C', 'rpm', 'L/min', '%']);
 
 export const MeasurementSchema = z.object({
   id: z.string().uuid(),

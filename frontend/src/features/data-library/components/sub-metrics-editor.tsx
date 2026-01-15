@@ -1,26 +1,26 @@
-"use client";
+'use client';
 
-import { useState, KeyboardEvent } from 'react';
 import {
-  DndContext,
   closestCenter,
+  DndContext,
+  type DragEndEvent,
   PointerSensor,
   useSensor,
   useSensors,
-  DragEndEvent,
 } from '@dnd-kit/core';
 import {
-  SortableContext,
-  verticalListSortingStrategy,
-  useSortable,
   arrayMove,
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Input } from '@/components/ui/input';
+import { IconGripVertical, IconPlus, IconX } from '@tabler/icons-react';
+import { type KeyboardEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { IconGripVertical, IconX, IconPlus } from '@tabler/icons-react';
-import { SubMetric } from '@/lib/validation/metrics.schema';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import type { SubMetric } from '@/lib/validation/metrics.schema';
 
 interface SubMetricsEditorProps {
   value: SubMetric[];
@@ -165,7 +165,10 @@ export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
 
       {value.length > 0 && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SortableContext items={value.map((sm) => sm.code)} strategy={verticalListSortingStrategy}>
+          <SortableContext
+            items={value.map((sm) => sm.code)}
+            strategy={verticalListSortingStrategy}
+          >
             <div className="space-y-2">
               {value.map((subMetric) => (
                 <SortableItem

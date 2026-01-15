@@ -1,8 +1,28 @@
-"use client";
+'use client';
 
-import { 
-  ModuleRegistry, 
-  ColDef,
+import {
+  CellStyleModule,
+  ClientSideRowModelModule,
+  type ColDef,
+  colorSchemeDark,
+  DateFilterModule,
+  ExternalFilterModule,
+  type ICellRendererParams,
+  ModuleRegistry,
+  NumberFilterModule,
+  RowStyleModule,
+  TextFilterModule,
+  TooltipModule,
+  themeBalham,
+  ValidationModule,
+} from 'ag-grid-community';
+import { AgGridReact } from 'ag-grid-react';
+import { useTheme } from 'next-themes';
+import type { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+
+ModuleRegistry.registerModules([
   ClientSideRowModelModule,
   ValidationModule,
   CellStyleModule,
@@ -10,30 +30,9 @@ import {
   NumberFilterModule,
   DateFilterModule,
   ExternalFilterModule,
-  themeBalham,
-  colorSchemeDark,
-  ICellRendererParams,
   RowStyleModule,
-  TooltipModule
-} from 'ag-grid-community';
-import { AgGridReact } from 'ag-grid-react';
-import { useTheme } from 'next-themes';
-import { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
-import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
-
-ModuleRegistry.registerModules(
-  [ClientSideRowModelModule, 
-    ValidationModule, 
-    CellStyleModule, 
-    TextFilterModule, 
-    NumberFilterModule, 
-    DateFilterModule, 
-    ExternalFilterModule,
-    RowStyleModule,
-    TooltipModule
-  ]
-  );
+  TooltipModule,
+]);
 
 interface BioprocessGridProps {
   rowData: BioprocessRow[];
@@ -42,23 +41,23 @@ interface BioprocessGridProps {
 // Custom cell renderer for status badges
 function StatusCellRenderer(params: ICellRendererParams) {
   const status = params.value;
-  
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'Completed': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 border-green-200 dark:border-green-800';
-      case 'In Progress': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300 border-blue-200 dark:border-blue-800';
-      case 'Aborted': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300 border-red-200 dark:border-red-800';
-      default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300 border-gray-200 dark:border-gray-800';
+      case 'Completed':
+        return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300 border-green-200 dark:border-green-800';
+      case 'In Progress':
+        return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300 border-blue-200 dark:border-blue-800';
+      case 'Aborted':
+        return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300 border-red-200 dark:border-red-800';
+      default:
+        return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300 border-gray-200 dark:border-gray-800';
     }
   };
 
   return (
     <div className="flex items-center h-full">
-      <Badge 
-        variant="outline" 
-        className={cn("text-xs font-medium", getStatusColor(status))}
-      >
+      <Badge variant="outline" className={cn('text-xs font-medium', getStatusColor(status))}>
         {status}
       </Badge>
     </div>
@@ -85,9 +84,7 @@ function ScaleCellRenderer(params: ICellRendererParams) {
 
   return (
     <div className="flex items-center h-full">
-      <span className={cn("text-sm font-medium", getScaleColor(scale))}>
-        {scale}
-      </span>
+      <span className={cn('text-sm font-medium', getScaleColor(scale))}>{scale}</span>
     </div>
   );
 }
@@ -102,10 +99,12 @@ function NumericCellRenderer(params: ICellRendererParams) {
       </div>
     );
   }
-  
+
   return (
     <div className="flex items-center h-full">
-      <span className="font-mono text-sm">{typeof value === 'number' ? value.toFixed(1) : value}</span>
+      <span className="font-mono text-sm">
+        {typeof value === 'number' ? value.toFixed(1) : value}
+      </span>
     </div>
   );
 }
@@ -120,14 +119,14 @@ function DateCellRenderer(params: ICellRendererParams) {
       </div>
     );
   }
-  
+
   const date = new Date(value);
   const formattedDate = date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric'
+    year: 'numeric',
   });
-  
+
   return (
     <div className="flex items-center h-full">
       <span className="text-sm">{formattedDate}</span>
@@ -137,63 +136,63 @@ function DateCellRenderer(params: ICellRendererParams) {
 
 export function BioprocessGrid({ rowData }: BioprocessGridProps) {
   const { resolvedTheme } = useTheme();
-  
+
   const columnDefs: ColDef<BioprocessRow>[] = [
-    { 
-      field: 'batchId', 
-      headerName: 'Batch ID', 
+    {
+      field: 'batchId',
+      headerName: 'Batch ID',
       width: 130,
       cellRenderer: BatchIdCellRenderer,
       pinned: 'left',
     },
-    { 
-      field: 'status', 
-      headerName: 'Status', 
+    {
+      field: 'status',
+      headerName: 'Status',
       width: 120,
       cellRenderer: StatusCellRenderer,
     },
-    { 
-      field: 'scale', 
-      headerName: 'Scale', 
+    {
+      field: 'scale',
+      headerName: 'Scale',
       width: 150,
       cellRenderer: ScaleCellRenderer,
     },
-    { 
-      field: 'startTime', 
+    {
+      field: 'startTime',
       headerName: 'Start Date',
       width: 130,
       cellRenderer: DateCellRenderer,
     },
-    { 
-      field: 'endTime', 
+    {
+      field: 'endTime',
       headerName: 'End Date',
       width: 130,
       cellRenderer: DateCellRenderer,
     },
-    { 
-      field: 'initialSubstrateConcentration', 
+    {
+      field: 'initialSubstrateConcentration',
       headerName: 'Initial Substrate',
       width: 150,
       type: 'numericColumn',
       cellRenderer: NumericCellRenderer,
       headerTooltip: 'Initial substrate concentration (g/L)',
     },
-    { 
-      field: 'finalProductYield', 
+    {
+      field: 'finalProductYield',
       headerName: 'Final Yield',
       width: 130,
       type: 'numericColumn',
       cellRenderer: NumericCellRenderer,
       headerTooltip: 'Final product yield (g/L)',
     },
-    { 
-      field: 'peakCellDensity', 
+    {
+      field: 'peakCellDensity',
       headerName: 'Peak Density',
       width: 140,
       type: 'numericColumn',
       cellRenderer: NumericCellRenderer,
       headerTooltip: 'Peak cell density (OD600)',
-    }
+    },
   ];
 
   const defaultColDef: ColDef = {

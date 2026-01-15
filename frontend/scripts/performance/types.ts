@@ -48,4 +48,4 @@ export interface PerformanceComparisonData {
   pageComparisons: PageComparison[];
   worstRegression: PageComparison;
   bestImprovement: PageComparison;
-} 
+}

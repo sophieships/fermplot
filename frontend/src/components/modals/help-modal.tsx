@@ -1,4 +1,4 @@
-import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export function HelpModal() {
   return (
@@ -12,4 +12,4 @@ export function HelpModal() {
       </div>
     </>
   );
-} 
+}

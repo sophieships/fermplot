@@ -11,7 +11,10 @@ export const AllowedFileTypesSchema = z.enum([
 
 export const FileUploadSchema = z.object({
   name: z.string().min(1).max(255),
-  size: z.number().positive().max(50 * 1024 * 1024), // Max 50MB
+  size: z
+    .number()
+    .positive()
+    .max(50 * 1024 * 1024), // Max 50MB
   type: AllowedFileTypesSchema,
   lastModified: z.number(),
 });
@@ -24,12 +27,7 @@ export const UploadResponseSchema = z.object({
   errors: z.array(z.string()).optional(),
 });
 
-export const FileProcessingStatusSchema = z.enum([
-  'pending',
-  'processing',
-  'completed',
-  'failed',
-]);
+export const FileProcessingStatusSchema = z.enum(['pending', 'processing', 'completed', 'failed']);
 
 export const ProcessedFileSchema = z.object({
   id: z.string().uuid(),

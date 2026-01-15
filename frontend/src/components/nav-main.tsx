@@ -1,14 +1,9 @@
-"use client"
+'use client';
 
-import Link from "next/link"
-import { IconChevronRight, type Icon } from "@tabler/icons-react"
+import { type Icon, IconChevronRight } from '@tabler/icons-react';
+import Link from 'next/link';
 
-
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -18,27 +13,27 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-} from "@/components/ui/sidebar"
+} from '@/components/ui/sidebar';
 
 export function NavMain({
   items,
 }: {
   items: {
-    title: string
-    url: string
-    icon?: Icon
-    isActive?: boolean
+    title: string;
+    url: string;
+    icon?: Icon;
+    isActive?: boolean;
     items?: {
-      title: string
-      url: string
-    }[]
-  }[]
+      title: string;
+      url: string;
+    }[];
+  }[];
 }) {
   return (
     <SidebarGroup>
       <SidebarGroupContent className="flex flex-col gap-2">
         <SidebarMenu>
-          {items.map((item) => (
+          {items.map((item) =>
             item.items ? (
               <Collapsible
                 key={item.title}
@@ -79,9 +74,9 @@ export function NavMain({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )
-          ))}
+          )}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  )
+  );
 }

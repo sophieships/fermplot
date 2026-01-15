@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
-export function safeParse<T>(
-  schema: z.ZodSchema<T>,
-  data: unknown,
-  context?: string
-): T | null {
+export function safeParse<T>(schema: z.ZodSchema<T>, data: unknown, context?: string): T | null {
   try {
     return schema.parse(data);
   } catch (error) {
@@ -18,19 +14,12 @@ export function safeParse<T>(
   }
 }
 
-export function parseWithDefault<T>(
-  schema: z.ZodSchema<T>,
-  data: unknown,
-  defaultValue: T
-): T {
+export function parseWithDefault<T>(schema: z.ZodSchema<T>, data: unknown, defaultValue: T): T {
   const result = safeParse(schema, data);
   return result ?? defaultValue;
 }
 
-export async function validateResponse<T>(
-  response: Response,
-  schema: z.ZodSchema<T>
-): Promise<T> {
+export async function validateResponse<T>(response: Response, schema: z.ZodSchema<T>): Promise<T> {
   if (!response.ok) {
     throw new Error(`API Error: ${response.status} ${response.statusText}`);
   }

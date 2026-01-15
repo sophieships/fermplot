@@ -1,10 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { 
-  DateRangeSchema, 
-  PaginationSchema, 
-  QualitySchema, 
-  BatchIdSchema 
-} from '../common.schema';
+import { describe, expect, it } from 'vitest';
+import { BatchIdSchema, DateRangeSchema, PaginationSchema, QualitySchema } from '../common.schema';
 
 describe('Common Schemas', () => {
   describe('DateRangeSchema', () => {
@@ -100,7 +95,9 @@ describe('Common Schemas', () => {
       try {
         BatchIdSchema.parse('invalid-id');
       } catch (error) {
-        expect((error as { errors: Array<{ message: string }> }).errors[0].message).toContain('Invalid batch ID format');
+        expect((error as { errors: Array<{ message: string }> }).errors[0].message).toContain(
+          'Invalid batch ID format'
+        );
       }
     });
   });

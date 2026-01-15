@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { safeParse, parseWithDefault, validateResponse } from '../utils';
+import { parseWithDefault, safeParse, validateResponse } from '../utils';
 
 describe('Validation Utils', () => {
   describe('safeParse', () => {
@@ -24,14 +24,14 @@ describe('Validation Utils', () => {
     it('should log error with context when provided', () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const invalidData = { name: 'John' };
-      
+
       safeParse(TestSchema, invalidData, 'test context');
-      
+
       expect(consoleSpy).toHaveBeenCalledWith(
         'Validation error in test context:',
         expect.any(Object)
       );
-      
+
       consoleSpy.mockRestore();
     });
 
@@ -39,7 +39,7 @@ describe('Validation Utils', () => {
       const BrokenSchema = z.custom(() => {
         throw new Error('Not a Zod error');
       });
-      
+
       const result = safeParse(BrokenSchema, 'any data');
       expect(result).toBeNull();
     });
@@ -78,23 +78,24 @@ describe('Validation Utils', () => {
     });
 
     it('should parse successful response', async () => {
-      const mockResponse = new Response(
-        JSON.stringify({ success: true, data: 'test' }),
-        { status: 200, statusText: 'OK' }
-      );
+      const mockResponse = new Response(JSON.stringify({ success: true, data: 'test' }), {
+        status: 200,
+        statusText: 'OK',
+      });
 
       const result = await validateResponse(mockResponse, TestSchema);
       expect(result).toEqual({ success: true, data: 'test' });
     });
 
     it('should throw error for non-ok response', async () => {
-      const mockResponse = new Response(
-        JSON.stringify({ error: 'Not found' }),
-        { status: 404, statusText: 'Not Found' }
-      );
+      const mockResponse = new Response(JSON.stringify({ error: 'Not found' }), {
+        status: 404,
+        statusText: 'Not Found',
+      });
 
-      await expect(validateResponse(mockResponse, TestSchema))
-        .rejects.toThrow('API Error: 404 Not Found');
+      await expect(validateResponse(mockResponse, TestSchema)).rejects.toThrow(
+        'API Error: 404 Not Found'
+      );
     });
 
     it('should throw validation error for invalid response data', async () => {
@@ -103,18 +104,13 @@ describe('Validation Utils', () => {
         { status: 200, statusText: 'OK' }
       );
 
-      await expect(validateResponse(mockResponse, TestSchema))
-        .rejects.toThrow();
+      await expect(validateResponse(mockResponse, TestSchema)).rejects.toThrow();
     });
 
     it('should handle malformed JSON', async () => {
-      const mockResponse = new Response(
-        'not json',
-        { status: 200, statusText: 'OK' }
-      );
+      const mockResponse = new Response('not json', { status: 200, statusText: 'OK' });
 
-      await expect(validateResponse(mockResponse, TestSchema))
-        .rejects.toThrow();
+      await expect(validateResponse(mockResponse, TestSchema)).rejects.toThrow();
     });
   });
 });

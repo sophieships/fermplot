@@ -1,23 +1,23 @@
-"use client"
+'use client';
 
-import * as React from "react"
-import { useTheme } from "next-themes"
-import { IconMoon, IconSun, IconDeviceDesktop } from "@tabler/icons-react"
-import { Button } from "@/components/ui/button"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Label } from "@/components/ui/label"
+import { IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-react';
+import { useTheme } from 'next-themes';
+import * as React from 'react';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
-  const [mounted, setMounted] = React.useState(false)
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
 
   // useEffect only runs on the client, so now we can safely show the UI
   React.useEffect(() => {
-    setMounted(true)
-  }, [])
+    setMounted(true);
+  }, []);
 
   if (!mounted) {
-    return null
+    return null;
   }
 
   return (
@@ -27,7 +27,7 @@ export function ThemeToggle() {
         type="single"
         value={theme}
         onValueChange={(value) => {
-          if (value) setTheme(value)
+          if (value) setTheme(value);
         }}
         className="grid w-full grid-cols-3"
       >
@@ -57,37 +57,33 @@ export function ThemeToggle() {
         </ToggleGroupItem>
       </ToggleGroup>
     </div>
-  )
+  );
 }
 
 export function ThemeToggleButton() {
-  const { theme, setTheme } = useTheme()
-  const [mounted, setMounted] = React.useState(false)
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
-    setMounted(true)
-  }, [])
+    setMounted(true);
+  }, []);
 
   if (!mounted) {
     return (
       <Button variant="ghost" size="icon">
         <IconSun className="h-4 w-4" />
       </Button>
-    )
+    );
   }
 
   const toggleTheme = () => {
-    setTheme(theme === "dark" ? "light" : "dark")
-  }
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  };
 
   return (
     <Button variant="ghost" size="icon" onClick={toggleTheme}>
-      {theme === "dark" ? (
-        <IconSun className="h-4 w-4" />
-      ) : (
-        <IconMoon className="h-4 w-4" />
-      )}
+      {theme === 'dark' ? <IconSun className="h-4 w-4" /> : <IconMoon className="h-4 w-4" />}
       <span className="sr-only">Toggle theme</span>
     </Button>
-  )
-} 
+  );
+}

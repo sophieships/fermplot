@@ -1,6 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { metricsAPI, MetricCreateDTO, MetricUpdateDTO } from '@/lib/api/endpoints/metrics';
 import { toast } from 'sonner';
+import {
+  type MetricCreateDTO,
+  type MetricUpdateDTO,
+  metricsAPI,
+} from '@/lib/api/endpoints/metrics';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 
 function getErrorMessage(error: unknown, action: string): string {

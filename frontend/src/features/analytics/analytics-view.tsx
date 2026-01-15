@@ -1,14 +1,14 @@
-import { BioprocessGrid } from "@/features/analytics/components/bioprocess-grid";
-import { Chart } from "@/features/analytics/components/bioprocess-chart-echarts";
-import { BioprocessRealtimeChart } from "@/features/analytics/components/bioprocess-realtime-chart";
-import { SummaryMetrics } from "@/features/analytics/components/summary-metrics";
-import { RecentActivity } from "@/features/analytics/components/recent-activity";
-import { AnalysisSection } from "@/features/analytics/components/analysis-section";
-import { fetchBioprocessGridData, fetchBioprocessChartData } from "@/features/analytics/lib/data";
-import { GridSkeleton, ChartSkeleton } from './analytics-view-skeleton';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { AsyncBoundary } from "@/components/async-error-boundary";
+import { AsyncBoundary } from '@/components/async-error-boundary';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { AnalysisSection } from '@/features/analytics/components/analysis-section';
+import { Chart } from '@/features/analytics/components/bioprocess-chart-echarts';
+import { BioprocessGrid } from '@/features/analytics/components/bioprocess-grid';
+import { BioprocessRealtimeChart } from '@/features/analytics/components/bioprocess-realtime-chart';
+import { RecentActivity } from '@/features/analytics/components/recent-activity';
+import { SummaryMetrics } from '@/features/analytics/components/summary-metrics';
+import { fetchBioprocessChartData, fetchBioprocessGridData } from '@/features/analytics/lib/data';
+import { ChartSkeleton, GridSkeleton } from './analytics-view-skeleton';
 
 // Async component for the grid that fetches data
 async function BioprocessGridWithData() {
@@ -32,13 +32,12 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
       <div className="space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">Bioprocess Analytics</h1>
         <p className="text-muted-foreground">
-          {fileId 
-            ? "Real-time analysis of your uploaded bioprocess data with demo comparison" 
-            : "Monitor and analyze your bioprocess performance across all batches"
-          }
+          {fileId
+            ? 'Real-time analysis of your uploaded bioprocess data with demo comparison'
+            : 'Monitor and analyze your bioprocess performance across all batches'}
         </p>
       </div>
-      
+
       {fileId && (
         <>
           {/* Real Data from Backend */}
@@ -51,7 +50,8 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
                 </span>
               </CardTitle>
               <CardDescription>
-                Interactive visualization of your uploaded CSV file with multi-frequency bioprocess data
+                Interactive visualization of your uploaded CSV file with multi-frequency bioprocess
+                data
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -73,8 +73,8 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           </div>
         </>
       )}
-      
-      <AsyncBoundary 
+
+      <AsyncBoundary
         errorFallbackName="Summary Metrics"
         fallback={
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
@@ -93,7 +93,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
       >
         <SummaryMetrics />
       </AsyncBoundary>
-      
+
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
         <Card className="xl:col-span-2">
           <CardHeader>
@@ -110,28 +110,22 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
               )}
             </CardTitle>
             <CardDescription>
-              {fileId 
-                ? "Sample visualization showing synthetic bioprocess batches for comparison with your data"
-                : "Compare key metrics across all bioprocess batches"
-              }
+              {fileId
+                ? 'Sample visualization showing synthetic bioprocess batches for comparison with your data'
+                : 'Compare key metrics across all bioprocess batches'}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <AsyncBoundary 
-              errorFallbackName="Batch Comparison Chart"
-              fallback={<ChartSkeleton />}
-            >
+            <AsyncBoundary errorFallbackName="Batch Comparison Chart" fallback={<ChartSkeleton />}>
               <BioprocessChartWithData />
             </AsyncBoundary>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardHeader>
             <CardTitle>Recent Activity</CardTitle>
-            <CardDescription>
-              Latest batch updates and status changes
-            </CardDescription>
+            <CardDescription>Latest batch updates and status changes</CardDescription>
           </CardHeader>
           <CardContent>
             <AsyncBoundary
@@ -155,33 +149,27 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           </CardContent>
         </Card>
       </div>
-      
+
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             {fileId ? (
               <>
                 🗃️ Demo: Process Data
-                <span className="text-sm font-normal text-muted-foreground">
-                  (Sample dataset)
-                </span>
+                <span className="text-sm font-normal text-muted-foreground">(Sample dataset)</span>
               </>
             ) : (
               'Process Data'
             )}
           </CardTitle>
           <CardDescription>
-            {fileId 
-              ? "Sample bioprocess dataset with filtering and sorting capabilities for comparison"
-              : "Detailed view of all bioprocess batches with filtering and sorting capabilities"
-            }
+            {fileId
+              ? 'Sample bioprocess dataset with filtering and sorting capabilities for comparison'
+              : 'Detailed view of all bioprocess batches with filtering and sorting capabilities'}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <AsyncBoundary
-            errorFallbackName="Process Data Grid"
-            fallback={<GridSkeleton />}
-          >
+          <AsyncBoundary errorFallbackName="Process Data Grid" fallback={<GridSkeleton />}>
             <BioprocessGridWithData />
           </AsyncBoundary>
         </CardContent>

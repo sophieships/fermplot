@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { 
+import { describe, expect, it } from 'vitest';
+import {
+  BioprocessBatchSchema,
+  BioprocessMetadataSchema,
+  BioprocessRowSchema,
   BioreactorTypeSchema,
   ProcessPhaseSchema,
-  BioprocessMetadataSchema,
-  BioprocessBatchSchema,
-  BioprocessRowSchema
 } from '../bioprocess.schema';
 
 describe('Bioprocess Schemas', () => {
@@ -25,7 +25,7 @@ describe('Bioprocess Schemas', () => {
   describe('ProcessPhaseSchema', () => {
     it('should validate all process phases', () => {
       const phases = ['inoculation', 'growth', 'production', 'harvest', 'complete'];
-      phases.forEach(phase => {
+      phases.forEach((phase) => {
         expect(() => ProcessPhaseSchema.parse(phase)).not.toThrow();
       });
     });
@@ -182,7 +182,7 @@ describe('Bioprocess Schemas', () => {
 
     it('should validate all status values', () => {
       const statuses = ['active', 'complete', 'failed'];
-      statuses.forEach(status => {
+      statuses.forEach((status) => {
         const row = {
           id: 'BATCH-2023-001',
           name: 'Test Batch',

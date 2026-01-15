@@ -1,9 +1,16 @@
-import React from 'react';
-import { render, RenderOptions } from '@testing-library/react';
-import { ReactElement } from 'react';
+import { type RenderOptions, render } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
+import type { ReactElement } from 'react';
+import React from 'react';
 import { vi } from 'vitest';
-import { Run, RunStatus, CellLineType, ProcessControlType, Duration, Experiment } from '../types';
+import {
+  CellLineType,
+  type Duration,
+  type Experiment,
+  ProcessControlType,
+  type Run,
+  RunStatus,
+} from '../types';
 
 // Mock AG Grid modules
 vi.mock('ag-grid-community', () => ({
@@ -52,26 +59,33 @@ vi.mock('ag-grid-react', () => ({
     // Mock AG Grid React component with selection simulation
     const [selectedRows, setSelectedRows] = React.useState(new Set());
 
-    const mockGridApi = React.useMemo(() => ({
-      destroy: vi.fn(),
-      setGridOption: vi.fn(),
-      getDisplayedRowCount: vi.fn(() => rowData?.length || 0),
-      getSelectedRows: vi.fn(() =>
-        rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id)) || []
-      ),
-      getSelectedNodes: vi.fn(() =>
-        rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id))
-          .map((row: { data?: { id: string } }) => ({ data: row })) || []
-      ),
-      setRowData: vi.fn(),
-      forEachNode: vi.fn(),
-      refreshCells: vi.fn(),
-      sizeColumnsToFit: vi.fn(),
-      autoSizeAllColumns: vi.fn(),
-      autoSizeColumns: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }), [rowData, selectedRows]);
+    const mockGridApi = React.useMemo(
+      () => ({
+        destroy: vi.fn(),
+        setGridOption: vi.fn(),
+        getDisplayedRowCount: vi.fn(() => rowData?.length || 0),
+        getSelectedRows: vi.fn(
+          () =>
+            rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id)) ||
+            []
+        ),
+        getSelectedNodes: vi.fn(
+          () =>
+            rowData
+              ?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id))
+              .map((row: { data?: { id: string } }) => ({ data: row })) || []
+        ),
+        setRowData: vi.fn(),
+        forEachNode: vi.fn(),
+        refreshCells: vi.fn(),
+        sizeColumnsToFit: vi.fn(),
+        autoSizeAllColumns: vi.fn(),
+        autoSizeColumns: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+      [rowData, selectedRows]
+    );
 
     // Simulate grid ready event
     React.useEffect(() => {
@@ -81,7 +95,7 @@ vi.mock('ag-grid-react', () => ({
     }, [onGridReady, mockGridApi]);
 
     const handleCheckboxChange = (rowId: string, checked: boolean) => {
-      setSelectedRows(prev => {
+      setSelectedRows((prev) => {
         const newSelected = new Set(prev);
         if (checked) {
           newSelected.add(rowId);
@@ -100,7 +114,11 @@ vi.mock('ag-grid-react', () => ({
 
     const handleHeaderCheckboxChange = (checked: boolean) => {
       const dataRows = rowData?.filter((row: { rowType?: string }) => row.rowType === 'data') || [];
-      setSelectedRows(checked ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id)) : new Set());
+      setSelectedRows(
+        checked
+          ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id))
+          : new Set()
+      );
 
       if (onSelectionChanged) {
         onSelectionChanged();
@@ -119,26 +137,28 @@ vi.mock('ag-grid-react', () => ({
           </div>
         )}
         <div data-testid="grid-content">
-          {rowData?.map((row: { rowType?: string; data?: { id: string }; id?: string }, index: number) => {
-            const isDataRow = row.rowType === 'data';
-            const rowId = row.data?.id || row.id || index;
+          {rowData?.map(
+            (row: { rowType?: string; data?: { id: string }; id?: string }, index: number) => {
+              const isDataRow = row.rowType === 'data';
+              const rowId = row.data?.id || row.id || index;
 
-            return (
-              <div key={rowId} data-testid={`grid-row-${rowId}`}>
-                {isDataRow && rowSelection === 'multiple' && (
-                  <input
-                    type="checkbox"
-                    data-testid={`row-checkbox-${rowId}`}
-                    checked={selectedRows.has(row.data?.id)}
-                    onChange={(e) => handleCheckboxChange(row.data?.id, e.target.checked)}
-                  />
-                )}
-                <span data-testid={`row-content-${rowId}`}>
-                  {isDataRow ? row.data?.runNumber : row.groupName}
-                </span>
-              </div>
-            );
-          })}
+              return (
+                <div key={rowId} data-testid={`grid-row-${rowId}`}>
+                  {isDataRow && rowSelection === 'multiple' && (
+                    <input
+                      type="checkbox"
+                      data-testid={`row-checkbox-${rowId}`}
+                      checked={selectedRows.has(row.data?.id)}
+                      onChange={(e) => handleCheckboxChange(row.data?.id, e.target.checked)}
+                    />
+                  )}
+                  <span data-testid={`row-content-${rowId}`}>
+                    {isDataRow ? row.data?.runNumber : row.groupName}
+                  </span>
+                </div>
+              );
+            }
+          )}
         </div>
       </div>
     );
@@ -148,7 +168,7 @@ vi.mock('ag-grid-react', () => ({
 // Mock browser APIs
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
-  value: vi.fn().mockImplementation(query => ({
+  value: vi.fn().mockImplementation((query) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -185,10 +205,7 @@ interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialTheme?: string;
 }
 
-export function renderWithProviders(
-  ui: ReactElement,
-  options: CustomRenderOptions = {}
-) {
+export function renderWithProviders(ui: ReactElement, options: CustomRenderOptions = {}) {
   const { initialTheme = 'light', ...renderOptions } = options;
 
   function Wrapper({ children }: { children: React.ReactNode }) {
@@ -214,7 +231,9 @@ export function generateTestDuration(): Duration {
 export function generateTestRun(overrides: Partial<Run> = {}): Run {
   const baseRun: Run = {
     id: `test-run-${Math.random().toString(36).substr(2, 9)}`,
-    runNumber: `BPR-2024-${Math.floor(Math.random() * 999).toString().padStart(3, '0')}`,
+    runNumber: `BPR-2024-${Math.floor(Math.random() * 999)
+      .toString()
+      .padStart(3, '0')}`,
     experimentId: 'test-exp-1',
     experimentName: 'Test Experiment',
     status: RunStatus.COMPLETED,
@@ -240,10 +259,16 @@ export function generateTestRuns(count: number, overrides: Partial<Run> = {}): R
     generateTestRun({
       id: `test-run-${index + 1}`,
       runNumber: `BPR-2024-${(index + 1).toString().padStart(3, '0')}`,
-      experimentName: index % 3 === 0 ? 'Experiment A' : index % 3 === 1 ? 'Experiment B' : 'Experiment C',
-      status: index % 4 === 0 ? RunStatus.RUNNING :
-             index % 4 === 1 ? RunStatus.COMPLETED :
-             index % 4 === 2 ? RunStatus.FAILED : RunStatus.PENDING,
+      experimentName:
+        index % 3 === 0 ? 'Experiment A' : index % 3 === 1 ? 'Experiment B' : 'Experiment C',
+      status:
+        index % 4 === 0
+          ? RunStatus.RUNNING
+          : index % 4 === 1
+            ? RunStatus.COMPLETED
+            : index % 4 === 2
+              ? RunStatus.FAILED
+              : RunStatus.PENDING,
       cellLine: index % 2 === 0 ? CellLineType.CHO_K1 : CellLineType.CHO_DG44,
       ...overrides,
     })

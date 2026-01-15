@@ -1,13 +1,13 @@
-import { apiClient } from '../client';
-import {
-  FileUploadSchema,
-  ProcessedFileSchema,
-  UploadResponseSchema,
-  type ProcessedFile,
-  type UploadResponse,
-  type FileProcessingStatus,
-} from '@/lib/validation/file-upload.schema';
 import { z } from 'zod';
+import {
+  type FileProcessingStatus,
+  FileUploadSchema,
+  type ProcessedFile,
+  ProcessedFileSchema,
+  type UploadResponse,
+  UploadResponseSchema,
+} from '@/lib/validation/file-upload.schema';
+import { apiClient } from '../client';
 
 const ProcessedFileListSchema = z.array(ProcessedFileSchema);
 
@@ -17,7 +17,7 @@ export const filesAPI = {
   upload: async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    
+
     return apiClient.upload<UploadResponse>('/files/upload', formData, {
       schema: UploadResponseSchema,
     });
@@ -29,7 +29,7 @@ export const filesAPI = {
     files.forEach((file, index) => {
       formData.append(`files[${index}]`, file);
     });
-    
+
     return apiClient.upload<UploadResponse[]>('/files/upload/multiple', formData, {
       schema: z.array(UploadResponseSchema),
     });
@@ -57,7 +57,7 @@ export const filesAPI = {
         pageSize: number;
         total: number;
       };
-    }>('/files', { 
+    }>('/files', {
       params,
       schema: z.object({
         data: ProcessedFileListSchema,
@@ -70,8 +70,7 @@ export const filesAPI = {
     }),
 
   // Delete file
-  delete: (fileId: string) =>
-    apiClient.delete<{ success: boolean }>(`/files/${fileId}`),
+  delete: (fileId: string) => apiClient.delete<{ success: boolean }>(`/files/${fileId}`),
 
   // Get file processing status
   getStatus: (fileId: string) =>
@@ -91,17 +90,19 @@ export const filesAPI = {
     }),
 
   // Reprocess file
-  reprocess: (fileId: string, options?: {
-    parser?: string;
-    parameters?: Record<string, unknown>;
-  }) =>
+  reprocess: (
+    fileId: string,
+    options?: {
+      parser?: string;
+      parameters?: Record<string, unknown>;
+    }
+  ) =>
     apiClient.post<ProcessedFile>(`/files/${fileId}/reprocess`, options, {
       schema: ProcessedFileSchema,
     }),
 
   // Get parsed data from file
-  getParsedData: (fileId: string) =>
-    apiClient.get<unknown>(`/files/${fileId}/data`),
+  getParsedData: (fileId: string) => apiClient.get<unknown>(`/files/${fileId}/data`),
 
   // Validate file before upload
   validate: async (file: File) => {
@@ -112,18 +113,18 @@ export const filesAPI = {
       type: file.type,
       lastModified: file.lastModified,
     });
-    
+
     if (!validation.success) {
       return {
         valid: false,
         errors: validation.error.errors,
       };
     }
-    
+
     // Server-side validation
     const formData = new FormData();
     formData.append('file', file);
-    
+
     return apiClient.post<{
       valid: boolean;
       errors?: string[];
@@ -133,20 +134,25 @@ export const filesAPI = {
 
   // Get file templates
   getTemplates: () =>
-    apiClient.get<Array<{
-      id: string;
-      name: string;
-      description: string;
-      fileType: string;
-      downloadUrl: string;
-    }>>('/files/templates'),
+    apiClient.get<
+      Array<{
+        id: string;
+        name: string;
+        description: string;
+        fileType: string;
+        downloadUrl: string;
+      }>
+    >('/files/templates'),
 
   // Import data from file
-  importData: (fileId: string, options: {
-    targetType: 'bioprocess' | 'equipment' | 'measurements';
-    mappings?: Record<string, string>;
-    validate?: boolean;
-  }) =>
+  importData: (
+    fileId: string,
+    options: {
+      targetType: 'bioprocess' | 'equipment' | 'measurements';
+      mappings?: Record<string, string>;
+      validate?: boolean;
+    }
+  ) =>
     apiClient.post<{
       success: boolean;
       imported: number;

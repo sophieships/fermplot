@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { renderHook, act } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
+import type React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateTestRuns, mockFileDownload } from './test-utils';
 
 // Set up DOM for tests
@@ -25,11 +25,18 @@ function renderHookWithProviders<TProps, TResult>(
 
   return renderHook(hook, { wrapper, ...options });
 }
-import { useRunsSelection } from '../hooks/use-runs-selection';
+
 import { useRunsFilters } from '../hooks/use-runs-filters';
-import { Run, RunStatus, CellLineType, ProcessControlType, ExportOptions } from '../types';
+import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns } from '../lib/export';
 import { formatDuration, getStatusColor } from '../lib/mock-data';
+import {
+  CellLineType,
+  type ExportOptions,
+  ProcessControlType,
+  type Run,
+  RunStatus,
+} from '../types';
 
 // Mock Next.js router for useRunsFilters tests
 vi.mock('next/navigation', () => ({
@@ -108,7 +115,7 @@ describe('Hooks and Utilities Tests', () => {
       const { result } = renderHookWithProviders(() => useRunsSelection(mockRuns));
 
       act(() => {
-        result.current.selectAll(mockRuns.map(run => run.id));
+        result.current.selectAll(mockRuns.map((run) => run.id));
       });
 
       expect(result.current.selectionCount).toBe(mockRuns.length);
@@ -180,10 +187,9 @@ describe('Hooks and Utilities Tests', () => {
 
     it('should handle selection when runs change', () => {
       const initialRuns = mockRuns.slice(0, 5);
-      const { result, rerender } = renderHookWithProviders(
-        ({ runs }) => useRunsSelection(runs),
-        { initialProps: { runs: initialRuns } }
-      );
+      const { result, rerender } = renderHookWithProviders(({ runs }) => useRunsSelection(runs), {
+        initialProps: { runs: initialRuns },
+      });
 
       // Select some runs
       act(() => {
@@ -228,7 +234,9 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.status).toBe(RunStatus.COMPLETED);
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every(run => run.status === RunStatus.COMPLETED)).toBe(true);
+      expect(result.current.filteredRuns.every((run) => run.status === RunStatus.COMPLETED)).toBe(
+        true
+      );
       expect(result.current.filteredCount).toBeLessThan(result.current.totalCount);
     });
 
@@ -241,7 +249,9 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.cellLine).toBe(CellLineType.CHO_K1);
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every(run => run.cellLine === CellLineType.CHO_K1)).toBe(true);
+      expect(result.current.filteredRuns.every((run) => run.cellLine === CellLineType.CHO_K1)).toBe(
+        true
+      );
     });
 
     it('should filter by process control', () => {
@@ -253,7 +263,11 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.processControl).toBe(ProcessControlType.AUTOMATED);
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every(run => run.processControl === ProcessControlType.AUTOMATED)).toBe(true);
+      expect(
+        result.current.filteredRuns.every(
+          (run) => run.processControl === ProcessControlType.AUTOMATED
+        )
+      ).toBe(true);
     });
 
     it('should filter by search query', () => {
@@ -265,7 +279,9 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.searchQuery).toBe('BPR-2024-001');
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every(run => run.runNumber.includes('BPR-2024-001'))).toBe(true);
+      expect(
+        result.current.filteredRuns.every((run) => run.runNumber.includes('BPR-2024-001'))
+      ).toBe(true);
     });
 
     it('should combine multiple filters', () => {
@@ -274,14 +290,16 @@ describe('Hooks and Utilities Tests', () => {
       act(() => {
         result.current.updateFilters({
           status: RunStatus.COMPLETED,
-          cellLine: CellLineType.CHO_K1
+          cellLine: CellLineType.CHO_K1,
         });
       });
 
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every(run =>
-        run.status === RunStatus.COMPLETED && run.cellLine === CellLineType.CHO_K1
-      )).toBe(true);
+      expect(
+        result.current.filteredRuns.every(
+          (run) => run.status === RunStatus.COMPLETED && run.cellLine === CellLineType.CHO_K1
+        )
+      ).toBe(true);
     });
 
     it('should clear filters', () => {
@@ -292,7 +310,7 @@ describe('Hooks and Utilities Tests', () => {
         result.current.updateFilters({
           status: RunStatus.COMPLETED,
           cellLine: CellLineType.CHO_K1,
-          searchQuery: 'test'
+          searchQuery: 'test',
         });
       });
 
@@ -310,7 +328,6 @@ describe('Hooks and Utilities Tests', () => {
       expect(result.current.hasActiveFilters).toBe(false);
       expect(result.current.filteredRuns).toHaveLength(mockRuns.length);
     });
-
   });
 
   describe('Export Utilities', () => {
@@ -325,7 +342,7 @@ describe('Hooks and Utilities Tests', () => {
       const options: ExportOptions = {
         format: 'csv',
         includeMetadata: true,
-        includeMeasurements: false
+        includeMeasurements: false,
       };
 
       await exportRuns(testRuns, options);
@@ -340,7 +357,7 @@ describe('Hooks and Utilities Tests', () => {
       const options: ExportOptions = {
         format: 'json',
         includeMetadata: false,
-        includeMeasurements: true
+        includeMeasurements: true,
       };
 
       await exportRuns(testRuns, options);
@@ -355,7 +372,7 @@ describe('Hooks and Utilities Tests', () => {
       const options: ExportOptions = {
         format: 'csv',
         includeMetadata: true,
-        includeMeasurements: false
+        includeMeasurements: false,
       };
 
       await exportRuns(testRuns, options);
@@ -370,7 +387,7 @@ describe('Hooks and Utilities Tests', () => {
         format: 'json',
         includeMetadata: false,
         includeMeasurements: true,
-        measurementCodes: ['od_600', 'ph']
+        measurementCodes: ['od_600', 'ph'],
       };
 
       await exportRuns(testRuns, options);
@@ -382,7 +399,7 @@ describe('Hooks and Utilities Tests', () => {
       const options: ExportOptions = {
         format: 'csv',
         includeMetadata: true,
-        includeMeasurements: false
+        includeMeasurements: false,
       };
 
       await exportRuns([], options);
@@ -447,5 +464,4 @@ describe('Hooks and Utilities Tests', () => {
       });
     });
   });
-
 });

@@ -1,17 +1,12 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
+import { IconAlertCircle, IconCheck, IconEdit, IconTrash } from '@tabler/icons-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  IconEdit,
-  IconTrash,
-  IconCheck,
-  IconAlertCircle,
-} from '@tabler/icons-react';
-import { useMetricDetail } from '../hooks/use-metric-detail';
 import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
+import { useMetricDetail } from '../hooks/use-metric-detail';
 
 interface MetricDetailPanelProps {
   metricCode: string;
@@ -58,11 +53,7 @@ function MetricDetailError() {
   );
 }
 
-export function MetricDetailPanel({
-  metricCode,
-  onEdit,
-  onDelete,
-}: MetricDetailPanelProps) {
+export function MetricDetailPanel({ metricCode, onEdit, onDelete }: MetricDetailPanelProps) {
   const { data: metric, isLoading, error } = useMetricDetail(metricCode);
 
   if (isLoading) return <MetricDetailSkeleton />;
@@ -78,11 +69,7 @@ export function MetricDetailPanel({
               <IconEdit className="h-4 w-4 mr-2" />
               Edit
             </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => onDelete(metric.code)}
-            >
+            <Button variant="destructive" size="sm" onClick={() => onDelete(metric.code)}>
               <IconTrash className="h-4 w-4 mr-2" />
               Delete
             </Button>
@@ -91,15 +78,10 @@ export function MetricDetailPanel({
         <p className="text-sm text-muted-foreground font-mono">{metric.code}</p>
         <div className="flex gap-2">
           {metric.measurement_category && (
-            <Badge variant="secondary">
-              {CATEGORY_LABELS[metric.measurement_category]}
-            </Badge>
+            <Badge variant="secondary">{CATEGORY_LABELS[metric.measurement_category]}</Badge>
           )}
           {!metric.is_reviewed && (
-            <Badge
-              variant="outline"
-              className="border-amber-500 text-amber-600"
-            >
+            <Badge variant="outline" className="border-amber-500 text-amber-600">
               <IconAlertCircle className="h-3 w-3 mr-1" />
               Needs Review
             </Badge>
@@ -174,9 +156,7 @@ export function MetricDetailPanel({
               .map((sub) => (
                 <li key={sub.code}>
                   {sub.display_name}
-                  <span className="text-muted-foreground ml-2">
-                    ({sub.code})
-                  </span>
+                  <span className="text-muted-foreground ml-2">({sub.code})</span>
                 </li>
               ))}
           </ol>

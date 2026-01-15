@@ -1,10 +1,10 @@
-"use client";
+'use client';
 
-import { useState, KeyboardEvent } from 'react';
-import { Input } from '@/components/ui/input';
+import { IconPlus, IconX } from '@tabler/icons-react';
+import { type KeyboardEvent, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { IconPlus, IconX } from '@tabler/icons-react';
+import { Input } from '@/components/ui/input';
 
 interface AlternativeNamesEditorProps {
   value: string[];

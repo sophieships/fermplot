@@ -10,11 +10,11 @@
  * Returns false during SSR for hydration safety.
  */
 export function getIsMac(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === 'undefined') return false;
 
   // Modern API (Chrome 90+, Edge 90+)
   if (navigator.userAgentData?.platform) {
-    return navigator.userAgentData.platform.toLowerCase() === "macos";
+    return navigator.userAgentData.platform.toLowerCase() === 'macos';
   }
 
   // Fallback for older browsers (Safari, Firefox)
@@ -30,8 +30,7 @@ export function isInputElement(target: EventTarget | null): boolean {
   if (!target || !(target instanceof HTMLElement)) return false;
 
   const tagName = target.tagName.toLowerCase();
-  const isInput =
-    tagName === "input" || tagName === "textarea" || tagName === "select";
+  const isInput = tagName === 'input' || tagName === 'textarea' || tagName === 'select';
   const isContentEditable = target.isContentEditable;
 
   return isInput || isContentEditable;
@@ -48,7 +47,7 @@ export function isInputElement(target: EventTarget | null): boolean {
  *   Formatted string like "⌘ + D" or "Ctrl + D".
  */
 export function formatShortcutKey(key: string, isMac: boolean): string {
-  const modifier = isMac ? "⌘" : "Ctrl";
-  const displayKey = key === "/" ? "?" : key.toUpperCase();
+  const modifier = isMac ? '⌘' : 'Ctrl';
+  const displayKey = key === '/' ? '?' : key.toUpperCase();
   return `${modifier} + ${displayKey}`;
 }

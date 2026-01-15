@@ -7,16 +7,14 @@ interface AsyncBoundaryProps {
   errorFallbackName?: string;
 }
 
-export function AsyncBoundary({ 
-  children, 
-  fallback, 
-  errorFallbackName = 'This component' 
+export function AsyncBoundary({
+  children,
+  fallback,
+  errorFallbackName = 'This component',
 }: AsyncBoundaryProps) {
   return (
     <FeatureErrorBoundary featureName={errorFallbackName}>
-      <Suspense fallback={fallback}>
-        {children}
-      </Suspense>
+      <Suspense fallback={fallback}>{children}</Suspense>
     </FeatureErrorBoundary>
   );
 }

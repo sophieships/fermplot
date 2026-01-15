@@ -1,17 +1,8 @@
 import { z } from 'zod';
 
-export const UserRoleSchema = z.enum([
-  'admin',
-  'scientist',
-  'technician',
-  'viewer',
-]);
+export const UserRoleSchema = z.enum(['admin', 'scientist', 'technician', 'viewer']);
 
-export const UserStatusSchema = z.enum([
-  'active',
-  'inactive',
-  'pending',
-]);
+export const UserStatusSchema = z.enum(['active', 'inactive', 'pending']);
 
 export const UserSchema = z.object({
   id: z.string().uuid(),

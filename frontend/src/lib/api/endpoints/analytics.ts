@@ -1,5 +1,5 @@
-import { apiClient } from '../client';
 import { z } from 'zod';
+import { apiClient } from '../client';
 
 // Analytics-specific schemas
 const TimeSeriesDataPointSchema = z.object({
@@ -37,11 +37,13 @@ const RecentActivitySchema = z.object({
 });
 
 const ComparisonDataSchema = z.object({
-  batches: z.array(z.object({
-    id: z.string(),
-    name: z.string(),
-    metrics: z.record(z.string(), z.number()),
-  })),
+  batches: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      metrics: z.record(z.string(), z.number()),
+    })
+  ),
   parameters: z.array(z.string()),
 });
 
@@ -99,9 +101,13 @@ export const analyticsAPI = {
 
   // Get batch comparison data
   getBatchComparison: (batchIds: string[]) =>
-    apiClient.post<ComparisonData>('/analytics/compare', { batchIds }, {
-      schema: ComparisonDataSchema,
-    }),
+    apiClient.post<ComparisonData>(
+      '/analytics/compare',
+      { batchIds },
+      {
+        schema: ComparisonDataSchema,
+      }
+    ),
 
   // Get trend analysis
   getTrendAnalysis: (params: {
@@ -123,10 +129,7 @@ export const analyticsAPI = {
     }),
 
   // Get correlations between parameters
-  getCorrelations: (params: {
-    batchId: string;
-    parameters: string[];
-  }) =>
+  getCorrelations: (params: { batchId: string; parameters: string[] }) =>
     apiClient.get<{
       correlations: Array<{
         param1: string;
@@ -150,8 +153,10 @@ export const analyticsAPI = {
   }) =>
     apiClient.post<Blob>('/analytics/export', params, {
       headers: {
-        Accept: params.format === 'pdf' ? 'application/pdf' : 
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        Accept:
+          params.format === 'pdf'
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       },
     }),
 

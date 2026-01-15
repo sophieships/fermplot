@@ -13,10 +13,9 @@ export const PaginationSchema = z.object({
 
 export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
 
-export const BatchIdSchema = z.string().regex(
-  /^BATCH-\d{4}-\d{3}$/,
-  'Invalid batch ID format. Expected: BATCH-YYYY-NNN'
-);
+export const BatchIdSchema = z
+  .string()
+  .regex(/^BATCH-\d{4}-\d{3}$/, 'Invalid batch ID format. Expected: BATCH-YYYY-NNN');
 
 export type DateRange = z.infer<typeof DateRangeSchema>;
 export type Pagination = z.infer<typeof PaginationSchema>;

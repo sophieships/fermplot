@@ -1,9 +1,9 @@
-"use client";
+'use client';
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Play, RefreshCw, FlaskConical, CheckCircle, XCircle, Clock } from "lucide-react";
+import { CheckCircle, Clock, FlaskConical, Play, RefreshCw, XCircle } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface AnalysisControlsProps {
   fileId: string | null;
@@ -14,13 +14,13 @@ interface AnalysisControlsProps {
   fileName?: string;
 }
 
-export function AnalysisControls({ 
-  fileId, 
-  loading, 
-  hasData, 
-  error, 
-  onRunAnalysis, 
-  fileName 
+export function AnalysisControls({
+  fileId,
+  loading,
+  hasData,
+  error,
+  onRunAnalysis,
+  fileName,
 }: AnalysisControlsProps) {
   const getStatusBadge = () => {
     if (loading) {
@@ -31,7 +31,7 @@ export function AnalysisControls({
         </Badge>
       );
     }
-    
+
     if (error) {
       return (
         <Badge variant="destructive">
@@ -40,7 +40,7 @@ export function AnalysisControls({
         </Badge>
       );
     }
-    
+
     if (hasData) {
       return (
         <Badge variant="default">
@@ -49,12 +49,8 @@ export function AnalysisControls({
         </Badge>
       );
     }
-    
-    return (
-      <Badge variant="outline">
-        Ready
-      </Badge>
-    );
+
+    return <Badge variant="outline">Ready</Badge>;
   };
 
   return (
@@ -68,10 +64,9 @@ export function AnalysisControls({
           {getStatusBadge()}
         </div>
         <CardDescription>
-          {fileName ? 
-            `Run comprehensive analysis for ${fileName}` :
-            "Select a file to run bioprocess analysis including growth rates, yields, and peak detection"
-          }
+          {fileName
+            ? `Run comprehensive analysis for ${fileName}`
+            : 'Select a file to run bioprocess analysis including growth rates, yields, and peak detection'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -86,7 +81,7 @@ export function AnalysisControls({
         </div>
 
         <div className="flex items-center gap-2">
-          <Button 
+          <Button
             onClick={onRunAnalysis}
             disabled={!fileId || loading}
             size="sm"
@@ -109,19 +104,13 @@ export function AnalysisControls({
               </>
             )}
           </Button>
-          
+
           {!fileId && (
-            <p className="text-sm text-muted-foreground">
-              Upload a CSV file to enable analysis
-            </p>
+            <p className="text-sm text-muted-foreground">Upload a CSV file to enable analysis</p>
           )}
         </div>
 
-        {error && (
-          <div className="text-sm text-destructive">
-            Analysis failed: {error}
-          </div>
-        )}
+        {error && <div className="text-sm text-destructive">Analysis failed: {error}</div>}
       </CardContent>
     </Card>
   );

@@ -1,4 +1,4 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -16,9 +16,8 @@ const nextConfig: NextConfig = {
   async rewrites() {
     // Use environment variable to determine backend target
     // DOCKER_ENV=true for containers, undefined for local development
-    const target = process.env.DOCKER_ENV === 'true'
-      ? 'http://backend:8000'
-      : 'http://localhost:8000';
+    const target =
+      process.env.DOCKER_ENV === 'true' ? 'http://backend:8000' : 'http://localhost:8000';
     return [
       {
         source: '/api/:path*',
