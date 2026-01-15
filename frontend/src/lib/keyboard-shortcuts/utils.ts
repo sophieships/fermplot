@@ -2,6 +2,17 @@
  * Utility functions for keyboard shortcuts.
  */
 
+// Extend Navigator interface for User-Agent Client Hints API (Chrome 90+)
+declare global {
+  interface Navigator {
+    userAgentData?: {
+      platform: string;
+      mobile: boolean;
+      brands: Array<{ brand: string; version: string }>;
+    };
+  }
+}
+
 /**
  * Detect if the user is on macOS.
  *
