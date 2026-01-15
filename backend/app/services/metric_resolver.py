@@ -50,22 +50,20 @@ class MetricResolver:
 
         self._exact_cache = {}
         for metric in self._metrics:
-            # Cache code (lowercase)
             self._exact_cache[metric.code.lower()] = metric
-
-            # Cache name (lowercase)
             self._exact_cache[metric.name.lower()] = metric
-
-            # Cache alternative names (lowercase)
-            if metric.alternative_names:
-                for alt_name in metric.alternative_names:
-                    self._exact_cache[alt_name.lower()] = metric
+            for alt_name in metric.alternative_names or []:
+                self._exact_cache[alt_name.lower()] = metric
 
     def _normalize(self, column_name: str) -> str:
         """Remove unit suffix in parentheses and normalize for matching."""
-        # Remove unit in parentheses: "Temperature (°C)" -> "Temperature"
         normalized = re.sub(r"\s*\([^)]*\)\s*$", "", column_name)
         return normalized.strip().lower()
+
+    def _get_best_fuzzy_score(self, normalized: str, metric: MeasurementType) -> float:
+        """Get highest fuzzy match score across metric's code, name, and alternatives."""
+        targets = [metric.code, metric.name] + (metric.alternative_names or [])
+        return max(fuzz.ratio(normalized, t.lower()) for t in targets)
 
     def resolve(self, column_name: str) -> ResolveResult:
         """Resolve a single column name to a metric.
@@ -78,7 +76,6 @@ class MetricResolver:
         """
         normalized = self._normalize(column_name)
 
-        # Try exact match first
         if normalized in self._exact_cache:
             metric = self._exact_cache[normalized]
             return ResolveResult(
@@ -87,43 +84,26 @@ class MetricResolver:
                 candidates=[(metric, 100.0)],
             )
 
-        # Fuzzy match against all metrics
-        candidates: list[tuple[MeasurementType, float]] = []
-
-        for metric in self._metrics:
-            best_score = 0.0
-
-            # Check code
-            score = fuzz.ratio(normalized, metric.code.lower())
-            best_score = max(best_score, score)
-
-            # Check name
-            score = fuzz.ratio(normalized, metric.name.lower())
-            best_score = max(best_score, score)
-
-            # Check alternative names
-            if metric.alternative_names:
-                for alt_name in metric.alternative_names:
-                    score = fuzz.ratio(normalized, alt_name.lower())
-                    best_score = max(best_score, score)
-
-            if best_score >= self.FUZZY_THRESHOLD:
-                candidates.append((metric, best_score))
-
-        # Sort by score descending
+        candidates = [
+            (metric, score)
+            for metric in self._metrics
+            if (score := self._get_best_fuzzy_score(normalized, metric))
+            >= self.FUZZY_THRESHOLD
+        ]
         candidates.sort(key=lambda x: x[1], reverse=True)
 
         if not candidates:
-            # No matches above threshold
-            return ResolveResult(metric=None, confidence=0.0, candidates=[])
+            return ResolveResult()
 
         if len(candidates) == 1:
-            # Single match
-            metric, score = candidates[0]
-            return ResolveResult(metric=metric, confidence=score, candidates=candidates)
+            return ResolveResult(
+                metric=candidates[0][0],
+                confidence=candidates[0][1],
+                candidates=candidates,
+            )
 
         # Ambiguous: multiple candidates above threshold
-        return ResolveResult(metric=None, confidence=candidates[0][1], candidates=candidates)
+        return ResolveResult(confidence=candidates[0][1], candidates=candidates)
 
     def resolve_batch(
         self, column_names: list[str]
