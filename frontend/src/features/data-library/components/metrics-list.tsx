@@ -3,8 +3,10 @@
 import { IconChevronRight, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import type { MetricGroup } from '../lib/category-helpers';
 
@@ -14,6 +16,11 @@ interface MetricsListProps {
   onSelectMetric: (code: string) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  showAdminFilters?: boolean;
+  includeInactive?: boolean;
+  includeUnreviewed?: boolean;
+  onIncludeInactiveChange?: (value: boolean) => void;
+  onIncludeUnreviewedChange?: (value: boolean) => void;
 }
 
 export function MetricsList({
@@ -22,6 +29,11 @@ export function MetricsList({
   onSelectMetric,
   searchQuery,
   onSearchChange,
+  showAdminFilters = false,
+  includeInactive = false,
+  includeUnreviewed = false,
+  onIncludeInactiveChange,
+  onIncludeUnreviewedChange,
 }: MetricsListProps) {
   const [openCategories, setOpenCategories] = useState<Set<string>>(
     new Set(groups.map((g) => g.category))
@@ -62,6 +74,30 @@ export function MetricsList({
           className="pl-9"
         />
       </div>
+
+      {showAdminFilters && (
+        <div className="rounded-md border bg-muted/20 p-3">
+          <p className="text-xs font-medium text-muted-foreground mb-2">Admin filters</p>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="include-inactive"
+                checked={includeInactive}
+                onCheckedChange={(checked) => onIncludeInactiveChange?.(Boolean(checked))}
+              />
+              <Label htmlFor="include-inactive">Include inactive</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="include-unreviewed"
+                checked={includeUnreviewed}
+                onCheckedChange={(checked) => onIncludeUnreviewedChange?.(Boolean(checked))}
+              />
+              <Label htmlFor="include-unreviewed">Include unreviewed</Label>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 space-y-2 overflow-y-auto">
         {groups.map((group) => (

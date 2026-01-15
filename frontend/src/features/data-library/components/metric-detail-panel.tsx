@@ -12,6 +12,9 @@ interface MetricDetailPanelProps {
   metricCode: string;
   onEdit: (metric: Metric) => void;
   onDelete: (code: string) => void;
+  onReview?: (code: string) => void;
+  isReviewing?: boolean;
+  canManage?: boolean;
 }
 
 const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
@@ -53,7 +56,14 @@ function MetricDetailError() {
   );
 }
 
-export function MetricDetailPanel({ metricCode, onEdit, onDelete }: MetricDetailPanelProps) {
+export function MetricDetailPanel({
+  metricCode,
+  onEdit,
+  onDelete,
+  onReview,
+  isReviewing = false,
+  canManage = false,
+}: MetricDetailPanelProps) {
   const { data: metric, isLoading, error } = useMetricDetail(metricCode);
 
   if (isLoading) return <MetricDetailSkeleton />;
@@ -64,16 +74,29 @@ export function MetricDetailPanel({ metricCode, onEdit, onDelete }: MetricDetail
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-semibold">{metric.display_name}</h2>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => onEdit(metric)}>
-              <IconEdit className="h-4 w-4 mr-2" />
-              Edit
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => onDelete(metric.code)}>
-              <IconTrash className="h-4 w-4 mr-2" />
-              Delete
-            </Button>
-          </div>
+          {canManage && (
+            <div className="flex gap-2">
+              {!metric.is_reviewed && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onReview?.(metric.code)}
+                  disabled={isReviewing}
+                >
+                  <IconCheck className="h-4 w-4 mr-2" />
+                  Mark Reviewed
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => onEdit(metric)}>
+                <IconEdit className="h-4 w-4 mr-2" />
+                Edit
+              </Button>
+              <Button variant="destructive" size="sm" onClick={() => onDelete(metric.code)}>
+                <IconTrash className="h-4 w-4 mr-2" />
+                Delete
+              </Button>
+            </div>
+          )}
         </div>
         <p className="text-sm text-muted-foreground font-mono">{metric.code}</p>
         <div className="flex gap-2">

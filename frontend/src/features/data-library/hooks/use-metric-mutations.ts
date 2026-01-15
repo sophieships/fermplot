@@ -15,6 +15,9 @@ function getErrorMessage(error: unknown, action: string): string {
     if (error.status === 401) {
       return 'Your session has expired. Please log in again.';
     }
+    if (error.status === 403) {
+      return 'Admin access required. Please check your admin token.';
+    }
     if (error.status === 404) {
       return 'Metric not found. It may have been deleted.';
     }
@@ -74,10 +77,26 @@ export function useMetricMutations() {
     },
   });
 
+  const reviewMutation = useMutation({
+    mutationFn: (code: string) => metricsAPI.review(code),
+    onSuccess: () => {
+      invalidateMetrics();
+      toast.success('Metric marked as reviewed');
+    },
+    onError: (error: Error) => {
+      toast.error(getErrorMessage(error, 'review'));
+    },
+  });
+
   return {
     create: createMutation,
     update: updateMutation,
     delete: deleteMutation,
-    isLoading: createMutation.isPending || updateMutation.isPending || deleteMutation.isPending,
+    review: reviewMutation,
+    isLoading:
+      createMutation.isPending ||
+      updateMutation.isPending ||
+      deleteMutation.isPending ||
+      reviewMutation.isPending,
   };
 }

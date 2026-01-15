@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
+import { useMetricsAdmin } from '../hooks/use-metrics-admin';
 import { useMetrics } from '../hooks/use-metrics';
 import { MetricDetailPanel } from './metric-detail-panel';
 import { MetricForm } from './metric-form';
@@ -30,10 +31,22 @@ export function MetricsPage() {
   const [selectedMetricCode, setSelectedMetricCode] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
+  const isAdmin = useMetricsAdmin();
 
-  const { sortedGroups, isLoading, isError, error, setSearchQuery, refetch } = useMetrics();
+  const {
+    sortedGroups,
+    isLoading,
+    isError,
+    error,
+    setSearchQuery,
+    refetch,
+    includeInactive,
+    setIncludeInactive,
+    includeUnreviewed,
+    setIncludeUnreviewed,
+  } = useMetrics({ isAdmin });
 
-  const { delete: deleteMutation } = useMetricMutations();
+  const { delete: deleteMutation, review: reviewMutation } = useMetricMutations();
 
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
 
@@ -112,26 +125,33 @@ export function MetricsPage() {
       <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
         <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
           <div className="flex h-full flex-col">
-            <div className="flex items-center justify-between border-b p-4">
-              <h2 className="font-semibold">Metrics</h2>
+          <div className="flex items-center justify-between border-b p-4">
+            <h2 className="font-semibold">Metrics</h2>
+            {isAdmin && (
               <Button size="sm" onClick={handleCreate}>
                 <IconPlus className="mr-1 h-4 w-4" />
                 New
               </Button>
-            </div>
-            <div className="flex-1 overflow-hidden p-4">
-              {hasGroups ? (
-                <MetricsList
-                  groups={sortedGroups}
-                  selectedMetricCode={selectedMetricCode}
-                  onSelectMetric={setSelectedMetricCode}
-                  searchQuery={internalSearchQuery}
-                  onSearchChange={handleSearchChange}
-                />
-              ) : (
-                <MetricsEmptyState searchQuery={internalSearchQuery} onReset={handleResetSearch} />
-              )}
-            </div>
+            )}
+          </div>
+          <div className="flex-1 overflow-hidden p-4">
+            {hasGroups ? (
+              <MetricsList
+                groups={sortedGroups}
+                selectedMetricCode={selectedMetricCode}
+                onSelectMetric={setSelectedMetricCode}
+                searchQuery={internalSearchQuery}
+                onSearchChange={handleSearchChange}
+                showAdminFilters={isAdmin}
+                includeInactive={includeInactive}
+                includeUnreviewed={includeUnreviewed}
+                onIncludeInactiveChange={setIncludeInactive}
+                onIncludeUnreviewedChange={setIncludeUnreviewed}
+              />
+            ) : (
+              <MetricsEmptyState searchQuery={internalSearchQuery} onReset={handleResetSearch} />
+            )}
+          </div>
           </div>
         </div>
 
@@ -141,6 +161,9 @@ export function MetricsPage() {
               metricCode={selectedMetricCode}
               onEdit={handleEdit}
               onDelete={handleDelete}
+              onReview={(code) => reviewMutation.mutate(code)}
+              isReviewing={reviewMutation.isPending}
+              canManage={isAdmin}
             />
           ) : (
             <EmptySelectionState />
@@ -148,12 +171,14 @@ export function MetricsPage() {
         </div>
       </div>
 
-      <MetricForm
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        editingMetric={editingMetric}
-        onSuccess={handleFormSuccess}
-      />
+      {isAdmin && (
+        <MetricForm
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          editingMetric={editingMetric}
+          onSuccess={handleFormSuccess}
+        />
+      )}
     </>
   );
 }
