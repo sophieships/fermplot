@@ -70,35 +70,28 @@ function SortableItem({ subMetric, onRemove }: SortableItemProps) {
   );
 }
 
+function reindexPriorities(items: SubMetric[]): SubMetric[] {
+  return items.map((sm, index) => ({ ...sm, priority: index }));
+}
+
 export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
   const [code, setCode] = useState('');
   const [displayName, setDisplayName] = useState('');
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    })
-  );
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
   const handleAdd = () => {
     const trimmedCode = code.trim();
     const trimmedDisplayName = displayName.trim();
+    if (!trimmedCode || !trimmedDisplayName) return;
+    if (value.some((sm) => sm.code === trimmedCode)) return;
 
-    if (trimmedCode && trimmedDisplayName) {
-      const exists = value.some((sm) => sm.code === trimmedCode);
-      if (!exists) {
-        const newSubMetric: SubMetric = {
-          code: trimmedCode,
-          display_name: trimmedDisplayName,
-          priority: value.length,
-        };
-        onChange([...value, newSubMetric]);
-        setCode('');
-        setDisplayName('');
-      }
-    }
+    onChange([
+      ...value,
+      { code: trimmedCode, display_name: trimmedDisplayName, priority: value.length },
+    ]);
+    setCode('');
+    setDisplayName('');
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -109,28 +102,16 @@ export function SubMetricsEditor({ value, onChange }: SubMetricsEditorProps) {
   };
 
   const handleRemove = (codeToRemove: string) => {
-    const filtered = value.filter((sm) => sm.code !== codeToRemove);
-    const reindexed = filtered.map((sm, index) => ({
-      ...sm,
-      priority: index,
-    }));
-    onChange(reindexed);
+    onChange(reindexPriorities(value.filter((sm) => sm.code !== codeToRemove)));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
+    if (!over || active.id === over.id) return;
 
-    if (over && active.id !== over.id) {
-      const oldIndex = value.findIndex((sm) => sm.code === active.id);
-      const newIndex = value.findIndex((sm) => sm.code === over.id);
-
-      const reordered = arrayMove(value, oldIndex, newIndex);
-      const reindexed = reordered.map((sm, index) => ({
-        ...sm,
-        priority: index,
-      }));
-      onChange(reindexed);
-    }
+    const oldIndex = value.findIndex((sm) => sm.code === active.id);
+    const newIndex = value.findIndex((sm) => sm.code === over.id);
+    onChange(reindexPriorities(arrayMove(value, oldIndex, newIndex)));
   };
 
   return (

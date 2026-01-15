@@ -31,6 +31,7 @@ export function MetricsPage() {
   const [selectedMetricCode, setSelectedMetricCode] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const isAdmin = useMetricsAdmin();
 
   const {
@@ -48,8 +49,6 @@ export function MetricsPage() {
 
   const { delete: deleteMutation, review: reviewMutation } = useMetricMutations();
 
-  const [internalSearchQuery, setInternalSearchQuery] = useState('');
-
   const handleSearchChange = (query: string) => {
     setInternalSearchQuery(query);
     setSearchQuery(query);
@@ -60,28 +59,17 @@ export function MetricsPage() {
     setSearchQuery('');
   };
 
-  const handleCreate = () => {
-    setEditingMetric(undefined);
-    setFormOpen(true);
-  };
-
-  const handleEdit = (metric: Metric) => {
+  const openForm = (metric?: Metric) => {
     setEditingMetric(metric);
     setFormOpen(true);
   };
 
   const handleDelete = async (code: string) => {
-    if (!confirm(`Are you sure you want to delete the metric "${code}"?`)) {
-      return;
-    }
+    if (!confirm(`Are you sure you want to delete the metric "${code}"?`)) return;
 
-    try {
-      await deleteMutation.mutateAsync(code);
-      if (selectedMetricCode === code) {
-        setSelectedMetricCode(null);
-      }
-    } catch (error) {
-      console.error('Failed to delete metric:', error);
+    await deleteMutation.mutateAsync(code);
+    if (selectedMetricCode === code) {
+      setSelectedMetricCode(null);
     }
   };
 
@@ -128,7 +116,7 @@ export function MetricsPage() {
             <div className="flex items-center justify-between border-b p-4">
               <h2 className="font-semibold">Metrics</h2>
               {isAdmin && (
-                <Button size="sm" onClick={handleCreate}>
+                <Button size="sm" onClick={() => openForm()}>
                   <IconPlus className="mr-1 h-4 w-4" />
                   New
                 </Button>
@@ -159,7 +147,7 @@ export function MetricsPage() {
           {selectedMetricCode ? (
             <MetricDetailPanel
               metricCode={selectedMetricCode}
-              onEdit={handleEdit}
+              onEdit={openForm}
               onDelete={handleDelete}
               onReview={(code) => reviewMutation.mutate(code)}
               isReviewing={reviewMutation.isPending}

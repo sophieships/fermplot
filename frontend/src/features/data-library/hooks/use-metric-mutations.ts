@@ -9,29 +9,23 @@ import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 
 function getErrorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
-    if (error.status === 409) {
-      return 'A metric with this code already exists.';
-    }
-    if (error.status === 401) {
-      return 'Your session has expired. Please log in again.';
-    }
-    if (error.status === 403) {
-      return 'Admin access required. Please check your admin token.';
-    }
-    if (error.status === 404) {
-      return 'Metric not found. It may have been deleted.';
-    }
-    if (error.status === 422) {
-      const detail = (error.body as { detail?: string })?.detail;
-      return detail || `Invalid data. Please check your inputs.`;
+    switch (error.status) {
+      case 401:
+        return 'Your session has expired. Please log in again.';
+      case 403:
+        return 'Admin access required. Please check your admin token.';
+      case 404:
+        return 'Metric not found. It may have been deleted.';
+      case 409:
+        return 'A metric with this code already exists.';
+      case 422:
+        return (
+          (error.body as { detail?: string })?.detail || 'Invalid data. Please check your inputs.'
+        );
     }
   }
-  if (isNetworkError(error)) {
-    return 'Network error. Please check your connection.';
-  }
-  if (isTimeoutError(error)) {
-    return 'Request timed out. Please try again.';
-  }
+  if (isNetworkError(error)) return 'Network error. Please check your connection.';
+  if (isTimeoutError(error)) return 'Request timed out. Please try again.';
   return `Failed to ${action} metric.`;
 }
 
@@ -49,9 +43,7 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric created successfully');
     },
-    onError: (error: Error) => {
-      toast.error(getErrorMessage(error, 'create'));
-    },
+    onError: (error: Error) => toast.error(getErrorMessage(error, 'create')),
   });
 
   const updateMutation = useMutation({
@@ -61,9 +53,7 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric updated successfully');
     },
-    onError: (error: Error) => {
-      toast.error(getErrorMessage(error, 'update'));
-    },
+    onError: (error: Error) => toast.error(getErrorMessage(error, 'update')),
   });
 
   const deleteMutation = useMutation({
@@ -72,9 +62,7 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric deleted successfully');
     },
-    onError: (error: Error) => {
-      toast.error(getErrorMessage(error, 'delete'));
-    },
+    onError: (error: Error) => toast.error(getErrorMessage(error, 'delete')),
   });
 
   const reviewMutation = useMutation({
@@ -83,9 +71,7 @@ export function useMetricMutations() {
       invalidateMetrics();
       toast.success('Metric marked as reviewed');
     },
-    onError: (error: Error) => {
-      toast.error(getErrorMessage(error, 'review'));
-    },
+    onError: (error: Error) => toast.error(getErrorMessage(error, 'review')),
   });
 
   return {

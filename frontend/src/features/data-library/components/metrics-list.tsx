@@ -36,16 +36,15 @@ export function MetricsList({
   onIncludeUnreviewedChange,
 }: MetricsListProps) {
   const [openCategories, setOpenCategories] = useState<Set<string>>(
-    new Set(groups.map((g) => g.category))
+    () => new Set(groups.map((g) => g.category))
   );
 
-  // Expand new categories when groups change (e.g., after filtering)
   useEffect(() => {
     setOpenCategories((prev) => {
+      const newCategories = groups.filter((g) => !prev.has(g.category));
+      if (newCategories.length === 0) return prev;
       const next = new Set(prev);
-      for (const g of groups) {
-        next.add(g.category);
-      }
+      for (const g of newCategories) next.add(g.category);
       return next;
     });
   }, [groups]);

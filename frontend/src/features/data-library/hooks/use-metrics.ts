@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { getSortedMetricGroups, groupMetricsByCategory } from '../lib/category-helpers';
@@ -16,15 +16,9 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
   const [categoryFilter, setCategoryFilter] = useState<MeasurementCategory | undefined>(undefined);
   const [includeInactive, setIncludeInactive] = useState(false);
   const [includeUnreviewed, setIncludeUnreviewed] = useState(false);
-  const effectiveIncludeInactive = isAdmin ? includeInactive : false;
-  const effectiveIncludeUnreviewed = isAdmin ? includeUnreviewed : false;
 
-  useEffect(() => {
-    if (!isAdmin && (includeInactive || includeUnreviewed)) {
-      setIncludeInactive(false);
-      setIncludeUnreviewed(false);
-    }
-  }, [isAdmin, includeInactive, includeUnreviewed]);
+  const effectiveIncludeInactive = isAdmin && includeInactive;
+  const effectiveIncludeUnreviewed = isAdmin && includeUnreviewed;
 
   const query = useQuery({
     queryKey: [
@@ -45,13 +39,12 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
       }),
   });
 
-  const groupedMetrics = useMemo(() => {
-    return groupMetricsByCategory(query.data?.metrics ?? []);
-  }, [query.data?.metrics]);
+  const groupedMetrics = useMemo(
+    () => groupMetricsByCategory(query.data?.metrics ?? []),
+    [query.data?.metrics]
+  );
 
-  const sortedGroups = useMemo(() => {
-    return getSortedMetricGroups(groupedMetrics);
-  }, [groupedMetrics]);
+  const sortedGroups = useMemo(() => getSortedMetricGroups(groupedMetrics), [groupedMetrics]);
 
   const debouncedSetSearchQuery = useDebouncedCallback((value: string) => {
     setSearchQuery(value);

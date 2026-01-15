@@ -38,6 +38,40 @@ const CATEGORY_OPTIONS = [
   { value: 'derived', label: 'Derived' },
 ];
 
+function parseFiniteNumber(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function getInitialFormState(metric?: Metric) {
+  if (metric) {
+    return {
+      displayName: metric.display_name,
+      description: metric.description ?? '',
+      category: metric.measurement_category ?? ('' as MeasurementCategory | ''),
+      molarMass: metric.molar_mass?.toString() ?? '',
+      isTimeseries: metric.is_timeseries,
+      alternativeNames: metric.alternative_names,
+      subMetrics: metric.sub_metrics,
+      validationMin: metric.validation_min?.toString() ?? '',
+      validationMax: metric.validation_max?.toString() ?? '',
+    };
+  }
+  return {
+    displayName: '',
+    description: '',
+    category: '' as MeasurementCategory | '',
+    molarMass: '',
+    isTimeseries: true,
+    alternativeNames: [] as string[],
+    subMetrics: [] as SubMetric[],
+    validationMin: '',
+    validationMax: '',
+  };
+}
+
 export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: MetricFormProps) {
   const { create, update, isLoading } = useMetricMutations();
   const isEditing = !!editingMetric;
@@ -53,40 +87,19 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
   const [validationMax, setValidationMax] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const parseFiniteNumber = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return null;
-    }
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : null;
-  };
-
   useEffect(() => {
-    if (open) {
-      if (editingMetric) {
-        setDisplayName(editingMetric.display_name);
-        setDescription(editingMetric.description ?? '');
-        setCategory(editingMetric.measurement_category ?? '');
-        setMolarMass(editingMetric.molar_mass?.toString() ?? '');
-        setIsTimeseries(editingMetric.is_timeseries);
-        setAlternativeNames(editingMetric.alternative_names);
-        setSubMetrics(editingMetric.sub_metrics);
-        setValidationMin(editingMetric.validation_min?.toString() ?? '');
-        setValidationMax(editingMetric.validation_max?.toString() ?? '');
-      } else {
-        setDisplayName('');
-        setDescription('');
-        setCategory('');
-        setMolarMass('');
-        setIsTimeseries(true);
-        setAlternativeNames([]);
-        setSubMetrics([]);
-        setValidationMin('');
-        setValidationMax('');
-      }
-      setErrors({});
-    }
+    if (!open) return;
+    const initial = getInitialFormState(editingMetric);
+    setDisplayName(initial.displayName);
+    setDescription(initial.description);
+    setCategory(initial.category);
+    setMolarMass(initial.molarMass);
+    setIsTimeseries(initial.isTimeseries);
+    setAlternativeNames(initial.alternativeNames);
+    setSubMetrics(initial.subMetrics);
+    setValidationMin(initial.validationMin);
+    setValidationMax(initial.validationMax);
+    setErrors({});
   }, [open, editingMetric]);
 
   const validate = (): boolean => {
@@ -95,37 +108,24 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     if (!displayName.trim()) {
       newErrors.displayName = 'Display name is required';
     }
-
     if (description.length > 500) {
       newErrors.description = 'Description must be 500 characters or less';
     }
 
-    if (molarMass.trim()) {
-      const molarValue = parseFiniteNumber(molarMass);
-      if (molarValue === null) {
-        newErrors.molarMass = 'Molar mass must be a number';
-      } else if (molarValue < 0) {
-        newErrors.molarMass = 'Molar mass must be positive';
-      }
+    const molarValue = parseFiniteNumber(molarMass);
+    if (molarMass.trim() && (molarValue === null || molarValue < 0)) {
+      newErrors.molarMass =
+        molarValue === null ? 'Molar mass must be a number' : 'Molar mass must be positive';
     }
 
-    let minVal: number | null = null;
-    let maxVal: number | null = null;
-
-    if (validationMin.trim()) {
-      minVal = parseFiniteNumber(validationMin);
-      if (minVal === null) {
-        newErrors.validationMin = 'Minimum must be a number';
-      }
+    const minVal = parseFiniteNumber(validationMin);
+    const maxVal = parseFiniteNumber(validationMax);
+    if (validationMin.trim() && minVal === null) {
+      newErrors.validationMin = 'Minimum must be a number';
     }
-
-    if (validationMax.trim()) {
-      maxVal = parseFiniteNumber(validationMax);
-      if (maxVal === null) {
-        newErrors.validationMax = 'Maximum must be a number';
-      }
+    if (validationMax.trim() && maxVal === null) {
+      newErrors.validationMax = 'Maximum must be a number';
     }
-
     if (minVal !== null && maxVal !== null && maxVal <= minVal) {
       newErrors.validationMax = 'Maximum must be greater than minimum';
     }
@@ -136,10 +136,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!validate()) {
-      return;
-    }
+    if (!validate()) return;
 
     const data = {
       display_name: displayName.trim(),
@@ -153,18 +150,13 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       validation_max: parseFiniteNumber(validationMax),
     };
 
-    try {
-      if (isEditing) {
-        await update.mutateAsync({ code: editingMetric.code, data });
-      } else {
-        await create.mutateAsync(data);
-      }
-      onOpenChange(false);
-      onSuccess?.();
-    } catch (error) {
-      // Toast shown by mutation onError; log for debugging
-      console.error('Form submission failed:', error);
+    if (isEditing) {
+      await update.mutateAsync({ code: editingMetric.code, data });
+    } else {
+      await create.mutateAsync(data);
     }
+    onOpenChange(false);
+    onSuccess?.();
   };
 
   return (
