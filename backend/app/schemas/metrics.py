@@ -1,10 +1,33 @@
 """Pydantic schemas for metrics API requests and responses."""
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal, Optional, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# Shared type for measurement categories
+MeasurementCategoryType = Literal[
+    "process_variable", "offline_assay", "calculated", "derived"
+]
+
+
+def _validate_molar_mass_positive(v: Optional[float]) -> Optional[float]:
+    """Validate molar_mass is positive if provided."""
+    if v is not None and v <= 0:
+        raise ValueError("molar_mass must be positive")
+    return v
+
+
+def _validate_sub_metric_codes_unique(
+    v: Optional[list["SubMetricInput"]],
+) -> Optional[list["SubMetricInput"]]:
+    """Validate sub-metric codes are unique within the list."""
+    if v:
+        codes = [sm.code for sm in v]
+        if len(codes) != len(set(codes)):
+            raise ValueError("Sub-metric codes must be unique")
+    return v
 
 
 class SubMetricInput(BaseModel):
@@ -30,9 +53,7 @@ class MetricBase(BaseModel):
 
     display_name: str = Field(..., alias="name")
     description: Optional[str] = None
-    measurement_category: Optional[
-        Literal["process_variable", "offline_assay", "calculated", "derived"]
-    ] = None
+    measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     molar_mass: Optional[float] = None
     is_timeseries: bool = True
@@ -44,16 +65,17 @@ class MetricBase(BaseModel):
     @classmethod
     def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
         """Validate molar_mass is positive if provided."""
-        if v is not None and v <= 0:
-            raise ValueError("molar_mass must be positive")
-        return v
+        return _validate_molar_mass_positive(v)
 
     @model_validator(mode="after")
-    def check_validation_range(self) -> "MetricBase":
+    def check_validation_range(self) -> Self:
         """Validate min <= max for validation range."""
-        if self.validation_min is not None and self.validation_max is not None:
-            if self.validation_min > self.validation_max:
-                raise ValueError("validation_min must be <= validation_max")
+        if (
+            self.validation_min is not None
+            and self.validation_max is not None
+            and self.validation_min > self.validation_max
+        ):
+            raise ValueError("validation_min must be <= validation_max")
         return self
 
 
@@ -68,11 +90,7 @@ class MetricCreate(MetricBase):
         cls, v: list[SubMetricInput]
     ) -> list[SubMetricInput]:
         """Validate sub-metric codes are unique within the list."""
-        if v:
-            codes = [sm.code for sm in v]
-            if len(codes) != len(set(codes)):
-                raise ValueError("Sub-metric codes must be unique")
-        return v
+        return _validate_sub_metric_codes_unique(v) or []
 
 
 class MetricUpdate(BaseModel):
@@ -82,9 +100,7 @@ class MetricUpdate(BaseModel):
 
     display_name: Optional[str] = Field(None, alias="name")
     description: Optional[str] = None
-    measurement_category: Optional[
-        Literal["process_variable", "offline_assay", "calculated", "derived"]
-    ] = None
+    measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     molar_mass: Optional[float] = None
     is_timeseries: Optional[bool] = None
@@ -97,9 +113,7 @@ class MetricUpdate(BaseModel):
     @classmethod
     def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
         """Validate molar_mass is positive if provided."""
-        if v is not None and v <= 0:
-            raise ValueError("molar_mass must be positive")
-        return v
+        return _validate_molar_mass_positive(v)
 
     @field_validator("sub_metrics")
     @classmethod
@@ -107,18 +121,17 @@ class MetricUpdate(BaseModel):
         cls, v: Optional[list[SubMetricInput]]
     ) -> Optional[list[SubMetricInput]]:
         """Validate sub-metric codes are unique within the list."""
-        if v:
-            codes = [sm.code for sm in v]
-            if len(codes) != len(set(codes)):
-                raise ValueError("Sub-metric codes must be unique")
-        return v
+        return _validate_sub_metric_codes_unique(v)
 
     @model_validator(mode="after")
-    def check_validation_range(self) -> "MetricUpdate":
+    def check_validation_range(self) -> Self:
         """Validate min <= max for validation range."""
-        if self.validation_min is not None and self.validation_max is not None:
-            if self.validation_min > self.validation_max:
-                raise ValueError("validation_min must be <= validation_max")
+        if (
+            self.validation_min is not None
+            and self.validation_max is not None
+            and self.validation_min > self.validation_max
+        ):
+            raise ValueError("validation_min must be <= validation_max")
         return self
 
 
@@ -144,9 +157,7 @@ class MetricListItem(BaseModel):
     id: UUID
     code: str = Field(..., min_length=1)
     display_name: str = Field(..., alias="name", min_length=1)
-    measurement_category: Optional[
-        Literal["process_variable", "offline_assay", "calculated", "derived"]
-    ] = None
+    measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     is_timeseries: bool = True
     is_active: bool = True
