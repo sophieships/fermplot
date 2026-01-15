@@ -1,7 +1,62 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-export function RecentActivity() {
+interface ActivityItem {
+  name: string;
+  initials: string;
+  avatar: string;
+  action: string;
+  time: string;
+}
+
+const ACTIVITIES: ActivityItem[] = [
+  {
+    name: 'Olivia Martin',
+    initials: 'OM',
+    avatar: '/avatars/01.png',
+    action: 'uploaded new bioprocess data for Run #1024',
+    time: '2m ago',
+  },
+  {
+    name: 'Jackson Lee',
+    initials: 'JL',
+    avatar: '/avatars/02.png',
+    action: 'started a new fermentation run (Protocol A)',
+    time: '1h ago',
+  },
+  {
+    name: 'Isabella Nguyen',
+    initials: 'IN',
+    avatar: '/avatars/03.png',
+    action: 'exported batch report for Project X',
+    time: '3h ago',
+  },
+  {
+    name: 'William Kim',
+    initials: 'WK',
+    avatar: '/avatars/04.png',
+    action: 'calibrated pH sensors for Bioreactor 3',
+    time: '5h ago',
+  },
+];
+
+function ActivityRow({ name, initials, avatar, action, time }: ActivityItem): React.ReactElement {
+  return (
+    <div className="flex items-center">
+      <Avatar className="h-9 w-9">
+        <AvatarImage src={avatar} alt="Avatar" />
+        <AvatarFallback>{initials}</AvatarFallback>
+      </Avatar>
+      <div className="ml-4 space-y-1">
+        <p className="text-sm font-medium leading-none">{name}</p>
+        <p className="text-sm text-muted-foreground">{action}</p>
+      </div>
+      <div className="ml-auto font-medium text-sm text-muted-foreground">{time}</div>
+    </div>
+  );
+}
+
+export function RecentActivity(): React.ReactElement {
   return (
     <Card className="col-span-full lg:col-span-3">
       <CardHeader>
@@ -10,56 +65,9 @@ export function RecentActivity() {
       </CardHeader>
       <CardContent>
         <div className="space-y-8">
-          <div className="flex items-center">
-            <Avatar className="h-9 w-9">
-              <AvatarImage src="/avatars/01.png" alt="Avatar" />
-              <AvatarFallback>OM</AvatarFallback>
-            </Avatar>
-            <div className="ml-4 space-y-1">
-              <p className="text-sm font-medium leading-none">Olivia Martin</p>
-              <p className="text-sm text-muted-foreground">
-                uploaded new bioprocess data for Run #1024
-              </p>
-            </div>
-            <div className="ml-auto font-medium text-sm text-muted-foreground">2m ago</div>
-          </div>
-          <div className="flex items-center">
-            <Avatar className="h-9 w-9">
-              <AvatarImage src="/avatars/02.png" alt="Avatar" />
-              <AvatarFallback>JL</AvatarFallback>
-            </Avatar>
-            <div className="ml-4 space-y-1">
-              <p className="text-sm font-medium leading-none">Jackson Lee</p>
-              <p className="text-sm text-muted-foreground">
-                started a new fermentation run (Protocol A)
-              </p>
-            </div>
-            <div className="ml-auto font-medium text-sm text-muted-foreground">1h ago</div>
-          </div>
-          <div className="flex items-center">
-            <Avatar className="h-9 w-9">
-              <AvatarImage src="/avatars/03.png" alt="Avatar" />
-              <AvatarFallback>IN</AvatarFallback>
-            </Avatar>
-            <div className="ml-4 space-y-1">
-              <p className="text-sm font-medium leading-none">Isabella Nguyen</p>
-              <p className="text-sm text-muted-foreground">exported batch report for Project X</p>
-            </div>
-            <div className="ml-auto font-medium text-sm text-muted-foreground">3h ago</div>
-          </div>
-          <div className="flex items-center">
-            <Avatar className="h-9 w-9">
-              <AvatarImage src="/avatars/04.png" alt="Avatar" />
-              <AvatarFallback>WK</AvatarFallback>
-            </Avatar>
-            <div className="ml-4 space-y-1">
-              <p className="text-sm font-medium leading-none">William Kim</p>
-              <p className="text-sm text-muted-foreground">
-                calibrated pH sensors for Bioreactor 3
-              </p>
-            </div>
-            <div className="ml-auto font-medium text-sm text-muted-foreground">5h ago</div>
-          </div>
+          {ACTIVITIES.map((activity) => (
+            <ActivityRow key={`${activity.name}-${activity.time}`} {...activity} />
+          ))}
         </div>
       </CardContent>
     </Card>

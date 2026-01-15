@@ -13,7 +13,12 @@ interface SortableWidgetProps {
   className?: string;
 }
 
-export function SortableWidget({ id, children, isEditing, className }: SortableWidgetProps) {
+export function SortableWidget({
+  id,
+  children,
+  isEditing,
+  className,
+}: SortableWidgetProps): React.ReactElement {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
@@ -31,7 +36,6 @@ export function SortableWidget({ id, children, isEditing, className }: SortableW
       style={style}
       className={cn('relative group', className, isDragging && 'opacity-50')}
     >
-      {/* Drag Handle Overlay */}
       {isEditing && (
         <div className="absolute top-2 right-2 z-10">
           <Button

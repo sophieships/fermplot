@@ -2,49 +2,61 @@ import { IconActivity, IconDatabase, IconFlask2, IconFolder } from '@tabler/icon
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
-export function StatsCards() {
+interface StatCardProps {
+  title: string;
+  value: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const STATS: StatCardProps[] = [
+  {
+    title: 'Active Projects',
+    value: '12',
+    description: '+2 from last month',
+    icon: IconFolder,
+  },
+  {
+    title: 'Total Runs',
+    value: '145',
+    description: '+18% from last month',
+    icon: IconFlask2,
+  },
+  {
+    title: 'System Status',
+    value: 'Healthy',
+    description: 'All systems operational',
+    icon: IconActivity,
+  },
+  {
+    title: 'Storage Used',
+    value: '45%',
+    description: '+2% since last week',
+    icon: IconDatabase,
+  },
+];
+
+function StatCard({ title, value, description, icon: Icon }: StatCardProps): React.ReactElement {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        <Icon className="h-4 w-4 text-muted-foreground" />
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold">{value}</div>
+        <p className="text-xs text-muted-foreground">{description}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function StatsCards(): React.ReactElement {
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Active Projects</CardTitle>
-          <IconFolder className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">12</div>
-          <p className="text-xs text-muted-foreground">+2 from last month</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Total Runs</CardTitle>
-          <IconFlask2 className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">145</div>
-          <p className="text-xs text-muted-foreground">+18% from last month</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">System Status</CardTitle>
-          <IconActivity className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">Healthy</div>
-          <p className="text-xs text-muted-foreground">All systems operational</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Storage Used</CardTitle>
-          <IconDatabase className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">45%</div>
-          <p className="text-xs text-muted-foreground">+2% since last week</p>
-        </CardContent>
-      </Card>
+      {STATS.map((stat) => (
+        <StatCard key={stat.title} {...stat} />
+      ))}
     </div>
   );
 }
