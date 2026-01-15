@@ -283,7 +283,8 @@ class CSVProcessor:
                 digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
                 fallback_code = f"unknown_{digest}"
                 logger.warning(
-                    f"Column '{repr(column_name)}' produced empty code; using fallback '{fallback_code}'"
+                    f"Column '{repr(column_name)}' produced empty code; "
+                    f"using fallback '{fallback_code}'"
                 )
                 return (fallback_code, 'fallback', None)
             new_metric = MeasurementType(
