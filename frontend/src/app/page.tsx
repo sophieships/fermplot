@@ -1,53 +1,53 @@
-"use client"
+'use client';
 
 import {
-    closestCenter,
-    DndContext,
-    DragEndEvent,
-    KeyboardSensor,
-    PointerSensor,
-    useSensor,
-    useSensors,
-} from "@dnd-kit/core"
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
 import {
-    arrayMove,
-    rectSortingStrategy,
-    SortableContext,
-    sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable"
-import { IconCheck, IconEdit, IconRotateClockwise } from "@tabler/icons-react"
-import { useState } from "react"
+  arrayMove,
+  rectSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { IconCheck, IconEdit, IconRotateClockwise } from '@tabler/icons-react';
+import { useState } from 'react';
 
-import { SortableWidget } from "@/components/dashboard/sortable-widget"
-import { WIDGET_REGISTRY, WidgetId } from "@/components/dashboard/widget-registry"
-import { Button } from "@/components/ui/button"
-import { useDashboardLayout } from "@/hooks/use-dashboard-layout"
+import { SortableWidget } from '@/components/dashboard/sortable-widget';
+import { WIDGET_REGISTRY, type WidgetId } from '@/components/dashboard/widget-registry';
+import { Button } from '@/components/ui/button';
+import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 
 export default function DashboardPage() {
-  const { layout, updateLayout, resetLayout, isLoaded } = useDashboardLayout()
-  const [isEditing, setIsEditing] = useState(false)
+  const { layout, updateLayout, resetLayout, isLoaded } = useDashboardLayout();
+  const [isEditing, setIsEditing] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
-  )
+  );
 
   function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event
+    const { active, over } = event;
 
     if (over && active.id !== over.id) {
-      const oldIndex = layout.indexOf(active.id as WidgetId)
-      const newIndex = layout.indexOf(over.id as WidgetId)
-      
-      updateLayout(arrayMove(layout, oldIndex, newIndex))
+      const oldIndex = layout.indexOf(active.id as WidgetId);
+      const newIndex = layout.indexOf(over.id as WidgetId);
+
+      updateLayout(arrayMove(layout, oldIndex, newIndex));
     }
   }
 
   // Prevent hydration mismatch by waiting for client load
   if (!isLoaded) {
-    return <div className="p-8">Loading dashboard...</div>
+    return <div className="p-8">Loading dashboard...</div>;
   }
 
   return (
@@ -56,13 +56,13 @@ export default function DashboardPage() {
         <h2 className="text-3xl font-bold tracking-tight">Dashboard</h2>
         <div className="flex items-center gap-2">
           {isEditing && (
-             <Button variant="outline" size="sm" onClick={resetLayout}>
-               <IconRotateClockwise className="mr-2 h-4 w-4" />
-               Reset Layout
-             </Button>
+            <Button variant="outline" size="sm" onClick={resetLayout}>
+              <IconRotateClockwise className="mr-2 h-4 w-4" />
+              Reset Layout
+            </Button>
           )}
           <Button
-            variant={isEditing ? "default" : "outline"}
+            variant={isEditing ? 'default' : 'outline'}
             size="sm"
             onClick={() => setIsEditing(!isEditing)}
           >
@@ -81,19 +81,15 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={handleDragEnd}
-      >
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={layout} strategy={rectSortingStrategy}>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
             {layout.map((widgetId) => {
-              const widget = WIDGET_REGISTRY[widgetId]
-              if (!widget) return null
-              
-              const Component = widget.component
-              
+              const widget = WIDGET_REGISTRY[widgetId];
+              if (!widget) return null;
+
+              const Component = widget.component;
+
               return (
                 <SortableWidget
                   key={widgetId}
@@ -103,11 +99,11 @@ export default function DashboardPage() {
                 >
                   <Component />
                 </SortableWidget>
-              )
+              );
             })}
           </div>
         </SortableContext>
       </DndContext>
     </div>
-  )
+  );
 }

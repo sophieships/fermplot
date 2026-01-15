@@ -1,4 +1,14 @@
-import { Run, Experiment, Measurement, MeasurementCategory, RunStatus, CellLineType, ProcessControlType, Duration, MeasurementValue } from '../types';
+import {
+  CellLineType,
+  type Duration,
+  type Experiment,
+  type Measurement,
+  MeasurementCategory,
+  type MeasurementValue,
+  ProcessControlType,
+  type Run,
+  RunStatus,
+} from '../types';
 
 // Helper to generate run numbers
 function generateRunNumber(index: number): string {
@@ -17,7 +27,13 @@ function generateDuration(): Duration {
 }
 
 // Helper to generate time series data
-function generateTimeSeriesData(startHour: number, endHour: number, interval: number, baseValue: number, variability: number): MeasurementValue[] {
+function generateTimeSeriesData(
+  startHour: number,
+  endHour: number,
+  interval: number,
+  baseValue: number,
+  variability: number
+): MeasurementValue[] {
   const values: MeasurementValue[] = [];
   for (let hour = startHour; hour <= endHour; hour += interval) {
     const variation = (Math.random() - 0.5) * variability;
@@ -25,7 +41,7 @@ function generateTimeSeriesData(startHour: number, endHour: number, interval: nu
       timeHours: hour,
       value: Math.max(0, baseValue + variation), // Ensure non-negative values
       unit: '', // Will be set by parent
-      quality: Math.random() > 0.95 ? 'suspect' : 'good'
+      quality: Math.random() > 0.95 ? 'suspect' : 'good',
     });
   }
   return values;
@@ -42,7 +58,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
       unit: 'OD',
       latestValue: 45.2 + Math.random() * 10,
       values: generateTimeSeriesData(0, runDurationHours, 4, 20, 15), // Every 4 hours
-      subMeasurements: []
+      subMeasurements: [],
     },
     {
       id: 'meas-2',
@@ -60,7 +76,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
           category: MeasurementCategory.DISSOLVED_GAS,
           unit: '%',
           latestValue: 50,
-          values: generateTimeSeriesData(0, runDurationHours, 1, 50, 2)
+          values: generateTimeSeriesData(0, runDurationHours, 1, 50, 2),
         },
         {
           id: 'meas-2-2',
@@ -69,9 +85,9 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
           category: MeasurementCategory.DISSOLVED_GAS,
           unit: '',
           latestValue: 1,
-          values: []
-        }
-      ]
+          values: [],
+        },
+      ],
     },
     {
       id: 'meas-3',
@@ -89,9 +105,9 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
           category: MeasurementCategory.FEED,
           unit: 'kg',
           latestValue: 12.5 + Math.random() * 5,
-          values: generateTimeSeriesData(0, runDurationHours, 1, 0.1, 0.05)
-        }
-      ]
+          values: generateTimeSeriesData(0, runDurationHours, 1, 0.1, 0.05),
+        },
+      ],
     },
     {
       id: 'meas-4',
@@ -101,7 +117,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
       unit: '',
       latestValue: 6.8 + Math.random() * 0.4,
       values: generateTimeSeriesData(0, runDurationHours, 1, 7.0, 0.2),
-      subMeasurements: []
+      subMeasurements: [],
     },
     {
       id: 'meas-5',
@@ -111,7 +127,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
       unit: '°C',
       latestValue: 36.5 + Math.random() * 0.5,
       values: generateTimeSeriesData(0, runDurationHours, 1, 37, 0.3),
-      subMeasurements: []
+      subMeasurements: [],
     },
     {
       id: 'meas-6',
@@ -121,7 +137,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
       unit: 'RPM',
       latestValue: 150 + Math.random() * 50,
       values: generateTimeSeriesData(0, runDurationHours, 1, 175, 25),
-      subMeasurements: []
+      subMeasurements: [],
     },
     {
       id: 'meas-7',
@@ -131,7 +147,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
       unit: 'g/L',
       latestValue: 35 + Math.random() * 15,
       values: generateTimeSeriesData(0, runDurationHours, 12, 20, 10),
-      subMeasurements: []
+      subMeasurements: [],
     },
     {
       id: 'meas-8',
@@ -149,7 +165,7 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
           category: MeasurementCategory.PRODUCTIVITY,
           unit: 'g/L/h',
           latestValue: 0.026 + Math.random() * 0.01,
-          values: generateTimeSeriesData(0, runDurationHours, 24, 0.025, 0.008)
+          values: generateTimeSeriesData(0, runDurationHours, 24, 0.025, 0.008),
         },
         {
           id: 'meas-8-2',
@@ -158,10 +174,10 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
           category: MeasurementCategory.PRODUCTIVITY,
           unit: 'pg/cell/day',
           latestValue: 25 + Math.random() * 10,
-          values: generateTimeSeriesData(0, runDurationHours, 24, 30, 8)
-        }
-      ]
-    }
+          values: generateTimeSeriesData(0, runDurationHours, 24, 30, 8),
+        },
+      ],
+    },
   ];
 }
 
@@ -175,7 +191,7 @@ export function generateMockExperiments(): Experiment[] {
       runCount: 12,
       startDate: new Date('2024-01-15'),
       endDate: new Date('2024-02-28'),
-      protocol: 'PROT-2024-001'
+      protocol: 'PROT-2024-001',
     },
     {
       id: 'exp-2',
@@ -184,7 +200,7 @@ export function generateMockExperiments(): Experiment[] {
       runCount: 9,
       startDate: new Date('2024-03-01'),
       endDate: new Date('2024-03-20'),
-      protocol: 'PROT-2024-002'
+      protocol: 'PROT-2024-002',
     },
     {
       id: 'exp-3',
@@ -193,8 +209,8 @@ export function generateMockExperiments(): Experiment[] {
       runCount: 6,
       startDate: new Date('2024-03-21'),
       endDate: undefined, // Still ongoing
-      protocol: 'PROT-2024-003'
-    }
+      protocol: 'PROT-2024-003',
+    },
   ];
 }
 
@@ -202,7 +218,12 @@ export function generateMockExperiments(): Experiment[] {
 export function generateMockRuns(): Run[] {
   const runs: Run[] = [];
   const experiments = generateMockExperiments();
-  const cellLines = [CellLineType.CHO_K1, CellLineType.CHO_DG44, CellLineType.CHO_S, CellLineType.HEK293];
+  const cellLines = [
+    CellLineType.CHO_K1,
+    CellLineType.CHO_DG44,
+    CellLineType.CHO_S,
+    CellLineType.HEK293,
+  ];
   const processControls = [ProcessControlType.AUTOMATED, ProcessControlType.SEMI_AUTOMATED];
 
   let runIndex = 1;
@@ -239,7 +260,8 @@ export function generateMockRuns(): Run[] {
         experimentName: exp.name,
         status,
         startTime,
-        endTime: status === RunStatus.COMPLETED || status === RunStatus.FAILED ? endTime : undefined,
+        endTime:
+          status === RunStatus.COMPLETED || status === RunStatus.FAILED ? endTime : undefined,
         duration,
         cellLine: cellLines[expIndex % cellLines.length],
         processControl: processControls[i % processControls.length],
@@ -248,8 +270,8 @@ export function generateMockRuns(): Run[] {
         metadata: {
           operator: `Operator ${(i % 3) + 1}`,
           notes: i % 4 === 0 ? 'Feed pump calibration performed pre-run' : undefined,
-          tags: i % 2 === 0 ? ['validation', 'GMP'] : ['development']
-        }
+          tags: i % 2 === 0 ? ['validation', 'GMP'] : ['development'],
+        },
       });
 
       runIndex++;
@@ -265,11 +287,11 @@ export async function getMockRunsData(): Promise<{
   experiments: Experiment[];
 }> {
   // Simulate API delay
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await new Promise((resolve) => setTimeout(resolve, 500));
 
   return {
     runs: generateMockRuns(),
-    experiments: generateMockExperiments()
+    experiments: generateMockExperiments(),
   };
 }
 
@@ -289,7 +311,6 @@ export function getStatusColor(status: RunStatus): string {
       return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
     case RunStatus.ABORTED:
       return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
-    case RunStatus.PENDING:
     default:
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
   }

@@ -4,17 +4,17 @@ import { runPerformanceTest } from './test-runner.js';
 
 async function main(): Promise<void> {
   const version = process.argv[2] || 'unknown';
-  
+
   if (!version || version === 'unknown') {
     console.error('❌ Please provide a version name');
     console.log('Usage: npm run perf:dev <version-name>');
     console.log('Example: npm run perf:dev feat/my-feature');
     process.exit(1);
   }
-  
+
   console.log(`🔍 Performance Testing for ${version} version`);
   console.log('='.repeat(50));
-  
+
   try {
     await runPerformanceTest(version);
   } catch (error) {
@@ -23,4 +23,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(console.error); 
+main().catch(console.error);

@@ -1,14 +1,14 @@
-import { apiClient } from '../client';
-import { 
-  EquipmentSchema,
-  EquipmentUsageLogSchema,
-  type Equipment,
-  type EquipmentUsageLog,
-  type EquipmentStatus,
-  type MaintenanceSchedule,
-  type CalibrationRecord
-} from '@/lib/validation/equipment.schema';
 import { z } from 'zod';
+import {
+  type CalibrationRecord,
+  type Equipment,
+  EquipmentSchema,
+  type EquipmentStatus,
+  type EquipmentUsageLog,
+  EquipmentUsageLogSchema,
+  type MaintenanceSchedule,
+} from '@/lib/validation/equipment.schema';
+import { apiClient } from '../client';
 
 // Response schemas
 const EquipmentListSchema = z.array(EquipmentSchema);
@@ -49,11 +49,7 @@ export interface LogUsageDTO {
 // API endpoints
 export const equipmentAPI = {
   // List all equipment
-  list: (filters?: {
-    type?: Equipment['type'];
-    status?: EquipmentStatus;
-    location?: string;
-  }) =>
+  list: (filters?: { type?: Equipment['type']; status?: EquipmentStatus; location?: string }) =>
     apiClient.get<Equipment[]>('/equipment', {
       params: filters,
       schema: EquipmentListSchema,
@@ -78,14 +74,17 @@ export const equipmentAPI = {
     }),
 
   // Delete equipment
-  delete: (id: string) =>
-    apiClient.delete<{ success: boolean }>(`/equipment/${id}`),
+  delete: (id: string) => apiClient.delete<{ success: boolean }>(`/equipment/${id}`),
 
   // Update equipment status
   updateStatus: (id: string, status: EquipmentStatus) =>
-    apiClient.patch<Equipment>(`/equipment/${id}/status`, { status }, {
-      schema: EquipmentSchema,
-    }),
+    apiClient.patch<Equipment>(
+      `/equipment/${id}/status`,
+      { status },
+      {
+        schema: EquipmentSchema,
+      }
+    ),
 
   // Log equipment usage
   logUsage: (data: LogUsageDTO) =>
@@ -95,17 +94,21 @@ export const equipmentAPI = {
 
   // End equipment usage
   endUsage: (usageLogId: string, endTime: string) =>
-    apiClient.patch<EquipmentUsageLog>(`/equipment/usage/${usageLogId}/end`, 
-      { endTime }, 
+    apiClient.patch<EquipmentUsageLog>(
+      `/equipment/usage/${usageLogId}/end`,
+      { endTime },
       { schema: EquipmentUsageLogSchema }
     ),
 
   // Get usage history
-  getUsageHistory: (equipmentId: string, params?: {
-    startDate?: string;
-    endDate?: string;
-    limit?: number;
-  }) =>
+  getUsageHistory: (
+    equipmentId: string,
+    params?: {
+      startDate?: string;
+      endDate?: string;
+      limit?: number;
+    }
+  ) =>
     apiClient.get<EquipmentUsageLog[]>(`/equipment/${equipmentId}/usage`, {
       params,
       schema: UsageLogListSchema,
@@ -118,33 +121,31 @@ export const equipmentAPI = {
     }),
 
   // Get maintenance schedule
-  getMaintenanceSchedule: (params?: {
-    dueWithinDays?: number;
-    status?: EquipmentStatus;
-  }) =>
-    apiClient.get<Array<{
-      equipment: Equipment;
-      nextMaintenance: string;
-      daysUntilDue: number;
-      isOverdue: boolean;
-    }>>('/equipment/maintenance/schedule', { params }),
+  getMaintenanceSchedule: (params?: { dueWithinDays?: number; status?: EquipmentStatus }) =>
+    apiClient.get<
+      Array<{
+        equipment: Equipment;
+        nextMaintenance: string;
+        daysUntilDue: number;
+        isOverdue: boolean;
+      }>
+    >('/equipment/maintenance/schedule', { params }),
 
   // Complete maintenance
-  completeMaintenance: (equipmentId: string, data: {
-    performedBy: string;
-    notes?: string;
-    nextDue: string;
-  }) =>
+  completeMaintenance: (
+    equipmentId: string,
+    data: {
+      performedBy: string;
+      notes?: string;
+      nextDue: string;
+    }
+  ) =>
     apiClient.post<Equipment>(`/equipment/${equipmentId}/maintenance/complete`, data, {
       schema: EquipmentSchema,
     }),
 
   // Get equipment availability
-  checkAvailability: (params: {
-    equipmentIds: string[];
-    startTime: string;
-    endTime: string;
-  }) =>
+  checkAvailability: (params: { equipmentIds: string[]; startTime: string; endTime: string }) =>
     apiClient.post<Record<string, boolean>>('/equipment/availability', params),
 
   // Get equipment statistics

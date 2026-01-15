@@ -3,16 +3,16 @@
  */
 
 /** Categories for organizing shortcuts in the help modal. */
-export type ShortcutCategory = "navigation" | "actions" | "modals";
+export type ShortcutCategory = 'navigation' | 'actions' | 'modals';
 
 /** Identifiers for modals that can be controlled via keyboard. */
-export type ModalId = "search" | "keyboardShortcuts";
+export type ModalId = 'search' | 'keyboardShortcuts';
 
 /** Action types that a shortcut can trigger. */
 export type ShortcutAction =
-  | { type: "navigate"; path: string }
-  | { type: "toggleSidebar" }
-  | { type: "openModal"; modalId: ModalId };
+  | { type: 'navigate'; path: string }
+  | { type: 'toggleSidebar' }
+  | { type: 'openModal'; modalId: ModalId };
 
 /** Definition of a single keyboard shortcut. */
 export interface KeyboardShortcut {

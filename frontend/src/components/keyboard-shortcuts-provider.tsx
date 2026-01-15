@@ -1,29 +1,19 @@
-"use client";
+'use client';
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from 'next/navigation';
+import * as React from 'react';
 
-import { useSidebar } from "@/components/ui/sidebar";
-import {
-  getIsMac,
-  isInputElement,
-  KEYBOARD_SHORTCUTS,
-} from "@/lib/keyboard-shortcuts";
-import type {
-  KeyboardShortcutsContextValue,
-  ModalId,
-} from "@/lib/keyboard-shortcuts";
+import { useSidebar } from '@/components/ui/sidebar';
+import type { KeyboardShortcutsContextValue, ModalId } from '@/lib/keyboard-shortcuts';
+import { getIsMac, isInputElement, KEYBOARD_SHORTCUTS } from '@/lib/keyboard-shortcuts';
 
-const KeyboardShortcutsContext =
-  React.createContext<KeyboardShortcutsContextValue | null>(null);
+const KeyboardShortcutsContext = React.createContext<KeyboardShortcutsContextValue | null>(null);
 
 interface KeyboardShortcutsProviderProps {
   children: React.ReactNode;
 }
 
-export function KeyboardShortcutsProvider({
-  children,
-}: KeyboardShortcutsProviderProps) {
+export function KeyboardShortcutsProvider({ children }: KeyboardShortcutsProviderProps) {
   const router = useRouter();
   const { toggleSidebar } = useSidebar();
   const [isMac, setIsMac] = React.useState(false);
@@ -76,8 +66,8 @@ export function KeyboardShortcutsProvider({
       // Find matching shortcut
       const shortcut = KEYBOARD_SHORTCUTS.find((s) => {
         // Handle "/" which requires shift to type "?"
-        if (s.key === "/") {
-          return event.key === "/" || event.key === "?";
+        if (s.key === '/') {
+          return event.key === '/' || event.key === '?';
         }
         return event.key.toLowerCase() === s.key.toLowerCase();
       });
@@ -89,20 +79,20 @@ export function KeyboardShortcutsProvider({
 
       // Execute the shortcut action
       switch (shortcut.action.type) {
-        case "navigate":
+        case 'navigate':
           router.push(shortcut.action.path);
           break;
-        case "toggleSidebar":
+        case 'toggleSidebar':
           toggleSidebar();
           break;
-        case "openModal":
+        case 'openModal':
           toggleModal(shortcut.action.modalId);
           break;
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [router, toggleSidebar, toggleModal]);
 
   const contextValue = React.useMemo<KeyboardShortcutsContextValue>(
@@ -128,9 +118,7 @@ export function KeyboardShortcutsProvider({
 export function useKeyboardShortcuts(): KeyboardShortcutsContextValue {
   const context = React.useContext(KeyboardShortcutsContext);
   if (!context) {
-    throw new Error(
-      "useKeyboardShortcuts must be used within a KeyboardShortcutsProvider"
-    );
+    throw new Error('useKeyboardShortcuts must be used within a KeyboardShortcutsProvider');
   }
   return context;
 }

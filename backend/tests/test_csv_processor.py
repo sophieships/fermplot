@@ -1,7 +1,12 @@
+import logging
+from unittest.mock import MagicMock
+
 import pandas as pd
 import numpy as np
+import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.services.metric_resolver import ResolveResult
 
 
 def run_processor_on_df(df: pd.DataFrame):
@@ -11,7 +16,7 @@ def run_processor_on_df(df: pd.DataFrame):
     import tempfile
     from pathlib import Path
 
-    processor = CSVProcessor()
+    processor = CSVProcessor(db=None, require_db=False)
     with tempfile.TemporaryDirectory() as tmpdir:
         p = Path(tmpdir) / "test.csv"
         df.to_csv(p, index=False)
@@ -160,6 +165,82 @@ def test_grouping_sorts_times():
     assert od["values"] == [0.5, 1.2, 2.0]
 
 
+def test_resolution_status_fallback_without_db():
+    df = pd.DataFrame({
+        "Time (h)": [0.0, 1.0],
+        "OD 600": [0.1, 0.5],
+    })
+    result = run_processor_on_df(df)
+    assert result["success"] is True
+    assert set(result["resolution_status"]["fallback"]) == {"OD 600"}
+
+
+def test_auto_create_adds_alternative_names():
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    code, status, _ = processor._resolve_variable("Temperature (°C)")
+
+    assert status == "auto_created"
+    assert code == "temperature"
+
+    processor.db.add.assert_called_once()
+    processor.db.flush.assert_called_once()
+
+    added_metric = processor.db.add.call_args[0][0]
+    assert "Temperature (°C)" in added_metric.alternative_names
+    assert "Temperature" in added_metric.alternative_names
+
+
+def test_empty_standardized_name_returns_fallback():
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Column "(kg)" standardizes to empty string
+    code, status, _ = processor._resolve_variable("(kg)")
+
+    assert status == "fallback"
+    assert code.startswith("unknown_")
+    processor.db.add.assert_not_called()
+
+
+def test_integrity_error_recovery_on_concurrent_create():
+    from sqlalchemy.exc import IntegrityError
+
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Simulate unique constraint violation on flush
+    processor.db.flush.side_effect = IntegrityError(
+        "duplicate key", None, Exception("unique constraint")
+    )
+
+    existing_metric = MagicMock()
+    existing_metric.code = "temperature"
+    processor.db.query.return_value.filter.return_value.first.return_value = existing_metric
+
+    code, status, _ = processor._resolve_variable("Temperature (C)")
+
+    assert status == "resolved"
+    assert code == "temperature"
+    processor.db.rollback.assert_called_once()
+
+
 def test_sparse_like_example_multi_time_blocks():
     # Mimic a tiny version of the provided synthetic format:
     # [Time, OD]  [Time, DO]
@@ -256,3 +337,52 @@ def test_identify_time_groups_kinds():
     # Expect two groups: one hours and one timestamp
     kinds = {g["kind"] for g in groups.values()}
     assert kinds == {"hours", "timestamp"}
+
+
+def test_fallback_warning_logged_for_empty_code(caplog):
+    """Verify warning is logged when column produces empty standardized code."""
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        code, status, _ = processor._resolve_variable("()")
+
+    assert status == "fallback"
+    assert "produced empty code" in caplog.text
+    assert "using fallback" in caplog.text
+
+
+def test_non_unique_integrity_error_is_reraised():
+    """Verify non-unique IntegrityErrors are re-raised, not swallowed."""
+    from sqlalchemy.exc import IntegrityError
+
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Simulate non-unique constraint violation (e.g., foreign key)
+    processor.db.flush.side_effect = IntegrityError(
+        "foreign key violation", None, Exception("fk constraint")
+    )
+
+    with pytest.raises(IntegrityError):
+        processor._resolve_variable("Temperature (C)")
+
+    processor.db.rollback.assert_called_once()
+
+
+def test_require_db_raises_runtime_error():
+    """Verify RuntimeError when require_db=True but db is None."""
+    processor = CSVProcessor(db=None, require_db=True)
+
+    with pytest.raises(RuntimeError, match="Database session required"):
+        processor._resolve_variable("Any Column")

@@ -1,8 +1,7 @@
-
 // Request interceptor types
 export type RequestInterceptor = (
   config: RequestInit & { url: string }
-) => RequestInit & { url: string } | Promise<RequestInit & { url: string }>;
+) => (RequestInit & { url: string }) | Promise<RequestInit & { url: string }>;
 
 // Response interceptor types
 export type ResponseInterceptor = (
@@ -23,7 +22,7 @@ export class InterceptorManager {
   private errorInterceptors: ErrorInterceptor[] = [];
 
   // Add request interceptor
-  useRequestInterceptor(interceptor: RequestInterceptor) {
+  addRequestInterceptor(interceptor: RequestInterceptor) {
     this.requestInterceptors.push(interceptor);
     return () => {
       const index = this.requestInterceptors.indexOf(interceptor);
@@ -34,7 +33,7 @@ export class InterceptorManager {
   }
 
   // Add response interceptor
-  useResponseInterceptor(interceptor: ResponseInterceptor) {
+  addResponseInterceptor(interceptor: ResponseInterceptor) {
     this.responseInterceptors.push(interceptor);
     return () => {
       const index = this.responseInterceptors.indexOf(interceptor);
@@ -45,7 +44,7 @@ export class InterceptorManager {
   }
 
   // Add error interceptor
-  useErrorInterceptor(interceptor: ErrorInterceptor) {
+  addErrorInterceptor(interceptor: ErrorInterceptor) {
     this.errorInterceptors.push(interceptor);
     return () => {
       const index = this.errorInterceptors.indexOf(interceptor);
@@ -65,10 +64,7 @@ export class InterceptorManager {
   }
 
   // Apply response interceptors
-  async applyResponseInterceptors(
-    response: Response,
-    request: RequestInit & { url: string }
-  ) {
+  async applyResponseInterceptors(response: Response, request: RequestInit & { url: string }) {
     let currentResponse = response;
     for (const interceptor of this.responseInterceptors) {
       currentResponse = await interceptor(currentResponse, request);
@@ -77,10 +73,7 @@ export class InterceptorManager {
   }
 
   // Apply error interceptors
-  async applyErrorInterceptors(
-    error: Error,
-    request: RequestInit & { url: string }
-  ) {
+  async applyErrorInterceptors(error: Error, request: RequestInit & { url: string }) {
     let currentError = error;
     for (const interceptor of this.errorInterceptors) {
       currentError = await interceptor(currentError, request);
@@ -119,10 +112,11 @@ export const authInterceptor: RequestInterceptor = (config) => {
 
 // CSRF token interceptor
 export const csrfInterceptor: RequestInterceptor = (config) => {
-  const csrfToken = typeof window !== 'undefined'
-    ? document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content
-    : null;
-  
+  const csrfToken =
+    typeof window !== 'undefined'
+      ? document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content
+      : null;
+
   if (csrfToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(config.method || '')) {
     return {
       ...config,
@@ -132,14 +126,14 @@ export const csrfInterceptor: RequestInterceptor = (config) => {
       },
     };
   }
-  
+
   return config;
 };
 
 // Request ID interceptor
 export const requestIdInterceptor: RequestInterceptor = (config) => {
   const requestId = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-  
+
   return {
     ...config,
     headers: {
@@ -152,11 +146,11 @@ export const requestIdInterceptor: RequestInterceptor = (config) => {
 // Response timing interceptor
 export const timingInterceptor: ResponseInterceptor = async (response, request) => {
   const timing = response.headers.get('X-Response-Time');
-  
+
   if (timing && process.env.NODE_ENV === 'development') {
     console.log(`[API] ${request.method} ${request.url} - ${timing}ms`);
   }
-  
+
   return response;
 };
 
@@ -165,13 +159,13 @@ export const retryAfterInterceptor: ErrorInterceptor = async (error) => {
   if (error instanceof Error && error.message.includes('429')) {
     // Extract retry-after header if available
     const retryAfter = error.message.match(/Retry-After: (\d+)/)?.[1];
-    
+
     if (retryAfter) {
       console.warn(`[API] Rate limited. Retry after ${retryAfter} seconds`);
       // Could implement automatic retry here
     }
   }
-  
+
   return error;
 };
 
@@ -184,12 +178,12 @@ export const cacheInterceptor: ResponseInterceptor = async (response, request) =
     const cacheKey = request.url;
     const clonedResponse = response.clone();
     const data = await clonedResponse.json();
-    
+
     responseCache.set(cacheKey, {
       data,
       timestamp: Date.now(),
     });
-    
+
     // Clean old cache entries
     for (const [key, value] of responseCache.entries()) {
       if (Date.now() - value.timestamp > CACHE_DURATION) {
@@ -197,33 +191,39 @@ export const cacheInterceptor: ResponseInterceptor = async (response, request) =
       }
     }
   }
-  
+
   return response;
 };
 
 // Analytics interceptor
 export const analyticsInterceptor: ResponseInterceptor = async (response, request) => {
-  if (typeof window !== 'undefined' && (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics) {
-    (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics?.track('API Call', {
-      method: request.method,
-      url: request.url,
-      status: response.status,
-      success: response.ok,
-    });
+  if (
+    typeof window !== 'undefined' &&
+    (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics
+  ) {
+    (window as { analytics?: { track: (event: string, data: unknown) => void } }).analytics?.track(
+      'API Call',
+      {
+        method: request.method,
+        url: request.url,
+        status: response.status,
+        success: response.ok,
+      }
+    );
   }
-  
+
   return response;
 };
 
 // Default interceptor setup
 export function setupDefaultInterceptors() {
-  interceptors.useRequestInterceptor(authInterceptor);
-  interceptors.useRequestInterceptor(csrfInterceptor);
-  interceptors.useRequestInterceptor(requestIdInterceptor);
-  interceptors.useResponseInterceptor(timingInterceptor);
-  interceptors.useErrorInterceptor(retryAfterInterceptor);
-  
+  interceptors.addRequestInterceptor(authInterceptor);
+  interceptors.addRequestInterceptor(csrfInterceptor);
+  interceptors.addRequestInterceptor(requestIdInterceptor);
+  interceptors.addResponseInterceptor(timingInterceptor);
+  interceptors.addErrorInterceptor(retryAfterInterceptor);
+
   if (process.env.NODE_ENV === 'development') {
-    interceptors.useResponseInterceptor(analyticsInterceptor);
+    interceptors.addResponseInterceptor(analyticsInterceptor);
   }
 }

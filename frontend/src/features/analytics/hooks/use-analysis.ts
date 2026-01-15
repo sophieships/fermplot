@@ -51,7 +51,7 @@ export function useAnalysis(fileId: string | null) {
 
     setLoading(true);
     setError(null);
-    
+
     try {
       const response = await fetch(`/api/analyze/${fileId}`, {
         method: 'POST',
@@ -59,15 +59,16 @@ export function useAnalysis(fileId: string | null) {
           'Content-Type': 'application/json',
         },
       });
-      
+
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || `Analysis failed: ${response.status} ${response.statusText}`);
+        throw new Error(
+          errorData.detail || `Analysis failed: ${response.status} ${response.statusText}`
+        );
       }
-      
+
       const result: AnalysisResult = await response.json();
       setData(result);
-      
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to run analysis';
       console.error('Error running analysis:', err);
@@ -93,7 +94,7 @@ export function useAnalysis(fileId: string | null) {
     if (growthRate.error || !growthRate.growth_rate) {
       return 'Growth rate could not be calculated';
     }
-    
+
     return `μ = ${growthRate.growth_rate.toFixed(3)} h⁻¹ (R² = ${growthRate.r_squared.toFixed(3)})`;
   };
 
@@ -102,22 +103,22 @@ export function useAnalysis(fileId: string | null) {
     if (yieldData.error) {
       return 'Yield could not be calculated';
     }
-    
+
     return `Y = ${yieldData.yield.toFixed(3)} g/g`;
   };
 
   // Helper function to get peak count
   const getPeakCount = (peaksData: PeaksAnalysis) => {
     const totalPeaks = Object.values(peaksData).reduce(
-      (sum, peaks) => sum + peaks.peak_times.length, 
+      (sum, peaks) => sum + peaks.peak_times.length,
       0
     );
     return totalPeaks;
   };
 
-  return { 
-    data, 
-    loading, 
+  return {
+    data,
+    loading,
     error,
     runAnalysis,
     getGrowthRateText,

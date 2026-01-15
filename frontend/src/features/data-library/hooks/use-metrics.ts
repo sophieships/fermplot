@@ -1,10 +1,10 @@
-"use client";
+'use client';
 
-import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { groupMetricsByCategory, getSortedMetricGroups } from '../lib/category-helpers';
+import { getSortedMetricGroups, groupMetricsByCategory } from '../lib/category-helpers';
 import type { MeasurementCategory } from '../types';
 
 export function useMetrics() {

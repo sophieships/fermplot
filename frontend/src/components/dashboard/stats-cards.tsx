@@ -1,16 +1,6 @@
-import {
-  IconActivity,
-  IconDatabase,
-  IconFlask2,
-  IconFolder,
-} from "@tabler/icons-react"
+import { IconActivity, IconDatabase, IconFlask2, IconFolder } from '@tabler/icons-react';
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export function StatsCards() {
   return (
@@ -22,9 +12,7 @@ export function StatsCards() {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">12</div>
-          <p className="text-xs text-muted-foreground">
-            +2 from last month
-          </p>
+          <p className="text-xs text-muted-foreground">+2 from last month</p>
         </CardContent>
       </Card>
       <Card>
@@ -34,9 +22,7 @@ export function StatsCards() {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">145</div>
-          <p className="text-xs text-muted-foreground">
-            +18% from last month
-          </p>
+          <p className="text-xs text-muted-foreground">+18% from last month</p>
         </CardContent>
       </Card>
       <Card>
@@ -46,9 +32,7 @@ export function StatsCards() {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">Healthy</div>
-          <p className="text-xs text-muted-foreground">
-            All systems operational
-          </p>
+          <p className="text-xs text-muted-foreground">All systems operational</p>
         </CardContent>
       </Card>
       <Card>
@@ -58,12 +42,9 @@ export function StatsCards() {
         </CardHeader>
         <CardContent>
           <div className="text-2xl font-bold">45%</div>
-          <p className="text-xs text-muted-foreground">
-            +2% since last week
-          </p>
+          <p className="text-xs text-muted-foreground">+2% since last week</p>
         </CardContent>
       </Card>
     </div>
-  )
+  );
 }
-

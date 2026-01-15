@@ -286,6 +286,11 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Frontend**: Vitest (`cd frontend && bun run test`)
 - **Backend**: pytest (`cd backend && pytest`)
 
+### Linting & Formatting
+- **Frontend check**: `cd frontend && bun run check` (Biome - linting + formatting)
+- **Frontend format**: `cd frontend && bun run format` (auto-fix formatting)
+- **Frontend typecheck**: `cd frontend && bun run typecheck` (TypeScript)
+
 ### Environment Requirements
 - **Bun**: For frontend development (faster than npm)
 - **UV**: For backend development (faster than pip)

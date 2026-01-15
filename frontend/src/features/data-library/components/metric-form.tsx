@@ -1,16 +1,17 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -18,11 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Checkbox } from '@/components/ui/checkbox';
+import type { MeasurementCategory, Metric, SubMetric } from '@/lib/validation/metrics.schema';
+import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { AlternativeNamesEditor } from './alternative-names-editor';
 import { SubMetricsEditor } from './sub-metrics-editor';
-import { useMetricMutations } from '../hooks/use-metric-mutations';
-import { Metric, MeasurementCategory, SubMetric } from '@/lib/validation/metrics.schema';
 
 interface MetricFormProps {
   open: boolean;
@@ -192,9 +192,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
               placeholder="e.g., Glucose Concentration"
               className={errors.displayName ? 'border-destructive' : ''}
             />
-            {errors.displayName && (
-              <p className="text-sm text-destructive">{errors.displayName}</p>
-            )}
+            {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
           </div>
 
           <div className="space-y-2">
@@ -209,18 +207,17 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
                 errors.description ? 'border-destructive' : ''
               }`}
             />
-            <p className="text-xs text-muted-foreground">
-              {description.length}/500 characters
-            </p>
-            {errors.description && (
-              <p className="text-sm text-destructive">{errors.description}</p>
-            )}
+            <p className="text-xs text-muted-foreground">{description.length}/500 characters</p>
+            {errors.description && <p className="text-sm text-destructive">{errors.description}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="category">Measurement Category</Label>
-              <Select value={category} onValueChange={(value) => setCategory(value as MeasurementCategory)}>
+              <Select
+                value={category}
+                onValueChange={(value) => setCategory(value as MeasurementCategory)}
+              >
                 <SelectTrigger id="category">
                   <SelectValue placeholder="Select category..." />
                 </SelectTrigger>
@@ -245,9 +242,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
                 placeholder="e.g., 180.16"
                 className={errors.molarMass ? 'border-destructive' : ''}
               />
-              {errors.molarMass && (
-                <p className="text-sm text-destructive">{errors.molarMass}</p>
-              )}
+              {errors.molarMass && <p className="text-sm text-destructive">{errors.molarMass}</p>}
             </div>
           </div>
 

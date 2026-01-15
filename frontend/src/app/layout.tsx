@@ -1,31 +1,31 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
-import { AppSidebar } from "@/components/app-sidebar";
-import { KeyboardShortcutsProvider } from "@/components/keyboard-shortcuts-provider";
-import { KeyboardShortcutsModal } from "@/components/modals/keyboard-shortcuts-modal";
-import { SearchModal } from "@/components/modals/search-modal";
-import { SiteHeader } from "@/components/site-header";
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { ThemeProvider } from "@/components/theme-provider";
-import { FeatureErrorBoundary } from "@/components/feature-error-boundary";
-import { QueryProvider } from "@/components/query-provider";
+import type { Metadata } from 'next';
+import { Geist, Geist_Mono } from 'next/font/google';
+import './globals.css';
+import { AppSidebar } from '@/components/app-sidebar';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
+import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
+import { SearchModal } from '@/components/modals/search-modal';
+import { QueryProvider } from '@/components/query-provider';
+import { SiteHeader } from '@/components/site-header';
+import { ThemeProvider } from '@/components/theme-provider';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 
 const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+  variable: '--font-geist-sans',
+  subsets: ['latin'],
 });
 
 const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  variable: '--font-geist-mono',
+  subsets: ['latin'],
 });
 
 export const metadata: Metadata = {
-  title: "fermPlot",
-  description: "fermPlot",
+  title: 'fermPlot',
+  description: 'fermPlot',
   icons: {
-    icon: { url: "/fermplot_logo.png" },
+    icon: { url: '/fermplot_logo.png' },
   },
 };
 
@@ -36,9 +36,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
@@ -47,18 +45,16 @@ export default function RootLayout({
         >
           <QueryProvider>
             <SidebarProvider>
-            <KeyboardShortcutsProvider>
-              <AppSidebar variant="inset" />
-              <SidebarInset>
-                <SiteHeader />
-                <FeatureErrorBoundary featureName="Application">
-                  {children}
-                </FeatureErrorBoundary>
-              </SidebarInset>
-              <KeyboardShortcutsModal />
-              <SearchModal />
-            </KeyboardShortcutsProvider>
-          </SidebarProvider>
+              <KeyboardShortcutsProvider>
+                <AppSidebar variant="inset" />
+                <SidebarInset>
+                  <SiteHeader />
+                  <FeatureErrorBoundary featureName="Application">{children}</FeatureErrorBoundary>
+                </SidebarInset>
+                <KeyboardShortcutsModal />
+                <SearchModal />
+              </KeyboardShortcutsProvider>
+            </SidebarProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>

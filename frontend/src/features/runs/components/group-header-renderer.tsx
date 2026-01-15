@@ -1,9 +1,9 @@
-"use client";
+'use client';
 
-import { ICellRendererParams } from 'ag-grid-community';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
+import type { ICellRendererParams } from 'ag-grid-community';
 import { cn } from '@/lib/utils';
-import { GroupedRow } from '../lib/grouping';
+import type { GroupedRow } from '../lib/grouping';
 
 interface GroupHeaderRendererProps extends ICellRendererParams {
   data: GroupedRow;
@@ -24,23 +24,16 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
   };
 
   return (
-    <div
+    <button
+      type="button"
       className={cn(
-        "flex items-center gap-1.5 py-1.5 px-1.5 w-full",
-        "bg-gray-50 dark:bg-gray-800/50",
-        "border-l-4 border-blue-500",
-        "cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50",
-        "transition-colors duration-150"
+        'flex items-center gap-1.5 py-1.5 px-1.5 w-full',
+        'bg-gray-50 dark:bg-gray-800/50',
+        'border-l-4 border-blue-500',
+        'cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50',
+        'transition-colors duration-150'
       )}
       onClick={handleClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleClick();
-        }
-      }}
     >
       {/* Expand/Collapse Icon */}
       <div className="flex-shrink-0">
@@ -52,17 +45,17 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
       </div>
 
       {/* Group Name */}
-      <span className="font-semibold text-gray-900 dark:text-gray-100">
-        {groupName}
-      </span>
+      <span className="font-semibold text-gray-900 dark:text-gray-100">{groupName}</span>
 
       {/* Count Badge */}
-      <span className={cn(
-        "inline-flex items-center px-1.5 py-0.5 ml-1 rounded-full text-xs font-medium",
-        "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300"
-      )}>
+      <span
+        className={cn(
+          'inline-flex items-center px-1.5 py-0.5 ml-1 rounded-full text-xs font-medium',
+          'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300'
+        )}
+      >
         {groupCount} {groupCount === 1 ? 'run' : 'runs'}
       </span>
-    </div>
+    </button>
   );
 }

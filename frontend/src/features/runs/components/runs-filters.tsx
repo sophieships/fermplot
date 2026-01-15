@@ -1,11 +1,23 @@
-"use client";
+'use client';
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { IconDownload, IconFilter, IconSearch, IconX } from "@tabler/icons-react";
-import { CellLineType, GroupingOption, ProcessControlType, RunsFilterState, RunStatus } from "../types";
+import { IconDownload, IconFilter, IconSearch, IconX } from '@tabler/icons-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  CellLineType,
+  type GroupingOption,
+  ProcessControlType,
+  RunStatus,
+  type RunsFilterState,
+} from '../types';
 
 interface RunsFiltersProps {
   filters: RunsFilterState;
@@ -26,7 +38,7 @@ export function RunsFilters({
   totalCount,
   filteredCount,
   onExport,
-  showExport
+  showExport,
 }: RunsFiltersProps) {
   // Handle search input with debounce (implement debounce hook separately)
   const handleSearchChange = (value: string) => {
@@ -39,7 +51,7 @@ export function RunsFilters({
       status: 'all',
       cellLine: 'all',
       processControl: 'all',
-      searchQuery: ''
+      searchQuery: '',
     });
   };
 
@@ -56,93 +68,95 @@ export function RunsFilters({
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
         {/* Left: primary filters */}
         <div className="flex flex-col sm:flex-row gap-2 flex-1">
-        {/* Search input */}
-        <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
-          <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-          <Input
-            placeholder="Search runs..."
-            value={filters.searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className="pl-9"
-          />
-        </div>
+          {/* Search input */}
+          <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
+            <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+            <Input
+              placeholder="Search runs..."
+              value={filters.searchQuery}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              className="pl-9"
+            />
+          </div>
 
-        {/* Status filter */}
-        <Select
-          value={filters.status}
-          onValueChange={(value) => onFiltersChange({ status: value as RunStatus | 'all' })}
-        >
-          <SelectTrigger className="w-[140px] lg:w-[150px]">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value={RunStatus.PENDING}>Pending</SelectItem>
-            <SelectItem value={RunStatus.RUNNING}>Running</SelectItem>
-            <SelectItem value={RunStatus.COMPLETED}>Completed</SelectItem>
-            <SelectItem value={RunStatus.FAILED}>Failed</SelectItem>
-            <SelectItem value={RunStatus.ABORTED}>Aborted</SelectItem>
-          </SelectContent>
-        </Select>
+          {/* Status filter */}
+          <Select
+            value={filters.status}
+            onValueChange={(value) => onFiltersChange({ status: value as RunStatus | 'all' })}
+          >
+            <SelectTrigger className="w-[140px] lg:w-[150px]">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value={RunStatus.PENDING}>Pending</SelectItem>
+              <SelectItem value={RunStatus.RUNNING}>Running</SelectItem>
+              <SelectItem value={RunStatus.COMPLETED}>Completed</SelectItem>
+              <SelectItem value={RunStatus.FAILED}>Failed</SelectItem>
+              <SelectItem value={RunStatus.ABORTED}>Aborted</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* Cell Line filter */}
-        <Select
-          value={filters.cellLine}
-          onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
-        >
-          <SelectTrigger className="w-[140px] lg:w-[150px]">
-            <SelectValue placeholder="Cell Line" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Cell Lines</SelectItem>
-            <SelectItem value={CellLineType.CHO_K1}>CHO-K1</SelectItem>
-            <SelectItem value={CellLineType.CHO_DG44}>CHO-DG44</SelectItem>
-            <SelectItem value={CellLineType.CHO_S}>CHO-S</SelectItem>
-            <SelectItem value={CellLineType.HEK293}>HEK293</SelectItem>
-            <SelectItem value={CellLineType.NS0}>NS0</SelectItem>
-            <SelectItem value={CellLineType.SP20}>SP2/0</SelectItem>
-            <SelectItem value={CellLineType.VERO}>Vero</SelectItem>
-            <SelectItem value={CellLineType.OTHER}>Other</SelectItem>
-          </SelectContent>
-        </Select>
+          {/* Cell Line filter */}
+          <Select
+            value={filters.cellLine}
+            onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
+          >
+            <SelectTrigger className="w-[140px] lg:w-[150px]">
+              <SelectValue placeholder="Cell Line" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Cell Lines</SelectItem>
+              <SelectItem value={CellLineType.CHO_K1}>CHO-K1</SelectItem>
+              <SelectItem value={CellLineType.CHO_DG44}>CHO-DG44</SelectItem>
+              <SelectItem value={CellLineType.CHO_S}>CHO-S</SelectItem>
+              <SelectItem value={CellLineType.HEK293}>HEK293</SelectItem>
+              <SelectItem value={CellLineType.NS0}>NS0</SelectItem>
+              <SelectItem value={CellLineType.SP20}>SP2/0</SelectItem>
+              <SelectItem value={CellLineType.VERO}>Vero</SelectItem>
+              <SelectItem value={CellLineType.OTHER}>Other</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* Process Control filter */}
-        <Select
-          value={filters.processControl}
-          onValueChange={(value) => onFiltersChange({ processControl: value as ProcessControlType | 'all' })}
-        >
-          <SelectTrigger className="w-[140px] lg:w-[160px]">
-            <SelectValue placeholder="Process Control" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value={ProcessControlType.AUTOMATED}>Automated</SelectItem>
-            <SelectItem value={ProcessControlType.SEMI_AUTOMATED}>Semi-automated</SelectItem>
-            <SelectItem value={ProcessControlType.MANUAL}>Manual</SelectItem>
-          </SelectContent>
-        </Select>
+          {/* Process Control filter */}
+          <Select
+            value={filters.processControl}
+            onValueChange={(value) =>
+              onFiltersChange({ processControl: value as ProcessControlType | 'all' })
+            }
+          >
+            <SelectTrigger className="w-[140px] lg:w-[160px]">
+              <SelectValue placeholder="Process Control" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value={ProcessControlType.AUTOMATED}>Automated</SelectItem>
+              <SelectItem value={ProcessControlType.SEMI_AUTOMATED}>Semi-automated</SelectItem>
+              <SelectItem value={ProcessControlType.MANUAL}>Manual</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* Group By selector */}
-        <Select
-          value={groupBy}
-          onValueChange={(value) => onGroupByChange(value as GroupingOption)}
-        >
-          <SelectTrigger className="w-[160px] lg:w-[170px]">
-            <SelectValue placeholder="Group by..." />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="experiment">Group by Experiment</SelectItem>
-            <SelectItem value="cellLine">Group by Cell Line</SelectItem>
-            <SelectItem value="status">Group by Status</SelectItem>
-            <SelectItem value="none">No Grouping</SelectItem>
-          </SelectContent>
-        </Select>
+          {/* Group By selector */}
+          <Select
+            value={groupBy}
+            onValueChange={(value) => onGroupByChange(value as GroupingOption)}
+          >
+            <SelectTrigger className="w-[160px] lg:w-[170px]">
+              <SelectValue placeholder="Group by..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="experiment">Group by Experiment</SelectItem>
+              <SelectItem value="cellLine">Group by Cell Line</SelectItem>
+              <SelectItem value="status">Group by Status</SelectItem>
+              <SelectItem value="none">No Grouping</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* Additional filter button (placeholder for future) */}
-        <Button variant="outline" size="sm">
-          <IconFilter className="h-4 w-4 mr-1" />
-          More filters
-        </Button>
+          {/* Additional filter button (placeholder for future) */}
+          <Button variant="outline" size="sm">
+            <IconFilter className="h-4 w-4 mr-1" />
+            More filters
+          </Button>
         </div>
 
         {/* Right: count and actions */}
@@ -167,6 +181,7 @@ export function RunsFilters({
               <Badge variant="outline" className="pl-2 pr-1">
                 <span>Status: {filters.status}</span>
                 <button
+                  type="button"
                   aria-label="Clear status filter"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ status: 'all' })}
@@ -179,6 +194,7 @@ export function RunsFilters({
               <Badge variant="outline" className="pl-2 pr-1">
                 <span>Cell line: {filters.cellLine}</span>
                 <button
+                  type="button"
                   aria-label="Clear cell line filter"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ cellLine: 'all' })}
@@ -191,6 +207,7 @@ export function RunsFilters({
               <Badge variant="outline" className="pl-2 pr-1">
                 <span>Control: {filters.processControl}</span>
                 <button
+                  type="button"
                   aria-label="Clear process control filter"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ processControl: 'all' })}
@@ -203,6 +220,7 @@ export function RunsFilters({
               <Badge variant="outline" className="pl-2 pr-1">
                 <span>Search: &ldquo;{filters.searchQuery}&rdquo;</span>
                 <button
+                  type="button"
                   aria-label="Clear search query"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ searchQuery: '' })}
@@ -212,12 +230,7 @@ export function RunsFilters({
               </Badge>
             )}
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleClearFilters}
-            className="text-xs"
-          >
+          <Button variant="ghost" size="sm" onClick={handleClearFilters} className="text-xs">
             <IconX className="h-3 w-3 mr-1" />
             Clear all
           </Button>

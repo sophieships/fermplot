@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 
 export interface RequestConfig extends RequestInit {
   params?: Record<string, string | number | boolean>;

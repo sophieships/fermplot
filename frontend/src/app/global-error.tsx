@@ -15,7 +15,7 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <html>
+    <html lang="en">
       <body>
         <div className="flex min-h-screen items-center justify-center p-4">
           <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
@@ -27,9 +27,9 @@ export default function GlobalError({
               <Button onClick={reset} className="w-full">
                 Reload Application
               </Button>
-              <Button 
-                variant="outline" 
-                onClick={() => window.location.href = '/'} 
+              <Button
+                variant="outline"
+                onClick={() => (window.location.href = '/')}
                 className="w-full"
               >
                 Go to Homepage

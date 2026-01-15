@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { BioprocessDemoRowSchema, BioprocessDemoDataSchema } from '../demo-data.schema';
+import { describe, expect, it } from 'vitest';
 import demoData from '@/app/(dashboard)/analytics/demo-data/bioprocess-data.json';
+import { BioprocessDemoDataSchema, BioprocessDemoRowSchema } from '../demo-data.schema';
 
 describe('Demo Data Schema', () => {
   describe('BioprocessDemoRowSchema', () => {
@@ -36,7 +36,7 @@ describe('Demo Data Schema', () => {
 
     it('should validate all status values', () => {
       const statuses = ['Completed', 'In Progress', 'Aborted'];
-      statuses.forEach(status => {
+      statuses.forEach((status) => {
         const row = {
           id: 'bp001',
           batchId: 'F2023-001',

@@ -1,25 +1,23 @@
-"use client";
+'use client';
 
+import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useMetrics } from '../hooks/use-metrics';
-import { useMetricMutations } from '../hooks/use-metric-mutations';
-import { MetricsList } from './metrics-list';
-import { MetricsSkeleton } from './metrics-skeleton';
-import { MetricsEmptyState } from './metrics-empty-state';
-import { MetricDetailPanel } from './metric-detail-panel';
-import { MetricForm } from './metric-form';
 import { Button } from '@/components/ui/button';
-import { IconPlus, IconAlertCircle } from '@tabler/icons-react';
 import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
+import { useMetricMutations } from '../hooks/use-metric-mutations';
+import { useMetrics } from '../hooks/use-metrics';
+import { MetricDetailPanel } from './metric-detail-panel';
+import { MetricForm } from './metric-form';
+import { MetricsEmptyState } from './metrics-empty-state';
+import { MetricsList } from './metrics-list';
+import { MetricsSkeleton } from './metrics-skeleton';
 
 function EmptySelectionState() {
   return (
     <div className="flex h-full items-center justify-center text-center">
       <div className="space-y-2">
-        <h3 className="text-lg font-semibold text-muted-foreground">
-          Select a metric
-        </h3>
+        <h3 className="text-lg font-semibold text-muted-foreground">Select a metric</h3>
         <p className="text-sm text-muted-foreground">
           Choose a metric from the list to view its details
         </p>
@@ -33,8 +31,7 @@ export function MetricsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
 
-  const { sortedGroups, isLoading, isError, error, setSearchQuery, refetch } =
-    useMetrics();
+  const { sortedGroups, isLoading, isError, error, setSearchQuery, refetch } = useMetrics();
 
   const { delete: deleteMutation } = useMetricMutations();
 
@@ -132,10 +129,7 @@ export function MetricsPage() {
                   onSearchChange={handleSearchChange}
                 />
               ) : (
-                <MetricsEmptyState
-                  searchQuery={internalSearchQuery}
-                  onReset={handleResetSearch}
-                />
+                <MetricsEmptyState searchQuery={internalSearchQuery} onReset={handleResetSearch} />
               )}
             </div>
           </div>

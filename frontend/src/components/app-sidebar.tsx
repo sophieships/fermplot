@@ -1,5 +1,6 @@
-"use client"
+'use client';
 
+import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
   IconChecklist,
@@ -13,21 +14,16 @@ import {
   IconSearch,
   IconSettings,
   IconUpload,
-  IconUsers
-} from "@tabler/icons-react"
-import Image from "next/image"
-import Link from "next/link"
-import * as React from "react"
-
-import { useKeyboardShortcuts } from "@/components/keyboard-shortcuts-provider"
-import { NavData } from "@/components/nav-data"
-import { NavMain } from "@/components/nav-main"
-import { NavUser } from "@/components/nav-user"
-import {
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from "@/components/ui/dialog"
+  IconUsers,
+} from '@tabler/icons-react';
+import Image from 'next/image';
+import Link from 'next/link';
+import type * as React from 'react';
+import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
+import { NavData } from '@/components/nav-data';
+import { NavMain } from '@/components/nav-main';
+import { NavUser } from '@/components/nav-user';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import {
   Sidebar,
   SidebarContent,
@@ -36,12 +32,10 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-} from "@/components/ui/sidebar"
-
-import { HelpModal } from "./modals/help-modal"
-import { SettingsModal } from "./modals/settings-modal"
-import type { ModalId } from "@/lib/keyboard-shortcuts"
-import type { Icon } from "@tabler/icons-react"
+} from '@/components/ui/sidebar';
+import type { ModalId } from '@/lib/keyboard-shortcuts';
+import { HelpModal } from './modals/help-modal';
+import { SettingsModal } from './modals/settings-modal';
 
 interface NavSecondaryItem {
   title: string;
@@ -56,117 +50,117 @@ interface NavSecondaryItem {
 
 const data = {
   user: {
-    name: "fermPlot User",
-    email: "user@example.com",
-    avatar: "/user-avatar.svg",
+    name: 'fermPlot User',
+    email: 'user@example.com',
+    avatar: '/user-avatar.svg',
   },
   navMain: [
     {
-      title: "Dashboard",
-      url: "/",
+      title: 'Dashboard',
+      url: '/',
       icon: IconLayoutDashboard,
     },
     {
-      title: "Projects",
-      url: "/projects",
+      title: 'Projects',
+      url: '/projects',
       icon: IconFolder,
     },
     {
-      title: "Runs",
-      url: "/runs",
+      title: 'Runs',
+      url: '/runs',
       isActive: false,
       icon: IconRoute2,
       items: [
         {
-          title: "Run Viewer",
-          url: "/runs",
+          title: 'Run Viewer',
+          url: '/runs',
         },
         {
-          title: "Run Builder",
-          url: "#",
+          title: 'Run Builder',
+          url: '#',
         },
         {
-          title: "Run Templates",
-          url: "#",
+          title: 'Run Templates',
+          url: '#',
         },
       ],
     },
     {
-      title: "Protocols",
-      url: "#",
+      title: 'Protocols',
+      url: '#',
       icon: IconChecklist,
       items: [
         {
-          title: "Unit Operations",
-          url: "#",
+          title: 'Unit Operations',
+          url: '#',
         },
         {
-          title: "Assays",
-          url: "#",
+          title: 'Assays',
+          url: '#',
         },
         {
-          title: "Batch Recipes",
-          url: "#",
+          title: 'Batch Recipes',
+          url: '#',
         },
         {
-          title: "Media Recipes",
-          url: "#",
+          title: 'Media Recipes',
+          url: '#',
         },
       ],
     },
     {
-      title: "Equipment",
-      url: "/equipment",
+      title: 'Equipment',
+      url: '/equipment',
       icon: IconFlask2,
     },
     {
-      title: "Analytics",
-      url: "/analytics",
+      title: 'Analytics',
+      url: '/analytics',
       icon: IconChartBar,
     },
     {
-      title: "Team",
-      url: "/team",
+      title: 'Team',
+      url: '/team',
       icon: IconUsers,
     },
   ],
   navSecondary: [
     {
-      title: "Settings",
-      url: "/settings",
+      title: 'Settings',
+      url: '/settings',
       icon: IconSettings,
       modalContent: <SettingsModal />,
     },
     {
-      title: "Get Help",
-      url: "/help",
+      title: 'Get Help',
+      url: '/help',
       icon: IconHelp,
       modalContent: <HelpModal />,
     },
     {
-      title: "Search",
+      title: 'Search',
       icon: IconSearch,
-      useKeyboardShortcutsModal: "search",
+      useKeyboardShortcutsModal: 'search',
     },
   ] satisfies NavSecondaryItem[],
   data: [
     {
-      name: "Upload",
-      url: "/upload",
+      name: 'Upload',
+      url: '/upload',
       icon: IconUpload,
     },
     {
-      name: "Data Library",
-      url: "/data-library",
+      name: 'Data Library',
+      url: '/data-library',
       icon: IconDatabase,
     },
     {
-      name: "Reports",
-      url: "/reports",
+      name: 'Reports',
+      url: '/reports',
       icon: IconReport,
     },
   ],
-}
+};
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { openModal } = useKeyboardShortcuts();
@@ -176,12 +170,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              className="data-[slot=sidebar-menu-button]:!p-1.5"
-            >
+            <SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:!p-1.5">
               <Link href="/">
-                <Image src="/fermplot_logo.png" width={20} height={20} alt="fermPlot logo" className="!size-5" />
+                <Image
+                  src="/fermplot_logo.png"
+                  width={20}
+                  height={20}
+                  alt="fermPlot logo"
+                  className="!size-5"
+                />
                 <span className="text-base font-semibold">fermPlot</span>
               </Link>
             </SidebarMenuButton>
@@ -202,9 +199,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       <span>{item.title}</span>
                     </SidebarMenuButton>
                   </DialogTrigger>
-                  <DialogContent>
-                    {item.modalContent}
-                  </DialogContent>
+                  <DialogContent>{item.modalContent}</DialogContent>
                 </Dialog>
               ) : item.useKeyboardShortcutsModal ? (
                 <SidebarMenuButton
@@ -230,5 +225,5 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavUser user={data.user} />
       </SidebarFooter>
     </Sidebar>
-  )
+  );
 }

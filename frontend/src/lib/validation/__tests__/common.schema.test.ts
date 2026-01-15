@@ -1,10 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { 
-  DateRangeSchema, 
-  PaginationSchema, 
-  QualitySchema, 
-  BatchIdSchema 
-} from '../common.schema';
+import { describe, expect, it } from 'vitest';
+import { BatchIdSchema, DateRangeSchema, PaginationSchema, QualitySchema } from '../common.schema';
 
 describe('Common Schemas', () => {
   describe('DateRangeSchema', () => {
@@ -27,6 +22,22 @@ describe('Common Schemas', () => {
     it('should reject missing fields', () => {
       const incompleteRange = { start: '2023-01-01T00:00:00Z' };
       expect(() => DateRangeSchema.parse(incompleteRange)).toThrow();
+    });
+
+    it('should reject end date before start date', () => {
+      const invalidRange = {
+        start: '2023-12-31T23:59:59Z',
+        end: '2023-01-01T00:00:00Z',
+      };
+      expect(() => DateRangeSchema.parse(invalidRange)).toThrow();
+    });
+
+    it('should accept same start and end date', () => {
+      const sameDate = {
+        start: '2023-06-15T12:00:00Z',
+        end: '2023-06-15T12:00:00Z',
+      };
+      expect(() => DateRangeSchema.parse(sameDate)).not.toThrow();
     });
   });
 
@@ -100,7 +111,9 @@ describe('Common Schemas', () => {
       try {
         BatchIdSchema.parse('invalid-id');
       } catch (error) {
-        expect((error as { errors: Array<{ message: string }> }).errors[0].message).toContain('Invalid batch ID format');
+        expect((error as { errors: Array<{ message: string }> }).errors[0].message).toContain(
+          'Invalid batch ID format'
+        );
       }
     });
   });

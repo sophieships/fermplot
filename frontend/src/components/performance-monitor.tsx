@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 import { useEffect, useState } from 'react';
 
@@ -14,14 +14,16 @@ export function PerformanceMonitor() {
 
   useEffect(() => {
     setMounted(true);
-    
+
     const measurePerformance = () => {
       if (typeof window !== 'undefined' && 'performance' in window) {
-        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+        const navigation = performance.getEntriesByType(
+          'navigation'
+        )[0] as PerformanceNavigationTiming;
         const paint = performance.getEntriesByType('paint');
-        
-        const fcp = paint.find(entry => entry.name === 'first-contentful-paint');
-        
+
+        const fcp = paint.find((entry) => entry.name === 'first-contentful-paint');
+
         setMetrics({
           loadTime: navigation.loadEventEnd - navigation.fetchStart,
           domContentLoaded: navigation.domContentLoadedEventEnd - navigation.fetchStart,
@@ -50,4 +52,4 @@ export function PerformanceMonitor() {
       <div>FCP: {Math.round(metrics.firstContentfulPaint)}ms</div>
     </div>
   );
-} 
+}

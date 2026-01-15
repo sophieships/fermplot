@@ -34,6 +34,16 @@ async def upload_file(
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
 
+    # Validate file size (50MB limit matches frontend schema)
+    MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+    if file.size is not None and file.size > MAX_FILE_SIZE:
+        max_mb = MAX_FILE_SIZE // (1024 * 1024)
+        actual_mb = file.size / (1024 * 1024)
+        raise HTTPException(
+            413,
+            f"File too large: {actual_mb:.1f}MB exceeds {max_mb}MB limit",
+        )
+
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
@@ -52,11 +62,14 @@ async def upload_file(
             logger.warning(f"Failed to cleanup file {file_path}: {cleanup_err}")
         raise HTTPException(400, f"Failed to process CSV: {result['error']}")
 
+    upload_metadata = dict(result['metadata'])
+    upload_metadata['resolution_status'] = result.get('resolution_status', {})
+
     db_file = UploadedFile(
         filename=safe_name,
         file_size=file_path.stat().st_size,
         status="completed",
-        upload_metadata=result['metadata']
+        upload_metadata=upload_metadata
     )
     db.add(db_file)
     db.flush()  # Get the generated file ID
@@ -136,7 +149,8 @@ async def upload_file(
     resolution_status = ResolutionStatus(
         resolved=raw_status.get('resolved', []),
         auto_created=raw_status.get('auto_created', []),
-        ambiguous=ambiguous_map
+        ambiguous=ambiguous_map,
+        fallback=raw_status.get('fallback', [])
     )
 
     # Deduplicate skipped measurements (same type may appear multiple times)
@@ -144,6 +158,10 @@ async def upload_file(
     warnings = []
     if skipped_unique:
         warnings.append(f"Skipped {len(skipped_unique)} unknown measurement types")
+    if resolution_status.fallback:
+        warnings.append(
+            f"Used fallback naming for {len(resolution_status.fallback)} columns"
+        )
 
     return FileUploadResponse(
         file_id=str(db_file.id),

@@ -1,4 +1,4 @@
-import { Run, ExportOptions } from '../types';
+import type { ExportOptions, Run } from '../types';
 import { formatDuration } from './mock-data';
 
 // Convert runs to CSV format
@@ -17,10 +17,15 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
 
   // Add measurement headers if requested
   if (options.includeMeasurements) {
-    const measurementCodes = options.measurementCodes ||
-      ['od_600', 'do', 'ph', 'glucose', 'product_concentration'];
+    const measurementCodes = options.measurementCodes || [
+      'od_600',
+      'do',
+      'ph',
+      'glucose',
+      'product_concentration',
+    ];
 
-    measurementCodes.forEach(code => {
+    measurementCodes.forEach((code) => {
       headers.push(`${code} (Latest)`);
     });
   }
@@ -31,7 +36,7 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
   }
 
   // Build CSV rows
-  const rows = runs.map(run => {
+  const rows = runs.map((run) => {
     const row = [
       run.runNumber,
       run.experimentName,
@@ -41,16 +46,21 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
       formatDuration(run.duration),
       run.cellLine,
       run.processControl,
-      run.vesselVolume.toString()
+      run.vesselVolume.toString(),
     ];
 
     // Add measurement values
     if (options.includeMeasurements) {
-      const measurementCodes = options.measurementCodes ||
-        ['od_600', 'do', 'ph', 'glucose', 'product_concentration'];
+      const measurementCodes = options.measurementCodes || [
+        'od_600',
+        'do',
+        'ph',
+        'glucose',
+        'product_concentration',
+      ];
 
-      measurementCodes.forEach(code => {
-        const measurement = run.measurements.find(m => m.code === code);
+      measurementCodes.forEach((code) => {
+        const measurement = run.measurements.find((m) => m.code === code);
         row.push(measurement?.latestValue?.toString() || '');
       });
     }
@@ -70,13 +80,17 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
   // Combine headers and rows
   const csvContent = [
     headers.join(','),
-    ...rows.map(row => row.map(cell => {
-      // Escape commas and quotes in cell values
-      if (typeof cell === 'string' && (cell.includes(',') || cell.includes('"'))) {
-        return `"${cell.replace(/"/g, '""')}"`;
-      }
-      return cell;
-    }).join(','))
+    ...rows.map((row) =>
+      row
+        .map((cell) => {
+          // Escape commas and quotes in cell values
+          if (typeof cell === 'string' && (cell.includes(',') || cell.includes('"'))) {
+            return `"${cell.replace(/"/g, '""')}"`;
+          }
+          return cell;
+        })
+        .join(',')
+    ),
   ].join('\n');
 
   return csvContent;
@@ -84,7 +98,7 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
 
 // Convert runs to JSON format
 function runsToJSON(runs: Run[], options: ExportOptions): string {
-  const exportData = runs.map(run => {
+  const exportData = runs.map((run) => {
     const exportRun: Record<string, unknown> = {
       runNumber: run.runNumber,
       experimentName: run.experimentName,
@@ -94,16 +108,16 @@ function runsToJSON(runs: Run[], options: ExportOptions): string {
       duration: formatDuration(run.duration),
       cellLine: run.cellLine,
       processControl: run.processControl,
-      vesselVolume: run.vesselVolume
+      vesselVolume: run.vesselVolume,
     };
 
     if (options.includeMeasurements) {
-      exportRun.measurements = run.measurements.map(m => ({
+      exportRun.measurements = run.measurements.map((m) => ({
         code: m.code,
         name: m.displayName,
         latestValue: m.latestValue,
         unit: m.unit,
-        category: m.category
+        category: m.category,
       }));
     }
 

@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  InterceptorManager,
   authInterceptor,
-  csrfInterceptor,
-  requestIdInterceptor,
-  timingInterceptor,
-  retryAfterInterceptor,
   cacheInterceptor,
+  csrfInterceptor,
+  InterceptorManager,
+  requestIdInterceptor,
+  retryAfterInterceptor,
+  timingInterceptor,
 } from '../interceptors';
 
 describe('InterceptorManager', () => {
@@ -144,7 +144,7 @@ describe('Built-in Interceptors', () => {
       querySelectorSpy.mockReturnValue(mockMeta as unknown as Element);
 
       const methods = ['POST', 'PUT', 'PATCH', 'DELETE'];
-      
+
       for (const method of methods) {
         const config = { url: '/test', method };
         const result = await Promise.resolve(csrfInterceptor(config));
@@ -234,9 +234,7 @@ describe('Built-in Interceptors', () => {
 
       await retryAfterInterceptor(error, request);
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        '[API] Rate limited. Retry after 60 seconds'
-      );
+      expect(consoleSpy).toHaveBeenCalledWith('[API] Rate limited. Retry after 60 seconds');
 
       consoleSpy.mockRestore();
     });

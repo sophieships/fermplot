@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { APIClient } from '../client';
 import { APIError, NetworkError, ValidationError } from '../errors';
-import { z } from 'zod';
 
 // Mock fetch
 global.fetch = vi.fn();
@@ -34,10 +34,7 @@ describe('APIClient', () => {
 
       await client.get('/test');
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.example.com/test',
-        expect.any(Object)
-      );
+      expect(mockFetch).toHaveBeenCalledWith('https://api.example.com/test', expect.any(Object));
     });
 
     it('should append query parameters', async () => {

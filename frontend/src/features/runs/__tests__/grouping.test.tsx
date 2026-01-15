@@ -1,20 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { waitFor, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, generateTestRuns } from './test-utils';
-import { RunsTable } from '../components/runs-table';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupHeaderRenderer } from '../components/group-header-renderer';
-import { Run, RunStatus, CellLineType } from '../types';
+import { RunsTable } from '../components/runs-table';
 import {
-  groupByExperiment,
+  collapseAllGroups,
+  expandAllGroups,
   groupByCellLine,
+  groupByExperiment,
   groupByStatus,
   groupData,
   toggleGroupExpansion,
-  expandAllGroups,
-  collapseAllGroups
 } from '../lib/grouping';
+import { CellLineType, type Run, RunStatus } from '../types';
+import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Grouping Functionality', () => {
   let mockRuns: Run[];
@@ -61,11 +60,11 @@ describe('Grouping Functionality', () => {
       const groupedData = groupByExperiment(mockRuns.slice(0, 6), expandedGroups);
 
       // Should have group headers for experiments
-      const groupHeaders = groupedData.filter(row => row.rowType === 'group');
+      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBeGreaterThan(0);
 
       // Groups should be collapsed by default (no data rows visible)
-      const dataRows = groupedData.filter(row => row.rowType === 'data');
+      const dataRows = groupedData.filter((row) => row.rowType === 'data');
       expect(dataRows.length).toBe(0);
     });
 
@@ -75,17 +74,17 @@ describe('Grouping Functionality', () => {
 
       // Initially collapsed
       let groupedData = groupByExperiment(testRuns, expandedGroups);
-      let dataRows = groupedData.filter(row => row.rowType === 'data');
+      let dataRows = groupedData.filter((row) => row.rowType === 'data');
       expect(dataRows.length).toBe(0);
 
       // Expand first group
-      const firstGroup = groupedData.find(row => row.rowType === 'group');
+      const firstGroup = groupedData.find((row) => row.rowType === 'group');
       expect(firstGroup).toBeDefined();
 
       if (firstGroup?.groupKey) {
         const newExpandedGroups = toggleGroupExpansion(expandedGroups, firstGroup.groupKey);
         groupedData = groupByExperiment(testRuns, newExpandedGroups);
-        dataRows = groupedData.filter(row => row.rowType === 'data');
+        dataRows = groupedData.filter((row) => row.rowType === 'data');
         expect(dataRows.length).toBeGreaterThan(0);
       }
     });
@@ -97,11 +96,11 @@ describe('Grouping Functionality', () => {
       const groupedData = groupByCellLine(mockRuns.slice(0, 6), expandedGroups);
 
       // Should have group headers
-      const groupHeaders = groupedData.filter(row => row.rowType === 'group');
+      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBeGreaterThan(0);
 
       // Each group should have correct cell line name
-      groupHeaders.forEach(group => {
+      groupHeaders.forEach((group) => {
         expect(group.groupName).toBeDefined();
         expect(['CHO-K1', 'CHO-DG44', 'CHO-S', 'HEK293']).toContain(group.groupName);
       });
@@ -113,7 +112,7 @@ describe('Grouping Functionality', () => {
 
       // Get initial grouped data
       let groupedData = groupByCellLine(testRuns, expandedGroups);
-      const firstGroup = groupedData.find(row => row.rowType === 'group');
+      const firstGroup = groupedData.find((row) => row.rowType === 'group');
 
       if (firstGroup?.groupKey) {
         // Expand the group
@@ -121,7 +120,7 @@ describe('Grouping Functionality', () => {
         groupedData = groupByCellLine(testRuns, newExpandedGroups);
 
         // Should now have data rows
-        const dataRows = groupedData.filter(row => row.rowType === 'data');
+        const dataRows = groupedData.filter((row) => row.rowType === 'data');
         expect(dataRows.length).toBeGreaterThan(0);
       }
     });
@@ -133,16 +132,16 @@ describe('Grouping Functionality', () => {
       const groupedData = groupByStatus(mockRuns, expandedGroups);
 
       // Should have group headers
-      const groupHeaders = groupedData.filter(row => row.rowType === 'group');
+      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBeGreaterThan(0);
 
       // Status groups should be in priority order: running, completed, failed, aborted, pending
-      const groupNames = groupHeaders.map(group => group.groupName?.toLowerCase());
+      const groupNames = groupHeaders.map((group) => group.groupName?.toLowerCase());
       const expectedOrder = ['running', 'completed', 'failed', 'aborted', 'pending'];
 
       // Check that the order follows the expected priority (at least for present statuses)
       let lastIndex = -1;
-      groupNames.forEach(name => {
+      groupNames.forEach((name) => {
         if (name) {
           const currentIndex = expectedOrder.indexOf(name);
           if (currentIndex !== -1) {
@@ -157,10 +156,10 @@ describe('Grouping Functionality', () => {
       const expandedGroups = new Set<string>();
       const groupedData = groupByStatus(mockRuns, expandedGroups);
 
-      const groupHeaders = groupedData.filter(row => row.rowType === 'group');
+      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
 
       // Status names should be capitalized
-      groupHeaders.forEach(group => {
+      groupHeaders.forEach((group) => {
         expect(group.groupName).toBeDefined();
         if (group.groupName) {
           expect(group.groupName[0]).toBe(group.groupName[0].toUpperCase());
@@ -176,20 +175,20 @@ describe('Grouping Functionality', () => {
 
       // Test no grouping
       let result = groupData(testRuns, 'none', expandedGroups);
-      expect(result.every(row => row.rowType === 'data')).toBe(true);
+      expect(result.every((row) => row.rowType === 'data')).toBe(true);
       expect(result.length).toBe(6);
 
       // Test experiment grouping
       result = groupData(testRuns, 'experiment', expandedGroups);
-      expect(result.some(row => row.rowType === 'group')).toBe(true);
+      expect(result.some((row) => row.rowType === 'group')).toBe(true);
 
       // Test cell line grouping
       result = groupData(testRuns, 'cellLine', expandedGroups);
-      expect(result.some(row => row.rowType === 'group')).toBe(true);
+      expect(result.some((row) => row.rowType === 'group')).toBe(true);
 
       // Test status grouping
       result = groupData(testRuns, 'status', expandedGroups);
-      expect(result.some(row => row.rowType === 'group')).toBe(true);
+      expect(result.some((row) => row.rowType === 'group')).toBe(true);
     });
 
     it('should preserve original index for data rows', () => {
@@ -228,11 +227,11 @@ describe('Grouping Functionality', () => {
 
       // Should contain all group keys
       const groupKeys = groupedData
-        .filter(row => row.rowType === 'group')
-        .map(row => row.groupKey)
-        .filter(key => key !== undefined);
+        .filter((row) => row.rowType === 'group')
+        .map((row) => row.groupKey)
+        .filter((key) => key !== undefined);
 
-      groupKeys.forEach(key => {
+      groupKeys.forEach((key) => {
         if (key) {
           expect(allExpanded.has(key)).toBe(true);
         }
@@ -253,14 +252,11 @@ describe('Grouping Functionality', () => {
         groupName: 'Test Group',
         groupCount: 5,
         groupKey: 'test-group',
-        isExpanded: false
+        isExpanded: false,
       };
 
       renderWithProviders(
-        <GroupHeaderRenderer
-          data={groupData}
-          onToggleGroup={mockOnToggleGroup}
-        />
+        <GroupHeaderRenderer data={groupData} onToggleGroup={mockOnToggleGroup} />
       );
 
       expect(screen.getByText('Test Group')).toBeInTheDocument();
@@ -275,14 +271,11 @@ describe('Grouping Functionality', () => {
         groupName: 'Test Group',
         groupCount: 3,
         groupKey: 'test-group',
-        isExpanded: false
+        isExpanded: false,
       };
 
       renderWithProviders(
-        <GroupHeaderRenderer
-          data={groupData}
-          onToggleGroup={mockOnToggleGroup}
-        />
+        <GroupHeaderRenderer data={groupData} onToggleGroup={mockOnToggleGroup} />
       );
 
       const groupHeader = screen.getByRole('button');
@@ -300,14 +293,11 @@ describe('Grouping Functionality', () => {
         groupName: 'Collapsed Group',
         groupCount: 2,
         groupKey: 'collapsed',
-        isExpanded: false
+        isExpanded: false,
       };
 
       const { rerender } = renderWithProviders(
-        <GroupHeaderRenderer
-          data={collapsedGroup}
-          onToggleGroup={mockOnToggleGroup}
-        />
+        <GroupHeaderRenderer data={collapsedGroup} onToggleGroup={mockOnToggleGroup} />
       );
 
       // Should show collapsed indicator (chevron right or similar)
@@ -316,15 +306,10 @@ describe('Grouping Functionality', () => {
       // Test expanded state
       const expandedGroup = {
         ...collapsedGroup,
-        isExpanded: true
+        isExpanded: true,
       };
 
-      rerender(
-        <GroupHeaderRenderer
-          data={expandedGroup}
-          onToggleGroup={mockOnToggleGroup}
-        />
-      );
+      rerender(<GroupHeaderRenderer data={expandedGroup} onToggleGroup={mockOnToggleGroup} />);
 
       expect(screen.getByRole('button')).toBeInTheDocument();
     });
@@ -368,7 +353,7 @@ describe('Grouping Functionality', () => {
 
       // Selection should work for visible data rows
       if (checkboxes.length > 1) {
-        const dataCheckbox = checkboxes.find(cb =>
+        const dataCheckbox = checkboxes.find((cb) =>
           cb.getAttribute('data-testid')?.includes('row-checkbox')
         );
 
@@ -398,7 +383,7 @@ describe('Grouping Functionality', () => {
 
       // Should produce valid grouped structure
       expect(groupedData.length).toBeGreaterThan(0);
-      expect(groupedData.some(row => row.rowType === 'group')).toBe(true);
+      expect(groupedData.some((row) => row.rowType === 'group')).toBe(true);
     });
   });
 
@@ -428,7 +413,7 @@ describe('Grouping Functionality', () => {
     it('should handle runs with same grouping values', () => {
       const identicalRuns = generateTestRuns(3);
       // Make all runs have the same experiment
-      identicalRuns.forEach(run => {
+      identicalRuns.forEach((run) => {
         run.experimentName = 'Same Experiment';
       });
 
@@ -436,7 +421,7 @@ describe('Grouping Functionality', () => {
       const result = groupData(identicalRuns, 'experiment', expandedGroups);
 
       // Should have one group header
-      const groupHeaders = result.filter(row => row.rowType === 'group');
+      const groupHeaders = result.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBe(1);
       expect(groupHeaders[0].groupCount).toBe(3);
     });

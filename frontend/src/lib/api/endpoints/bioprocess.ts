@@ -1,12 +1,12 @@
-import { apiClient } from '../client';
-import { 
-  BioprocessBatchSchema, 
-  BioprocessRowSchema,
+import { z } from 'zod';
+import {
   type BioprocessBatch,
-  type BioprocessRow
+  BioprocessBatchSchema,
+  type BioprocessRow,
+  BioprocessRowSchema,
 } from '@/lib/validation/bioprocess.schema';
 import { PaginationSchema } from '@/lib/validation/common.schema';
-import { z } from 'zod';
+import { apiClient } from '../client';
 import type { PaginatedResponse } from '../types';
 
 // Response schemas
@@ -44,18 +44,15 @@ export interface BioprocessFilters {
 // API endpoints
 export const bioprocessAPI = {
   // List all batches with pagination
-  list: (params?: {
-    page?: number;
-    pageSize?: number;
-    filters?: BioprocessFilters;
-  }) => apiClient.get<PaginatedResponse<BioprocessRow>>('/bioprocess/batches', {
-    params: {
-      ...(params?.page !== undefined && { page: params.page }),
-      ...(params?.pageSize !== undefined && { pageSize: params.pageSize }),
-      ...params?.filters,
-    },
-    schema: BioprocessListResponseSchema,
-  }),
+  list: (params?: { page?: number; pageSize?: number; filters?: BioprocessFilters }) =>
+    apiClient.get<PaginatedResponse<BioprocessRow>>('/bioprocess/batches', {
+      params: {
+        ...(params?.page !== undefined && { page: params.page }),
+        ...(params?.pageSize !== undefined && { pageSize: params.pageSize }),
+        ...params?.filters,
+      },
+      schema: BioprocessListResponseSchema,
+    }),
 
   // Get single batch with full details
   get: (id: string) =>
@@ -94,8 +91,8 @@ export const bioprocessAPI = {
     apiClient.get<Blob>(`/bioprocess/batches/${id}/export`, {
       params: { format },
       headers: {
-        Accept: format === 'pdf' ? 'application/pdf' : 
-                format === 'csv' ? 'text/csv' : 'application/json',
+        Accept:
+          format === 'pdf' ? 'application/pdf' : format === 'csv' ? 'text/csv' : 'application/json',
       },
     }),
 

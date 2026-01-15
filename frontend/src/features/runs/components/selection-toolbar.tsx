@@ -1,8 +1,8 @@
-"use client";
+'use client';
 
+import { IconDownload, IconTrash, IconX } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { IconDownload, IconTrash, IconX } from '@tabler/icons-react';
 
 interface SelectionToolbarProps {
   selectedCount: number;
@@ -17,15 +17,17 @@ export function SelectionToolbar({
   onClearSelection,
   onExport,
   onDelete,
-  className
+  className,
 }: SelectionToolbarProps) {
   if (selectedCount === 0) return null;
 
   return (
-    <div className={cn(
-      "sticky top-0 z-20 flex items-center justify-between gap-4 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg",
-      className
-    )}>
+    <div
+      className={cn(
+        'sticky top-0 z-20 flex items-center justify-between gap-4 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg',
+        className
+      )}
+    >
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 bg-blue-500 rounded-full" />

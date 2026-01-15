@@ -1,5 +1,5 @@
-import { Button } from "@/components/ui/button";
-import { IconDatabase, IconPlus, IconUpload } from "@tabler/icons-react";
+import { IconDatabase, IconPlus, IconUpload } from '@tabler/icons-react';
+import { Button } from '@/components/ui/button';
 
 interface RunsEmptyStateProps {
   hasFilters?: boolean;
@@ -27,7 +27,8 @@ export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmpty
       <IconDatabase className="h-12 w-12 text-gray-400 mb-4" />
       <h3 className="text-lg font-semibold mb-2">No bioprocess runs yet</h3>
       <p className="text-gray-500 dark:text-gray-400 mb-6 max-w-md">
-        Start tracking your bioprocess runs to monitor experiments, analyze trends, and optimize your processes.
+        Start tracking your bioprocess runs to monitor experiments, analyze trends, and optimize
+        your processes.
       </p>
       <div className="flex gap-3">
         <Button>

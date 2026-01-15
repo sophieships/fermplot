@@ -1,5 +1,6 @@
 """CSV parsing utilities for multi-frequency bioprocess measurements."""
 
+import hashlib
 import logging
 import re
 from typing import Any, Optional
@@ -17,8 +18,9 @@ logger = logging.getLogger(__name__)
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
-    def __init__(self, db: Optional[Session] = None):
+    def __init__(self, db: Optional[Session] = None, require_db: bool = True):
         self.db = db
+        self.require_db = require_db
         self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
@@ -227,6 +229,24 @@ class CSVProcessor:
         name = re.sub(r'\s+', '_', name)
         return name
 
+    def _normalize_alias(self, column_name: str) -> str:
+        """Normalize column name for alias matching (strip trailing parenthetical)."""
+        normalized = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
+        return normalized.strip()
+
+    def _build_alternative_names(self, column_name: str) -> list[str]:
+        """Build alternative names for auto-created metrics."""
+        aliases = []
+        raw = column_name.strip()
+        if raw:
+            aliases.append(raw)
+
+        normalized = self._normalize_alias(column_name)
+        if normalized and normalized.lower() != raw.lower():
+            aliases.append(normalized)
+
+        return aliases
+
     def _resolve_variable(
         self, column_name: str
     ) -> tuple[str, str, list[str] | None]:
@@ -237,6 +257,10 @@ class CSVProcessor:
             'resolved', 'auto_created', 'ambiguous', or 'fallback'.
         """
         if self.resolver is None or self.db is None:
+            if self.require_db:
+                raise RuntimeError(
+                    f"Database session required for metric resolution of '{column_name}'"
+                )
             logger.warning(f"No database session for metric resolution of '{column_name}'")
             return (self._standardize_name(column_name), 'fallback', None)
 
@@ -255,19 +279,33 @@ class CSVProcessor:
         else:
             # No match - auto-create new metric type
             new_code = self._standardize_name(column_name)
+            if not new_code:
+                digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
+                fallback_code = f"unknown_{digest}"
+                logger.warning(
+                    f"Column '{repr(column_name)}' produced empty code; "
+                    f"using fallback '{fallback_code}'"
+                )
+                return (fallback_code, 'fallback', None)
             new_metric = MeasurementType(
                 code=new_code,
                 name=column_name,
                 is_timeseries=True,
                 is_reviewed=False,
-                is_active=True
+                is_active=True,
+                alternative_names=self._build_alternative_names(column_name),
             )
             try:
                 self.db.add(new_metric)
                 self.db.flush()
                 return (new_code, 'auto_created', None)
-            except IntegrityError:
+            except IntegrityError as e:
                 self.db.rollback()
+                error_str = str(e).lower()
+                if 'unique' not in error_str and 'duplicate' not in error_str:
+                    logger.error(f"Unexpected IntegrityError creating metric {new_code}: {e}")
+                    raise
+
                 # Another request created this metric - fetch and use it
                 existing = self.db.query(MeasurementType).filter(
                     MeasurementType.code == new_code
@@ -275,7 +313,9 @@ class CSVProcessor:
                 if existing:
                     return (existing.code, 'resolved', None)
                 # Metric was deleted between race check; use fallback
-                logger.warning(f"Race condition: metric {new_code} not found after IntegrityError")
+                logger.error(
+                    f"Data integrity issue: metric {new_code} not found after IntegrityError"
+                )
                 return (new_code, 'fallback', None)
 
     def _group_by_variable(self, measurements: list[dict]) -> list[dict]:

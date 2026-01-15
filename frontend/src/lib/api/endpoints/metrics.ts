@@ -1,13 +1,13 @@
-import { apiClient } from '../client';
 import {
-  MetricSchema,
-  MetricListResponseSchema,
-  MetricResolveResponseSchema,
+  type MeasurementCategory,
   type Metric,
   type MetricListResponse,
+  MetricListResponseSchema,
   type MetricResolveResponse,
-  type MeasurementCategory,
+  MetricResolveResponseSchema,
+  MetricSchema,
 } from '@/lib/validation/metrics.schema';
+import { apiClient } from '../client';
 
 export interface MetricsListParams {
   measurement_category?: MeasurementCategory;
@@ -65,17 +65,12 @@ export const metricsAPI = {
       schema: MetricSchema,
     }),
 
-  delete: (code: string) =>
-    apiClient.delete<void>(`/metrics/${encodeURIComponent(code)}`),
+  delete: (code: string) => apiClient.delete<void>(`/metrics/${encodeURIComponent(code)}`),
 
   review: (code: string) =>
-    apiClient.post<Metric>(
-      `/metrics/${encodeURIComponent(code)}/review`,
-      null,
-      {
-        schema: MetricSchema,
-      }
-    ),
+    apiClient.post<Metric>(`/metrics/${encodeURIComponent(code)}/review`, null, {
+      schema: MetricSchema,
+    }),
 
   resolve: (data: MetricResolveRequest) =>
     apiClient.post<MetricResolveResponse>('/metrics/resolve', data, {

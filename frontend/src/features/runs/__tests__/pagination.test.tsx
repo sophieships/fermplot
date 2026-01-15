@@ -1,10 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { waitFor, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, generateTestRuns } from './test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
-import { Run } from '../types';
+import type { Run } from '../types';
+import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Pagination Functionality', () => {
   let mockRuns: Run[];
@@ -19,11 +18,7 @@ describe('Pagination Functionality', () => {
   describe('Initial Page Load', () => {
     it('should render table with pagination configuration', async () => {
       renderWithProviders(
-        <RunsTable
-          runs={mockRuns}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={mockRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -44,11 +39,7 @@ describe('Pagination Functionality', () => {
       const smallDataset = generateTestRuns(10);
 
       renderWithProviders(
-        <RunsTable
-          runs={smallDataset}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={smallDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -69,11 +60,7 @@ describe('Pagination Functionality', () => {
       // Since we're mocking AG Grid, we test that it receives the correct props
 
       const { rerender } = renderWithProviders(
-        <RunsTable
-          runs={mockRuns}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={mockRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -86,11 +73,7 @@ describe('Pagination Functionality', () => {
       // Re-render with different dataset to simulate page size change effects
       const mediumDataset = generateTestRuns(50);
       rerender(
-        <RunsTable
-          runs={mediumDataset}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={mediumDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -137,11 +120,7 @@ describe('Pagination Functionality', () => {
 
     it('should handle empty state correctly', async () => {
       renderWithProviders(
-        <RunsTable
-          runs={[]}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={[]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -155,14 +134,10 @@ describe('Pagination Functionality', () => {
   describe('Pagination with Filtering', () => {
     it('should handle filtered datasets correctly', async () => {
       // Simulate filtering by using a subset of runs
-      const filteredRuns = mockRuns.filter(run => run.status === 'completed');
+      const filteredRuns = mockRuns.filter((run) => run.status === 'completed');
 
       renderWithProviders(
-        <RunsTable
-          runs={filteredRuns}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={filteredRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -183,11 +158,7 @@ describe('Pagination Functionality', () => {
     it('should reset pagination when filters change', async () => {
       const initialData = mockRuns.slice(0, 30);
       const { rerender } = renderWithProviders(
-        <RunsTable
-          runs={initialData}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={initialData} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -197,13 +168,9 @@ describe('Pagination Functionality', () => {
       expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '30');
 
       // Simulate filter change with different data
-      const filteredData = mockRuns.filter(run => run.cellLine === 'CHO-K1').slice(0, 15);
+      const filteredData = mockRuns.filter((run) => run.cellLine === 'CHO-K1').slice(0, 15);
       rerender(
-        <RunsTable
-          runs={filteredData}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={filteredData} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -220,11 +187,7 @@ describe('Pagination Functionality', () => {
       const startTime = performance.now();
 
       renderWithProviders(
-        <RunsTable
-          runs={largeDataset}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={largeDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -329,11 +292,7 @@ describe('Pagination Functionality', () => {
       const singleItem = generateTestRuns(1);
 
       renderWithProviders(
-        <RunsTable
-          runs={singleItem}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={singleItem} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -348,11 +307,7 @@ describe('Pagination Functionality', () => {
       const exactPageSize = generateTestRuns(20);
 
       renderWithProviders(
-        <RunsTable
-          runs={exactPageSize}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="none"
-        />
+        <RunsTable runs={exactPageSize} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
       await waitFor(() => {

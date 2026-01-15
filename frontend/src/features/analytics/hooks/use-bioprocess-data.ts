@@ -41,15 +41,17 @@ export function useBioprocessData(fileId: string | null) {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
-      
+
       try {
         // Fetch raw data
         const response = await fetch(`/api/data/${fileId}`);
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.detail || `Failed to fetch data: ${response.status} ${response.statusText}`);
+          throw new Error(
+            errorData.detail || `Failed to fetch data: ${response.status} ${response.statusText}`
+          );
         }
-        
+
         const rawData: BioprocessData = await response.json();
         setData(rawData);
 
@@ -64,7 +66,6 @@ export function useBioprocessData(fileId: string | null) {
           // Interpolated data is optional, don't fail the whole hook
           console.warn('Could not fetch interpolated data:', interpError);
         }
-
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Failed to fetch data';
         console.error('Error fetching bioprocess data:', err);
@@ -80,27 +81,35 @@ export function useBioprocessData(fileId: string | null) {
   }, [fileId]);
 
   // Helper: normalize strings for robust fuzzy matching
-  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
 
   // Helper function to find a variable by loose name pattern
   const findVariable = (namePattern: string) => {
     if (!data) return null;
     const pat = normalize(namePattern);
-    return data.variables.find(v => {
-      const a = normalize(v.variable_name);
-      const b = normalize(v.variable_display_name);
-      return a.includes(pat) || b.includes(pat);
-    }) || null;
+    return (
+      data.variables.find((v) => {
+        const a = normalize(v.variable_name);
+        const b = normalize(v.variable_display_name);
+        return a.includes(pat) || b.includes(pat);
+      }) || null
+    );
   };
 
   // Helper: find variable by requiring all keywords to be present in name or display
   const findByKeywords = (keywords: string[]) => {
     if (!data) return null;
-    return data.variables.find(v => {
-      const a = normalize(v.variable_name);
-      const b = normalize(v.variable_display_name);
-      return keywords.every(k => a.includes(k) || b.includes(k));
-    }) || null;
+    return (
+      data.variables.find((v) => {
+        const a = normalize(v.variable_name);
+        const b = normalize(v.variable_display_name);
+        return keywords.every((k) => a.includes(k) || b.includes(k));
+      }) || null
+    );
   };
 
   // Helper function to get key bioprocess variables
@@ -111,21 +120,22 @@ export function useBioprocessData(fileId: string | null) {
     // const has = (v: TimeSeriesVariable | null, s: string) =>
     //   !!v && (v.variable_display_name.toLowerCase().includes(s) || v.variable_name.toLowerCase().includes(s));
 
-    const od600 = findByKeywords(['od','600']) || findVariable('od_600');
-    const doPercent = findVariable('do (%)') || findByKeywords(['dissolved','oxygen']) || findVariable('do');
+    const od600 = findByKeywords(['od', '600']) || findVariable('od_600');
+    const doPercent =
+      findVariable('do (%)') || findByKeywords(['dissolved', 'oxygen']) || findVariable('do');
     const ph = findVariable('ph');
     const temperature = findVariable('temperature') || findVariable('temp');
     const glucose = findVariable('glucose');
     const product = findVariable('product');
-    const biomass = findVariable('biomass') || findByKeywords(['dry','cell','weight']);
+    const biomass = findVariable('biomass') || findByKeywords(['dry', 'cell', 'weight']);
 
     return { od600, doPercent, ph, temperature, glucose, product, biomass } as const;
   };
 
-  return { 
-    data, 
-    interpolatedData, 
-    loading, 
+  return {
+    data,
+    interpolatedData,
+    loading,
     error,
     findVariable,
     getKeyVariables: getKeyVariables,

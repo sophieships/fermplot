@@ -1,12 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import React from 'react';
-import { waitFor, screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, generateTestRuns } from './test-utils';
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import { Run, RunsFilterState, RunStatus, CellLineType } from '../types';
+import { CellLineType, type Run, RunStatus, type RunsFilterState } from '../types';
+import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Integration Tests', () => {
   let mockRuns: Run[];
@@ -17,15 +17,24 @@ describe('Integration Tests', () => {
 
     // Ensure diverse data for filtering tests
     mockRuns.forEach((run, index) => {
-      run.status = index % 4 === 0 ? RunStatus.COMPLETED :
-                  index % 4 === 1 ? RunStatus.RUNNING :
-                  index % 4 === 2 ? RunStatus.FAILED : RunStatus.PENDING;
+      run.status =
+        index % 4 === 0
+          ? RunStatus.COMPLETED
+          : index % 4 === 1
+            ? RunStatus.RUNNING
+            : index % 4 === 2
+              ? RunStatus.FAILED
+              : RunStatus.PENDING;
 
-      run.cellLine = index % 3 === 0 ? CellLineType.CHO_K1 :
-                    index % 3 === 1 ? CellLineType.CHO_DG44 : CellLineType.CHO_S;
+      run.cellLine =
+        index % 3 === 0
+          ? CellLineType.CHO_K1
+          : index % 3 === 1
+            ? CellLineType.CHO_DG44
+            : CellLineType.CHO_S;
 
-      run.experimentName = index < 33 ? 'Experiment A' :
-                          index < 66 ? 'Experiment B' : 'Experiment C';
+      run.experimentName =
+        index < 33 ? 'Experiment A' : index < 66 ? 'Experiment B' : 'Experiment C';
     });
   });
 
@@ -39,11 +48,11 @@ describe('Integration Tests', () => {
           status: 'all',
           cellLine: 'all',
           processControl: 'all',
-          searchQuery: ''
+          searchQuery: '',
         });
 
         const filteredRuns = React.useMemo(() => {
-          return mockRuns.filter(run => {
+          return mockRuns.filter((run) => {
             if (filters.status !== 'all' && run.status !== filters.status) return false;
             if (filters.cellLine !== 'all' && run.cellLine !== filters.cellLine) return false;
             if (filters.searchQuery && !run.runNumber.includes(filters.searchQuery)) return false;
@@ -52,22 +61,22 @@ describe('Integration Tests', () => {
         }, [filters]);
 
         const updateFilters = (newFilters: Partial<RunsFilterState>) => {
-          setFilters(prev => ({ ...prev, ...newFilters }));
+          setFilters((prev) => ({ ...prev, ...newFilters }));
         };
 
-        const {
-          updateSelection,
-          clearSelection,
-          selectionCount,
-          selectedRuns
-        } = useRunsSelection(filteredRuns);
+        const { updateSelection, clearSelection, selectionCount, selectedRuns } =
+          useRunsSelection(filteredRuns);
 
-        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'cellLine' | 'status'>('none');
-        const [exportCalls, setExportCalls] = React.useState<Array<{format: string, runs: Run[]}>>([]);
+        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'cellLine' | 'status'>(
+          'none'
+        );
+        const [exportCalls, setExportCalls] = React.useState<
+          Array<{ format: string; runs: Run[] }>
+        >([]);
 
         const handleExport = (format: 'csv' | 'json') => {
           const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
-          setExportCalls(prev => [...prev, { format, runs: runsToExport }]);
+          setExportCalls((prev) => [...prev, { format, runs: runsToExport }]);
         };
 
         return (
@@ -75,25 +84,30 @@ describe('Integration Tests', () => {
             {/* Filters */}
             <div data-testid="filters-section">
               <button
+                type="button"
                 data-testid="filter-completed"
                 onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
               >
                 Filter Completed
               </button>
               <button
+                type="button"
                 data-testid="filter-cho-k1"
                 onClick={() => updateFilters({ cellLine: CellLineType.CHO_K1 })}
               >
                 Filter CHO-K1
               </button>
               <button
+                type="button"
                 data-testid="clear-filters"
-                onClick={() => updateFilters({
-                  status: 'all',
-                  cellLine: 'all',
-                  processControl: 'all',
-                  searchQuery: ''
-                })}
+                onClick={() =>
+                  updateFilters({
+                    status: 'all',
+                    cellLine: 'all',
+                    processControl: 'all',
+                    searchQuery: '',
+                  })
+                }
               >
                 Clear Filters
               </button>
@@ -102,15 +116,13 @@ describe('Integration Tests', () => {
             {/* Grouping Controls */}
             <div data-testid="grouping-section">
               <button
+                type="button"
                 data-testid="group-by-experiment"
                 onClick={() => setGroupBy('experiment')}
               >
                 Group by Experiment
               </button>
-              <button
-                data-testid="group-by-none"
-                onClick={() => setGroupBy('none')}
-              >
+              <button type="button" data-testid="group-by-none" onClick={() => setGroupBy('none')}>
                 No Grouping
               </button>
             </div>
@@ -130,11 +142,7 @@ describe('Integration Tests', () => {
             />
 
             {/* Table */}
-            <RunsTable
-              runs={filteredRuns}
-              onSelectionChange={updateSelection}
-              groupBy={groupBy}
-            />
+            <RunsTable runs={filteredRuns} onSelectionChange={updateSelection} groupBy={groupBy} />
           </div>
         );
       }
@@ -153,7 +161,7 @@ describe('Integration Tests', () => {
       await user.click(screen.getByTestId('filter-completed'));
 
       await waitFor(() => {
-        const filteredCount = parseInt(screen.getByTestId('filtered-count').textContent || '0');
+        const filteredCount = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
         expect(filteredCount).toBeLessThan(100);
         expect(filteredCount).toBeGreaterThan(0);
       });
@@ -178,7 +186,7 @@ describe('Integration Tests', () => {
       expect(checkboxes.length).toBeGreaterThan(1);
 
       // Try to find a row checkbox and click it
-      const rowCheckboxes = checkboxes.filter(cb =>
+      const rowCheckboxes = checkboxes.filter((cb) =>
         cb.getAttribute('data-testid')?.includes('row-checkbox')
       );
 
@@ -208,15 +216,15 @@ describe('Integration Tests', () => {
           status: 'all',
           cellLine: 'all',
           processControl: 'all',
-          searchQuery: ''
+          searchQuery: '',
         });
 
         const updateFilters = (newFilters: Partial<RunsFilterState>) => {
-          setFilters(prev => ({ ...prev, ...newFilters }));
+          setFilters((prev) => ({ ...prev, ...newFilters }));
         };
 
         const filteredRuns = React.useMemo(() => {
-          return mockRuns.filter(run => {
+          return mockRuns.filter((run) => {
             if (filters.status !== 'all' && run.status !== filters.status) return false;
             if (filters.cellLine !== 'all' && run.cellLine !== filters.cellLine) return false;
             if (filters.searchQuery && !run.runNumber.includes(filters.searchQuery)) return false;
@@ -224,28 +232,35 @@ describe('Integration Tests', () => {
           });
         }, [filters]);
 
-        const hasActiveFilters = filters.status !== 'all' ||
-                                filters.cellLine !== 'all' ||
-                                filters.processControl !== 'all' ||
-                                filters.searchQuery !== '';
+        const hasActiveFilters =
+          filters.status !== 'all' ||
+          filters.cellLine !== 'all' ||
+          filters.processControl !== 'all' ||
+          filters.searchQuery !== '';
 
         return (
           <div>
             <div data-testid="filter-controls">
               <button
+                type="button"
                 data-testid="filter-completed-cho"
-                onClick={() => updateFilters({
-                  status: RunStatus.COMPLETED,
-                  cellLine: CellLineType.CHO_K1
-                })}
+                onClick={() =>
+                  updateFilters({
+                    status: RunStatus.COMPLETED,
+                    cellLine: CellLineType.CHO_K1,
+                  })
+                }
               >
                 Completed + CHO-K1
               </button>
               <button
+                type="button"
                 data-testid="add-search"
-                onClick={() => updateFilters({
-                  searchQuery: 'BPR-2024-001'
-                })}
+                onClick={() =>
+                  updateFilters({
+                    searchQuery: 'BPR-2024-001',
+                  })
+                }
               >
                 Add Search
               </button>
@@ -269,7 +284,7 @@ describe('Integration Tests', () => {
 
       await waitFor(() => {
         expect(screen.getByTestId('has-filters')).toHaveTextContent('true');
-        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0');
+        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
         expect(count).toBeLessThan(100);
       });
 
@@ -277,7 +292,7 @@ describe('Integration Tests', () => {
       await user.click(screen.getByTestId('add-search'));
 
       await waitFor(() => {
-        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0');
+        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
         expect(count).toBeLessThanOrEqual(1); // Should be very specific
       });
     });
@@ -328,13 +343,14 @@ describe('Integration Tests', () => {
           status: 'all',
           cellLine: 'all',
           processControl: 'all',
-          searchQuery: ''
+          searchQuery: '',
         });
 
         const filteredRuns = React.useMemo(() => {
-          return mockRuns.filter(run => {
+          return mockRuns.filter((run) => {
             if (filterState.status !== 'all' && run.status !== filterState.status) return false;
-            if (filterState.cellLine !== 'all' && run.cellLine !== filterState.cellLine) return false;
+            if (filterState.cellLine !== 'all' && run.cellLine !== filterState.cellLine)
+              return false;
             return true;
           });
         }, [filterState]);
@@ -342,24 +358,23 @@ describe('Integration Tests', () => {
         return (
           <div>
             <div data-testid="rapid-filters">
-              {['completed', 'running', 'failed'].map(status => (
+              {['completed', 'running', 'failed'].map((status) => (
                 <button
+                  type="button"
                   key={status}
                   data-testid={`filter-${status}`}
-                  onClick={() => setFilterState(prev => ({
-                    ...prev,
-                    status: status as RunStatus
-                  }))}
+                  onClick={() =>
+                    setFilterState((prev) => ({
+                      ...prev,
+                      status: status as RunStatus,
+                    }))
+                  }
                 >
                   {status}
                 </button>
               ))}
             </div>
-            <RunsTable
-              runs={filteredRuns}
-              onSelectionChange={() => {}}
-              groupBy="none"
-            />
+            <RunsTable runs={filteredRuns} onSelectionChange={() => {}} groupBy="none" />
             <div data-testid="count">{filteredRuns.length}</div>
           </div>
         );
@@ -398,7 +413,9 @@ describe('Integration Tests', () => {
 
         return (
           <div>
-            <button data-testid="first-button">First Button</button>
+            <button type="button" data-testid="first-button">
+              First Button
+            </button>
             <SelectionToolbar
               selectedCount={selectedRunIds.size}
               onClearSelection={() => updateSelection(new Set())}
@@ -409,7 +426,9 @@ describe('Integration Tests', () => {
               onSelectionChange={updateSelection}
               groupBy="none"
             />
-            <button data-testid="last-button">Last Button</button>
+            <button type="button" data-testid="last-button">
+              Last Button
+            </button>
           </div>
         );
       }
@@ -437,11 +456,7 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
 
       renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 5)}
-          onSelectionChange={vi.fn()}
-          groupBy="none"
-        />
+        <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -467,16 +482,8 @@ describe('Integration Tests', () => {
     it('should have proper ARIA labels and roles', async () => {
       renderWithProviders(
         <div>
-          <SelectionToolbar
-            selectedCount={3}
-            onClearSelection={vi.fn()}
-            onExport={vi.fn()}
-          />
-          <RunsTable
-            runs={mockRuns.slice(0, 5)}
-            onSelectionChange={vi.fn()}
-            groupBy="none"
-          />
+          <SelectionToolbar selectedCount={3} onClearSelection={vi.fn()} onExport={vi.fn()} />
+          <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
         </div>
       );
 
@@ -500,11 +507,7 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
 
       renderWithProviders(
-        <SelectionToolbar
-          selectedCount={2}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-        />
+        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
       );
 
       const clearButton = screen.getByRole('button', { name: /clear selection/i });
@@ -521,16 +524,8 @@ describe('Integration Tests', () => {
     it('should render correctly in dark mode', async () => {
       renderWithProviders(
         <div>
-          <SelectionToolbar
-            selectedCount={1}
-            onClearSelection={vi.fn()}
-            onExport={vi.fn()}
-          />
-          <RunsTable
-            runs={mockRuns.slice(0, 3)}
-            onSelectionChange={vi.fn()}
-            groupBy="none"
-          />
+          <SelectionToolbar selectedCount={1} onClearSelection={vi.fn()} onExport={vi.fn()} />
+          <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
         </div>,
         { initialTheme: 'dark' }
       );
@@ -555,20 +550,16 @@ describe('Integration Tests', () => {
       Object.defineProperty(window, 'innerWidth', {
         writable: true,
         configurable: true,
-        value: 375
+        value: 375,
       });
       Object.defineProperty(window, 'innerHeight', {
         writable: true,
         configurable: true,
-        value: 667
+        value: 667,
       });
 
       renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 10)}
-          onSelectionChange={vi.fn()}
-          groupBy="none"
-        />
+        <RunsTable runs={mockRuns.slice(0, 10)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -582,25 +573,19 @@ describe('Integration Tests', () => {
       Object.defineProperty(window, 'innerWidth', {
         writable: true,
         configurable: true,
-        value: originalInnerWidth
+        value: originalInnerWidth,
       });
       Object.defineProperty(window, 'innerHeight', {
         writable: true,
         configurable: true,
-        value: originalInnerHeight
+        value: originalInnerHeight,
       });
     });
   });
 
   describe('Error Handling', () => {
     it('should handle empty data gracefully', async () => {
-      renderWithProviders(
-        <RunsTable
-          runs={[]}
-          onSelectionChange={vi.fn()}
-          groupBy="none"
-        />
-      );
+      renderWithProviders(<RunsTable runs={[]} onSelectionChange={vi.fn()} groupBy="none" />);
 
       await waitFor(() => {
         expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
@@ -614,15 +599,11 @@ describe('Integration Tests', () => {
       // Create runs with missing required fields
       const invalidRuns = [
         { id: 'invalid-1' },
-        { id: 'invalid-2', runNumber: 'BPR-2024-001' }
+        { id: 'invalid-2', runNumber: 'BPR-2024-001' },
       ] as Run[];
 
       renderWithProviders(
-        <RunsTable
-          runs={invalidRuns}
-          onSelectionChange={vi.fn()}
-          groupBy="none"
-        />
+        <RunsTable runs={invalidRuns} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
       await waitFor(() => {
@@ -645,17 +626,14 @@ describe('Integration Tests', () => {
         return (
           <div>
             <button
+              type="button"
               data-testid="update-data"
               onClick={() => setRuns(mockRuns.slice(5, 15))}
             >
               Update Data
             </button>
             <div data-testid="selection-state">{selectedRunIds.size}</div>
-            <RunsTable
-              runs={runs}
-              onSelectionChange={updateSelection}
-              groupBy="none"
-            />
+            <RunsTable runs={runs} onSelectionChange={updateSelection} groupBy="none" />
           </div>
         );
       }
@@ -693,7 +671,7 @@ describe('Integration Tests', () => {
         const [exportCount, setExportCount] = React.useState(0);
 
         const handleExport = () => {
-          setExportCount(prev => prev + 1);
+          setExportCount((prev) => prev + 1);
         };
 
         return (

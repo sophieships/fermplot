@@ -1,5 +1,4 @@
-"use client";
-import ReactEChartsCore from 'echarts-for-react/lib/core';
+'use client';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -11,6 +10,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import { useBioprocessData } from '../hooks/use-bioprocess-data';
 
@@ -23,7 +23,7 @@ echarts.use([
   DataZoomComponent,
   LineChart,
   ScatterChart,
-  CanvasRenderer
+  CanvasRenderer,
 ]);
 
 interface BioprocessRealtimeChartProps {
@@ -80,7 +80,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
   const yAxis: Record<string, unknown>[] = [];
   const colors = [
     '#3b82f6', // blue
-    '#ef4444', // red  
+    '#ef4444', // red
     '#22c55e', // green
     '#f59e0b', // amber
     '#8b5cf6', // violet
@@ -108,8 +108,8 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
 
   // Add OD 600 (sparse data - scatter plot)
   if (keyVars.od600) {
-    const od600Data = keyVars.od600.times.map((t, i) => [t, keyVars.od600!.values[i]]);
-    
+    const od600Data = keyVars.od600.times.map((t, i) => [t, keyVars.od600?.values[i]]);
+
     series.push({
       name: keyVars.od600.variable_display_name,
       type: 'scatter',
@@ -117,10 +117,10 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       yAxisIndex: yAxis.length,
       symbolSize: 6,
       itemStyle: {
-        color: colors[colorIndex % colors.length]
-      }
+        color: colors[colorIndex % colors.length],
+      },
     });
-    
+
     yAxis.push({
       type: 'value',
       name: keyVars.od600.variable_display_name,
@@ -130,19 +130,19 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       axisLabel: {
         formatter: '{value}',
         color: axisColor,
-        margin: 12
+        margin: 12,
       },
       nameTextStyle: { color: axisColor },
       axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { lineStyle: { color: gridColor } }
+      splitLine: { lineStyle: { color: gridColor } },
     });
     colorIndex++;
   }
 
   // Add DO % (dense data - continuous line)
   if (keyVars.doPercent) {
-    const doData = keyVars.doPercent.times.map((t, i) => [t, keyVars.doPercent!.values[i]]);
-    
+    const doData = keyVars.doPercent.times.map((t, i) => [t, keyVars.doPercent?.values[i]]);
+
     series.push({
       name: keyVars.doPercent.variable_display_name,
       type: 'line',
@@ -151,11 +151,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       connectNulls: true,
       lineStyle: { width: 2 },
       itemStyle: {
-        color: colors[colorIndex % colors.length]
-      }
+        color: colors[colorIndex % colors.length],
+      },
       // Remove areaStyle to prevent unwanted area fill
     });
-    
+
     {
       const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
       yAxis.push({
@@ -167,11 +167,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         axisLabel: {
           formatter: '{value}%',
           color: axisColor,
-          margin: 12
+          margin: 12,
         },
         nameTextStyle: { color: axisColor },
         axisLine: { lineStyle: { color: axisColor } },
-        splitLine: { lineStyle: { color: gridColor } }
+        splitLine: { lineStyle: { color: gridColor } },
       });
     }
     colorIndex++;
@@ -179,8 +179,8 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
 
   // Add pH (moderate frequency)
   if (keyVars.ph && keyVars.ph !== keyVars.doPercent) {
-    const phData = keyVars.ph.times.map((t, i) => [t, keyVars.ph!.values[i]]);
-    
+    const phData = keyVars.ph.times.map((t, i) => [t, keyVars.ph?.values[i]]);
+
     series.push({
       name: keyVars.ph.variable_display_name,
       type: 'line',
@@ -189,10 +189,10 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       connectNulls: true,
       lineStyle: { width: 1.5 },
       itemStyle: {
-        color: colors[colorIndex % colors.length]
-      }
+        color: colors[colorIndex % colors.length],
+      },
     });
-    
+
     {
       const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
       yAxis.push({
@@ -204,20 +204,24 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         axisLabel: {
           formatter: '{value}',
           color: axisColor,
-          margin: 12
+          margin: 12,
         },
         nameTextStyle: { color: axisColor },
         axisLine: { lineStyle: { color: axisColor } },
-        splitLine: { show: false }
+        splitLine: { show: false },
       });
     }
     colorIndex++;
   }
 
   // Add Temperature if available and different from other variables
-  if (keyVars.temperature && keyVars.temperature !== keyVars.ph && keyVars.temperature !== keyVars.doPercent) {
-    const tempData = keyVars.temperature.times.map((t, i) => [t, keyVars.temperature!.values[i]]);
-    
+  if (
+    keyVars.temperature &&
+    keyVars.temperature !== keyVars.ph &&
+    keyVars.temperature !== keyVars.doPercent
+  ) {
+    const tempData = keyVars.temperature.times.map((t, i) => [t, keyVars.temperature?.values[i]]);
+
     series.push({
       name: keyVars.temperature.variable_display_name,
       type: 'line',
@@ -226,10 +230,10 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       connectNulls: true,
       lineStyle: { width: 1.5 },
       itemStyle: {
-        color: colors[colorIndex % colors.length]
-      }
+        color: colors[colorIndex % colors.length],
+      },
     });
-    
+
     {
       const position: 'left' | 'right' = leftAxisCount <= rightAxisCount ? 'left' : 'right';
       yAxis.push({
@@ -241,18 +245,22 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         axisLabel: {
           formatter: keyVars.temperature.unit ? `{value}${keyVars.temperature.unit}` : '{value}',
           color: axisColor,
-          margin: 12
+          margin: 12,
         },
         nameTextStyle: { color: axisColor },
         axisLine: { lineStyle: { color: axisColor } },
-        splitLine: { show: false }
+        splitLine: { show: false },
       });
     }
   }
 
   // Fallback: if no recognized variables matched, auto-pick up to 3 variables with numeric data
   if (series.length === 0) {
-    const autoCandidates = (data.variables || []).filter(v => (v.times?.length || 0) > 0 && (v.values?.some(val => val !== null && typeof val === 'number')));
+    const autoCandidates = (data.variables || []).filter(
+      (v) =>
+        (v.times?.length || 0) > 0 &&
+        v.values?.some((val) => val !== null && typeof val === 'number')
+    );
     const pick = autoCandidates.slice(0, 3);
     pick.forEach((v) => {
       const pts = v.times.map((t, i) => [t, v.values[i] as number | null]);
@@ -275,11 +283,11 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         axisLabel: {
           formatter: '{value}',
           color: axisColor,
-          margin: 12
+          margin: 12,
         },
         nameTextStyle: { color: axisColor },
         axisLine: { lineStyle: { color: axisColor } },
-        splitLine: { show: false }
+        splitLine: { show: false },
       });
       colorIndex++;
     });
@@ -312,19 +320,24 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       left: 'center',
       textStyle: { color: axisColor, fontSize: 16, fontWeight: 'bold' },
       subtext: `${data.variables.length} variables, ${data.unified_time.length} time points`,
-      subtextStyle: { color: axisColor, fontSize: 12 }
+      subtextStyle: { color: axisColor, fontSize: 12 },
     },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { 
+      axisPointer: {
         type: 'cross',
-        crossStyle: { color: axisColor }
+        crossStyle: { color: axisColor },
       },
       backgroundColor: isDark ? '#1f2937' : '#ffffff',
       borderColor: isDark ? '#374151' : '#e5e7eb',
       textStyle: { color: axisColor },
       formatter: (
-        params: Array<{ axisValue: number; value: [number, number | null]; marker: string; seriesName: string }>
+        params: Array<{
+          axisValue: number;
+          value: [number, number | null];
+          marker: string;
+          seriesName: string;
+        }>
       ) => {
         let tooltip = `<strong>Time: ${params[0]?.axisValue?.toFixed(2)}h</strong><br/>`;
         params.forEach((param) => {
@@ -334,19 +347,19 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
           }
         });
         return tooltip;
-      }
+      },
     },
     legend: {
       bottom: 10,
       textStyle: { color: legendTextColor },
-      data: series.map(s => s.name)
+      data: series.map((s) => s.name),
     },
     grid: {
       left: gridLeft,
       right: gridRight,
       top: '20%',
       bottom: '15%',
-      containLabel: false
+      containLabel: false,
     },
     xAxis: {
       type: 'value',
@@ -354,13 +367,13 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
       nameLocation: 'middle',
       nameGap: 25,
       nameTextStyle: { color: axisColor },
-      axisLabel: { 
+      axisLabel: {
         formatter: '{value}h',
-        color: axisColor
+        color: axisColor,
       },
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      min: Math.max(0, Math.min(...data.unified_time) - 1)
+      min: Math.max(0, Math.min(...data.unified_time) - 1),
     },
     yAxis,
     series,
@@ -369,7 +382,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         type: 'inside',
         start: 0,
         end: 100,
-        filterMode: 'none'
+        filterMode: 'none',
       },
       {
         type: 'slider',
@@ -379,22 +392,22 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         bottom: 40,
         filterMode: 'none',
         handleStyle: { color: colors[0] },
-        textStyle: { color: axisColor }
-      }
+        textStyle: { color: axisColor },
+      },
     ],
     toolbox: {
       feature: {
         dataZoom: {
-          yAxisIndex: 'none'
+          yAxisIndex: 'none',
         },
         restore: {},
         saveAsImage: {
-          backgroundColor: backgroundColor
-        }
+          backgroundColor: backgroundColor,
+        },
       },
       iconStyle: { borderColor: axisColor },
-      emphasis: { iconStyle: { borderColor: colors[0] } }
-    }
+      emphasis: { iconStyle: { borderColor: colors[0] } },
+    },
   };
 
   return (
@@ -405,7 +418,7 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
         style={{ height: '500px', width: '100%' }}
         opts={{ renderer: 'canvas' }}
       />
-      
+
       {/* Data summary */}
       <div className="mt-4 p-3 bg-muted/50 rounded-md text-sm">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
@@ -424,10 +437,9 @@ export function BioprocessRealtimeChart({ fileId }: BioprocessRealtimeChartProps
           <div>
             <span className="text-muted-foreground">Duration:</span>
             <div className="font-mono">
-              {data.unified_time.length > 0 ? 
-                `${(Math.max(...data.unified_time) - Math.min(...data.unified_time)).toFixed(1)}h` : 
-                'N/A'
-              }
+              {data.unified_time.length > 0
+                ? `${(Math.max(...data.unified_time) - Math.min(...data.unified_time)).toFixed(1)}h`
+                : 'N/A'}
             </div>
           </div>
         </div>

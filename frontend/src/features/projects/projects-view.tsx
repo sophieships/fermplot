@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 export default function ProjectsView() {
   return (
@@ -8,4 +8,4 @@ export default function ProjectsView() {
       </p>
     </div>
   );
-} 
+}

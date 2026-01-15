@@ -1,9 +1,16 @@
 'use client';
 
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 export default function Error({
   error,
@@ -25,7 +32,8 @@ export default function Error({
             <CardTitle>Application Error</CardTitle>
           </div>
           <CardDescription>
-            An unexpected error has occurred. Our team has been notified and is working to resolve the issue.
+            An unexpected error has occurred. Our team has been notified and is working to resolve
+            the issue.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -36,9 +44,7 @@ export default function Error({
             </p>
           </div>
           {error.digest && (
-            <div className="text-xs text-muted-foreground">
-              Error ID: {error.digest}
-            </div>
+            <div className="text-xs text-muted-foreground">Error ID: {error.digest}</div>
           )}
         </CardContent>
         <CardFooter className="flex gap-2">
@@ -46,7 +52,7 @@ export default function Error({
             <RefreshCw className="mr-2 h-4 w-4" />
             Try Again
           </Button>
-          <Button variant="outline" onClick={() => window.location.href = '/'} className="flex-1">
+          <Button variant="outline" onClick={() => (window.location.href = '/')} className="flex-1">
             Go Home
           </Button>
         </CardFooter>

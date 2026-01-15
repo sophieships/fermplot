@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+/**
+ * Backend metric classification categories from database schema.
+ * Used for API data validation, NOT for UI display grouping.
+ * @see runs/types/index.ts MeasurementCategory for UI display categories
+ */
 export const MeasurementCategorySchema = z.enum([
   'process_variable',
   'offline_assay',
@@ -10,7 +15,7 @@ export const MeasurementCategorySchema = z.enum([
 export const SubMetricSchema = z.object({
   code: z.string(),
   display_name: z.string(),
-  priority: z.number(),
+  priority: z.number().int().min(0),
 });
 
 export const MetricSchema = z.object({

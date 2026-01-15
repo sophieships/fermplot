@@ -1,6 +1,6 @@
-import { DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Separator } from "@/components/ui/separator"
-import { ThemeToggle } from "@/components/theme-toggle"
+import { ThemeToggle } from '@/components/theme-toggle';
+import { DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Separator } from '@/components/ui/separator';
 
 export function SettingsModal() {
   return (
@@ -17,9 +17,9 @@ export function SettingsModal() {
         </div>
         <Separator />
         <ThemeToggle />
-        
+
         <Separator />
-        
+
         <div>
           <h3 className="text-lg font-medium">Other Settings</h3>
           <p className="text-sm text-muted-foreground">
@@ -28,5 +28,5 @@ export function SettingsModal() {
         </div>
       </div>
     </>
-  )
-} 
+  );
+}

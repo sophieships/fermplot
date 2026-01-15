@@ -1,35 +1,35 @@
-"use client";
+'use client';
 
-import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import { IconChevronRight } from '@tabler/icons-react';
 import {
   CellStyleModule,
   ClientSideRowModelModule,
-  ColDef,
-  colorSchemeDark,
+  type ColDef,
   ColumnAutoSizeModule,
+  colorSchemeDark,
   DateFilterModule,
   ExternalFilterModule,
-  ICellRendererParams,
+  type ICellRendererParams,
   ModuleRegistry,
-  ValueGetterParams,
   NumberFilterModule,
   PaginationModule,
   RowSelectionModule,
   RowStyleModule,
   TextFilterModule,
-  themeBalham,
   TooltipModule,
-  ValidationModule
+  themeBalham,
+  ValidationModule,
+  type ValueGetterParams,
 } from 'ag-grid-community';
 import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
 import { AgGridReact } from 'ag-grid-react';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { groupData, toggleGroupExpansion } from '../lib/grouping';
 import { formatDuration, getStatusColor } from '../lib/mock-data';
-import { GroupingOption, Run } from '../types';
+import type { GroupingOption, Run } from '../types';
 import { GroupHeaderRenderer } from './group-header-renderer';
 
 // Register only the required AG Grid modules (same as bioprocess-grid)
@@ -45,7 +45,7 @@ ModuleRegistry.registerModules([
   TooltipModule,
   RowSelectionModule,
   PaginationModule,
-  ColumnAutoSizeModule
+  ColumnAutoSizeModule,
 ]);
 
 interface RunsTableProps {
@@ -69,7 +69,9 @@ function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
   if (!runData) return null;
 
   const measurementCode = colDef.field.replace('measurement_', '');
-  const measurement = runData.measurements?.find((m: { code: string }) => m.code === measurementCode);
+  const measurement = runData.measurements?.find(
+    (m: { code: string }) => m.code === measurementCode
+  );
 
   if (!measurement) return <span className="text-gray-400">--</span>;
 
@@ -77,9 +79,7 @@ function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
 
   return (
     <div className="flex items-center gap-1">
-      {hasSubMeasurements && (
-        <IconChevronRight className="h-3 w-3 text-gray-400" />
-      )}
+      {hasSubMeasurements && <IconChevronRight className="h-3 w-3 text-gray-400" />}
       <span>
         {measurement.latestValue?.toFixed(2)} {measurement.unit}
       </span>
@@ -90,11 +90,7 @@ function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
 // Status badge renderer
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
-  return (
-    <Badge className={cn("text-xs", getStatusColor(status))}>
-      {status}
-    </Badge>
-  );
+  return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
 }
 
 function getMeasurementLatestValue(params: ValueGetterParams, code: string) {
@@ -102,7 +98,9 @@ function getMeasurementLatestValue(params: ValueGetterParams, code: string) {
     return null;
   }
 
-  const measurement = params.data?.data?.measurements?.find((m: { code: string }) => m.code === code);
+  const measurement = params.data?.data?.measurements?.find(
+    (m: { code: string }) => m.code === code
+  );
   return measurement?.latestValue ?? null;
 }
 
@@ -112,7 +110,7 @@ export function RunsTable({
   onRowClick,
   onSelectionChange,
   groupBy,
-  density = 'comfortable'
+  density = 'comfortable',
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
   const gridRef = useRef<AgGridReactType>(null);
@@ -120,7 +118,7 @@ export function RunsTable({
 
   // Group toggle handler
   const onToggleGroup = useCallback((groupKey: string) => {
-    setExpandedGroups(prev => toggleGroupExpansion(prev, groupKey));
+    setExpandedGroups((prev) => toggleGroupExpansion(prev, groupKey));
     // Ensure columns fit after expansion state change
     setTimeout(() => {
       if (gridRef.current?.api) {
@@ -164,7 +162,7 @@ export function RunsTable({
         width: 50,
         headerName: '',
         pinned: 'left',
-        suppressHeaderMenuButton: false
+        suppressHeaderMenuButton: false,
       },
       {
         field: 'runNumber',
@@ -183,7 +181,7 @@ export function RunsTable({
             return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
           }
           return params.data?.data?.runNumber || '';
-        }
+        },
       },
       {
         field: 'status',
@@ -199,7 +197,7 @@ export function RunsTable({
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return <StatusCellRenderer {...params} />;
-        }
+        },
       },
       {
         field: 'duration',
@@ -222,7 +220,7 @@ export function RunsTable({
           const duration = params.data?.data?.duration;
           if (!duration) return '--';
           return formatDuration(duration);
-        }
+        },
       },
       {
         field: 'cellLine',
@@ -238,7 +236,7 @@ export function RunsTable({
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') return null;
           return params.data?.data?.cellLine || '';
-        }
+        },
       },
       {
         field: 'vesselVolume',
@@ -255,7 +253,7 @@ export function RunsTable({
           if (params.data?.rowType === 'group') return null;
           const volume = params.data?.data?.vesselVolume;
           return volume ? `${volume}L` : '';
-        }
+        },
       },
       {
         field: 'processControl',
@@ -273,8 +271,8 @@ export function RunsTable({
           const value = params.data?.data?.processControl;
           if (!value) return '';
           return value.charAt(0).toUpperCase() + value.slice(1).replace('_', '-');
-        }
-      }
+        },
+      },
     ];
 
     // Add measurement columns dynamically
@@ -286,7 +284,7 @@ export function RunsTable({
         flex: 0.9,
         minWidth: 85,
         valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'od_600'),
-        cellRenderer: MeasurementCellRenderer
+        cellRenderer: MeasurementCellRenderer,
       },
       {
         field: 'measurement_do',
@@ -294,7 +292,7 @@ export function RunsTable({
         flex: 0.9,
         minWidth: 85,
         valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'do'),
-        cellRenderer: MeasurementCellRenderer
+        cellRenderer: MeasurementCellRenderer,
       },
       {
         field: 'measurement_ph',
@@ -302,7 +300,7 @@ export function RunsTable({
         flex: 0.8,
         minWidth: 75,
         valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'ph'),
-        cellRenderer: MeasurementCellRenderer
+        cellRenderer: MeasurementCellRenderer,
       },
       {
         field: 'measurement_glucose',
@@ -310,16 +308,17 @@ export function RunsTable({
         flex: 0.9,
         minWidth: 85,
         valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'glucose'),
-        cellRenderer: MeasurementCellRenderer
+        cellRenderer: MeasurementCellRenderer,
       },
       {
         field: 'measurement_product_concentration',
         headerName: 'Titer',
         flex: 0.9,
         minWidth: 85,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'product_concentration'),
-        cellRenderer: MeasurementCellRenderer
-      }
+        valueGetter: (params: ValueGetterParams) =>
+          getMeasurementLatestValue(params, 'product_concentration'),
+        cellRenderer: MeasurementCellRenderer,
+      },
     ];
 
     return [...baseCols, ...measurementCols];
@@ -329,12 +328,15 @@ export function RunsTable({
   // Groups are rendered as special header rows with expand/collapse functionality
 
   // Grid options
-  const defaultColDef = useMemo(() => ({
-    sortable: true,
-    filter: true,
-    resizable: true,
-    suppressHeaderMenuButton: true
-  }), []);
+  const defaultColDef = useMemo(
+    () => ({
+      sortable: true,
+      filter: true,
+      resizable: true,
+      suppressHeaderMenuButton: true,
+    }),
+    []
+  );
 
   // Selection change handler
   const onSelectionChanged = useCallback(() => {
@@ -360,7 +362,7 @@ export function RunsTable({
         autoSizeColumns();
       }, 100);
     }
-  }, [groupBy, autoSizeColumns]);
+  }, [autoSizeColumns]);
 
   // Theme configuration following bioprocess-grid pattern
   const lightTheme = themeBalham;

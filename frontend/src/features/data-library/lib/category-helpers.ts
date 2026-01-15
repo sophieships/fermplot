@@ -1,4 +1,4 @@
-import type { MetricListItem, MeasurementCategory } from '@/lib/validation/metrics.schema';
+import type { MeasurementCategory, MetricListItem } from '@/lib/validation/metrics.schema';
 
 export const CATEGORY_LABELS: Record<MeasurementCategory, string> = {
   process_variable: 'Process Variables',

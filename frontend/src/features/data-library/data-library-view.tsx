@@ -1,4 +1,4 @@
-"use client";
+'use client';
 
 export default function DataLibraryView() {
   return (
@@ -8,4 +8,4 @@ export default function DataLibraryView() {
       </p>
     </div>
   );
-} 
+}

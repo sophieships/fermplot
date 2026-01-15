@@ -10,13 +10,7 @@ export const ReportTypeSchema = z.enum([
   'custom',
 ]);
 
-export const ReportStatusSchema = z.enum([
-  'draft',
-  'review',
-  'approved',
-  'published',
-  'archived',
-]);
+export const ReportStatusSchema = z.enum(['draft', 'review', 'approved', 'published', 'archived']);
 
 export const ReportSectionSchema = z.object({
   id: z.string(),
@@ -41,35 +35,35 @@ export const ReportSchema = z.object({
   type: ReportTypeSchema,
   status: ReportStatusSchema,
   batchIds: z.array(BatchIdSchema).optional(),
-  dateRange: z.object({
-    start: z.string().datetime(),
-    end: z.string().datetime(),
-  }).optional(),
+  dateRange: z
+    .object({
+      start: z.string().datetime(),
+      end: z.string().datetime(),
+    })
+    .optional(),
   sections: z.array(ReportSectionSchema),
   author: z.object({
     id: z.string().uuid(),
     name: z.string(),
   }),
-  reviewers: z.array(z.object({
-    id: z.string().uuid(),
-    name: z.string(),
-    reviewedAt: z.string().datetime().optional(),
-    status: z.enum(['pending', 'approved', 'rejected']),
-    comments: z.string().optional(),
-  })).optional(),
+  reviewers: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        reviewedAt: z.string().datetime().optional(),
+        status: z.enum(['pending', 'approved', 'rejected']),
+        comments: z.string().optional(),
+      })
+    )
+    .optional(),
   templateId: z.string().uuid().optional(),
   generatedAt: z.string().datetime(),
   publishedAt: z.string().datetime().optional(),
   metadata: z.record(z.unknown()).optional(),
 });
 
-export const ReportExportFormatSchema = z.enum([
-  'pdf',
-  'docx',
-  'xlsx',
-  'html',
-  'json',
-]);
+export const ReportExportFormatSchema = z.enum(['pdf', 'docx', 'xlsx', 'html', 'json']);
 
 export const ReportExportOptionsSchema = z.object({
   format: ReportExportFormatSchema,

@@ -10,21 +10,30 @@ export class APIError extends Error {
 }
 
 export class ValidationError extends Error {
-  constructor(message: string, public errors: unknown) {
+  constructor(
+    message: string,
+    public errors: unknown
+  ) {
     super(message);
     this.name = 'ValidationError';
   }
 }
 
 export class NetworkError extends Error {
-  constructor(message: string, public cause?: unknown) {
+  constructor(
+    message: string,
+    public cause?: unknown
+  ) {
     super(message);
     this.name = 'NetworkError';
   }
 }
 
 export class TimeoutError extends Error {
-  constructor(message: string, public timeout: number) {
+  constructor(
+    message: string,
+    public timeout: number
+  ) {
     super(message);
     this.name = 'TimeoutError';
   }

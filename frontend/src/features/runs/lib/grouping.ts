@@ -1,4 +1,4 @@
-import { Run, GroupingOption } from '../types';
+import type { GroupingOption, Run } from '../types';
 
 // Interface for rows in the grouped display
 export interface GroupedRow {
@@ -16,12 +16,12 @@ export function groupByExperiment(runs: Run[], expandedGroups: Set<string>): Gro
   const groups = new Map<string, Run[]>();
 
   // Group runs by experiment
-  runs.forEach(run => {
+  runs.forEach((run) => {
     const key = run.experimentName;
     if (!groups.has(key)) {
       groups.set(key, []);
     }
-    groups.get(key)!.push(run);
+    groups.get(key)?.push(run);
   });
 
   // Convert to flat array with group headers
@@ -37,7 +37,7 @@ export function groupByExperiment(runs: Run[], expandedGroups: Set<string>): Gro
       groupName: experimentName,
       groupCount: groupRuns.length,
       groupKey,
-      isExpanded
+      isExpanded,
     });
 
     // Add data rows if expanded
@@ -46,7 +46,7 @@ export function groupByExperiment(runs: Run[], expandedGroups: Set<string>): Gro
         result.push({
           rowType: 'data',
           data: run,
-          originalIndex: index
+          originalIndex: index,
         });
       });
     }
@@ -60,12 +60,12 @@ export function groupByCellLine(runs: Run[], expandedGroups: Set<string>): Group
   const groups = new Map<string, Run[]>();
 
   // Group runs by cell line
-  runs.forEach(run => {
+  runs.forEach((run) => {
     const key = run.cellLine;
     if (!groups.has(key)) {
       groups.set(key, []);
     }
-    groups.get(key)!.push(run);
+    groups.get(key)?.push(run);
   });
 
   // Convert to flat array with group headers
@@ -81,7 +81,7 @@ export function groupByCellLine(runs: Run[], expandedGroups: Set<string>): Group
       groupName: cellLine,
       groupCount: groupRuns.length,
       groupKey,
-      isExpanded
+      isExpanded,
     });
 
     // Add data rows if expanded
@@ -90,7 +90,7 @@ export function groupByCellLine(runs: Run[], expandedGroups: Set<string>): Group
         result.push({
           rowType: 'data',
           data: run,
-          originalIndex: index
+          originalIndex: index,
         });
       });
     }
@@ -104,12 +104,12 @@ export function groupByStatus(runs: Run[], expandedGroups: Set<string>): Grouped
   const groups = new Map<string, Run[]>();
 
   // Group runs by status
-  runs.forEach(run => {
+  runs.forEach((run) => {
     const key = run.status;
     if (!groups.has(key)) {
       groups.set(key, []);
     }
-    groups.get(key)!.push(run);
+    groups.get(key)?.push(run);
   });
 
   // Convert to flat array with group headers
@@ -134,7 +134,7 @@ export function groupByStatus(runs: Run[], expandedGroups: Set<string>): Grouped
       groupName: status.charAt(0).toUpperCase() + status.slice(1),
       groupCount: groupRuns.length,
       groupKey,
-      isExpanded
+      isExpanded,
     });
 
     // Add data rows if expanded
@@ -143,7 +143,7 @@ export function groupByStatus(runs: Run[], expandedGroups: Set<string>): Grouped
         result.push({
           rowType: 'data',
           data: run,
-          originalIndex: index
+          originalIndex: index,
         });
       });
     }
@@ -165,22 +165,18 @@ export function groupData(
       return groupByCellLine(runs, expandedGroups);
     case 'status':
       return groupByStatus(runs, expandedGroups);
-    case 'none':
     default:
       // Return data rows without grouping
       return runs.map((run, index) => ({
         rowType: 'data' as const,
         data: run,
-        originalIndex: index
+        originalIndex: index,
       }));
   }
 }
 
 // Helper function to toggle group expansion
-export function toggleGroupExpansion(
-  expandedGroups: Set<string>,
-  groupKey: string
-): Set<string> {
+export function toggleGroupExpansion(expandedGroups: Set<string>, groupKey: string): Set<string> {
   const newSet = new Set(expandedGroups);
   if (newSet.has(groupKey)) {
     newSet.delete(groupKey);
@@ -193,9 +189,7 @@ export function toggleGroupExpansion(
 // Helper function to expand all groups
 export function expandAllGroups(groupedData: GroupedRow[]): Set<string> {
   return new Set(
-    groupedData
-      .filter(row => row.rowType === 'group' && row.groupKey)
-      .map(row => row.groupKey!)
+    groupedData.filter((row) => row.rowType === 'group' && row.groupKey).map((row) => row.groupKey!)
   );
 }
 
