@@ -1,17 +1,20 @@
 """Documentation endpoints for serving generated database schema docs."""
 
+import subprocess
 from pathlib import Path
+
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import inspect, text
+
 from app.db.database import engine
 
 router = APIRouter()
 
-# Path to generated Sphinx documentation
 SPHINX_BUILD_DIR = (
     Path(__file__).parent.parent.parent.parent / "docs" / "sphinx" / "_build" / "html"
 )
+
 
 @router.get("/schema", summary="Get live database schema information")
 async def get_database_schema():
@@ -55,8 +58,6 @@ async def get_database_schema():
                     "referred_table": fk["referred_table"],
                     "referred_columns": fk["referred_columns"]
                 })
-
-                # Also add to global relationships list
                 schema_info["relationships"].append({
                     "from_table": table_name,
                     "from_columns": fk["constrained_columns"],
@@ -71,6 +72,7 @@ async def get_database_schema():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to inspect database schema: {str(e)}")
 
+
 @router.get("/schema/tables", summary="Get table list with row counts")
 async def get_table_summary():
     """Return summary of all tables with row counts and column counts."""
@@ -79,7 +81,6 @@ async def get_table_summary():
         tables = []
 
         for table_name in inspector.get_table_names():
-            # Get row count (SQLAlchemy 2.0 requires text() for raw SQL execution)
             with engine.connect() as conn:
                 result = conn.execute(text(f"SELECT COUNT(*) FROM {table_name}"))
                 row_count = result.scalar()
@@ -94,6 +95,7 @@ async def get_table_summary():
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to get table summary: {str(e)}")
+
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
@@ -122,11 +124,11 @@ make html
 
     with open(index_file, 'r', encoding='utf-8') as f:
         content = f.read()
-        # Fix relative links to work with our API structure
         content = content.replace('href="database/', 'href="/api/docs/database/database/')
         content = content.replace('src="_static/', 'src="/api/docs/database/_static/')
 
     return HTMLResponse(content)
+
 
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
 async def get_database_docs_assets(path: str):
@@ -138,14 +140,13 @@ async def get_database_docs_assets(path: str):
 
     return FileResponse(file_path)
 
+
 @router.post("/build", summary="Trigger documentation build")
 async def build_documentation():
     """Trigger a rebuild of the Sphinx documentation."""
+    sphinx_dir = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx"
+
     try:
-        import subprocess
-
-        sphinx_dir = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx"
-
         result = subprocess.run(
             ["make", "html"],
             cwd=sphinx_dir,
@@ -153,23 +154,22 @@ async def build_documentation():
             text=True,
             timeout=60
         )
-
-        if result.returncode == 0:
-            return {
-                "status": "success",
-                "message": "Documentation built successfully",
-                "output": result.stdout
-            }
-        else:
-            return {
-                "status": "error",
-                "message": "Documentation build failed",
-                "error": result.stderr
-            }
-
     except subprocess.TimeoutExpired:
         raise HTTPException(status_code=408, detail="Documentation build timed out")
     except FileNotFoundError:
         raise HTTPException(status_code=500, detail="Sphinx not found - ensure sphinx is installed")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to build documentation: {str(e)}")
+
+    if result.returncode != 0:
+        return {
+            "status": "error",
+            "message": "Documentation build failed",
+            "error": result.stderr
+        }
+
+    return {
+        "status": "success",
+        "message": "Documentation built successfully",
+        "output": result.stdout
+    }

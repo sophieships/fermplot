@@ -2,11 +2,48 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+
+from app.core.calculations import BioprocessCalculator
 from app.db.database import get_db
 from app.models.domain import Measurement, UploadedFile
-from app.core.calculations import BioprocessCalculator
 
 router = APIRouter()
+
+BIOMASS_VARS = ['od_600', 'dry_cell_weight', 'biomass']
+PRODUCT_VARS = ['product_kg', 'product_concentration']
+SUBSTRATE_VARS = ['glucose', 'glucose_g_l']
+PEAK_VARS = ['od_600', 'do', 'cer', 'product_concentration']
+
+
+def _group_measurements_by_variable(rows: list) -> dict:
+    """Group measurement rows by variable name into time/value series."""
+    variables = {}
+    for r in rows:
+        if r.time_hours is None or r.value_numeric is None:
+            continue
+        meta = r.measurement_metadata or {}
+        var_name = meta.get('variable_name')
+        if not var_name:
+            continue
+        if var_name not in variables:
+            variables[var_name] = {
+                'times': [],
+                'values': [],
+                'display_name': meta.get('variable_display_name') or var_name,
+                'unit': meta.get('unit_symbol')
+            }
+        variables[var_name]['times'].append(r.time_hours)
+        variables[var_name]['values'].append(r.value_numeric)
+    return variables
+
+
+def _find_first_match(variables: dict, candidates: list) -> dict | None:
+    """Return first variable matching any candidate name."""
+    for name in candidates:
+        if name in variables:
+            return variables[name]
+    return None
+
 
 @router.post("/analyze/{file_id}")
 async def analyze_data(
@@ -18,31 +55,11 @@ async def analyze_data(
     if not file_record:
         raise HTTPException(404, "File not found")
 
-    new_rows = db.query(Measurement).filter(
+    rows = db.query(Measurement).filter(
         Measurement.file_id == file_id
     ).order_by(Measurement.time_hours).all()
 
-    variables = {}
-    if new_rows:
-        for r in new_rows:
-            if r.time_hours is None or r.value_numeric is None:
-                continue
-            meta = r.measurement_metadata or {}
-            var_name = meta.get('variable_name')
-            disp_name = meta.get('variable_display_name') or var_name or ''
-            unit_symbol = meta.get('unit_symbol')
-            if not var_name:
-                continue
-            if var_name not in variables:
-                variables[var_name] = {
-                    'times': [],
-                    'values': [],
-                    'display_name': disp_name,
-                    'unit': unit_symbol
-                }
-            variables[var_name]['times'].append(r.time_hours)
-            variables[var_name]['values'].append(r.value_numeric)
-
+    variables = _group_measurements_by_variable(rows)
     if not variables:
         raise HTTPException(404, "No measurement data found for file")
 
@@ -53,12 +70,7 @@ async def analyze_data(
         'analyses': {}
     }
 
-    biomass_var = None
-    for var_name in ['od_600', 'dry_cell_weight', 'biomass']:
-        if var_name in variables:
-            biomass_var = variables[var_name]
-            break
-
+    biomass_var = _find_first_match(variables, BIOMASS_VARS)
     if biomass_var:
         growth_analysis = calculator.calculate_growth_rate(
             biomass_var['times'],
@@ -69,24 +81,14 @@ async def analyze_data(
             'variable_used': biomass_var['display_name']
         }
 
-    product_var = None
-    substrate_var = None
-
-    for var_name in ['product_kg', 'product_concentration']:
-        if var_name in variables:
-            product_var = variables[var_name]
-            break
-
-    for var_name in ['glucose', 'glucose_g_l']:
-        if var_name in variables:
-            substrate_var = variables[var_name]
-            break
+    product_var = _find_first_match(variables, PRODUCT_VARS)
+    substrate_var = _find_first_match(variables, SUBSTRATE_VARS)
 
     if product_var and substrate_var:
         yield_analysis = calculator.calculate_yield(
             product_var['values'],
             substrate_var['values'],
-            product_var['times']  # Assuming same time points for now
+            product_var['times']
         )
         results['analyses']['yield'] = {
             **yield_analysis,
@@ -96,7 +98,7 @@ async def analyze_data(
 
     peaks_analysis = {}
     for var_name, var_data in variables.items():
-        if var_name in ['od_600', 'do', 'cer', 'product_concentration']:
+        if var_name in PEAK_VARS:
             peaks = calculator.detect_peaks(var_data['times'], var_data['values'])
             if peaks['peak_times']:
                 peaks_analysis[var_data['display_name']] = peaks

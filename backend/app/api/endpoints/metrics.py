@@ -20,15 +20,15 @@ from app.schemas.metrics import (
     MetricResolveRequest,
     MetricResolveResponse,
     MetricResponse,
+    MetricUpdate,
     SubMetricInput,
     SubMetricResponse,
-    MetricUpdate,
 )
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter()
+
 _admin_token_warning_emitted = False
 
 
@@ -73,10 +73,7 @@ def _fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricRes
     try:
         rows = (
             db.query(MetricHierarchy, MeasurementType)
-            .join(
-                MeasurementType,
-                MetricHierarchy.child_metric_id == MeasurementType.id,
-            )
+            .join(MeasurementType, MetricHierarchy.child_metric_id == MeasurementType.id)
             .filter(MetricHierarchy.parent_metric_id == parent_metric_id)
             .order_by(MetricHierarchy.priority)
             .all()
@@ -162,10 +159,7 @@ def _apply_sub_metrics(
         )
 
 
-def _build_metric_response(
-    db: Session,
-    metric: MeasurementType,
-) -> MetricResponse:
+def _build_metric_response(db: Session, metric: MeasurementType) -> MetricResponse:
     try:
         response = MetricResponse.model_validate(metric)
     except ValidationError as e:
@@ -190,20 +184,18 @@ async def list_metrics(
     db: Session = Depends(get_db),
 ):
     """List active metrics with filtering and pagination."""
-    if not _is_admin_token(admin_token):
-        if include_inactive or include_unreviewed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Admin access required to view inactive or unreviewed metrics.",
-            )
-        include_inactive = False
-        include_unreviewed = False
+    is_admin = _is_admin_token(admin_token)
+    if not is_admin and (include_inactive or include_unreviewed):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required to view inactive or unreviewed metrics.",
+        )
 
     query = db.query(MeasurementType)
 
-    if not include_inactive:
+    if not is_admin or not include_inactive:
         query = query.filter(MeasurementType.is_active.is_(True))
-    if not include_unreviewed:
+    if not is_admin or not include_unreviewed:
         query = query.filter(MeasurementType.is_reviewed.is_(True))
 
     if category:
@@ -332,11 +324,8 @@ async def delete_metric(
     """Soft delete a metric by setting is_active=False."""
     _require_admin(admin_token)
     metric = _get_metric_or_404(code, db)
-
     metric.is_active = False
-
     db.commit()
-
     return None
 
 
@@ -349,12 +338,9 @@ async def review_metric(
     """Mark an auto-created metric as reviewed."""
     _require_admin(admin_token)
     metric = _get_metric_or_404(code, db)
-
     metric.is_reviewed = True
-
     db.commit()
     db.refresh(metric)
-
     return _build_metric_response(db, metric)
 
 

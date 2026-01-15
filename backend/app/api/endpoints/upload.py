@@ -4,7 +4,6 @@ import logging
 import os
 import shutil
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -26,6 +25,26 @@ DEFAULT_UPLOAD_DIR = Path(__file__).resolve().parents[3] / "uploads"
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DEFAULT_UPLOAD_DIR)))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+
+
+def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
+    """Build ResolutionStatus from processor result."""
+    ambiguous_map = {
+        col: AmbiguousResolution(
+            selected=data['selected'],
+            candidates=data['candidates']
+        )
+        for col, data in raw_status.get('ambiguous', {}).items()
+    }
+    return ResolutionStatus(
+        resolved=raw_status.get('resolved', []),
+        auto_created=raw_status.get('auto_created', []),
+        ambiguous=ambiguous_map,
+        fallback=raw_status.get('fallback', [])
+    )
+
+
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
     file: UploadFile = File(...),
@@ -35,8 +54,6 @@ async def upload_file(
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
 
-    # Validate file size (50MB limit matches frontend schema)
-    MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
     if file.size is not None and file.size > MAX_FILE_SIZE:
         max_mb = MAX_FILE_SIZE // (1024 * 1024)
         actual_mb = file.size / (1024 * 1024)
@@ -56,7 +73,6 @@ async def upload_file(
     result = processor.process_file(str(file_path))
 
     if not result['success']:
-        # Clean up orphaned file on processing failure
         try:
             file_path.unlink()
         except OSError as cleanup_err:
@@ -73,9 +89,8 @@ async def upload_file(
         upload_metadata=upload_metadata
     )
     db.add(db_file)
-    db.flush()  # Get the generated file ID
+    db.flush()
 
-    # Dual-write to combined measurements table
     codes = sorted({m['variable_name'] for m in result['measurements']})
     symbols = sorted({m['unit'] for m in result['measurements'] if m.get('unit')})
 
@@ -84,18 +99,6 @@ async def upload_file(
 
     unit_rows = db.query(Unit).filter(Unit.symbol.in_(symbols)).all()
     unit_map = {u.symbol: u.id for u in unit_rows}
-
-    base_str = os.getenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00+00:00")
-    try:
-        # Handle trailing Z in ISO format
-        if base_str.endswith('Z'):
-            base_str = base_str[:-1] + '+00:00'
-        base_time = datetime.fromisoformat(base_str)
-        if base_time.tzinfo is None:
-            base_time = base_time.replace(tzinfo=timezone.utc)
-    except ValueError as e:
-        logger.warning(f"Invalid IMPORT_BASE_TIME format '{base_str}': {e}. Using current time.")
-        base_time = datetime.now(timezone.utc)
 
     skipped_measurements = []
     for m in result['measurements']:
@@ -113,12 +116,10 @@ async def upload_file(
         if unit_id is None:
             unit_id = default_unit_id
 
-        hours = float(m['time_hours'])
-
         db.add(Measurement(
             file_id=db_file.id,
             measurement_type_id=mt_id,
-            time_hours=hours,
+            time_hours=float(m['time_hours']),
             unit_id=unit_id,
             value_numeric=m['value'],
             measurement_metadata={
@@ -138,23 +139,8 @@ async def upload_file(
                 max(var_data['times'])
             ]
 
-    # Build resolution status from processor result
-    raw_status = result.get('resolution_status', {})
-    ambiguous_map = {
-        col: AmbiguousResolution(
-            selected=data['selected'],
-            candidates=data['candidates']
-        )
-        for col, data in raw_status.get('ambiguous', {}).items()
-    }
-    resolution_status = ResolutionStatus(
-        resolved=raw_status.get('resolved', []),
-        auto_created=raw_status.get('auto_created', []),
-        ambiguous=ambiguous_map,
-        fallback=raw_status.get('fallback', [])
-    )
+    resolution_status = _build_resolution_status(result.get('resolution_status', {}))
 
-    # Deduplicate skipped measurements (same type may appear multiple times)
     skipped_unique = sorted(set(skipped_measurements))
     warnings = []
     if skipped_unique:
