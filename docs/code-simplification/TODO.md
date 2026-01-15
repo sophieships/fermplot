@@ -61,12 +61,12 @@ Track the progress of code simplification across fermplot-redesign.
 
 | Status | Group | Description | Branch | PR |
 |--------|-------|-------------|--------|-----|
-| [ ] | 16 | Core & App Setup | `simplify/backend-core` | |
-| [ ] | 17 | Models | `simplify/backend-models` | |
-| [ ] | 18 | Schemas | `simplify/backend-schemas` | |
-| [ ] | 19 | API Endpoints | `simplify/backend-api` | |
-| [ ] | 20 | Services | `simplify/backend-services` | |
-| [ ] | 21 | Seeds | `simplify/backend-seeds` | |
+| [x] | 16 | Core & App Setup | `simplify/backend-core` | [#51](https://github.com/sophieships/fermplot-redesign/pull/51) |
+| [x] | 17 | Models | `simplify/backend-models` | [#52](https://github.com/sophieships/fermplot-redesign/pull/52) |
+| [x] | 18 | Schemas | `simplify/backend-schemas` | [#53](https://github.com/sophieships/fermplot-redesign/pull/53) |
+| [x] | 19 | API Endpoints | `simplify/backend-api` | [#54](https://github.com/sophieships/fermplot-redesign/pull/54) |
+| [x] | 20 | Services | `simplify/backend-services` | [#55](https://github.com/sophieships/fermplot-redesign/pull/55) |
+| [x] | 21 | Seeds | `simplify/backend-seeds` | [#56](https://github.com/sophieships/fermplot-redesign/pull/56) |
 
 **Verification:** `cd backend && ruff check && pytest`
 
