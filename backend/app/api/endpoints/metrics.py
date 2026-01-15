@@ -1,10 +1,11 @@
 """Endpoints for metric resolution and management."""
 
 import logging
+import os
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -28,6 +29,28 @@ from app.services.metric_resolver import MetricResolver
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+_admin_token_warning_emitted = False
+
+
+def _is_admin_token(token: Optional[str]) -> bool:
+    expected = os.getenv("METRICS_ADMIN_TOKEN")
+    if not expected:
+        global _admin_token_warning_emitted
+        if not _admin_token_warning_emitted:
+            logger.warning(
+                "METRICS_ADMIN_TOKEN not set; metrics admin checks are disabled."
+            )
+            _admin_token_warning_emitted = True
+        return True
+    return token == expected
+
+
+def _require_admin(token: Optional[str]) -> None:
+    if not _is_admin_token(token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required.",
+        )
 
 
 def _generate_code(display_name: str) -> str:
@@ -163,9 +186,19 @@ async def list_metrics(
     include_unreviewed: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
     db: Session = Depends(get_db),
 ):
     """List active metrics with filtering and pagination."""
+    if not _is_admin_token(admin_token):
+        if include_inactive or include_unreviewed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin access required to view inactive or unreviewed metrics.",
+            )
+        include_inactive = False
+        include_unreviewed = False
+
     query = db.query(MeasurementType)
 
     if not include_inactive:
@@ -204,8 +237,13 @@ async def get_metric(code: str, db: Session = Depends(get_db)):
 @router.post(
     "/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED
 )
-async def create_metric(metric_data: MetricCreate, db: Session = Depends(get_db)):
+async def create_metric(
+    metric_data: MetricCreate,
+    admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    db: Session = Depends(get_db),
+):
     """Create a new metric with auto-generated code from display_name."""
+    _require_admin(admin_token)
     code = _generate_code(metric_data.display_name)
 
     existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
@@ -251,9 +289,13 @@ async def create_metric(metric_data: MetricCreate, db: Session = Depends(get_db)
 
 @router.put("/metrics/{code}", response_model=MetricResponse)
 async def update_metric(
-    code: str, metric_data: MetricUpdate, db: Session = Depends(get_db)
+    code: str,
+    metric_data: MetricUpdate,
+    admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    db: Session = Depends(get_db),
 ):
     """Update an existing metric."""
+    _require_admin(admin_token)
     metric = _get_metric_or_404(code, db)
 
     update_data = metric_data.model_dump(exclude_unset=True)
@@ -282,8 +324,13 @@ async def update_metric(
 
 
 @router.delete("/metrics/{code}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_metric(code: str, db: Session = Depends(get_db)):
+async def delete_metric(
+    code: str,
+    admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    db: Session = Depends(get_db),
+):
     """Soft delete a metric by setting is_active=False."""
+    _require_admin(admin_token)
     metric = _get_metric_or_404(code, db)
 
     metric.is_active = False
@@ -294,8 +341,13 @@ async def delete_metric(code: str, db: Session = Depends(get_db)):
 
 
 @router.post("/metrics/{code}/review", response_model=MetricResponse)
-async def review_metric(code: str, db: Session = Depends(get_db)):
+async def review_metric(
+    code: str,
+    admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+    db: Session = Depends(get_db),
+):
     """Mark an auto-created metric as reviewed."""
+    _require_admin(admin_token)
     metric = _get_metric_or_404(code, db)
 
     metric.is_reviewed = True
