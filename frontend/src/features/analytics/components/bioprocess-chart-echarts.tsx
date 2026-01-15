@@ -27,54 +27,47 @@ interface BioprocessChartEchartsProps {
 
 export function Chart({ data }: BioprocessChartEchartsProps) {
   const { resolvedTheme } = useTheme();
-
-  // Theme-based colors
   const isDark = resolvedTheme === 'dark';
-  const backgroundColor = isDark ? '#18181b' : '#fff';
-  const axisColor = isDark ? '#e5e7eb' : '#333';
-  const gridColor = isDark ? '#27272a' : '#e5e7eb';
-  const legendTextColor = isDark ? '#e5e7eb' : '#333';
-  const labelTextColor = isDark ? '#e5e7eb' : '#333';
-  const barColors = isDark ? ['#60a5fa', '#34d399', '#fbbf24'] : ['#2563eb', '#22c55e', '#f59e42'];
-  const tooltipBackgroundColor = isDark ? '#23272e' : '#fff';
-  const tooltipBorderColor = isDark ? '#52525b' : '#d1d5db';
+
+  const theme = {
+    background: isDark ? '#18181b' : '#fff',
+    axis: isDark ? '#e5e7eb' : '#333',
+    grid: isDark ? '#27272a' : '#e5e7eb',
+    bars: isDark ? ['#60a5fa', '#34d399', '#fbbf24'] : ['#2563eb', '#22c55e', '#f59e42'],
+    tooltip: {
+      background: isDark ? '#23272e' : '#fff',
+      border: isDark ? '#52525b' : '#d1d5db',
+    },
+  };
 
   const labelOption = {
     show: true,
     position: 'top',
     fontSize: 12,
-    color: labelTextColor,
+    color: theme.axis,
     formatter: '{c}',
   };
 
-  // Prepare data for each metric
   const batchIds = data.map((row) => row.batchId);
   const initialSubstrate = data.map((row) => row.initialSubstrateConcentration);
   const finalYield = data.map((row) => row.finalProductYield);
   const peakDensity = data.map((row) => row.peakCellDensity);
 
   const option = {
-    backgroundColor,
+    backgroundColor: theme.background,
     tooltip: {
       trigger: 'axis',
-      axisPointer: {
-        type: 'shadow',
-      },
-      textStyle: {
-        color: labelTextColor,
-      },
-      backgroundColor: tooltipBackgroundColor,
-      borderColor: tooltipBorderColor,
+      axisPointer: { type: 'shadow' },
+      textStyle: { color: theme.axis },
+      backgroundColor: theme.tooltip.background,
+      borderColor: theme.tooltip.border,
       borderWidth: 1,
       extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,0.15);',
     },
     legend: {
       data: ['Initial Substrate (g/L)', 'Final Yield (g/L)', 'Peak Cell Density (OD600)'],
       top: 10,
-      textStyle: {
-        color: legendTextColor,
-        fontWeight: 'bold',
-      },
+      textStyle: { color: theme.axis, fontWeight: 'bold' },
     },
     toolbox: {
       show: true,
@@ -88,9 +81,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
         restore: { show: true },
         saveAsImage: { show: true },
       },
-      iconStyle: {
-        borderColor: legendTextColor,
-      },
+      iconStyle: { borderColor: theme.axis },
     },
     grid: {
       left: '3%',
@@ -106,19 +97,19 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
         name: 'Batch ID',
         nameLocation: 'middle',
         nameGap: 30,
-        axisLine: { lineStyle: { color: axisColor } },
-        axisLabel: { color: axisColor },
-        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: theme.axis } },
+        axisLabel: { color: theme.axis },
+        nameTextStyle: { color: theme.axis },
       },
     ],
     yAxis: [
       {
         type: 'value',
         name: 'Value',
-        axisLine: { lineStyle: { color: axisColor } },
-        splitLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: axisColor },
-        nameTextStyle: { color: axisColor },
+        axisLine: { lineStyle: { color: theme.axis } },
+        splitLine: { lineStyle: { color: theme.grid } },
+        axisLabel: { color: theme.axis },
+        nameTextStyle: { color: theme.axis },
       },
     ],
     series: [
@@ -128,7 +119,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
         label: labelOption,
         emphasis: { focus: 'series' },
         data: initialSubstrate,
-        itemStyle: { color: barColors[0] },
+        itemStyle: { color: theme.bars[0] },
       },
       {
         name: 'Final Yield (g/L)',
@@ -136,7 +127,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
         label: labelOption,
         emphasis: { focus: 'series' },
         data: finalYield,
-        itemStyle: { color: barColors[1] },
+        itemStyle: { color: theme.bars[1] },
       },
       {
         name: 'Peak Cell Density (OD600)',
@@ -144,7 +135,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
         label: labelOption,
         emphasis: { focus: 'series' },
         data: peakDensity,
-        itemStyle: { color: barColors[2] },
+        itemStyle: { color: theme.bars[2] },
       },
     ],
   };

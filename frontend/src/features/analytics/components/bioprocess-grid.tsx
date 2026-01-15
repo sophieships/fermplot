@@ -38,7 +38,6 @@ interface BioprocessGridProps {
   rowData: BioprocessRow[];
 }
 
-// Custom cell renderer for status badges
 function StatusCellRenderer(params: ICellRendererParams) {
   const status = params.value;
 
@@ -64,7 +63,6 @@ function StatusCellRenderer(params: ICellRendererParams) {
   );
 }
 
-// Custom cell renderer for batch ID with emphasis
 function BatchIdCellRenderer(params: ICellRendererParams) {
   return (
     <div className="flex items-center h-full">
@@ -73,7 +71,6 @@ function BatchIdCellRenderer(params: ICellRendererParams) {
   );
 }
 
-// Custom cell renderer for scale with visual indicators
 function ScaleCellRenderer(params: ICellRendererParams) {
   const scale = params.value;
   const getScaleColor = (scale: string) => {
@@ -89,7 +86,6 @@ function ScaleCellRenderer(params: ICellRendererParams) {
   );
 }
 
-// Custom cell renderer for numeric values with better formatting
 function NumericCellRenderer(params: ICellRendererParams) {
   const value = params.value;
   if (value === 0 || value === null || value === undefined) {
@@ -109,7 +105,6 @@ function NumericCellRenderer(params: ICellRendererParams) {
   );
 }
 
-// Custom cell renderer for dates
 function DateCellRenderer(params: ICellRendererParams) {
   const value = params.value;
   if (!value) {

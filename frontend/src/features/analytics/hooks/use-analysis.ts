@@ -79,7 +79,6 @@ export function useAnalysis(fileId: string | null) {
     }
   }, [fileId]);
 
-  // Auto-run analysis when fileId changes
   useEffect(() => {
     if (fileId) {
       runAnalysis();
@@ -89,40 +88,10 @@ export function useAnalysis(fileId: string | null) {
     }
   }, [fileId, runAnalysis]);
 
-  // Helper function to format growth rate results
-  const getGrowthRateText = (growthRate: GrowthRateAnalysis) => {
-    if (growthRate.error || !growthRate.growth_rate) {
-      return 'Growth rate could not be calculated';
-    }
-
-    return `μ = ${growthRate.growth_rate.toFixed(3)} h⁻¹ (R² = ${growthRate.r_squared.toFixed(3)})`;
-  };
-
-  // Helper function to format yield results
-  const getYieldText = (yieldData: YieldAnalysis) => {
-    if (yieldData.error) {
-      return 'Yield could not be calculated';
-    }
-
-    return `Y = ${yieldData.yield.toFixed(3)} g/g`;
-  };
-
-  // Helper function to get peak count
-  const getPeakCount = (peaksData: PeaksAnalysis) => {
-    const totalPeaks = Object.values(peaksData).reduce(
-      (sum, peaks) => sum + peaks.peak_times.length,
-      0
-    );
-    return totalPeaks;
-  };
-
   return {
     data,
     loading,
     error,
     runAnalysis,
-    getGrowthRateText,
-    getYieldText,
-    getPeakCount,
   };
 }

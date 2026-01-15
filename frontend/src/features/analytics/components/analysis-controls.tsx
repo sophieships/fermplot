@@ -87,17 +87,19 @@ export function AnalysisControls({
             size="sm"
             className="flex items-center gap-2"
           >
-            {loading ? (
+            {loading && (
               <>
                 <RefreshCw className="h-4 w-4 animate-spin" />
                 Analyzing...
               </>
-            ) : hasData ? (
+            )}
+            {!loading && hasData && (
               <>
                 <RefreshCw className="h-4 w-4" />
                 Re-run Analysis
               </>
-            ) : (
+            )}
+            {!loading && !hasData && (
               <>
                 <Play className="h-4 w-4" />
                 Run Analysis

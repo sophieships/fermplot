@@ -3,17 +3,19 @@ import { fetchBioprocessGridData } from '@/features/analytics/lib/data';
 
 export async function SummaryMetrics() {
   const bioprocessData = await fetchBioprocessGridData();
+  const completedBatches = bioprocessData.filter((batch) => batch.status === 'Completed');
+  const inProgressCount = bioprocessData.filter((batch) => batch.status === 'In Progress').length;
 
-  const completedBatches = bioprocessData.filter((batch) => batch.status === 'Completed').length;
-  const inProgressBatches = bioprocessData.filter((batch) => batch.status === 'In Progress').length;
   const avgYield =
-    bioprocessData
-      .filter((batch) => batch.status === 'Completed')
-      .reduce((sum, batch) => sum + batch.finalProductYield, 0) / completedBatches;
+    completedBatches.length > 0
+      ? completedBatches.reduce((sum, batch) => sum + batch.finalProductYield, 0) /
+        completedBatches.length
+      : 0;
   const avgCellDensity =
-    bioprocessData
-      .filter((batch) => batch.status === 'Completed')
-      .reduce((sum, batch) => sum + batch.peakCellDensity, 0) / completedBatches;
+    completedBatches.length > 0
+      ? completedBatches.reduce((sum, batch) => sum + batch.peakCellDensity, 0) /
+        completedBatches.length
+      : 0;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
@@ -31,7 +33,7 @@ export async function SummaryMetrics() {
           <CardTitle className="text-sm font-medium text-muted-foreground">Completed</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-green-600">{completedBatches}</div>
+          <div className="text-2xl font-bold text-green-600">{completedBatches.length}</div>
         </CardContent>
       </Card>
 
@@ -40,7 +42,7 @@ export async function SummaryMetrics() {
           <CardTitle className="text-sm font-medium text-muted-foreground">In Progress</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-blue-600">{inProgressBatches}</div>
+          <div className="text-2xl font-bold text-blue-600">{inProgressCount}</div>
         </CardContent>
       </Card>
 

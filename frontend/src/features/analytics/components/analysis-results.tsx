@@ -107,7 +107,6 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
           <CardDescription>Bioprocess analysis for {data.filename}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Growth Rate Analysis */}
           {analyses.growth_rate && (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
@@ -169,7 +168,6 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
             </div>
           )}
 
-          {/* Yield Analysis */}
           {analyses.yield && (
             <>
               <Separator />
@@ -214,7 +212,6 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
             </>
           )}
 
-          {/* Peak Detection */}
           {analyses.peaks && Object.keys(analyses.peaks).length > 0 && (
             <>
               <Separator />
@@ -243,7 +240,6 @@ export function AnalysisResults({ data, loading, error }: AnalysisResultsProps) 
             </>
           )}
 
-          {/* No Analysis Available */}
           {!analyses.growth_rate &&
             !analyses.yield &&
             (!analyses.peaks || Object.keys(analyses.peaks).length === 0) && (

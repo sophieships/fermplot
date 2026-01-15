@@ -10,13 +10,11 @@ import { SummaryMetrics } from '@/features/analytics/components/summary-metrics'
 import { fetchBioprocessChartData, fetchBioprocessGridData } from '@/features/analytics/lib/data';
 import { ChartSkeleton, GridSkeleton } from './analytics-view-skeleton';
 
-// Async component for the grid that fetches data
 async function BioprocessGridWithData() {
   const bioprocessData = await fetchBioprocessGridData();
   return <BioprocessGrid rowData={bioprocessData} />;
 }
 
-// Async component for the chart that fetches data
 async function BioprocessChartWithData() {
   const bioprocessData = await fetchBioprocessChartData();
   return <Chart data={bioprocessData} />;
@@ -40,11 +38,10 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
 
       {fileId && (
         <>
-          {/* Real Data from Backend */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                🧬 Uploaded Data Analysis
+                Uploaded Data Analysis
                 <span className="text-sm font-normal text-muted-foreground">
                   (Real-time from backend)
                 </span>
@@ -59,10 +56,8 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
             </CardContent>
           </Card>
 
-          {/* Analysis Section */}
           <AnalysisSection fileId={fileId} />
 
-          {/* Divider */}
           <div className="relative">
             <Separator />
             <div className="absolute inset-0 flex items-center justify-center">
@@ -100,7 +95,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
             <CardTitle className="flex items-center gap-2">
               {fileId ? (
                 <>
-                  📊 Demo: Batch Comparison
+                  Demo: Batch Comparison
                   <span className="text-sm font-normal text-muted-foreground">
                     (Sample data for comparison)
                   </span>
@@ -155,7 +150,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           <CardTitle className="flex items-center gap-2">
             {fileId ? (
               <>
-                🗃️ Demo: Process Data
+                Demo: Process Data
                 <span className="text-sm font-normal text-muted-foreground">(Sample dataset)</span>
               </>
             ) : (
