@@ -1,9 +1,11 @@
 """FastAPI application entrypoint configuring routers and CORS."""
 
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.endpoints import upload, data, analysis, docs, metrics
-import os
+
+from app.api.endpoints import analysis, data, docs, metrics, upload
 
 app = FastAPI(title="FermPlot API", version="0.1.0")
 

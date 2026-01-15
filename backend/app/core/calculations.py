@@ -2,61 +2,64 @@
 
 import numpy as np
 from scipy.signal import find_peaks
-from typing import Dict, List
+
 
 class BioprocessCalculator:
     """Bioprocess-specific calculations handling sparse data."""
 
-    def _select_best_growth_window(self, valid_windows, t, log_x, window_size):
+    @staticmethod
+    def _select_best_growth_window(valid_windows, t, log_x, window_size):
         """Select best growth window using dual criteria: growth rate and R²."""
-        R2_IMPROVEMENT_THRESHOLD = 0.05  # Minimum R² improvement to consider switch
-        GROWTH_RATE_RATIO_MIN = 0.7      # Must retain ≥70% of max growth rate
+        R2_IMPROVEMENT_THRESHOLD = 0.05
+        GROWTH_RATE_RATIO_MIN = 0.7
 
         if not valid_windows:
-            # Fallback to original algorithm if no windows meet criteria
-            best_r2 = 0
-            best_slope = 0
-            best_range = (0, 0)
+            return BioprocessCalculator._fallback_window_search(t, log_x, window_size)
 
-            for i in range(len(t) - window_size + 1):
-                t_window = t[i:i+window_size]
-                log_x_window = log_x[i:i+window_size]
+        max_growth_window = max(valid_windows, key=lambda x: x['slope'])
+        max_growth_rate = max_growth_window['slope']
+        min_acceptable_growth = max_growth_rate * GROWTH_RATE_RATIO_MIN
+        windows_by_r2 = sorted(valid_windows, key=lambda x: -x['r2'])
 
-                coeffs = np.polyfit(t_window, log_x_window, 1)
-                slope = coeffs[0]
-
-                y_pred = np.polyval(coeffs, t_window)
-                ss_res = np.sum((log_x_window - y_pred) ** 2)
-                ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
-                r2 = 1 - (ss_res / (ss_tot + 1e-10))
-
-                if r2 > best_r2 and slope > 0:
-                    best_r2 = r2
-                    best_slope = slope
-                    best_range = (float(t[i]), float(t[i+window_size-1]))
-
-            return best_r2, best_slope, best_range
-        else:
-            max_growth_window = max(valid_windows, key=lambda x: x['slope'])
-            max_growth_rate = max_growth_window['slope']
-            min_acceptable_growth = max_growth_rate * GROWTH_RATE_RATIO_MIN
-            windows_by_r2 = sorted(valid_windows, key=lambda x: -x['r2'])
-
-            for window in windows_by_r2:
-                if window == max_growth_window:
-                    continue
-
-                r2_improvement = window['r2'] - max_growth_window['r2']
-
-                # Prefer higher R² only if growth rate stays biologically meaningful
-                if (r2_improvement > R2_IMPROVEMENT_THRESHOLD and
-                    window['slope'] >= min_acceptable_growth):
+        for window in windows_by_r2:
+            if window == max_growth_window:
+                continue
+            r2_improvement = window['r2'] - max_growth_window['r2']
+            # Prefer higher R² only if growth rate stays biologically meaningful
+            if r2_improvement > R2_IMPROVEMENT_THRESHOLD:
+                if window['slope'] >= min_acceptable_growth:
                     return window['r2'], window['slope'], window['range']
 
-            return max_growth_window['r2'], max_growth_window['slope'], max_growth_window['range']
+        return max_growth_window['r2'], max_growth_window['slope'], max_growth_window['range']
 
     @staticmethod
-    def calculate_growth_rate(time: List[float], biomass: List[float]) -> Dict:
+    def _fallback_window_search(t, log_x, window_size):
+        """Find best growth window when no windows meet initial criteria."""
+        best_r2 = 0
+        best_slope = 0
+        best_range = (0, 0)
+
+        for i in range(len(t) - window_size + 1):
+            t_window = t[i:i + window_size]
+            log_x_window = log_x[i:i + window_size]
+
+            coeffs = np.polyfit(t_window, log_x_window, 1)
+            slope = coeffs[0]
+
+            y_pred = np.polyval(coeffs, t_window)
+            ss_res = np.sum((log_x_window - y_pred) ** 2)
+            ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
+            r2 = 1 - (ss_res / (ss_tot + 1e-10))
+
+            if r2 > best_r2 and slope > 0:
+                best_r2 = r2
+                best_slope = slope
+                best_range = (float(t[i]), float(t[i + window_size - 1]))
+
+        return best_r2, best_slope, best_range
+
+    @staticmethod
+    def calculate_growth_rate(time: list[float], biomass: list[float]) -> dict:
         """Calculate specific growth rate (μ) during exponential phase via sliding window."""
         if len(time) < 3 or len(biomass) < 3:
             return {
@@ -110,8 +113,7 @@ class BioprocessCalculator:
                     'range': (float(t[i]), float(t[i+window_size-1]))
                 })
 
-        calc_instance = BioprocessCalculator()
-        best_r2, best_slope, best_range = calc_instance._select_best_growth_window(
+        best_r2, best_slope, best_range = BioprocessCalculator._select_best_growth_window(
             valid_windows, t, log_x, window_size
         )
 
@@ -124,10 +126,10 @@ class BioprocessCalculator:
 
     @staticmethod
     def calculate_yield(
-        product: List[float],
-        substrate: List[float],
-        time: List[float]
-    ) -> Dict:
+        product: list[float],
+        substrate: list[float],
+        time: list[float],
+    ) -> dict:
         """Calculate yield coefficient from initial/final product and substrate values."""
         valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
         valid_substrate = [(t, s) for t, s in zip(time, substrate) if s is not None]
@@ -153,7 +155,7 @@ class BioprocessCalculator:
         }
 
     @staticmethod
-    def detect_peaks(time: List[float], values: List[float]) -> Dict:
+    def detect_peaks(time: list[float], values: list[float]) -> dict:
         """Detect peaks in sparse time-series data using scipy.signal.find_peaks."""
         valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]
 

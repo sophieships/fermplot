@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+from collections import defaultdict
 from typing import Any, Optional
 
 import pandas as pd
@@ -130,28 +131,17 @@ class CSVProcessor:
 
             # Convert timestamps to hours relative to earliest timestamp
             all_measurements = []
-            if global_ts_base is not None:
-                for m in all_measurements_raw:
-                    if m['kind'] == 'timestamp':
-                        hours = (m['timestamp'] - global_ts_base).total_seconds() / 3600.0
-                        m2 = m.copy()
-                        m2['time_hours'] = hours
-                        del m2['timestamp']
-                        del m2['kind']
-                        all_measurements.append(m2)
-                        unified_time_points.add(hours)
-                    else:
-                        m2 = m.copy()
-                        del m2['kind']
-                        all_measurements.append(m2)
-                        unified_time_points.add(m2['time_hours'])
-            else:
-                for m in all_measurements_raw:
-                    if m['kind'] == 'hours':
-                        m2 = m.copy()
-                        del m2['kind']
-                        all_measurements.append(m2)
-                        unified_time_points.add(m2['time_hours'])
+            for m in all_measurements_raw:
+                m2 = m.copy()
+                if m['kind'] == 'timestamp' and global_ts_base is not None:
+                    hours = (m['timestamp'] - global_ts_base).total_seconds() / 3600.0
+                    m2['time_hours'] = hours
+                    del m2['timestamp']
+                elif m['kind'] != 'hours':
+                    continue
+                del m2['kind']
+                all_measurements.append(m2)
+                unified_time_points.add(m2['time_hours'])
 
             unified_time = sorted(list(unified_time_points))
             variables_data = self._group_by_variable(all_measurements)
@@ -206,13 +196,8 @@ class CSVProcessor:
                 current_time_col = i
                 current_kind = 'timestamp'
                 time_groups[i] = {'kind': current_kind, 'variables': []}
-            elif current_time_col is not None:
-                is_time_col = (
-                    self.time_hours_pattern.search(str(col))
-                    or self.timestamp_pattern.search(str(col))
-                )
-                if not is_time_col and df.iloc[:, i].notna().any():
-                    time_groups[current_time_col]['variables'].append(i)
+            elif current_time_col is not None and df.iloc[:, i].notna().any():
+                time_groups[current_time_col]['variables'].append(i)
 
         return time_groups
 
@@ -320,8 +305,6 @@ class CSVProcessor:
 
     def _group_by_variable(self, measurements: list[dict]) -> list[dict]:
         """Group flat measurements into per-variable time series."""
-        from collections import defaultdict
-
         grouped = defaultdict(lambda: {
             'times': [],
             'values': [],
