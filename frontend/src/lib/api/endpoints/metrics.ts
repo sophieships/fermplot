@@ -37,7 +37,7 @@ export interface MetricCreateDTO {
   validation_max?: number | null;
 }
 
-export interface MetricUpdateDTO extends Partial<MetricCreateDTO> {}
+export type MetricUpdateDTO = Partial<MetricCreateDTO>;
 
 export interface MetricResolveRequest {
   column_names: string[];
