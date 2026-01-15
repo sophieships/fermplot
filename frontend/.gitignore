@@ -1,0 +1,21 @@
+# Dependencies
+node_modules
+
+# Build output
+.next
+out
+dist
+
+# Testing
+coverage
+
+# Performance results (generated)
+scripts/performance/results
+
+# IDE
+.idea
+.vscode
+
+# Misc
+*.log
+.DS_Store

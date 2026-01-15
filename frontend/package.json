@@ -8,6 +8,10 @@
     "build:analyze": "ANALYZE=true next build",
     "start": "next start",
     "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "check": "biome check .",
+    "format": "biome format . --write",
+    "lint:biome": "biome lint .",
     "perf": "tsx scripts/performance/production-analysis.ts",
     "perf:dev": "tsx scripts/performance/run-test.ts",
     "perf:compare": "tsx scripts/performance/compare-with-main.ts",
@@ -56,6 +60,7 @@
     "zod": "^3.25.42"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.3.11",
     "@eslint/eslintrc": "^3",
     "@next/bundle-analyzer": "^15.1.8",
     "@tailwindcss/postcss": "^4",
