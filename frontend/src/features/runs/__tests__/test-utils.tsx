@@ -138,18 +138,26 @@ vi.mock('ag-grid-react', () => ({
         )}
         <div data-testid="grid-content">
           {rowData?.map(
-            (row: { rowType?: string; data?: { id: string }; id?: string }, index: number) => {
+            (
+              row: {
+                rowType?: string;
+                data?: { id: string; runNumber?: string };
+                id?: string;
+                groupName?: string;
+              },
+              index: number
+            ) => {
               const isDataRow = row.rowType === 'data';
-              const rowId = row.data?.id || row.id || index;
+              const rowId = row.data?.id || row.id || String(index);
 
               return (
                 <div key={rowId} data-testid={`grid-row-${rowId}`}>
-                  {isDataRow && rowSelection === 'multiple' && (
+                  {isDataRow && rowSelection === 'multiple' && row.data?.id && (
                     <input
                       type="checkbox"
                       data-testid={`row-checkbox-${rowId}`}
-                      checked={selectedRows.has(row.data?.id)}
-                      onChange={(e) => handleCheckboxChange(row.data?.id, e.target.checked)}
+                      checked={selectedRows.has(row.data.id)}
+                      onChange={(e) => handleCheckboxChange(row.data!.id, e.target.checked)}
                     />
                   )}
                   <span data-testid={`row-content-${rowId}`}>
@@ -336,11 +344,43 @@ export function mockFileDownload() {
     style: { display: '' },
   };
 
-  vi.spyOn(document, 'createElement').mockReturnValue(mockElement as HTMLAnchorElement);
-  vi.spyOn(document.body, 'appendChild').mockImplementation(() => mockElement as HTMLAnchorElement);
-  vi.spyOn(document.body, 'removeChild').mockImplementation(() => mockElement as HTMLAnchorElement);
+  vi.spyOn(document, 'createElement').mockReturnValue(mockElement as unknown as HTMLAnchorElement);
+  vi.spyOn(document.body, 'appendChild').mockImplementation(
+    () => mockElement as unknown as HTMLAnchorElement
+  );
+  vi.spyOn(document.body, 'removeChild').mockImplementation(
+    () => mockElement as unknown as HTMLAnchorElement
+  );
 
   return mockElement;
+}
+
+// Helper to create mock AG Grid cell renderer params
+// This is needed because GroupHeaderRenderer extends ICellRendererParams
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function createMockCellRendererParams<T, R = any>(
+  data: T,
+  overrides: Record<string, unknown> = {}
+): R {
+  return {
+    data,
+    value: null,
+    valueFormatted: null,
+    node: { id: 'mock-node' },
+    colDef: {},
+    column: null,
+    api: {},
+    context: {},
+    eGridCell: document.createElement('div'),
+    eParentOfValue: document.createElement('div'),
+    getValue: vi.fn(),
+    setValue: vi.fn(),
+    formatValue: vi.fn(),
+    refreshCell: vi.fn(),
+    registerRowDragger: vi.fn(),
+    setTooltip: vi.fn(),
+    ...overrides,
+  } as R;
 }
 
 // Export the custom render as the default render

@@ -1,8 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
+import type { ICellRendererParams } from 'ag-grid-community';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupHeaderRenderer } from '../components/group-header-renderer';
 import { RunsTable } from '../components/runs-table';
+import type { GroupedRow } from '../lib/grouping';
 import {
   collapseAllGroups,
   expandAllGroups,
@@ -13,7 +15,7 @@ import {
   toggleGroupExpansion,
 } from '../lib/grouping';
 import { CellLineType, type Run, RunStatus } from '../types';
-import { generateTestRuns, renderWithProviders } from './test-utils';
+import { createMockCellRendererParams, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Grouping Functionality', () => {
   let mockRuns: Run[];
@@ -255,9 +257,8 @@ describe('Grouping Functionality', () => {
         isExpanded: false,
       };
 
-      renderWithProviders(
-        <GroupHeaderRenderer data={groupData} onToggleGroup={mockOnToggleGroup} />
-      );
+      const props = createMockCellRendererParams(groupData, { onToggleGroup: mockOnToggleGroup });
+      renderWithProviders(<GroupHeaderRenderer {...props} />);
 
       expect(screen.getByText('Test Group')).toBeInTheDocument();
       expect(screen.getByText('5 runs')).toBeInTheDocument();
@@ -274,9 +275,8 @@ describe('Grouping Functionality', () => {
         isExpanded: false,
       };
 
-      renderWithProviders(
-        <GroupHeaderRenderer data={groupData} onToggleGroup={mockOnToggleGroup} />
-      );
+      const props = createMockCellRendererParams(groupData, { onToggleGroup: mockOnToggleGroup });
+      renderWithProviders(<GroupHeaderRenderer {...props} />);
 
       const groupHeader = screen.getByRole('button');
       await user.click(groupHeader);
@@ -296,9 +296,10 @@ describe('Grouping Functionality', () => {
         isExpanded: false,
       };
 
-      const { rerender } = renderWithProviders(
-        <GroupHeaderRenderer data={collapsedGroup} onToggleGroup={mockOnToggleGroup} />
-      );
+      const collapsedProps = createMockCellRendererParams(collapsedGroup, {
+        onToggleGroup: mockOnToggleGroup,
+      });
+      const { rerender } = renderWithProviders(<GroupHeaderRenderer {...collapsedProps} />);
 
       // Should show collapsed indicator (chevron right or similar)
       expect(screen.getByRole('button')).toBeInTheDocument();
@@ -309,7 +310,10 @@ describe('Grouping Functionality', () => {
         isExpanded: true,
       };
 
-      rerender(<GroupHeaderRenderer data={expandedGroup} onToggleGroup={mockOnToggleGroup} />);
+      const expandedProps = createMockCellRendererParams(expandedGroup, {
+        onToggleGroup: mockOnToggleGroup,
+      });
+      rerender(<GroupHeaderRenderer {...expandedProps} />);
 
       expect(screen.getByRole('button')).toBeInTheDocument();
     });

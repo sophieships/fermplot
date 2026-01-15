@@ -23,7 +23,7 @@ describe('InterceptorManager', () => {
         headers: { ...config.headers, 'X-Custom': 'test' },
       }));
 
-      manager.useRequestInterceptor(interceptor);
+      manager.addRequestInterceptor(interceptor);
 
       const config = { url: '/test', method: 'GET' };
       const result = await manager.applyRequestInterceptors(config);
@@ -47,8 +47,8 @@ describe('InterceptorManager', () => {
         headers: { ...config.headers, 'X-Second': '2' },
       }));
 
-      manager.useRequestInterceptor(interceptor1);
-      manager.useRequestInterceptor(interceptor2);
+      manager.addRequestInterceptor(interceptor1);
+      manager.addRequestInterceptor(interceptor2);
 
       const config = { url: '/test', method: 'GET' };
       const result = await manager.applyRequestInterceptors(config);
@@ -62,7 +62,7 @@ describe('InterceptorManager', () => {
 
     it('should remove interceptor when cleanup is called', async () => {
       const interceptor = vi.fn((config) => config);
-      const cleanup = manager.useRequestInterceptor(interceptor);
+      const cleanup = manager.addRequestInterceptor(interceptor);
 
       cleanup();
 
@@ -78,7 +78,7 @@ describe('InterceptorManager', () => {
       const response = new Response('test', { status: 200 });
       const interceptor = vi.fn((res) => res);
 
-      manager.useResponseInterceptor(interceptor);
+      manager.addResponseInterceptor(interceptor);
 
       const request = { url: '/test', method: 'GET' };
       const result = await manager.applyResponseInterceptors(response, request);
@@ -93,7 +93,7 @@ describe('InterceptorManager', () => {
       const error = new Error('Test error');
       const interceptor = vi.fn((err) => err);
 
-      manager.useErrorInterceptor(interceptor);
+      manager.addErrorInterceptor(interceptor);
 
       const request = { url: '/test', method: 'GET' };
       const result = await manager.applyErrorInterceptors(error, request);

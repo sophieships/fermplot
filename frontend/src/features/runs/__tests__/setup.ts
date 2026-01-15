@@ -37,8 +37,10 @@ global.IntersectionObserver = vi.fn().mockImplementation(() => ({
 }));
 
 // Mock requestAnimationFrame
-global.requestAnimationFrame = vi.fn((cb) => setTimeout(cb, 0));
-global.cancelAnimationFrame = vi.fn();
+global.requestAnimationFrame = vi.fn((cb) =>
+  setTimeout(cb, 0)
+) as unknown as typeof requestAnimationFrame;
+global.cancelAnimationFrame = vi.fn() as unknown as typeof cancelAnimationFrame;
 
 // Mock scrollTo
 window.scrollTo = vi.fn();
