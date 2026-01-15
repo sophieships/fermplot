@@ -189,7 +189,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavMain items={data.navMain} />
         <NavData items={data.data} />
         <SidebarMenu className="mt-auto">
-          {data.navSecondary.map((item) => (
+          {data.navSecondary.map((item: NavSecondaryItem) => (
             <SidebarMenuItem key={item.title}>
               {item.modalContent ? (
                 <Dialog>
@@ -204,7 +204,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               ) : item.useKeyboardShortcutsModal ? (
                 <SidebarMenuButton
                   tooltip={item.title}
-                  onClick={() => openModal(item.useKeyboardShortcutsModal)}
+                  onClick={() => openModal(item.useKeyboardShortcutsModal!)}
                 >
                   <item.icon />
                   <span>{item.title}</span>
