@@ -3,6 +3,8 @@
 import { IconArrowLeft, IconHome } from '@tabler/icons-react';
 import Link from 'next/link';
 
+import { Button } from '@/components/ui/button';
+
 export default function NotFound() {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-6 text-center">
@@ -16,22 +18,17 @@ export default function NotFound() {
       </div>
 
       <div className="flex gap-4">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
-        >
-          <IconHome className="h-4 w-4" />
-          Go Home
-        </Link>
+        <Button asChild>
+          <Link href="/">
+            <IconHome className="h-4 w-4" />
+            Go Home
+          </Link>
+        </Button>
 
-        <button
-          type="button"
-          onClick={() => window.history.back()}
-          className="inline-flex items-center gap-2 rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground transition-colors"
-        >
+        <Button variant="outline" onClick={() => window.history.back()}>
           <IconArrowLeft className="h-4 w-4" />
           Go Back
-        </button>
+        </Button>
       </div>
     </div>
   );

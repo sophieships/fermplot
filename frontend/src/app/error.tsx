@@ -52,7 +52,7 @@ export default function Error({
             <RefreshCw className="mr-2 h-4 w-4" />
             Try Again
           </Button>
-          <Button variant="outline" onClick={() => (window.location.href = '/')} className="flex-1">
+          <Button variant="outline" onClick={() => window.location.assign('/')} className="flex-1">
             Go Home
           </Button>
         </CardFooter>

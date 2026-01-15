@@ -45,7 +45,6 @@ export default function DashboardPage() {
     }
   }
 
-  // Prevent hydration mismatch by waiting for client load
   if (!isLoaded) {
     return <div className="p-8">Loading dashboard...</div>;
   }

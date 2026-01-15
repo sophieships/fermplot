@@ -29,7 +29,7 @@ export default function GlobalError({
               </Button>
               <Button
                 variant="outline"
-                onClick={() => (window.location.href = '/')}
+                onClick={() => window.location.assign('/')}
                 className="w-full"
               >
                 Go to Homepage
