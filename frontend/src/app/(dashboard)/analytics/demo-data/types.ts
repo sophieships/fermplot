@@ -3,9 +3,9 @@ export interface BioprocessRow {
   batchId: string;
   startTime: string;
   endTime: string;
-  initialSubstrateConcentration: number; // g/L
-  finalProductYield: number; // g/L
-  peakCellDensity: number; // OD600
+  initialSubstrateConcentration: number;
+  finalProductYield: number;
+  peakCellDensity: number;
   status: 'Completed' | 'In Progress' | 'Aborted';
-  scale: string; // e.g., "Lab (5L)", "Pilot (50L)", "Production (500L)"
+  scale: string;
 }

@@ -6,8 +6,7 @@ interface AnalyticsPageProps {
 }
 
 export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps) {
-  const params = await searchParams;
-  const fileId = params.file;
+  const { file: fileId } = await searchParams;
 
   return (
     <Suspense
