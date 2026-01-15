@@ -25,9 +25,17 @@ Examples:
 """
 
 from sqlalchemy import (
-    Column, String, Text, ForeignKey, Float, Numeric, LargeBinary, Integer, Boolean
+    Boolean,
+    Column,
+    Float,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
 )
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -78,23 +86,17 @@ class Unit(Base):
     __tablename__ = "units"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-
     symbol = Column(String(20), nullable=False, unique=True)
-
     name = Column(String(100), nullable=False)
-
     unit_type = Column(String(50), nullable=False)
-
     conversion_factor = Column(Numeric(15, 6), nullable=True)
-
     base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-
     updated_at = Column(
-        "updated_at", nullable=False,
+        "updated_at",
+        nullable=False,
         server_default=text('CURRENT_TIMESTAMP'),
-        onupdate=text('CURRENT_TIMESTAMP')
+        onupdate=text('CURRENT_TIMESTAMP'),
     )
 
 
@@ -152,42 +154,26 @@ class MeasurementType(Base):
     __tablename__ = "measurement_types"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-
     code = Column(String(50), nullable=False, unique=True)
-
     name = Column(String(100), nullable=False)
-
     description = Column(Text, nullable=True)
-
     default_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-
     data_type = Column(String(20), nullable=False, server_default='numeric')
-
     valid_range_min = Column(Numeric(15, 6), nullable=True)
-
     valid_range_max = Column(Numeric(15, 6), nullable=True)
-
     metadata_schema = Column(JSONB, nullable=True)
-
-    # Metric library fields
     alternative_names = Column(JSONB, nullable=True, default=list)
-
     molar_mass = Column(Float, nullable=True)
-
     is_timeseries = Column(Boolean, nullable=False, server_default='true')
-
     measurement_category = Column(String(50), nullable=True)
-
     is_active = Column(Boolean, nullable=False, server_default='true')
-
     is_reviewed = Column(Boolean, nullable=False, server_default='true')
-
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
-
     updated_at = Column(
-        "updated_at", nullable=False,
+        "updated_at",
+        nullable=False,
         server_default=text('CURRENT_TIMESTAMP'),
-        onupdate=text('CURRENT_TIMESTAMP')
+        onupdate=text('CURRENT_TIMESTAMP'),
     )
 
 
@@ -208,15 +194,13 @@ class MetricHierarchy(Base):
     parent_metric_id = Column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
-        primary_key=True
+        primary_key=True,
     )
-
     child_metric_id = Column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
-        primary_key=True
+        primary_key=True,
     )
-
     priority = Column(Integer, nullable=False, default=0)
 
 
@@ -270,15 +254,10 @@ class UploadedFile(Base):
     __tablename__ = "uploaded_files"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-
     filename = Column(String(255), nullable=False)
-
     file_size = Column(Integer, nullable=False)
-
     status = Column(String(20), nullable=False, server_default='completed')
-
     upload_metadata = Column(JSONB, nullable=True)
-
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
 
 
@@ -357,27 +336,17 @@ class Measurement(Base):
     __tablename__ = "measurements"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-
     file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
-
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
-
     time_hours = Column(Float, nullable=False)
-
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-
     quality = Column(String(20), nullable=False, server_default="good")
-
     measurement_metadata = Column('metadata', JSONB, nullable=True)
-
     value_numeric = Column(Float, nullable=True)
-
     value_text = Column(Text, nullable=True)
-
     value_json = Column(JSONB, nullable=True)
-
     binary_data = Column(LargeBinary, nullable=True)
 
 
@@ -417,23 +386,18 @@ class RunMetric(Base):
     __tablename__ = "run_metrics"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-
     file_id = Column(
         UUID(as_uuid=True),
         ForeignKey("uploaded_files.id", ondelete="CASCADE"),
-        nullable=False
+        nullable=False,
     )
-
     measurement_type_id = Column(
-        UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="CASCADE"), nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        nullable=False,
     )
-
     value_numeric = Column(Float, nullable=True)
-
     value_text = Column(Text, nullable=True)
-
     value_json = Column(JSONB, nullable=True)
-
     run_metadata = Column('metadata', JSONB, nullable=True)
-
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))

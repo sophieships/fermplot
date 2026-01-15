@@ -1,14 +1,7 @@
-"""Database base model configuration for FermPlot.
+"""SQLAlchemy declarative base for FermPlot database models.
 
-This module provides the SQLAlchemy declarative base class used by all
-database models in the FermPlot application. It serves as the common base for
-all ORM models and centralizes shared metadata patterns.
-
-Features:
-
-* Automatic table name generation from class names
-* Common metadata handling
-* Consistent column and relationship patterns
+Provides the common base class that all ORM models inherit from.
+Centralizes metadata handling and column/relationship patterns.
 
 Usage:
     >>> from app.models.base import Base
@@ -17,8 +10,6 @@ Usage:
     ...     # ... column definitions
 """
 
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 
-# SQLAlchemy declarative base class
-# All database models inherit from this base class
 Base = declarative_base()
