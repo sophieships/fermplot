@@ -23,10 +23,10 @@ Track the progress of code simplification across fermplot-redesign.
 
 | Status | Group | Description | Branch | PR |
 |--------|-------|-------------|--------|-----|
-| [ ] | 8 | Lib (API, Errors, Utils) | `simplify/frontend-lib-api` | |
-| [ ] | 9 | Validation Schemas & Tests | `simplify/frontend-lib-validation` | |
-| [ ] | 10 | Keyboard Shortcuts | `simplify/frontend-lib-keyboard` | |
-| [ ] | 7 | Shared Hooks | `simplify/frontend-hooks` | |
+| [x] | 8 | Lib (API, Errors, Utils) | `simplify/frontend-lib-api` | [#38](https://github.com/sophieships/fermplot-redesign/pull/38) |
+| [x] | 9 | Validation Schemas & Tests | `simplify/frontend-lib-validation` | [#39](https://github.com/sophieships/fermplot-redesign/pull/39) |
+| [x] | 10 | Keyboard Shortcuts | `simplify/frontend-lib-keyboard` | [#40](https://github.com/sophieships/fermplot-redesign/pull/40) |
+| [x] | 7 | Shared Hooks | `simplify/frontend-hooks` | [#37](https://github.com/sophieships/fermplot-redesign/pull/37) |
 
 **Verification:** `cd frontend && bun run build && bun run check && bun run typecheck`
 
