@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BatchIdSchema } from './common.schema';
+import { BatchIdSchema, DatetimeSchema } from './common.schema';
 import { MeasurementArraySchema } from './measurement.schema';
 
 export const BioreactorTypeSchema = z.enum([
@@ -33,19 +33,19 @@ export const BioprocessBatchSchema = z.object({
   description: z.string().max(500).optional(),
   bioreactorType: BioreactorTypeSchema,
   phase: ProcessPhaseSchema,
-  startDate: z.string().datetime(),
-  endDate: z.string().datetime().optional(),
+  startDate: DatetimeSchema,
+  endDate: DatetimeSchema.optional(),
   metadata: BioprocessMetadataSchema,
   measurements: MeasurementArraySchema,
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  createdAt: DatetimeSchema,
+  updatedAt: DatetimeSchema,
 });
 
 export const BioprocessRowSchema = z.object({
   id: BatchIdSchema,
   name: z.string(),
   phase: ProcessPhaseSchema,
-  startDate: z.string().datetime(),
+  startDate: DatetimeSchema,
   duration: z.string(),
   yield: z.number(),
   temperature: z.number(),

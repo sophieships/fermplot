@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UuidSchema } from './common.schema';
 
 /**
  * Backend metric classification categories from database schema.
@@ -19,12 +20,12 @@ export const SubMetricSchema = z.object({
 });
 
 export const MetricSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   code: z.string(),
   display_name: z.string(),
   description: z.string().nullable().optional(),
   measurement_category: MeasurementCategorySchema.nullable().optional(),
-  default_unit_id: z.string().uuid().nullable().optional(),
+  default_unit_id: UuidSchema.nullable().optional(),
   molar_mass: z.number().nullable().optional(),
   is_timeseries: z.boolean(),
   alternative_names: z.array(z.string()),
@@ -54,33 +55,31 @@ const MetricListResponseBaseSchema = z.object({
   total: z.number(),
 });
 
-export const MetricListResponseSchema = z.preprocess((value) => {
-  if (value && typeof value === 'object') {
-    const obj = value as Record<string, unknown>;
-    if (!('metrics' in obj) && 'items' in obj) {
-      return {
-        metrics: obj.items,
-        total: obj.total,
-      };
-    }
+function normalizeMetricListResponse(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const obj = value as Record<string, unknown>;
+  if (!('metrics' in obj) && 'items' in obj) {
+    return { metrics: obj.items, total: obj.total };
   }
-
   return value;
-}, MetricListResponseBaseSchema);
+}
+
+export const MetricListResponseSchema = z.preprocess(
+  normalizeMetricListResponse,
+  MetricListResponseBaseSchema
+);
+
+const AmbiguousMetricSchema = z.object({
+  selected: MetricSchema,
+  candidates: z.array(MetricSchema),
+});
 
 export const MetricResolveResponseSchema = z.object({
   resolved: z.record(z.string(), MetricSchema),
   unresolved: z.array(z.string()),
-  ambiguous: z.record(
-    z.string(),
-    z.object({
-      selected: MetricSchema,
-      candidates: z.array(MetricSchema),
-    })
-  ),
+  ambiguous: z.record(z.string(), AmbiguousMetricSchema),
 });
 
-// Form validation schema
 export const MetricFormSchema = z
   .object({
     display_name: z.string().min(1, 'Display name is required'),
@@ -93,16 +92,11 @@ export const MetricFormSchema = z
     validation_max: z.number().optional().nullable(),
   })
   .refine(
-    (data) => {
-      if (data.validation_min != null && data.validation_max != null) {
-        return data.validation_max > data.validation_min;
-      }
-      return true;
-    },
-    {
-      message: 'Maximum must be greater than minimum',
-      path: ['validation_max'],
-    }
+    (data) =>
+      data.validation_min == null ||
+      data.validation_max == null ||
+      data.validation_max > data.validation_min,
+    { message: 'Maximum must be greater than minimum', path: ['validation_max'] }
   );
 
 // Type exports

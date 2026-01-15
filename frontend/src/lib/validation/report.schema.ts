@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BatchIdSchema } from './common.schema';
+import { BatchIdSchema, DateRangeBaseSchema, DatetimeSchema, UuidSchema } from './common.schema';
 
 export const ReportTypeSchema = z.enum([
   'batch-summary',
@@ -29,37 +29,27 @@ export const ReportTemplateSchema = z.object({
   defaultParameters: z.record(z.unknown()).optional(),
 });
 
+const ReviewerSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  reviewedAt: DatetimeSchema.optional(),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  comments: z.string().optional(),
+});
+
 export const ReportSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   title: z.string().min(1).max(200),
   type: ReportTypeSchema,
   status: ReportStatusSchema,
   batchIds: z.array(BatchIdSchema).optional(),
-  dateRange: z
-    .object({
-      start: z.string().datetime(),
-      end: z.string().datetime(),
-    })
-    .optional(),
+  dateRange: DateRangeBaseSchema.optional(),
   sections: z.array(ReportSectionSchema),
-  author: z.object({
-    id: z.string().uuid(),
-    name: z.string(),
-  }),
-  reviewers: z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        name: z.string(),
-        reviewedAt: z.string().datetime().optional(),
-        status: z.enum(['pending', 'approved', 'rejected']),
-        comments: z.string().optional(),
-      })
-    )
-    .optional(),
-  templateId: z.string().uuid().optional(),
-  generatedAt: z.string().datetime(),
-  publishedAt: z.string().datetime().optional(),
+  author: z.object({ id: UuidSchema, name: z.string() }),
+  reviewers: z.array(ReviewerSchema).optional(),
+  templateId: UuidSchema.optional(),
+  generatedAt: DatetimeSchema,
+  publishedAt: DatetimeSchema.optional(),
   metadata: z.record(z.unknown()).optional(),
 });
 

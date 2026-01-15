@@ -4,6 +4,7 @@ import {
   FileUploadSchema,
   ResolutionStatusSchema,
 } from '../file-upload.schema';
+import { VALID_UUID } from './fixtures';
 
 describe('File Upload Schemas', () => {
   describe('FileUploadSchema', () => {
@@ -24,10 +25,7 @@ describe('File Upload Schemas', () => {
         resolved: ['od_600', 'temperature'],
         auto_created: ['custom_metric'],
         ambiguous: {
-          pH: {
-            selected: 'ph_value',
-            candidates: ['ph_value', 'ph_reading'],
-          },
+          pH: { selected: 'ph_value', candidates: ['ph_value', 'ph_reading'] },
         },
         fallback: ['unknown_column'],
       };
@@ -46,26 +44,24 @@ describe('File Upload Schemas', () => {
   });
 
   describe('FileUploadResponseSchema', () => {
+    const baseResponse = {
+      file_id: VALID_UUID,
+      filename: 'test.csv',
+      status: 'completed',
+      rows_processed: 100,
+      columns_detected: ['Time (h)', 'OD 600'],
+      time_ranges: {},
+    };
+
     it('should validate complete upload response', () => {
-      const validResponse = {
-        file_id: '123e4567-e89b-12d3-a456-426614174000',
-        filename: 'test.csv',
-        status: 'completed',
-        rows_processed: 100,
-        columns_detected: ['Time (h)', 'OD 600'],
-        time_ranges: { 'OD 600': [0, 24] },
-      };
-      expect(() => FileUploadResponseSchema.parse(validResponse)).not.toThrow();
+      expect(() =>
+        FileUploadResponseSchema.parse({ ...baseResponse, time_ranges: { 'OD 600': [0, 24] } })
+      ).not.toThrow();
     });
 
     it('should validate response with resolution status', () => {
       const responseWithResolution = {
-        file_id: '123e4567-e89b-12d3-a456-426614174000',
-        filename: 'test.csv',
-        status: 'completed',
-        rows_processed: 100,
-        columns_detected: ['Time (h)', 'OD 600'],
-        time_ranges: {},
+        ...baseResponse,
         resolution_status: {
           resolved: ['od_600'],
           auto_created: [],
@@ -78,12 +74,11 @@ describe('File Upload Schemas', () => {
 
     it('should validate response with warnings', () => {
       const responseWithWarnings = {
+        ...baseResponse,
         file_id: 'abc123',
         filename: 'data.csv',
-        status: 'completed',
         rows_processed: 50,
         columns_detected: ['Time (h)'],
-        time_ranges: {},
         warnings: ['Some columns were skipped'],
         skipped_measurements: ['Unknown Column'],
       };
@@ -91,14 +86,7 @@ describe('File Upload Schemas', () => {
     });
 
     it('should reject negative rows_processed', () => {
-      const invalidResponse = {
-        file_id: 'abc',
-        filename: 'test.csv',
-        status: 'completed',
-        rows_processed: -5,
-        columns_detected: [],
-        time_ranges: {},
-      };
+      const invalidResponse = { ...baseResponse, file_id: 'abc', rows_processed: -5 };
       expect(() => FileUploadResponseSchema.parse(invalidResponse)).toThrow();
     });
   });

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { DatetimeSchema, UuidSchema } from './common.schema';
+
+const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
 export const AllowedFileTypesSchema = z.enum([
   'text/csv',
@@ -11,17 +14,14 @@ export const AllowedFileTypesSchema = z.enum([
 
 export const FileUploadSchema = z.object({
   name: z.string().min(1).max(255),
-  size: z
-    .number()
-    .positive()
-    .max(50 * 1024 * 1024), // Max 50MB
+  size: z.number().positive().max(MAX_FILE_SIZE),
   type: AllowedFileTypesSchema,
   lastModified: z.number(),
 });
 
 export const UploadResponseSchema = z.object({
   success: z.boolean(),
-  fileId: z.string().uuid().optional(),
+  fileId: UuidSchema.optional(),
   fileName: z.string(),
   message: z.string().optional(),
   errors: z.array(z.string()).optional(),
@@ -30,10 +30,10 @@ export const UploadResponseSchema = z.object({
 export const FileProcessingStatusSchema = z.enum(['pending', 'processing', 'completed', 'failed']);
 
 export const ProcessedFileSchema = z.object({
-  id: z.string().uuid(),
+  id: UuidSchema,
   originalName: z.string(),
-  uploadedAt: z.string().datetime(),
-  processedAt: z.string().datetime().optional(),
+  uploadedAt: DatetimeSchema,
+  processedAt: DatetimeSchema.optional(),
   status: FileProcessingStatusSchema,
   size: z.number(),
   type: AllowedFileTypesSchema,

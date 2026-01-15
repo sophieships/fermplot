@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { QualitySchema } from './common.schema';
+import { DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
 
 export const MeasurementUnitSchema = z.enum(['g/L', 'OD600', 'pH', '°C', 'rpm', 'L/min', '%']);
 
 export const MeasurementSchema = z.object({
-  id: z.string().uuid(),
-  timestamp: z.string().datetime(),
+  id: UuidSchema,
+  timestamp: DatetimeSchema,
   value: z.number().finite(),
   unit: MeasurementUnitSchema,
   quality: QualitySchema,

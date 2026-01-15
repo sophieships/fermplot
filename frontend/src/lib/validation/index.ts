@@ -4,6 +4,7 @@ export * from './demo-data.schema';
 export * from './equipment.schema';
 export * from './file-upload.schema';
 export * from './measurement.schema';
+export * from './metrics.schema';
 export * from './project.schema';
 export * from './report.schema';
 export * from './user.schema';
