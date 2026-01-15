@@ -1,5 +1,6 @@
 """CSV parsing utilities for multi-frequency bioprocess measurements."""
 
+import hashlib
 import logging
 import re
 from typing import Any, Optional
@@ -279,7 +280,8 @@ class CSVProcessor:
             # No match - auto-create new metric type
             new_code = self._standardize_name(column_name)
             if not new_code:
-                fallback_code = f"unknown_{abs(hash(column_name)) % 10000:04d}"
+                digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
+                fallback_code = f"unknown_{digest}"
                 logger.warning(
                     f"Column '{repr(column_name)}' produced empty code; using fallback '{fallback_code}'"
                 )
