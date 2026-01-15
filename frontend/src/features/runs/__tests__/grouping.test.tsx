@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
-import type { ICellRendererParams } from 'ag-grid-community';
 import userEvent from '@testing-library/user-event';
+import type { ICellRendererParams } from 'ag-grid-community';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupHeaderRenderer } from '../components/group-header-renderer';
 import { RunsTable } from '../components/runs-table';
