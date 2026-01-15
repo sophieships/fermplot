@@ -1,9 +1,14 @@
 import { z } from 'zod';
 
-export const DateRangeSchema = z.object({
-  start: z.string().datetime(),
-  end: z.string().datetime(),
-});
+export const DateRangeSchema = z
+  .object({
+    start: z.string().datetime(),
+    end: z.string().datetime(),
+  })
+  .refine((data) => new Date(data.end) >= new Date(data.start), {
+    message: 'End date must be on or after start date',
+    path: ['end'],
+  });
 
 export const PaginationSchema = z.object({
   page: z.number().int().positive(),
