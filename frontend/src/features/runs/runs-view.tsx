@@ -13,13 +13,21 @@ import { exportRuns } from './lib/export';
 import { getMockRunsData } from './lib/mock-data';
 import type { GroupingOption, Run } from './types';
 
+function getDensityFromStorage(): 'comfortable' | 'compact' {
+  if (typeof window === 'undefined') return 'comfortable';
+  try {
+    return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') ?? 'comfortable';
+  } catch {
+    return 'comfortable';
+  }
+}
+
 function RunsViewContent() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
 
-  // Load mock data
   useEffect(() => {
     async function loadData() {
       try {
@@ -36,7 +44,6 @@ function RunsViewContent() {
     loadData();
   }, []);
 
-  // Filter and selection hooks
   const {
     filters,
     updateFilters,
@@ -50,7 +57,6 @@ function RunsViewContent() {
   const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
     useRunsSelection(filteredRuns);
 
-  // Handle export
   const handleExport = async (format: 'csv' | 'json') => {
     const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
     await exportRuns(runsToExport, {
@@ -60,19 +66,7 @@ function RunsViewContent() {
     });
   };
 
-  // Density preference (persist to localStorage)
-  const [density] = useState<'comfortable' | 'compact'>(() => {
-    if (typeof window === 'undefined') {
-      return 'comfortable';
-    }
-
-    try {
-      return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') ?? 'comfortable';
-    } catch (error) {
-      console.warn('Unable to read runs density preference:', error);
-      return 'comfortable';
-    }
-  });
+  const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 
   if (loading) {
     return <RunsSkeleton />;
@@ -91,10 +85,6 @@ function RunsViewContent() {
 
   return (
     <div className="space-y-4">
-      {/* Summary cards (optional - can be added in future commit) */}
-      {/* <RunsSummaryCards runs={filteredRuns} /> */}
-
-      {/* Filters */}
       <RunsFilters
         filters={filters}
         onFiltersChange={updateFilters}
@@ -106,7 +96,6 @@ function RunsViewContent() {
         showExport={selectionCount === 0}
       />
 
-      {/* Selection toolbar */}
       {selectionCount > 0 && (
         <SelectionToolbar
           selectedCount={selectionCount}
@@ -115,7 +104,6 @@ function RunsViewContent() {
         />
       )}
 
-      {/* Table or empty state */}
       {filteredRuns.length === 0 ? (
         <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
       ) : (

@@ -12,29 +12,22 @@ describe('Integration Tests', () => {
   let mockRuns: Run[];
 
   beforeEach(() => {
-    // Generate diverse dataset for comprehensive testing
     mockRuns = generateTestRuns(100);
 
-    // Ensure diverse data for filtering tests
+    const statuses = [RunStatus.COMPLETED, RunStatus.RUNNING, RunStatus.FAILED, RunStatus.PENDING];
+    const cellLines = [CellLineType.CHO_K1, CellLineType.CHO_DG44, CellLineType.CHO_S];
+
     mockRuns.forEach((run, index) => {
-      run.status =
-        index % 4 === 0
-          ? RunStatus.COMPLETED
-          : index % 4 === 1
-            ? RunStatus.RUNNING
-            : index % 4 === 2
-              ? RunStatus.FAILED
-              : RunStatus.PENDING;
+      run.status = statuses[index % 4];
+      run.cellLine = cellLines[index % 3];
 
-      run.cellLine =
-        index % 3 === 0
-          ? CellLineType.CHO_K1
-          : index % 3 === 1
-            ? CellLineType.CHO_DG44
-            : CellLineType.CHO_S;
-
-      run.experimentName =
-        index < 33 ? 'Experiment A' : index < 66 ? 'Experiment B' : 'Experiment C';
+      if (index < 33) {
+        run.experimentName = 'Experiment A';
+      } else if (index < 66) {
+        run.experimentName = 'Experiment B';
+      } else {
+        run.experimentName = 'Experiment C';
+      }
     });
   });
 

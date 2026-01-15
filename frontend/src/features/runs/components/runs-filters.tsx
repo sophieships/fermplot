@@ -40,12 +40,10 @@ export function RunsFilters({
   onExport,
   showExport,
 }: RunsFiltersProps) {
-  // Handle search input with debounce (implement debounce hook separately)
   const handleSearchChange = (value: string) => {
     onFiltersChange({ searchQuery: value });
   };
 
-  // Clear all filters
   const handleClearFilters = () => {
     onFiltersChange({
       status: 'all',
@@ -55,7 +53,6 @@ export function RunsFilters({
     });
   };
 
-  // Check if any filters are active
   const hasActiveFilters =
     filters.status !== 'all' ||
     filters.cellLine !== 'all' ||
@@ -64,11 +61,8 @@ export function RunsFilters({
 
   return (
     <div className="space-y-2">
-      {/* Main toolbar: filters on left, count/actions on right */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
-        {/* Left: primary filters */}
         <div className="flex flex-col sm:flex-row gap-2 flex-1">
-          {/* Search input */}
           <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
             <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
             <Input
@@ -79,7 +73,6 @@ export function RunsFilters({
             />
           </div>
 
-          {/* Status filter */}
           <Select
             value={filters.status}
             onValueChange={(value) => onFiltersChange({ status: value as RunStatus | 'all' })}
@@ -97,7 +90,6 @@ export function RunsFilters({
             </SelectContent>
           </Select>
 
-          {/* Cell Line filter */}
           <Select
             value={filters.cellLine}
             onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
@@ -118,7 +110,6 @@ export function RunsFilters({
             </SelectContent>
           </Select>
 
-          {/* Process Control filter */}
           <Select
             value={filters.processControl}
             onValueChange={(value) =>
@@ -136,7 +127,6 @@ export function RunsFilters({
             </SelectContent>
           </Select>
 
-          {/* Group By selector */}
           <Select
             value={groupBy}
             onValueChange={(value) => onGroupByChange(value as GroupingOption)}
@@ -152,14 +142,12 @@ export function RunsFilters({
             </SelectContent>
           </Select>
 
-          {/* Additional filter button (placeholder for future) */}
           <Button variant="outline" size="sm">
             <IconFilter className="h-4 w-4 mr-1" />
             More filters
           </Button>
         </div>
 
-        {/* Right: count and actions */}
         <div className="flex items-center justify-end gap-2 shrink-0">
           <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
             Showing {filteredCount} of {totalCount}
@@ -173,7 +161,6 @@ export function RunsFilters({
         </div>
       </div>
 
-      {/* Secondary: filter chips and clear all */}
       {hasActiveFilters && (
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">

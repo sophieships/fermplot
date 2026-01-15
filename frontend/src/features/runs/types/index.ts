@@ -1,4 +1,3 @@
-// Run status options matching typical bioprocess workflows
 export enum RunStatus {
   PENDING = 'pending',
   RUNNING = 'running',
@@ -7,7 +6,6 @@ export enum RunStatus {
   ABORTED = 'aborted',
 }
 
-// Common cell lines used in bioprocess
 export enum CellLineType {
   CHO_K1 = 'CHO-K1',
   CHO_DG44 = 'CHO-DG44',
@@ -19,18 +17,13 @@ export enum CellLineType {
   OTHER = 'Other',
 }
 
-// Process control modes
 export enum ProcessControlType {
   AUTOMATED = 'automated',
   MANUAL = 'manual',
   SEMI_AUTOMATED = 'semi-automated',
 }
 
-/**
- * UI display categories for measurement grouping in the runs table.
- * Used for visual organization, NOT for backend metric classification.
- * @see metrics.schema.ts MeasurementCategorySchema for backend API categories
- */
+/** UI display categories for measurement grouping (not backend classification). */
 export enum MeasurementCategory {
   OPTICAL = 'optical',
   MASS = 'mass',
@@ -40,14 +33,12 @@ export enum MeasurementCategory {
   PRODUCTIVITY = 'productivity',
 }
 
-// Duration type for run times
 export interface Duration {
   days: number;
   hours: number;
   minutes: number;
 }
 
-// Single measurement value
 export interface MeasurementValue {
   timeHours: number;
   value: number;
@@ -55,23 +46,21 @@ export interface MeasurementValue {
   quality?: 'good' | 'suspect' | 'bad';
 }
 
-// Measurement with potential sub-measurements (hierarchical)
 export interface Measurement {
   id: string;
-  code: string; // Maps to measurement_types.code from DB
+  code: string;
   displayName: string;
   category: MeasurementCategory;
   values: MeasurementValue[];
   latestValue?: number;
   unit: string;
-  subMeasurements?: Measurement[]; // For nested display
-  isExpanded?: boolean; // UI state for expandable rows
+  subMeasurements?: Measurement[];
+  isExpanded?: boolean;
 }
 
-// Main run interface
 export interface Run {
   id: string;
-  runNumber: string; // Format: "BPR-2024-XXX" (BioProcess Run)
+  runNumber: string;
   experimentId: string;
   experimentName: string;
   status: RunStatus;
@@ -80,7 +69,7 @@ export interface Run {
   duration: Duration;
   cellLine: CellLineType;
   processControl: ProcessControlType;
-  vesselVolume: number; // in Liters
+  vesselVolume: number;
   measurements: Measurement[];
   metadata?: {
     operator?: string;
@@ -89,7 +78,6 @@ export interface Run {
   };
 }
 
-// Experiment grouping
 export interface Experiment {
   id: string;
   name: string;
@@ -100,7 +88,6 @@ export interface Experiment {
   protocol?: string;
 }
 
-// Filter state for UI
 export interface RunsFilterState {
   status: RunStatus | 'all';
   cellLine: CellLineType | 'all';
@@ -113,13 +100,11 @@ export interface RunsFilterState {
   };
 }
 
-// Grouping options for table
 export type GroupingOption = 'experiment' | 'cellLine' | 'status' | 'none';
 
-// Export configuration
 export interface ExportOptions {
   format: 'csv' | 'json';
   includeMetadata: boolean;
   includeMeasurements: boolean;
-  measurementCodes?: string[]; // Specific measurements to include
+  measurementCodes?: string[];
 }

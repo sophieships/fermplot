@@ -1,6 +1,5 @@
 import type { GroupingOption, Run } from '../types';
 
-// Interface for rows in the grouped display
 export interface GroupedRow {
   rowType: 'group' | 'data';
   groupName?: string;
@@ -8,151 +7,93 @@ export interface GroupedRow {
   groupKey?: string;
   isExpanded?: boolean;
   data?: Run;
-  originalIndex?: number; // For tracking original position
+  originalIndex?: number;
 }
 
-// Group data by experiment
+interface GroupConfig {
+  keyPrefix: string;
+  getKey: (run: Run) => string;
+  formatName?: (key: string) => string;
+  sortKeys?: (keys: string[]) => string[];
+}
+
+function buildGroupedRows(
+  runs: Run[],
+  expandedGroups: Set<string>,
+  config: GroupConfig
+): GroupedRow[] {
+  const groups = new Map<string, Run[]>();
+
+  for (const run of runs) {
+    const key = config.getKey(run);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.push(run);
+    } else {
+      groups.set(key, [run]);
+    }
+  }
+
+  const keys = config.sortKeys
+    ? config.sortKeys(Array.from(groups.keys()))
+    : Array.from(groups.keys());
+
+  const result: GroupedRow[] = [];
+
+  for (const key of keys) {
+    const groupRuns = groups.get(key)!;
+    const groupKey = `${config.keyPrefix}-${key}`;
+    const isExpanded = expandedGroups.has(groupKey);
+    const groupName = config.formatName ? config.formatName(key) : key;
+
+    result.push({
+      rowType: 'group',
+      groupName,
+      groupCount: groupRuns.length,
+      groupKey,
+      isExpanded,
+    });
+
+    if (isExpanded) {
+      groupRuns.forEach((run, index) => {
+        result.push({ rowType: 'data', data: run, originalIndex: index });
+      });
+    }
+  }
+
+  return result;
+}
+
 export function groupByExperiment(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
-  const groups = new Map<string, Run[]>();
-
-  // Group runs by experiment
-  runs.forEach((run) => {
-    const key = run.experimentName;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-    }
-    groups.get(key)?.push(run);
+  return buildGroupedRows(runs, expandedGroups, {
+    keyPrefix: 'experiment',
+    getKey: (run) => run.experimentName,
   });
-
-  // Convert to flat array with group headers
-  const result: GroupedRow[] = [];
-
-  for (const [experimentName, groupRuns] of groups.entries()) {
-    const groupKey = `experiment-${experimentName}`;
-    const isExpanded = expandedGroups.has(groupKey);
-
-    // Add group header
-    result.push({
-      rowType: 'group',
-      groupName: experimentName,
-      groupCount: groupRuns.length,
-      groupKey,
-      isExpanded,
-    });
-
-    // Add data rows if expanded
-    if (isExpanded) {
-      groupRuns.forEach((run, index) => {
-        result.push({
-          rowType: 'data',
-          data: run,
-          originalIndex: index,
-        });
-      });
-    }
-  }
-
-  return result;
 }
 
-// Group data by cell line
 export function groupByCellLine(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
-  const groups = new Map<string, Run[]>();
-
-  // Group runs by cell line
-  runs.forEach((run) => {
-    const key = run.cellLine;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-    }
-    groups.get(key)?.push(run);
+  return buildGroupedRows(runs, expandedGroups, {
+    keyPrefix: 'cellLine',
+    getKey: (run) => run.cellLine,
   });
-
-  // Convert to flat array with group headers
-  const result: GroupedRow[] = [];
-
-  for (const [cellLine, groupRuns] of groups.entries()) {
-    const groupKey = `cellLine-${cellLine}`;
-    const isExpanded = expandedGroups.has(groupKey);
-
-    // Add group header
-    result.push({
-      rowType: 'group',
-      groupName: cellLine,
-      groupCount: groupRuns.length,
-      groupKey,
-      isExpanded,
-    });
-
-    // Add data rows if expanded
-    if (isExpanded) {
-      groupRuns.forEach((run, index) => {
-        result.push({
-          rowType: 'data',
-          data: run,
-          originalIndex: index,
-        });
-      });
-    }
-  }
-
-  return result;
 }
 
-// Group data by status
+const STATUS_ORDER = ['running', 'completed', 'failed', 'aborted', 'pending'];
+
 export function groupByStatus(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
-  const groups = new Map<string, Run[]>();
-
-  // Group runs by status
-  runs.forEach((run) => {
-    const key = run.status;
-    if (!groups.has(key)) {
-      groups.set(key, []);
-    }
-    groups.get(key)?.push(run);
+  return buildGroupedRows(runs, expandedGroups, {
+    keyPrefix: 'status',
+    getKey: (run) => run.status,
+    formatName: (key) => key.charAt(0).toUpperCase() + key.slice(1),
+    sortKeys: (keys) =>
+      keys.sort((a, b) => {
+        const aIndex = STATUS_ORDER.indexOf(a);
+        const bIndex = STATUS_ORDER.indexOf(b);
+        return (aIndex === -1 ? 999 : aIndex) - (bIndex === -1 ? 999 : bIndex);
+      }),
   });
-
-  // Convert to flat array with group headers
-  const result: GroupedRow[] = [];
-
-  // Sort groups by status priority for better UX
-  const statusOrder = ['running', 'completed', 'failed', 'aborted', 'pending'];
-  const sortedKeys = Array.from(groups.keys()).sort((a, b) => {
-    const aIndex = statusOrder.indexOf(a);
-    const bIndex = statusOrder.indexOf(b);
-    return (aIndex === -1 ? 999 : aIndex) - (bIndex === -1 ? 999 : bIndex);
-  });
-
-  for (const status of sortedKeys) {
-    const groupRuns = groups.get(status)!;
-    const groupKey = `status-${status}`;
-    const isExpanded = expandedGroups.has(groupKey);
-
-    // Add group header
-    result.push({
-      rowType: 'group',
-      groupName: status.charAt(0).toUpperCase() + status.slice(1),
-      groupCount: groupRuns.length,
-      groupKey,
-      isExpanded,
-    });
-
-    // Add data rows if expanded
-    if (isExpanded) {
-      groupRuns.forEach((run, index) => {
-        result.push({
-          rowType: 'data',
-          data: run,
-          originalIndex: index,
-        });
-      });
-    }
-  }
-
-  return result;
 }
 
-// Main grouping function
 export function groupData(
   runs: Run[],
   groupBy: GroupingOption,
@@ -166,7 +107,6 @@ export function groupData(
     case 'status':
       return groupByStatus(runs, expandedGroups);
     default:
-      // Return data rows without grouping
       return runs.map((run, index) => ({
         rowType: 'data' as const,
         data: run,
@@ -175,7 +115,6 @@ export function groupData(
   }
 }
 
-// Helper function to toggle group expansion
 export function toggleGroupExpansion(expandedGroups: Set<string>, groupKey: string): Set<string> {
   const newSet = new Set(expandedGroups);
   if (newSet.has(groupKey)) {
@@ -186,14 +125,12 @@ export function toggleGroupExpansion(expandedGroups: Set<string>, groupKey: stri
   return newSet;
 }
 
-// Helper function to expand all groups
 export function expandAllGroups(groupedData: GroupedRow[]): Set<string> {
   return new Set(
     groupedData.filter((row) => row.rowType === 'group' && row.groupKey).map((row) => row.groupKey!)
   );
 }
 
-// Helper function to collapse all groups
 export function collapseAllGroups(): Set<string> {
   return new Set();
 }

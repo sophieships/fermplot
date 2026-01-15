@@ -1,7 +1,6 @@
 import { type RenderOptions, render } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
-import type { ReactElement } from 'react';
-import React from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
 import {
   CellLineType,
@@ -55,7 +54,7 @@ interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
 export function renderWithProviders(ui: ReactElement, options: CustomRenderOptions = {}) {
   const { initialTheme = 'light', ...renderOptions } = options;
 
-  function Wrapper({ children }: { children: React.ReactNode }) {
+  function Wrapper({ children }: { children: ReactNode }) {
     return (
       <ThemeProvider attribute="class" defaultTheme={initialTheme}>
         {children}
@@ -101,21 +100,23 @@ export function generateTestRun(overrides: Partial<Run> = {}): Run {
   return { ...baseRun, ...overrides };
 }
 
+function getTestStatus(index: number): RunStatus {
+  const statuses = [RunStatus.RUNNING, RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.PENDING];
+  return statuses[index % 4];
+}
+
+function getTestExperimentName(index: number): string {
+  const names = ['Experiment A', 'Experiment B', 'Experiment C'];
+  return names[index % 3];
+}
+
 export function generateTestRuns(count: number, overrides: Partial<Run> = {}): Run[] {
   return Array.from({ length: count }, (_, index) =>
     generateTestRun({
       id: `test-run-${index + 1}`,
       runNumber: `BPR-2024-${(index + 1).toString().padStart(3, '0')}`,
-      experimentName:
-        index % 3 === 0 ? 'Experiment A' : index % 3 === 1 ? 'Experiment B' : 'Experiment C',
-      status:
-        index % 4 === 0
-          ? RunStatus.RUNNING
-          : index % 4 === 1
-            ? RunStatus.COMPLETED
-            : index % 4 === 2
-              ? RunStatus.FAILED
-              : RunStatus.PENDING,
+      experimentName: getTestExperimentName(index),
+      status: getTestStatus(index),
       cellLine: index % 2 === 0 ? CellLineType.CHO_K1 : CellLineType.CHO_DG44,
       ...overrides,
     })

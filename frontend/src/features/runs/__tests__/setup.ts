@@ -108,8 +108,7 @@ vi.mock('ag-grid-react', () => ({
     };
 
     const handleHeaderCheckboxChange = (checked: boolean) => {
-      const dataRows =
-        rowData?.filter((row: { rowType?: string }) => row.rowType === 'data') || [];
+      const dataRows = rowData?.filter((row: { rowType?: string }) => row.rowType === 'data') || [];
       setSelectedRows(
         checked
           ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id))

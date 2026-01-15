@@ -1,7 +1,6 @@
 import type { ExportOptions, Run } from '../types';
 import { formatDuration } from './mock-data';
 
-// Convert runs to CSV format
 function runsToCSV(runs: Run[], options: ExportOptions): string {
   const headers = [
     'Run Number',
@@ -15,27 +14,17 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
     'Vessel Volume (L)',
   ];
 
-  // Add measurement headers if requested
-  if (options.includeMeasurements) {
-    const measurementCodes = options.measurementCodes || [
-      'od_600',
-      'do',
-      'ph',
-      'glucose',
-      'product_concentration',
-    ];
+  const defaultMeasurementCodes = ['od_600', 'do', 'ph', 'glucose', 'product_concentration'];
 
-    measurementCodes.forEach((code) => {
-      headers.push(`${code} (Latest)`);
-    });
+  if (options.includeMeasurements) {
+    const codes = options.measurementCodes || defaultMeasurementCodes;
+    headers.push(...codes.map((code) => `${code} (Latest)`));
   }
 
-  // Add metadata headers if requested
   if (options.includeMetadata) {
     headers.push('Operator', 'Notes', 'Tags');
   }
 
-  // Build CSV rows
   const rows = runs.map((run) => {
     const row = [
       run.runNumber,
@@ -49,23 +38,14 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
       run.vesselVolume.toString(),
     ];
 
-    // Add measurement values
     if (options.includeMeasurements) {
-      const measurementCodes = options.measurementCodes || [
-        'od_600',
-        'do',
-        'ph',
-        'glucose',
-        'product_concentration',
-      ];
-
-      measurementCodes.forEach((code) => {
+      const codes = options.measurementCodes || defaultMeasurementCodes;
+      codes.forEach((code) => {
         const measurement = run.measurements.find((m) => m.code === code);
         row.push(measurement?.latestValue?.toString() || '');
       });
     }
 
-    // Add metadata
     if (options.includeMetadata) {
       row.push(
         run.metadata?.operator || '',
@@ -77,26 +57,16 @@ function runsToCSV(runs: Run[], options: ExportOptions): string {
     return row;
   });
 
-  // Combine headers and rows
-  const csvContent = [
-    headers.join(','),
-    ...rows.map((row) =>
-      row
-        .map((cell) => {
-          // Escape commas and quotes in cell values
-          if (typeof cell === 'string' && (cell.includes(',') || cell.includes('"'))) {
-            return `"${cell.replace(/"/g, '""')}"`;
-          }
-          return cell;
-        })
-        .join(',')
-    ),
-  ].join('\n');
+  const escapeCell = (cell: string): string => {
+    if (cell.includes(',') || cell.includes('"')) {
+      return `"${cell.replace(/"/g, '""')}"`;
+    }
+    return cell;
+  };
 
-  return csvContent;
+  return [headers.join(','), ...rows.map((row) => row.map(escapeCell).join(','))].join('\n');
 }
 
-// Convert runs to JSON format
 function runsToJSON(runs: Run[], options: ExportOptions): string {
   const exportData = runs.map((run) => {
     const exportRun: Record<string, unknown> = {
@@ -131,30 +101,19 @@ function runsToJSON(runs: Run[], options: ExportOptions): string {
   return JSON.stringify(exportData, null, 2);
 }
 
-// Main export function
 export async function exportRuns(runs: Run[], options: ExportOptions): Promise<void> {
   if (runs.length === 0) {
     alert('No runs to export');
     return;
   }
 
-  let content: string;
-  let filename: string;
-  let mimeType: string;
-
   const timestamp = new Date().toISOString().split('T')[0];
+  const isCSV = options.format === 'csv';
 
-  if (options.format === 'csv') {
-    content = runsToCSV(runs, options);
-    filename = `bioprocess-runs-${timestamp}.csv`;
-    mimeType = 'text/csv';
-  } else {
-    content = runsToJSON(runs, options);
-    filename = `bioprocess-runs-${timestamp}.json`;
-    mimeType = 'application/json';
-  }
+  const content = isCSV ? runsToCSV(runs, options) : runsToJSON(runs, options);
+  const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
+  const mimeType = isCSV ? 'text/csv' : 'application/json';
 
-  // Create blob and download
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

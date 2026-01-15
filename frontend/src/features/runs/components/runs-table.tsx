@@ -32,7 +32,6 @@ import { formatDuration, getStatusColor } from '../lib/mock-data';
 import type { GroupingOption, Run } from '../types';
 import { GroupHeaderRenderer } from './group-header-renderer';
 
-// Register only the required AG Grid modules (same as bioprocess-grid)
 ModuleRegistry.registerModules([
   ClientSideRowModelModule,
   ValidationModule,
@@ -52,18 +51,23 @@ interface RunsTableProps {
   runs: Run[];
   loading?: boolean;
   onRowClick?: (run: Run) => void;
-  selectedRunIds?: Set<string>; // Currently not used in this component but passed from parent
+  selectedRunIds?: Set<string>;
   onSelectionChange: (selectedIds: Set<string>) => void;
   groupBy: GroupingOption;
   density?: 'comfortable' | 'compact';
 }
 
-// Custom cell renderer for expandable measurements
-function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
-  if (!data || !colDef?.field) return null;
+function isDataRow(params: { data?: { rowType?: string } }): boolean {
+  return params.data?.rowType === 'data';
+}
 
-  // Handle group rows
-  if (data.rowType === 'group') return null;
+function getRunField<T>(params: ValueGetterParams, field: keyof Run): T | null {
+  if (!isDataRow(params)) return null;
+  return (params.data?.data?.[field] as T) ?? null;
+}
+
+function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
+  if (!data || !colDef?.field || data.rowType === 'group') return null;
 
   const runData = data.data;
   if (!runData) return null;
@@ -87,17 +91,13 @@ function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
   );
 }
 
-// Status badge renderer
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
   return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
 }
 
-function getMeasurementLatestValue(params: ValueGetterParams, code: string) {
-  if (params.data?.rowType !== 'data') {
-    return null;
-  }
-
+function getMeasurementLatestValue(params: ValueGetterParams, code: string): number | null {
+  if (!isDataRow(params)) return null;
   const measurement = params.data?.data?.measurements?.find(
     (m: { code: string }) => m.code === code
   );
@@ -116,43 +116,24 @@ export function RunsTable({
   const gridRef = useRef<AgGridReactType>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
-  // Group toggle handler
   const onToggleGroup = useCallback((groupKey: string) => {
     setExpandedGroups((prev) => toggleGroupExpansion(prev, groupKey));
-    // Ensure columns fit after expansion state change
-    setTimeout(() => {
-      if (gridRef.current?.api) {
-        gridRef.current.api.sizeColumnsToFit();
-      }
-    }, 50);
+    setTimeout(() => gridRef.current?.api?.sizeColumnsToFit(), 50);
   }, []);
 
-  // Auto-size columns function (now mainly for initialization)
   const autoSizeColumns = useCallback(() => {
-    if (gridRef.current?.api) {
-      // With flex columns, we mainly just ensure proper sizing on load
-      gridRef.current.api.sizeColumnsToFit();
-    }
+    gridRef.current?.api?.sizeColumnsToFit();
   }, []);
 
-  // Grid ready handler
   const onGridReady = useCallback(() => {
-    // Size columns to fit after initial render
-    setTimeout(() => {
-      autoSizeColumns();
-    }, 100);
+    setTimeout(autoSizeColumns, 100);
   }, [autoSizeColumns]);
 
-  // Size columns to fit when window resizes
   useEffect(() => {
-    const onResize = () => {
-      autoSizeColumns();
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('resize', autoSizeColumns);
+    return () => window.removeEventListener('resize', autoSizeColumns);
   }, [autoSizeColumns]);
 
-  // Define column definitions
   const columnDefs = useMemo<ColDef[]>(() => {
     const baseCols: ColDef[] = [
       {
@@ -170,12 +151,7 @@ export function RunsTable({
         flex: 2.7,
         minWidth: 120,
         cellClass: 'font-medium',
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          return params.data?.data?.runNumber ?? null;
-        },
+        valueGetter: (params) => getRunField<string>(params, 'runNumber'),
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
             return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
@@ -188,38 +164,24 @@ export function RunsTable({
         headerName: 'Status',
         flex: 1,
         minWidth: 100,
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          return params.data?.data?.status ?? null;
-        },
-        cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') return null;
-          return <StatusCellRenderer {...params} />;
-        },
+        valueGetter: (params) => getRunField<string>(params, 'status'),
+        cellRenderer: (params: ICellRendererParams) =>
+          isDataRow(params) ? <StatusCellRenderer {...params} /> : null,
       },
       {
         field: 'duration',
         headerName: 'Duration',
         flex: 1.1,
         minWidth: 100,
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          const duration = params.data?.data?.duration;
-          if (!duration) {
-            return null;
-          }
-
+        valueGetter: (params) => {
+          const duration = getRunField<Run['duration']>(params, 'duration');
+          if (!duration) return null;
           return (duration.days * 24 + duration.hours) * 60 + duration.minutes;
         },
         cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') return null;
+          if (!isDataRow(params)) return null;
           const duration = params.data?.data?.duration;
-          if (!duration) return '--';
-          return formatDuration(duration);
+          return duration ? formatDuration(duration) : '--';
         },
       },
       {
@@ -227,30 +189,18 @@ export function RunsTable({
         headerName: 'Cell Line',
         flex: 1,
         minWidth: 100,
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          return params.data?.data?.cellLine ?? null;
-        },
-        cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') return null;
-          return params.data?.data?.cellLine || '';
-        },
+        valueGetter: (params) => getRunField<string>(params, 'cellLine'),
+        cellRenderer: (params: ICellRendererParams) =>
+          isDataRow(params) ? params.data?.data?.cellLine || '' : null,
       },
       {
         field: 'vesselVolume',
         headerName: 'Volume',
         flex: 0.8,
         minWidth: 80,
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          return params.data?.data?.vesselVolume ?? null;
-        },
+        valueGetter: (params) => getRunField<number>(params, 'vesselVolume'),
         cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') return null;
+          if (!isDataRow(params)) return null;
           const volume = params.data?.data?.vesselVolume;
           return volume ? `${volume}L` : '';
         },
@@ -260,74 +210,37 @@ export function RunsTable({
         headerName: 'Control',
         flex: 1.1,
         minWidth: 110,
-        valueGetter: (params: ValueGetterParams) => {
-          if (params.data?.rowType !== 'data') {
-            return null;
-          }
-          return params.data?.data?.processControl ?? null;
-        },
+        valueGetter: (params) => getRunField<string>(params, 'processControl'),
         cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') return null;
+          if (!isDataRow(params)) return null;
           const value = params.data?.data?.processControl;
-          if (!value) return '';
-          return value.charAt(0).toUpperCase() + value.slice(1).replace('_', '-');
+          return value ? value.charAt(0).toUpperCase() + value.slice(1).replace('_', '-') : '';
         },
       },
     ];
 
-    // Add measurement columns dynamically
-    // In real implementation, this would be configurable
-    const measurementCols: ColDef[] = [
-      {
-        field: 'measurement_od_600',
-        headerName: 'OD600',
-        flex: 0.9,
-        minWidth: 85,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'od_600'),
-        cellRenderer: MeasurementCellRenderer,
-      },
-      {
-        field: 'measurement_do',
-        headerName: 'DO (%)',
-        flex: 0.9,
-        minWidth: 85,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'do'),
-        cellRenderer: MeasurementCellRenderer,
-      },
-      {
-        field: 'measurement_ph',
-        headerName: 'pH',
-        flex: 0.8,
-        minWidth: 75,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'ph'),
-        cellRenderer: MeasurementCellRenderer,
-      },
-      {
-        field: 'measurement_glucose',
-        headerName: 'Glucose',
-        flex: 0.9,
-        minWidth: 85,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, 'glucose'),
-        cellRenderer: MeasurementCellRenderer,
-      },
-      {
-        field: 'measurement_product_concentration',
-        headerName: 'Titer',
-        flex: 0.9,
-        minWidth: 85,
-        valueGetter: (params: ValueGetterParams) =>
-          getMeasurementLatestValue(params, 'product_concentration'),
-        cellRenderer: MeasurementCellRenderer,
-      },
+    const measurementConfigs = [
+      { code: 'od_600', header: 'OD600', flex: 0.9, minWidth: 85 },
+      { code: 'do', header: 'DO (%)', flex: 0.9, minWidth: 85 },
+      { code: 'ph', header: 'pH', flex: 0.8, minWidth: 75 },
+      { code: 'glucose', header: 'Glucose', flex: 0.9, minWidth: 85 },
+      { code: 'product_concentration', header: 'Titer', flex: 0.9, minWidth: 85 },
     ];
+
+    const measurementCols: ColDef[] = measurementConfigs.map(
+      ({ code, header, flex, minWidth }) => ({
+        field: `measurement_${code}`,
+        headerName: header,
+        flex,
+        minWidth,
+        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, code),
+        cellRenderer: MeasurementCellRenderer,
+      })
+    );
 
     return [...baseCols, ...measurementCols];
   }, [onToggleGroup]);
 
-  // Row grouping implemented with client-side data transformation
-  // Groups are rendered as special header rows with expand/collapse functionality
-
-  // Grid options
   const defaultColDef = useMemo(
     () => ({
       sortable: true,
@@ -338,7 +251,6 @@ export function RunsTable({
     []
   );
 
-  // Selection change handler
   const onSelectionChanged = useCallback(() => {
     const selectedNodes = gridRef.current?.api?.getSelectedNodes() || [];
     const selectedIds = new Set(
@@ -349,28 +261,19 @@ export function RunsTable({
     onSelectionChange(selectedIds);
   }, [onSelectionChange]);
 
-  // Transform data for grouping
-  const displayData = useMemo(() => {
-    return groupData(runs, groupBy, expandedGroups);
-  }, [runs, groupBy, expandedGroups]);
+  const displayData = useMemo(
+    () => groupData(runs, groupBy, expandedGroups),
+    [runs, groupBy, expandedGroups]
+  );
 
-  // Size columns to fit when groupBy changes (not on every expand/collapse)
   useEffect(() => {
     if (gridRef.current?.api) {
-      // Small delay to ensure data has been transformed and rendered
-      setTimeout(() => {
-        autoSizeColumns();
-      }, 100);
+      setTimeout(autoSizeColumns, 100);
     }
   }, [autoSizeColumns]);
 
-  // Theme configuration following bioprocess-grid pattern
-  const lightTheme = themeBalham;
-  const darkTheme = themeBalham.withPart(colorSchemeDark);
-  const themeClass = resolvedTheme === 'dark' ? darkTheme : lightTheme;
+  const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
 
-  // Compute a responsive height: fill viewport minus approximate chrome
-  // Toolbar + paddings ~ 160-220px depending on selection bar/filters.
   const [viewportHeight, setViewportHeight] = useState<number>(0);
   useEffect(() => {
     const updateHeight = () => setViewportHeight(window.innerHeight);
@@ -380,12 +283,14 @@ export function RunsTable({
   }, []);
 
   const gridHeightPx = Math.max(360, viewportHeight - 220);
-
   const rowHeight = density === 'compact' ? 28 : 38;
   const headerHeight = density === 'compact' ? 30 : 40;
 
-  // Default pagination size based on viewport height
-  const defaultPageSize = viewportHeight >= 1200 ? 50 : viewportHeight >= 900 ? 20 : 10;
+  function getDefaultPageSize(): number {
+    if (viewportHeight >= 1200) return 50;
+    if (viewportHeight >= 900) return 20;
+    return 10;
+  }
 
   return (
     <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
@@ -411,7 +316,7 @@ export function RunsTable({
         onSelectionChanged={onSelectionChanged}
         suppressRowClickSelection={true}
         pagination={true}
-        paginationPageSize={defaultPageSize}
+        paginationPageSize={getDefaultPageSize()}
         paginationPageSizeSelector={[10, 20, 50, 100]}
         paginationAutoPageSize={false}
       />

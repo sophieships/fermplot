@@ -10,23 +10,19 @@ import {
   RunStatus,
 } from '../types';
 
-// Helper to generate run numbers
 function generateRunNumber(index: number): string {
-  const year = 2024;
   const paddedIndex = String(index).padStart(3, '0');
-  return `BPR-${year}-${paddedIndex}`;
+  return `BPR-2024-${paddedIndex}`;
 }
 
-// Helper to generate random duration
 function generateDuration(): Duration {
-  const totalHours = 150 + Math.random() * 100; // 150-250 hours typical fermentation
+  const totalHours = 150 + Math.random() * 100;
   const days = Math.floor(totalHours / 24);
   const hours = Math.floor(totalHours % 24);
   const minutes = Math.floor(Math.random() * 60);
   return { days, hours, minutes };
 }
 
-// Helper to generate time series data
 function generateTimeSeriesData(
   startHour: number,
   endHour: number,
@@ -39,15 +35,14 @@ function generateTimeSeriesData(
     const variation = (Math.random() - 0.5) * variability;
     values.push({
       timeHours: hour,
-      value: Math.max(0, baseValue + variation), // Ensure non-negative values
-      unit: '', // Will be set by parent
+      value: Math.max(0, baseValue + variation),
+      unit: '',
       quality: Math.random() > 0.95 ? 'suspect' : 'good',
     });
   }
   return values;
 }
 
-// Generate measurements based on DB schema measurement_types
 function generateMeasurements(runDurationHours: number): Measurement[] {
   return [
     {
@@ -181,7 +176,6 @@ function generateMeasurements(runDurationHours: number): Measurement[] {
   ];
 }
 
-// Generate experiments
 export function generateMockExperiments(): Experiment[] {
   return [
     {
@@ -214,7 +208,6 @@ export function generateMockExperiments(): Experiment[] {
   ];
 }
 
-// Generate mock runs
 export function generateMockRuns(): Run[] {
   const runs: Run[] = [];
   const experiments = generateMockExperiments();
@@ -281,26 +274,21 @@ export function generateMockRuns(): Run[] {
   return runs;
 }
 
-// Export main data fetching function
 export async function getMockRunsData(): Promise<{
   runs: Run[];
   experiments: Experiment[];
 }> {
-  // Simulate API delay
   await new Promise((resolve) => setTimeout(resolve, 500));
-
   return {
     runs: generateMockRuns(),
     experiments: generateMockExperiments(),
   };
 }
 
-// Helper function to format duration for display
 export function formatDuration(duration: Duration): string {
   return `${duration.days}d ${duration.hours}h ${duration.minutes}m`;
 }
 
-// Helper to get display color for status
 export function getStatusColor(status: RunStatus): string {
   switch (status) {
     case RunStatus.COMPLETED:
