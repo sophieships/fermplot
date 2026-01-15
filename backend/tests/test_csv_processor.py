@@ -1,7 +1,9 @@
+import logging
 from unittest.mock import MagicMock
 
 import pandas as pd
 import numpy as np
+import pytest
 
 from app.core.csv_processor import CSVProcessor
 from app.services.metric_resolver import ResolveResult
@@ -335,3 +337,52 @@ def test_identify_time_groups_kinds():
     # Expect two groups: one hours and one timestamp
     kinds = {g["kind"] for g in groups.values()}
     assert kinds == {"hours", "timestamp"}
+
+
+def test_fallback_warning_logged_for_empty_code(caplog):
+    """Verify warning is logged when column produces empty standardized code."""
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        code, status, _ = processor._resolve_variable("()")
+
+    assert status == "fallback"
+    assert "produced empty code" in caplog.text
+    assert "using fallback" in caplog.text
+
+
+def test_non_unique_integrity_error_is_reraised():
+    """Verify non-unique IntegrityErrors are re-raised, not swallowed."""
+    from sqlalchemy.exc import IntegrityError
+
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    # Simulate non-unique constraint violation (e.g., foreign key)
+    processor.db.flush.side_effect = IntegrityError(
+        "foreign key violation", None, Exception("fk constraint")
+    )
+
+    with pytest.raises(IntegrityError):
+        processor._resolve_variable("Temperature (C)")
+
+    processor.db.rollback.assert_called_once()
+
+
+def test_require_db_raises_runtime_error():
+    """Verify RuntimeError when require_db=True but db is None."""
+    processor = CSVProcessor(db=None, require_db=True)
+
+    with pytest.raises(RuntimeError, match="Database session required"):
+        processor._resolve_variable("Any Column")
