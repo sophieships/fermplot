@@ -26,7 +26,11 @@ export enum ProcessControlType {
   SEMI_AUTOMATED = 'semi-automated',
 }
 
-// Measurement categories based on database schema
+/**
+ * UI display categories for measurement grouping in the runs table.
+ * Used for visual organization, NOT for backend metric classification.
+ * @see metrics.schema.ts MeasurementCategorySchema for backend API categories
+ */
 export enum MeasurementCategory {
   OPTICAL = 'optical',
   MASS = 'mass',
