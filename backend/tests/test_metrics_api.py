@@ -185,6 +185,61 @@ class TestMetricsEndpointsWithMocks:
         assert len(result.metrics) == 2
 
     @pytest.mark.asyncio
+    async def test_list_metrics_requires_admin_for_unreviewed(self, monkeypatch):
+        """Should block unreviewed filter without admin token."""
+        from app.api.endpoints.metrics import list_metrics
+        from fastapi import HTTPException
+
+        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await list_metrics(
+                category=None,
+                search=None,
+                include_inactive=False,
+                include_unreviewed=True,
+                limit=50,
+                offset=0,
+                admin_token=None,
+                db=MagicMock(),
+            )
+
+        assert exc_info.value.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_list_metrics_allows_admin_filters_with_token(self, monkeypatch):
+        """Should allow admin filters with valid token."""
+        from app.api.endpoints.metrics import list_metrics
+
+        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
+
+        mock_db = MagicMock()
+        mock_metrics = [
+            self._create_mock_metric(code="metric_1", name="Metric 1"),
+        ]
+
+        mock_query = MagicMock()
+        mock_query.count.return_value = 1
+        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = (
+            mock_metrics
+        )
+        mock_db.query.return_value = mock_query
+
+        result = await list_metrics(
+            category=None,
+            search=None,
+            include_inactive=True,
+            include_unreviewed=True,
+            limit=50,
+            offset=0,
+            admin_token="secret-token",
+            db=mock_db,
+        )
+
+        assert result.total == 1
+        assert len(result.metrics) == 1
+
+    @pytest.mark.asyncio
     async def test_get_metric_not_found_returns_404(self):
         """Should return 404 when metric code not found."""
         from app.api.endpoints.metrics import get_metric
@@ -199,6 +254,21 @@ class TestMetricsEndpointsWithMocks:
             await get_metric(code="nonexistent", db=mock_db)
 
         assert exc_info.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_create_metric_requires_admin_token(self, monkeypatch):
+        """Should block create when admin token is missing."""
+        from app.api.endpoints.metrics import create_metric
+        from fastapi import HTTPException
+
+        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
+
+        metric_data = MetricCreate(display_name="New Metric Type")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_metric(metric_data=metric_data, admin_token=None, db=MagicMock())
+
+        assert exc_info.value.status_code == 403
 
     @pytest.mark.asyncio
     async def test_create_metric_generates_code(self):
