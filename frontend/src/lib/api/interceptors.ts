@@ -1,3 +1,5 @@
+import { getMetricsAdminToken } from '@/lib/metrics-admin';
+
 // Request interceptor types
 export type RequestInterceptor = (
   config: RequestInit & { url: string }
@@ -103,6 +105,23 @@ export const authInterceptor: RequestInterceptor = (config) => {
       headers: {
         ...config.headers,
         Authorization: `Bearer ${token}`,
+      },
+    };
+  }
+
+  return config;
+};
+
+// Metrics admin token interceptor
+export const metricsAdminInterceptor: RequestInterceptor = (config) => {
+  const token = getMetricsAdminToken();
+
+  if (token) {
+    return {
+      ...config,
+      headers: {
+        ...config.headers,
+        'X-Admin-Token': token,
       },
     };
   }
@@ -218,6 +237,7 @@ export const analyticsInterceptor: ResponseInterceptor = async (response, reques
 // Default interceptor setup
 export function setupDefaultInterceptors() {
   interceptors.addRequestInterceptor(authInterceptor);
+  interceptors.addRequestInterceptor(metricsAdminInterceptor);
   interceptors.addRequestInterceptor(csrfInterceptor);
   interceptors.addRequestInterceptor(requestIdInterceptor);
   interceptors.addResponseInterceptor(timingInterceptor);

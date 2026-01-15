@@ -4,6 +4,7 @@ import {
   cacheInterceptor,
   csrfInterceptor,
   InterceptorManager,
+  metricsAdminInterceptor,
   requestIdInterceptor,
   retryAfterInterceptor,
   timingInterceptor,
@@ -129,6 +130,36 @@ describe('Built-in Interceptors', () => {
 
       const config = { url: '/test', method: 'GET' };
       const result = await Promise.resolve(authInterceptor(config));
+
+      expect(result).toEqual(config);
+
+      getItemSpy.mockRestore();
+    });
+  });
+
+  describe('metricsAdminInterceptor', () => {
+    it('should add admin token header when available', async () => {
+      const mockToken = 'metrics-admin-token';
+      const getItemSpy = vi.spyOn(localStorage, 'getItem');
+      getItemSpy.mockReturnValue(mockToken);
+
+      const config = { url: '/test', method: 'GET' };
+      const result = await Promise.resolve(metricsAdminInterceptor(config));
+
+      expect(getItemSpy).toHaveBeenCalledWith('metrics_admin_token');
+      expect(result.headers).toEqual({
+        'X-Admin-Token': 'metrics-admin-token',
+      });
+
+      getItemSpy.mockRestore();
+    });
+
+    it('should not add header when admin token missing', async () => {
+      const getItemSpy = vi.spyOn(localStorage, 'getItem');
+      getItemSpy.mockReturnValue(null);
+
+      const config = { url: '/test', method: 'GET' };
+      const result = await Promise.resolve(metricsAdminInterceptor(config));
 
       expect(result).toEqual(config);
 
