@@ -14,7 +14,7 @@ interface FeatureErrorBoundaryProps {
 export function FeatureErrorBoundary({
   children,
   featureName = 'This feature',
-}: FeatureErrorBoundaryProps) {
+}: FeatureErrorBoundaryProps): React.ReactElement {
   return (
     <ErrorBoundary
       fallback={({ error, reset }) => (

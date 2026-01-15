@@ -5,6 +5,6 @@ import type * as React from 'react';
 export function ThemeProvider({
   children,
   ...props
-}: React.ComponentProps<typeof NextThemesProvider>) {
+}: React.ComponentProps<typeof NextThemesProvider>): React.ReactElement {
   return <NextThemesProvider {...props}>{children}</NextThemesProvider>;
 }

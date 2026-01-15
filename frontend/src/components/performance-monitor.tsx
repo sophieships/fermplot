@@ -8,31 +8,26 @@ interface PerformanceMetrics {
   firstContentfulPaint: number;
 }
 
-export function PerformanceMonitor() {
+export function PerformanceMonitor(): React.ReactElement | null {
   const [metrics, setMetrics] = useState<PerformanceMetrics | null>(null);
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    if (process.env.NODE_ENV === 'production') return;
 
-    const measurePerformance = () => {
-      if (typeof window !== 'undefined' && 'performance' in window) {
-        const navigation = performance.getEntriesByType(
-          'navigation'
-        )[0] as PerformanceNavigationTiming;
-        const paint = performance.getEntriesByType('paint');
+    function measurePerformance(): void {
+      const navigation = performance.getEntriesByType(
+        'navigation'
+      )[0] as PerformanceNavigationTiming;
+      const paint = performance.getEntriesByType('paint');
+      const fcp = paint.find((entry) => entry.name === 'first-contentful-paint');
 
-        const fcp = paint.find((entry) => entry.name === 'first-contentful-paint');
+      setMetrics({
+        loadTime: navigation.loadEventEnd - navigation.fetchStart,
+        domContentLoaded: navigation.domContentLoadedEventEnd - navigation.fetchStart,
+        firstContentfulPaint: fcp?.startTime ?? 0,
+      });
+    }
 
-        setMetrics({
-          loadTime: navigation.loadEventEnd - navigation.fetchStart,
-          domContentLoaded: navigation.domContentLoadedEventEnd - navigation.fetchStart,
-          firstContentfulPaint: fcp ? fcp.startTime : 0,
-        });
-      }
-    };
-
-    // Wait for page to fully load
     if (document.readyState === 'complete') {
       measurePerformance();
     } else {
@@ -41,7 +36,7 @@ export function PerformanceMonitor() {
     }
   }, []);
 
-  if (!mounted || !metrics || process.env.NODE_ENV === 'production') {
+  if (!metrics || process.env.NODE_ENV === 'production') {
     return null;
   }
 

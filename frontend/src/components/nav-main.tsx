@@ -15,20 +15,15 @@ import {
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar';
 
-export function NavMain({
-  items,
-}: {
-  items: {
-    title: string;
-    url: string;
-    icon?: Icon;
-    isActive?: boolean;
-    items?: {
-      title: string;
-      url: string;
-    }[];
-  }[];
-}) {
+interface NavMainItem {
+  title: string;
+  url: string;
+  icon?: Icon;
+  isActive?: boolean;
+  items?: { title: string; url: string }[];
+}
+
+export function NavMain({ items }: { items: NavMainItem[] }): React.ReactElement {
   return (
     <SidebarGroup>
       <SidebarGroupContent className="flex flex-col gap-2">

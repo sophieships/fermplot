@@ -5,7 +5,7 @@ import { ThemeToggleButton } from '@/components/theme-toggle';
 import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 
-export function SiteHeader() {
+export function SiteHeader(): React.ReactElement {
   const pathname = usePathname();
   let pageTitle = pathname === '/' ? 'Dashboard' : pathname.substring(1).replace('-', ' ');
   pageTitle = pageTitle.charAt(0).toUpperCase() + pageTitle.slice(1);
@@ -16,10 +16,7 @@ export function SiteHeader() {
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <span className="font-semibold">{pageTitle}</span>
-
-        {/* Spacer to push theme toggle to the right */}
         <div className="flex-1" />
-
         <ThemeToggleButton />
       </div>
     </header>

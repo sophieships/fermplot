@@ -20,15 +20,13 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 
-export function NavData({
-  items,
-}: {
-  items: {
-    name: string;
-    url: string;
-    icon: Icon;
-  }[];
-}) {
+interface NavDataItem {
+  name: string;
+  url: string;
+  icon: Icon;
+}
+
+export function NavData({ items }: { items: NavDataItem[] }): React.ReactElement {
   const { isMobile } = useSidebar();
 
   return (

@@ -11,7 +11,7 @@ export function AsyncBoundary({
   children,
   fallback,
   errorFallbackName = 'This component',
-}: AsyncBoundaryProps) {
+}: AsyncBoundaryProps): React.ReactElement {
   return (
     <FeatureErrorBoundary featureName={errorFallbackName}>
       <Suspense fallback={fallback}>{children}</Suspense>

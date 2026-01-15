@@ -13,7 +13,9 @@ interface KeyboardShortcutsProviderProps {
   children: React.ReactNode;
 }
 
-export function KeyboardShortcutsProvider({ children }: KeyboardShortcutsProviderProps) {
+export function KeyboardShortcutsProvider({
+  children,
+}: KeyboardShortcutsProviderProps): React.ReactElement {
   const router = useRouter();
   const { toggleSidebar } = useSidebar();
   const [isMac, setIsMac] = React.useState(false);

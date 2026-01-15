@@ -12,16 +12,17 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 
-export function NavSecondary({
-  items,
-  ...props
-}: {
-  items: {
-    title: string;
-    url: string;
-    icon: Icon;
-  }[];
-} & React.ComponentPropsWithoutRef<typeof SidebarGroup>) {
+interface NavSecondaryItem {
+  title: string;
+  url: string;
+  icon: Icon;
+}
+
+type NavSecondaryProps = {
+  items: NavSecondaryItem[];
+} & React.ComponentPropsWithoutRef<typeof SidebarGroup>;
+
+export function NavSecondary({ items, ...props }: NavSecondaryProps): React.ReactElement {
   return (
     <SidebarGroup {...props}>
       <SidebarGroupContent>

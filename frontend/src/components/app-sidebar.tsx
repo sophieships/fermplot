@@ -40,12 +40,56 @@ import { SettingsModal } from './modals/settings-modal';
 interface NavSecondaryItem {
   title: string;
   icon: Icon;
-  /** URL for navigation. Required unless modalContent or useKeyboardShortcutsModal is set. */
   url?: string;
-  /** Content to render in a dialog when clicked. */
   modalContent?: React.ReactNode;
-  /** Modal ID to open via keyboard shortcuts provider. */
   useKeyboardShortcutsModal?: ModalId;
+}
+
+function NavSecondaryItemButton({
+  item,
+  openModal,
+}: {
+  item: NavSecondaryItem;
+  openModal: (modalId: ModalId) => void;
+}): React.ReactElement | null {
+  if (item.modalContent) {
+    return (
+      <Dialog>
+        <DialogTrigger asChild>
+          <SidebarMenuButton tooltip={item.title}>
+            <item.icon />
+            <span>{item.title}</span>
+          </SidebarMenuButton>
+        </DialogTrigger>
+        <DialogContent>{item.modalContent}</DialogContent>
+      </Dialog>
+    );
+  }
+
+  if (item.useKeyboardShortcutsModal) {
+    return (
+      <SidebarMenuButton
+        tooltip={item.title}
+        onClick={() => openModal(item.useKeyboardShortcutsModal!)}
+      >
+        <item.icon />
+        <span>{item.title}</span>
+      </SidebarMenuButton>
+    );
+  }
+
+  if (item.url) {
+    return (
+      <SidebarMenuButton asChild tooltip={item.title}>
+        <Link href={item.url}>
+          <item.icon />
+          <span>{item.title}</span>
+        </Link>
+      </SidebarMenuButton>
+    );
+  }
+
+  return null;
 }
 
 const data = {
@@ -162,7 +206,7 @@ const data = {
   ],
 };
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.ReactElement {
   const { openModal } = useKeyboardShortcuts();
 
   return (
@@ -191,32 +235,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu className="mt-auto">
           {data.navSecondary.map((item: NavSecondaryItem) => (
             <SidebarMenuItem key={item.title}>
-              {item.modalContent ? (
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <SidebarMenuButton tooltip={item.title}>
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </SidebarMenuButton>
-                  </DialogTrigger>
-                  <DialogContent>{item.modalContent}</DialogContent>
-                </Dialog>
-              ) : item.useKeyboardShortcutsModal ? (
-                <SidebarMenuButton
-                  tooltip={item.title}
-                  onClick={() => openModal(item.useKeyboardShortcutsModal!)}
-                >
-                  <item.icon />
-                  <span>{item.title}</span>
-                </SidebarMenuButton>
-              ) : item.url ? (
-                <SidebarMenuButton asChild tooltip={item.title}>
-                  <Link href={item.url}>
-                    <item.icon />
-                    <span>{item.title}</span>
-                  </Link>
-                </SidebarMenuButton>
-              ) : null}
+              <NavSecondaryItemButton item={item} openModal={openModal} />
             </SidebarMenuItem>
           ))}
         </SidebarMenu>

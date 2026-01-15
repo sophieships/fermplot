@@ -2,19 +2,20 @@
 
 import { IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-react';
 import { useTheme } from 'next-themes';
-import * as React from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = React.useState(false);
+function useMounted(): boolean {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted;
+}
 
-  // useEffect only runs on the client, so now we can safely show the UI
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
+export function ThemeToggle(): React.ReactElement | null {
+  const { theme, setTheme } = useTheme();
+  const mounted = useMounted();
 
   if (!mounted) {
     return null;
@@ -60,29 +61,24 @@ export function ThemeToggle() {
   );
 }
 
-export function ThemeToggleButton() {
+export function ThemeToggleButton(): React.ReactElement {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = React.useState(false);
+  const mounted = useMounted();
 
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) {
-    return (
-      <Button variant="ghost" size="icon">
-        <IconSun className="h-4 w-4" />
-      </Button>
+  const icon =
+    mounted && theme === 'dark' ? (
+      <IconSun className="h-4 w-4" />
+    ) : (
+      <IconMoon className="h-4 w-4" />
     );
+
+  function handleClick(): void {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
   }
 
-  const toggleTheme = () => {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
-  };
-
   return (
-    <Button variant="ghost" size="icon" onClick={toggleTheme}>
-      {theme === 'dark' ? <IconSun className="h-4 w-4" /> : <IconMoon className="h-4 w-4" />}
+    <Button variant="ghost" size="icon" onClick={handleClick}>
+      {icon}
       <span className="sr-only">Toggle theme</span>
     </Button>
   );
