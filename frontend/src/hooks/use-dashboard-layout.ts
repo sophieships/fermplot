@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+
 import { DEFAULT_LAYOUT, type WidgetId } from '@/components/dashboard/widget-registry';
 
 const STORAGE_KEY = 'dashboard-layout-v1';
@@ -9,14 +10,11 @@ export function useDashboardLayout() {
   const [layout, setLayout] = useState<WidgetId[]>(DEFAULT_LAYOUT);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Load from local storage on mount
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Validate that the saved layout contains valid widget IDs
-        // This simple check ensures we don't crash if we rename/remove widgets
         if (Array.isArray(parsed) && parsed.length > 0) {
           setLayout(parsed);
         }
@@ -41,10 +39,5 @@ export function useDashboardLayout() {
     updateLayout(DEFAULT_LAYOUT);
   }, [updateLayout]);
 
-  return {
-    layout,
-    updateLayout,
-    resetLayout,
-    isLoaded,
-  };
+  return { layout, updateLayout, resetLayout, isLoaded };
 }
