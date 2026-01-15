@@ -23,6 +23,22 @@ describe('Common Schemas', () => {
       const incompleteRange = { start: '2023-01-01T00:00:00Z' };
       expect(() => DateRangeSchema.parse(incompleteRange)).toThrow();
     });
+
+    it('should reject end date before start date', () => {
+      const invalidRange = {
+        start: '2023-12-31T23:59:59Z',
+        end: '2023-01-01T00:00:00Z',
+      };
+      expect(() => DateRangeSchema.parse(invalidRange)).toThrow();
+    });
+
+    it('should accept same start and end date', () => {
+      const sameDate = {
+        start: '2023-06-15T12:00:00Z',
+        end: '2023-06-15T12:00:00Z',
+      };
+      expect(() => DateRangeSchema.parse(sameDate)).not.toThrow();
+    });
   });
 
   describe('PaginationSchema', () => {
