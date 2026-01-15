@@ -34,6 +34,16 @@ async def upload_file(
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
 
+    # Validate file size (50MB limit matches frontend schema)
+    MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+    if file.size is not None and file.size > MAX_FILE_SIZE:
+        max_mb = MAX_FILE_SIZE // (1024 * 1024)
+        actual_mb = file.size / (1024 * 1024)
+        raise HTTPException(
+            413,
+            f"File too large: {actual_mb:.1f}MB exceeds {max_mb}MB limit",
+        )
+
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
