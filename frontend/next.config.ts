@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
     // Use environment variable to determine backend target
     // DOCKER_ENV=true for containers, undefined for local development
     const target =
-      process.env.DOCKER_ENV === 'true' ? 'http://backend:8000' : 'http://localhost:8000';
+      process.env.DOCKER_ENV === 'true' ? 'http://backend:8000' : 'http://localhost:8100';
     return [
       {
         source: '/api/:path*',

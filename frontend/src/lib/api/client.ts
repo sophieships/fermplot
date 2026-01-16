@@ -20,7 +20,7 @@ class APIClient {
     } else if (typeof window !== 'undefined') {
       baseUrl = `${window.location.origin}${this.baseURL}`;
     } else {
-      baseUrl = `http://localhost:3000${this.baseURL}`;
+      baseUrl = `http://localhost:3100${this.baseURL}`;
     }
 
     const url = new URL(`${baseUrl}${endpoint}`);

@@ -9,7 +9,7 @@ global.fetch = vi.fn();
 // Mock window.location.origin for URL construction
 Object.defineProperty(window, 'location', {
   value: {
-    origin: 'http://localhost:3000',
+    origin: 'http://localhost:3100',
   },
   writable: true,
 });
