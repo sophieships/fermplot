@@ -205,7 +205,7 @@ export function generateLatestComparison(): void {
     if (errorBoundariesPage && !mainPage.error && !errorBoundariesPage.error) {
       const diff = calculateDifference(mainPage.totalLoadTime, errorBoundariesPage.totalLoadTime);
 
-      const pageName = mainPage.url.replace('http://localhost:3000', '') || '/';
+      const pageName = mainPage.url.replace('http://localhost:3100', '') || '/';
       console.log(
         pageName.padEnd(25) +
           `${mainPage.totalLoadTime}ms`.padEnd(12) +

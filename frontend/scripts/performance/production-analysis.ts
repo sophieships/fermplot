@@ -123,7 +123,7 @@ function waitForServer(maxAttempts = 15): Promise<void> {
     const checkServer = (): void => {
       attempts++;
       try {
-        execSync('curl -s http://localhost:3000 > /dev/null 2>&1');
+        execSync('curl -s http://localhost:3100 > /dev/null 2>&1');
         log('Production server is ready!');
         resolve();
       } catch {
@@ -173,7 +173,7 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
       // Enable performance metrics
       await page.setCacheEnabled(false);
 
-      const url = `http://localhost:3000${route}`;
+      const url = `http://localhost:3100${route}`;
 
       // Navigate and wait for network idle
       await page.goto(url, { waitUntil: 'networkidle0' });
@@ -290,7 +290,7 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
         });
       });
 
-      const url = `http://localhost:3000${route}`;
+      const url = `http://localhost:3100${route}`;
       await page.goto(url, { waitUntil: 'networkidle0' });
 
       // Analyze requests

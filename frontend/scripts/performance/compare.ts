@@ -91,7 +91,7 @@ export function generateComparison(): void {
     if (withPage && !prePage.error && !withPage.error) {
       const diff = calculateDifference(prePage.totalLoadTime, withPage.totalLoadTime);
 
-      const pageName = prePage.url.replace('http://localhost:3000', '') || '/';
+      const pageName = prePage.url.replace('http://localhost:3100', '') || '/';
       console.log(
         pageName.padEnd(25) +
           `${prePage.totalLoadTime}ms`.padEnd(12) +

@@ -65,7 +65,7 @@ function checkForUncommittedChanges(): void {
 
 function checkDevServerRunning(): boolean {
   try {
-    execSync('curl -s http://localhost:3000 > /dev/null', { encoding: 'utf8' });
+    execSync('curl -s http://localhost:3100 > /dev/null', { encoding: 'utf8' });
     return true;
   } catch {
     return false;
@@ -166,7 +166,7 @@ async function runSimplePuppeteerTest(versionName: string): Promise<void> {
   const page = await browser.newPage();
   await page.setViewport({ width: 1920, height: 1080 });
 
-  const baseUrl = 'http://localhost:3000';
+  const baseUrl = 'http://localhost:3100';
   const results: TestResult[] = [];
 
   log(`Testing ${versionName} (simple test)...`);
@@ -409,7 +409,7 @@ async function generateThreeWayAnalysis(): Promise<void> {
       !mainPage.error &&
       !errorBoundariesPage.error
     ) {
-      const pageName = baselinePage.url.replace('http://localhost:3000', '') || '/';
+      const pageName = baselinePage.url.replace('http://localhost:3100', '') || '/';
 
       const mainVsBaseDiff = mainPage.totalLoadTime - baselinePage.totalLoadTime;
       const mainVsBasePercent = ((mainVsBaseDiff / baselinePage.totalLoadTime) * 100).toFixed(1);

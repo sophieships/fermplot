@@ -100,7 +100,7 @@ export async function runPerformanceTest(
   const page: Page = await browser.newPage();
   await page.setViewport({ width: 1920, height: 1080 });
 
-  const baseUrl = 'http://localhost:3000';
+  const baseUrl = 'http://localhost:3100';
   const results: PageTestResultWithMetrics[] = [];
 
   console.log(`\n🚀 Starting performance test for ${version} version...\n`);

@@ -111,7 +111,7 @@ function checkForUncommittedChanges(): void {
 
 function checkDevServerRunning(): boolean {
   try {
-    execSync('curl -s http://localhost:3000 > /dev/null', { encoding: 'utf8' });
+    execSync('curl -s http://localhost:3100 > /dev/null', { encoding: 'utf8' });
     return true;
   } catch (_err) {
     return false;
