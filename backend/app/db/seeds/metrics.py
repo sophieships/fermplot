@@ -20,6 +20,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["DO", "DO (%)", "Dissolved O2", "dO2", "DO%"],
         "valid_range_min": 0,
         "valid_range_max": 200,
+        "analysis_role": "peak",
     },
     {
         "code": "temperature_c",
@@ -44,6 +45,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["OD", "OD600", "OD 600", "Optical Density"],
+        "analysis_role": "biomass",
     },
     {
         "code": "glucose_conc",
@@ -52,6 +54,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Glucose", "Glucose (g/L)", "Glc"],
+        "analysis_role": "substrate",
     },
     {
         "code": "product_titer",
@@ -60,6 +63,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "calculated",
         "is_timeseries": False,
         "alternative_names": ["Titer", "Product", "Final Titer"],
+        "analysis_role": "product",
     },
     {
         "code": "airflow_lpm",
@@ -79,6 +83,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["CO2", "CO2 (%)", "Carbon Dioxide", "Off-gas CO2"],
         "valid_range_min": 0,
         "valid_range_max": 100,
+        "analysis_role": "peak",
     },
     {
         "code": "o2_percent",
@@ -98,6 +103,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["VCD", "Viable Cells", "Live Cell Count", "VCD (cells/mL)"],
         "valid_range_min": 0,
+        "analysis_role": "biomass",
     },
     {
         "code": "viability_percent",

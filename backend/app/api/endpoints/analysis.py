@@ -5,18 +5,34 @@ from sqlalchemy.orm import Session
 
 from app.core.calculations import BioprocessCalculator
 from app.db.database import get_db
-from app.models.domain import Measurement, UploadedFile
+from app.models.domain import Measurement, MeasurementType, UploadedFile
 
 router = APIRouter()
 
-BIOMASS_VARS = ['od_600', 'dry_cell_weight', 'biomass']
-PRODUCT_VARS = ['product_kg', 'product_concentration']
-SUBSTRATE_VARS = ['glucose', 'glucose_g_l']
-PEAK_VARS = ['od_600', 'do', 'cer', 'product_concentration']
+
+def _get_variable_codes_by_role(db: Session, role: str) -> list[str]:
+    """Get variable codes for an analysis role from database.
+
+    Args:
+        db: Database session.
+        role: Analysis role ('biomass', 'product', 'substrate', 'peak').
+
+    Returns:
+        List of measurement type codes with the specified analysis role.
+    """
+    # TODO: Implement priority-based selection instead of first-match semantics
+    # When multiple variables exist, should select based on data quality/quantity
+    types = db.query(MeasurementType).filter(
+        MeasurementType.analysis_role == role,
+        MeasurementType.is_active == True  # noqa: E712
+    ).order_by(MeasurementType.name).all()
+    return [t.code for t in types]
 
 
 def _group_measurements_by_variable(rows: list) -> dict:
     """Group measurement rows by variable name into time/value series."""
+    # TODO: Add data validation before analysis
+    # Verify minimum data points, check for NaN/outliers, validate time ranges
     variables = {}
     for r in rows:
         if r.time_hours is None or r.value_numeric is None:
@@ -63,6 +79,12 @@ async def analyze_data(
     if not variables:
         raise HTTPException(404, "No measurement data found for file")
 
+    # Get variable codes by analysis role from database
+    biomass_codes = _get_variable_codes_by_role(db, 'biomass')
+    product_codes = _get_variable_codes_by_role(db, 'product')
+    substrate_codes = _get_variable_codes_by_role(db, 'substrate')
+    peak_codes = _get_variable_codes_by_role(db, 'peak')
+
     calculator = BioprocessCalculator()
     results = {
         'file_id': file_id,
@@ -70,7 +92,7 @@ async def analyze_data(
         'analyses': {}
     }
 
-    biomass_var = _find_first_match(variables, BIOMASS_VARS)
+    biomass_var = _find_first_match(variables, biomass_codes)
     if biomass_var:
         growth_analysis = calculator.calculate_growth_rate(
             biomass_var['times'],
@@ -81,8 +103,8 @@ async def analyze_data(
             'variable_used': biomass_var['display_name']
         }
 
-    product_var = _find_first_match(variables, PRODUCT_VARS)
-    substrate_var = _find_first_match(variables, SUBSTRATE_VARS)
+    product_var = _find_first_match(variables, product_codes)
+    substrate_var = _find_first_match(variables, substrate_codes)
 
     if product_var and substrate_var:
         yield_analysis = calculator.calculate_yield(
@@ -98,7 +120,7 @@ async def analyze_data(
 
     peaks_analysis = {}
     for var_name, var_data in variables.items():
-        if var_name in PEAK_VARS:
+        if var_name in peak_codes:
             peaks = calculator.detect_peaks(var_data['times'], var_data['values'])
             if peaks['peak_times']:
                 peaks_analysis[var_data['display_name']] = peaks

@@ -132,6 +132,7 @@ class MeasurementType(Base):
         measurement_category: Category classification (e.g., 'process_variable').
         is_active: Whether metric is active for resolution (default True).
         is_reviewed: Whether metric has been reviewed/validated (default True).
+        analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
 
     Examples:
         Creating a dissolved oxygen measurement type:
@@ -168,6 +169,7 @@ class MeasurementType(Base):
     measurement_category = Column(String(50), nullable=True)
     is_active = Column(Boolean, nullable=False, server_default='true')
     is_reviewed = Column(Boolean, nullable=False, server_default='true')
+    analysis_role = Column(String(20), nullable=True)  # 'biomass', 'product', 'substrate', 'peak'
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
     updated_at = Column(
         "updated_at",
