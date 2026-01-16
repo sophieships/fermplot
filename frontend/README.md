@@ -33,7 +33,7 @@ bun install
 # Start development server
 bun run dev
 
-# Open http://localhost:3000
+# Open http://localhost:3100
 ```
 
 ### Using npm (Alternative)
@@ -41,7 +41,7 @@ bun run dev
 ```bash
 npm install
 npm run dev
-open http://localhost:3000
+open http://localhost:3100
 ```
 
 ## Available Scripts
@@ -246,7 +246,7 @@ The frontend uses Next.js rewrites to proxy API requests to the backend. No envi
 rewrites: async () => [
   {
     source: '/api/:path*',
-    destination: 'http://localhost:8000/api/:path*'
+    destination: 'http://localhost:8100/api/:path*'
   }
 ]
 ```

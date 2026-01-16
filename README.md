@@ -68,9 +68,9 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
    ```
 
 3. **Access the application**
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:8000
-   - API Documentation: http://localhost:8000/docs
+   - Frontend: http://localhost:3100
+   - Backend API: http://localhost:8100
+   - API Documentation: http://localhost:8100/docs
 
 ### Individual Development
 

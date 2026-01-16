@@ -4,7 +4,7 @@ RESTful API for bioprocess data upload, processing, and analysis.
 
 ## Base URL
 
-- **Development**: `http://localhost:8000`
+- **Development**: `http://localhost:8100`
 - **Production**: Depends on deployment configuration
 
 ## Authentication
@@ -15,8 +15,8 @@ Currently, no authentication is required. CORS is configured to allow requests f
 
 When the server is running, interactive API documentation is available at:
 
-- **Swagger UI**: `http://localhost:8000/docs`
-- **ReDoc**: `http://localhost:8000/redoc`
+- **Swagger UI**: `http://localhost:8100/docs`
+- **ReDoc**: `http://localhost:8100/redoc`
 
 ## Common Response Format
 
@@ -56,7 +56,7 @@ Check API service health.
 
 **Example:**
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:8100/health
 ```
 
 ---
@@ -97,7 +97,7 @@ Upload and process a bioprocess CSV file.
 **Example:**
 
 ```bash
-curl -X POST "http://localhost:8000/api/upload" \
+curl -X POST "http://localhost:8100/api/upload" \
   -H "Content-Type: multipart/form-data" \
   -F "file=@sample-data/synthetic_data_01.csv"
 ```
@@ -164,7 +164,7 @@ Retrieve processed bioprocess data for a specific file.
 **Example:**
 
 ```bash
-curl "http://localhost:8000/api/data/123e4567-e89b-12d3-a456-426614174000"
+curl "http://localhost:8100/api/data/123e4567-e89b-12d3-a456-426614174000"
 ```
 
 **Response:**
@@ -222,7 +222,7 @@ Get data interpolated to a common time grid for visualization.
 **Example:**
 
 ```bash
-curl "http://localhost:8000/api/data/123e4567-e89b-12d3-a456-426614174000/interpolated?max_points=500"
+curl "http://localhost:8100/api/data/123e4567-e89b-12d3-a456-426614174000/interpolated?max_points=500"
 ```
 
 **Response:**
@@ -290,7 +290,7 @@ Perform statistical analysis on bioprocess data.
 **Example:**
 
 ```bash
-curl -X POST "http://localhost:8000/api/analyze/123e4567-e89b-12d3-a456-426614174000" \
+curl -X POST "http://localhost:8100/api/analyze/123e4567-e89b-12d3-a456-426614174000" \
   -H "Content-Type: application/json"
 ```
 
@@ -439,20 +439,20 @@ Test the API with provided sample data files:
 
 ```bash
 # Upload sample file
-curl -X POST "http://localhost:8000/api/upload" \
+curl -X POST "http://localhost:8100/api/upload" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 
 # Use returned file_id for subsequent operations
 export FILE_ID="123e4567-e89b-12d3-a456-426614174000"
 
 # Get processed data
-curl "http://localhost:8000/api/data/$FILE_ID"
+curl "http://localhost:8100/api/data/$FILE_ID"
 
 # Get interpolated data for visualization
-curl "http://localhost:8000/api/data/$FILE_ID/interpolated?max_points=100"
+curl "http://localhost:8100/api/data/$FILE_ID/interpolated?max_points=100"
 
 # Perform analysis
-curl -X POST "http://localhost:8000/api/analyze/$FILE_ID"
+curl -X POST "http://localhost:8100/api/analyze/$FILE_ID"
 ```
 
 ## Development Notes

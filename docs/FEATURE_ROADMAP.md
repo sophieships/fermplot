@@ -1183,7 +1183,7 @@ async def resolve_metrics(
 **Verification**:
 ```bash
 # Test with ambiguous input (e.g., "Temp" might match Temperature and Temp_Probe)
-curl -X POST http://localhost:8000/api/metrics/resolve \
+curl -X POST http://localhost:8100/api/metrics/resolve \
   -H "Content-Type: application/json" \
   -d '{"column_names": ["pH", "DO (%)", "Temp", "Unknown Column"]}'
 
@@ -1613,12 +1613,12 @@ async def get_bulk_data(
 **Verification**:
 ```bash
 # Valid request
-curl -X POST http://localhost:8000/api/data/bulk \
+curl -X POST http://localhost:8100/api/data/bulk \
   -H "Content-Type: application/json" \
   -d '{"file_ids": ["uuid1", "uuid2", "uuid3"]}'
 
 # Should return 400 for >50 runs
-curl -X POST http://localhost:8000/api/data/bulk \
+curl -X POST http://localhost:8100/api/data/bulk \
   -H "Content-Type: application/json" \
   -d '{"file_ids": ["uuid1", ... 51 uuids]}'
 ```
@@ -1940,7 +1940,7 @@ async def get_aggregates(
 
 **Verification**:
 ```bash
-curl -X POST http://localhost:8000/api/data/aggregates \
+curl -X POST http://localhost:8100/api/data/aggregates \
   -H "Content-Type: application/json" \
   -d '{"file_ids": ["uuid1", "uuid2"], "metrics": ["ph", "do_percent"], "aggregations": ["mean", "min", "max"]}'
 ```

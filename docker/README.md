@@ -16,8 +16,8 @@ Complete Docker deployment and operations guide for FermPlot development and pro
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
 
 # Access the application
-# Frontend: http://localhost:3000
-# Backend API: http://localhost:8000
+# Frontend: http://localhost:3100
+# Backend API: http://localhost:8100
 ```
 
 ### Production-like Mode
@@ -27,7 +27,7 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Access via Nginx
-# Frontend: http://localhost or http://localhost:3000
+# Frontend: http://localhost or http://localhost:3100
 # Backend: Internal only (proxied by Nginx)
 ```
 
@@ -35,7 +35,7 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --bui
 
 ### Database Access (pgAdmin)
 
-To connect to the development PostgreSQL database from pgAdmin running on your host, the `db` service is exposed on host port `5433` (the container still listens on `5432`).
+To connect to the development PostgreSQL database from pgAdmin running on your host, the `db` service is exposed on host port `5532` (the container still listens on `5432`).
 
 Steps:
 
@@ -49,14 +49,14 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml ps
 
 pgAdmin connection settings:
 - Host: `localhost`
-- Port: `5433`
+- Port: `5532`
 - Username: `fermplot`
 - Password: `fermplot`
 - Database: `fermplot`
 
 Notes:
 - The backend continues to connect over the internal Docker network at `db:5432`; no code changes are required.
-- If port `5433` is in use, adjust the mapping in `docker-compose.dev.yml`.
+- If port `5532` is in use, adjust the mapping in `docker-compose.dev.yml`.
 
 ### Build and Deploy
 
@@ -122,7 +122,7 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 
 ### Access Points
 
-- **Frontend**: `http://localhost` or `http://localhost:3000`
+- **Frontend**: `http://localhost` or `http://localhost:3100`
 - **Backend**: Internal only (proxied through Nginx at `/api/*`)
 
 ## Health Checks and Monitoring
@@ -143,7 +143,7 @@ docker inspect --format='{{json .State.Health}}' fermplot-frontend
 ```bash
 # Backend health check (from inside container)
 docker exec fermplot-backend sh -lc "python - <<'PY'
-import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health', timeout=5).read())
+import urllib.request; print(urllib.request.urlopen('http://localhost:8100/health', timeout=5).read())
 PY"
 
 # Frontend health check (from inside container)  
@@ -178,7 +178,7 @@ DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
 UPLOAD_DIR=./uploads
 
 # CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3001
 
 # Server configuration
 HOST=0.0.0.0
@@ -237,7 +237,7 @@ docker run --rm \
 1. **Frontend waiting on backend**
    ```bash
    # Check backend health endpoint accessibility
-   docker exec fermplot-backend curl http://localhost:8000/health
+   docker exec fermplot-backend curl http://localhost:8100/health
    
    # Verify network connectivity
    docker exec fermplot-frontend curl http://backend:8000/health
@@ -249,7 +249,7 @@ docker run --rm \
    docker exec fermplot-backend printenv ALLOWED_ORIGINS
    
    # Restart with correct CORS settings
-   ALLOWED_ORIGINS="http://localhost:3000,http://localhost:3001" \
+   ALLOWED_ORIGINS="http://localhost:3100,http://localhost:3001" \
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
    ```
 
@@ -352,14 +352,14 @@ Test the complete Docker stack:
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 
 # Test frontend accessibility
-curl -f http://localhost:3000 || echo "Frontend not accessible"
+curl -f http://localhost:3100 || echo "Frontend not accessible"
 
 # Test backend API
-curl -f http://localhost:8000/health || echo "Backend not accessible"
+curl -f http://localhost:8100/health || echo "Backend not accessible"
 
 # Test file upload (requires sample file)
 curl -X POST -F "file=@backend/sample-data/synthetic_data_01.csv" \
-  http://localhost:8000/api/upload
+  http://localhost:8100/api/upload
 
 # Cleanup after testing
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v

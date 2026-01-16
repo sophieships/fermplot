@@ -42,7 +42,7 @@ uv pip install -r requirements.all.txt
 uvicorn app.main:app --reload --port 8000
 
 # Test the API
-curl http://localhost:8000/health
+curl http://localhost:8100/health
 ```
 
 ### Local Development (with pip - Alternative)
@@ -63,7 +63,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 
 # Test the API
-curl http://localhost:8000/health
+curl http://localhost:8100/health
 ```
 
 ### Docker Development
@@ -79,8 +79,8 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backen
 
 ### Base URLs
 
-- **Development**: `http://localhost:8000`
-- **Docker**: `http://localhost:8000` (exposed port)
+- **Development**: `http://localhost:8100`
+- **Docker**: `http://localhost:8100` (mapped from internal port 8000)
 - **Health Check**: `GET /health`
 
 For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the server is running.
@@ -172,13 +172,13 @@ pip install -r requirements.txt
 ```bash
 # Database
 DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot  # PostgreSQL
-# For development: postgresql+psycopg://fermplot:fermplot@localhost:5432/fermplot
+# For development: postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot
 
 # File Storage
 UPLOAD_DIR=./uploads  # Directory for uploaded files
 
 # CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
+ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3101
 
 # Server Configuration
 HOST=0.0.0.0
@@ -187,10 +187,10 @@ PORT=8000
 
 ### pgAdmin Access (Development)
 
-For local database inspection with pgAdmin, the Postgres container is published on host port `5433` in development. Connect using:
+For local database inspection with pgAdmin, the Postgres container is published on host port `5532` in development. Connect using:
 
 - Host: `localhost`
-- Port: `5433`
+- Port: `5532`
 - Username: `fermplot`
 - Password: `fermplot`
 - Database: `fermplot`
@@ -254,10 +254,10 @@ pytest tests/test_csv_processor.py -v
 uvicorn app.main:app --reload
 
 # Interactive API docs (Swagger UI)
-open http://localhost:8000/docs
+open http://localhost:8100/docs
 
 # Alternative API docs (ReDoc)
-open http://localhost:8000/redoc
+open http://localhost:8100/redoc
 ```
 
 ### 4. Database Management
@@ -279,18 +279,18 @@ python -m alembic downgrade base && python -m alembic upgrade head
 
 ```bash
 # Health check
-curl http://localhost:8000/health
+curl http://localhost:8100/health
 
 # Upload a file
-curl -X POST "http://localhost:8000/api/upload" \
+curl -X POST "http://localhost:8100/api/upload" \
   -H "Content-Type: multipart/form-data" \
   -F "file=@sample-data/synthetic_data_01.csv"
 
 # Get data (replace {file_id} with actual ID)
-curl "http://localhost:8000/api/data/{file_id}"
+curl "http://localhost:8100/api/data/{file_id}"
 
 # Analyze data
-curl -X POST "http://localhost:8000/api/analyze/{file_id}" \
+curl -X POST "http://localhost:8100/api/analyze/{file_id}" \
   -H "Content-Type: application/json" \
   -d '{"analysis_type": "summary_statistics"}'
 ```
@@ -299,13 +299,13 @@ curl -X POST "http://localhost:8000/api/analyze/{file_id}" \
 
 ```bash
 # Upload
-http -f POST localhost:8000/api/upload file@sample-data/synthetic_data_01.csv
+http -f POST localhost:8100/api/upload file@sample-data/synthetic_data_01.csv
 
 # Get data
-http GET localhost:8000/api/data/{file_id}
+http GET localhost:8100/api/data/{file_id}
 
 # Analysis
-http POST localhost:8000/api/analyze/{file_id} analysis_type=summary_statistics
+http POST localhost:8100/api/analyze/{file_id} analysis_type=summary_statistics
 ```
 
 ## Deployment
@@ -331,7 +331,7 @@ docker build -t fermplot-backend .
 
 # Run production container
 docker run -d \
-  -p 8000:8000 \
+  -p 8100:8000 \
   -v ./uploads:/app/uploads \
   -v ./data:/app/data \
   -e DATABASE_URL=postgresql+psycopg://fermplot:fermplot@postgres:5432/fermplot \
@@ -345,10 +345,10 @@ docker run -d \
 
 ```bash
 # Basic health check
-curl http://localhost:8000/health
+curl http://localhost:8100/health
 
 # Check API response time
-time curl -s http://localhost:8000/health
+time curl -s http://localhost:8100/health
 ```
 
 ### Logging
