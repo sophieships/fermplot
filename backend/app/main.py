@@ -10,7 +10,7 @@ from app.api.endpoints import analysis, data, docs, metrics, settings, upload
 app = FastAPI(title="FermPlot API", version="0.1.0")
 
 # CORS for frontend (configurable via env)
-raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000")
+raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3100")
 allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
 
 app.add_middleware(

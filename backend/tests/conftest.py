@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 # Set dummy DATABASE_URL for test collection if not already set
 # This allows modules that import database.py to be loaded for unit tests
 if not os.getenv("DATABASE_URL"):
-    os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5432/test"
+    os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
 
 # Use a temporary upload directory for tests to avoid permission issues.
 if not os.getenv("UPLOAD_DIR"):
