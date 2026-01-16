@@ -2,8 +2,23 @@
 
 import { useRouter } from 'next/navigation';
 import type React from 'react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { FileUploadResponse } from '../types/upload.types';
+
+const COMMON_TIMEZONES = [
+  { value: 'UTC', label: 'UTC' },
+  { value: 'America/New_York', label: 'Eastern Time (US)' },
+  { value: 'America/Chicago', label: 'Central Time (US)' },
+  { value: 'America/Denver', label: 'Mountain Time (US)' },
+  { value: 'America/Los_Angeles', label: 'Pacific Time (US)' },
+  { value: 'Europe/London', label: 'London (GMT/BST)' },
+  { value: 'Europe/Paris', label: 'Central European Time' },
+  { value: 'Europe/Berlin', label: 'Berlin (CET/CEST)' },
+  { value: 'Asia/Tokyo', label: 'Japan Standard Time' },
+  { value: 'Asia/Shanghai', label: 'China Standard Time' },
+  { value: 'Asia/Singapore', label: 'Singapore Time' },
+  { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' },
+];
 
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
@@ -17,6 +32,23 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
+  const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
+
+  // Fetch default timezone from server settings
+  useEffect(() => {
+    async function fetchDefaultTimezone() {
+      try {
+        const response = await fetch('/api/settings/timezone/default');
+        if (response.ok) {
+          const data = await response.json();
+          setSelectedTimezone(data.timezone || 'UTC');
+        }
+      } catch {
+        // Use UTC as fallback if settings API fails
+      }
+    }
+    fetchDefaultTimezone();
+  }, []);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
     if (!event.target.files) return;
@@ -50,6 +82,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   async function uploadFile(file: File): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('timezone', selectedTimezone);
 
     setIsUploading(true);
     setUploadProgress(0);
@@ -164,15 +197,37 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       )}
 
       {selectedFiles.length > 0 && !isUploading && (
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={handleUpload}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
-            disabled={isUploading || selectedFiles.length === 0}
-          >
-            Upload
-          </button>
+        <div className="mt-6 space-y-4">
+          <div>
+            <label htmlFor="timezone-select" className="block text-sm font-medium text-foreground mb-1">
+              Data Timezone
+            </label>
+            <select
+              id="timezone-select"
+              value={selectedTimezone}
+              onChange={(e) => setSelectedTimezone(e.target.value)}
+              className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              {COMMON_TIMEZONES.map((tz) => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Select the timezone for datetime values in your data
+            </p>
+          </div>
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={handleUpload}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={isUploading || selectedFiles.length === 0}
+            >
+              Upload
+            </button>
+          </div>
         </div>
       )}
 

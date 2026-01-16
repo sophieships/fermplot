@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 // Primitive schemas for reuse
 export const UuidSchema = z.string().uuid();
-export const DatetimeSchema = z.string().datetime();
+// Require timezone offset to prevent silent failures from mixed timezone/naive datetimes
+export const DatetimeSchema = z.string().datetime({ offset: true });
 export const OptionalDatetimeSchema = DatetimeSchema.optional();
 
 // Date range without validation refinement (for embedding in other schemas)

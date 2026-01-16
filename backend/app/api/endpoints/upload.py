@@ -6,12 +6,13 @@ import shutil
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
+from app.models.settings import SystemSetting
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadResponse,
@@ -48,9 +49,17 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
     file: UploadFile = File(...),
+    timezone: str | None = Form(None),
     db: Session = Depends(get_db)
 ):
-    """Ingest a CSV file, parse measurements, and persist records."""
+    """Ingest a CSV file, parse measurements, and persist records.
+
+    Args:
+        file: CSV file to upload.
+        timezone: Optional IANA timezone (e.g., 'America/New_York') for data
+            without timezone info. If not provided, uses system default.
+        db: Database session.
+    """
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
 
@@ -69,6 +78,14 @@ async def upload_file(
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
+    # Resolve timezone: use provided value or fall back to system default
+    effective_timezone = timezone
+    if not effective_timezone:
+        setting = db.query(SystemSetting).filter(
+            SystemSetting.key == 'default_timezone'
+        ).first()
+        effective_timezone = setting.value if setting else 'UTC'
+
     processor = CSVProcessor(db)
     result = processor.process_file(str(file_path))
 
@@ -81,6 +98,7 @@ async def upload_file(
 
     upload_metadata = dict(result['metadata'])
     upload_metadata['resolution_status'] = result.get('resolution_status', {})
+    upload_metadata['timezone'] = effective_timezone
 
     db_file = UploadedFile(
         filename=safe_name,
