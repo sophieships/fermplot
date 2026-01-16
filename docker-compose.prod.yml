@@ -7,7 +7,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      - ALLOWED_ORIGINS=http://localhost:3000,https://fermplot.com
+      - ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com
       - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     volumes:
       - fermplot_data:/app/data
@@ -34,7 +34,7 @@ services:
         condition: service_healthy
     ports:
       - "80:80"
-      - "3000:80"
+      - "3100:80"
     volumes:
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     restart: unless-stopped

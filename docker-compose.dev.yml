@@ -2,7 +2,7 @@ services:
   db:
     # Expose Postgres to host for pgAdmin
     ports:
-      - "5433:5432"
+      - "5532:5432"
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
     image: fermplot-backend:dev
@@ -10,7 +10,7 @@ services:
       target: development
     entrypoint: ["/app/docker-entrypoint.sh"]
     ports:
-      - "8000:8000"
+      - "8100:8000"
     volumes:
       - ./backend:/app
       - /app/venv
@@ -26,7 +26,7 @@ services:
     build:
       target: development
     ports:
-      - "3000:3000"
+      - "3100:3000"
     environment:
       - NODE_ENV=development
     volumes:
