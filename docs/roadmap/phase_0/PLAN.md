@@ -117,4 +117,4 @@ minor refactors to avoid divergence.
 - Alignment notes: `docs/roadmap/phase_0/alignment-notes.md`
 - Governance notes: `docs/roadmap/phase_0/governance-notes.md`
 
-These files are not yet created; Phase 0 work should generate them.
+These files are created; keep them updated as Phase 0 evolves.
