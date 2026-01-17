@@ -221,7 +221,42 @@ The exact count of placeholder endpoints in the frontend was not re-counted.
 This review relies on the explicit placeholder list in
 `docs/roadmap/phase_0/api-inventory.md:51` rather than a numeric total.
 
+## Assumptions Verified
+
+These were validated against code and docs to avoid carrying forward
+unverified assumptions.
+
+- Phase 0 is documentation-first, but not code-free: it explicitly allows
+  "minor refactors." `docs/roadmap/phase_0/PLAN.md:4`
+- Migrations are not strictly forward-only: each migration includes a
+  `downgrade()` function. `backend/alembic/versions/0001_initial_baseline.py:23`
+  `backend/alembic/versions/0002_minimal_core_schema.py:132`
+  `backend/alembic/versions/0003_add_metric_library_fields.py:137`
+- Single-tenant is implied: no org/tenant fields are present in models and
+  Phase 7 does not describe tenant isolation. `backend/app/models/domain.py`
+  `docs/roadmap/phase_7/PLAN.md`
+- Ingestion is synchronous today: upload calls `CSVProcessor.process_file`
+  inline and there is no queue library referenced in backend code.
+  `backend/app/api/endpoints/upload.py:89`
+
 ## Documentation Consistency Note
 
 The Phase 0 plan should be updated to remove the "not yet created" line to
 prevent confusion. Evidence at `docs/roadmap/phase_0/PLAN.md:120`.
+
+## Unified Plan Adjustments (Based on Verified Assumptions)
+
+These are small plan tweaks to reflect verified behavior and reduce ambiguity.
+
+- **Phase 0 scope:** explicitly list the allowed "minor refactors" (API path
+  alignment, moving direct fetches to `apiClient`) so Phase 0 is not interpreted
+  as doc-only. `docs/roadmap/phase_0/PLAN.md:4`
+- **Phase 1 migration runbook:** add downgrade testing or explicit
+  backup/restore steps; downgrades exist but are not documented or exercised.
+  `backend/alembic/versions/0001_initial_baseline.py:23`
+- **Tenant model decision:** record whether single-tenant is intentional; if
+  multi-tenant is expected, schedule org/tenant modeling before Phase 7 to
+  avoid late schema churn. `docs/roadmap/phase_7/PLAN.md`
+- **Ingestion constraints:** document synchronous ingestion and add a Phase 2
+  decision gate for async processing or maximum supported file size/timeout.
+  `backend/app/api/endpoints/upload.py:89`
