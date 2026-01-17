@@ -155,6 +155,16 @@ Documentation:
 - Keep Phase docs updated as deliverables ship.
 - Maintain API inventory and data model references.
 
+Observability and Ops:
+- Structured logging across ingestion stages and analytics.
+- Job metrics (latency, failure rate, retry counts).
+- Error reporting for ingestion and analysis failures.
+
+Infrastructure considerations:
+- Optional background job queue for ingestion (sync first, async later).
+- Storage strategy for raw files and export bundles.
+- Performance budgets for multi-run comparisons (max payload size, sampling).
+
 ---
 This plan is intended to guide a multi-team effort with clear phase outcomes
 while preserving flexibility for SME feedback.
