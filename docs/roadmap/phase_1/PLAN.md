@@ -87,9 +87,16 @@ backend to use Runs as the primary anchor for measurements and events.
 
 ### F) Security Baseline
 
-- Add auth middleware with dev override (`AUTH_MODE=disabled` only in dev).
-- Add audit log table and emit events for mutations.
-- Add MIME validation and rate limits on upload.
+See `phase_task_checklist.md` Security Implementation section for detailed tasks.
+
+Key deliverables:
+- **CRIT-01**: Authentication middleware with `AUTH_MODE` support (api_key/disabled).
+- **HIGH-05**: Rate limiting on upload (5/min) and data endpoints (100/min).
+- **HIGH-01**: Restricted CORS for production (explicit methods/headers).
+- **HIGH-06**: File content validation with MIME type checking.
+- **MED-04**: Query parameter bounds (`max_points` capped at 10,000).
+- **MED-02**: TLS termination documentation.
+- **Audit Logging**: Append-only `audit_logs` table.
 
 ## Checks and Exit Criteria
 
