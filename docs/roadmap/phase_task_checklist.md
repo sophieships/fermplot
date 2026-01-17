@@ -10,6 +10,7 @@ verified findings in `docs/roadmap/unified_review.md`.
 - [ ] Confirm legacy `ts_utc` policy (NULL when only `time_hours` exists).
 - [ ] Confirm unreviewed metric visibility policy (visible but flagged).
 - [ ] Confirm Phase 5 performance targets (limits and latency budgets).
+- [ ] Publish `docs/roadmap/SECURITY_BASELINE.md` and align Phase 0/1 plans to it.
 - [ ] Update API inventory and mark placeholders as planned or deprecated.
 - [ ] List "minor refactors" explicitly (API path alignment, move direct fetches
   to `apiClient`) and decide which happen in Phase 0.
@@ -31,6 +32,7 @@ verified findings in `docs/roadmap/unified_review.md`.
   - [ ] Downgrade testing or explicit rollback plan.
 - [ ] Update ingestion to create Run on upload and populate Run-related fields.
 - [ ] Add model and endpoint tests (run-centric + legacy endpoints).
+- [ ] Implement baseline security controls (auth, audit log, upload hardening).
 
 ## Phase 2 - Staged Ingestion Pipeline
 

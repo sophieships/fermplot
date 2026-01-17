@@ -10,6 +10,7 @@ backend to use Runs as the primary anchor for measurements and events.
 3) Extend Measurement to include absolute timestamps and time source metadata.
 4) Migrate existing file-centric data to Run-centric structures.
 5) Update API contracts to reference Runs rather than files where appropriate.
+6) Implement baseline security controls per `docs/roadmap/SECURITY_BASELINE.md`.
 
 ## Inputs (Current State)
 
@@ -40,6 +41,11 @@ backend to use Runs as the primary anchor for measurements and events.
 4) Documentation:
    - Update Phase 0 docs where needed.
    - Add model overview to architecture roadmap.
+
+5) Security baseline:
+   - Auth middleware + dev-friendly modes.
+   - Audit log table + mutation logging.
+   - Upload hardening (MIME validation, rate limiting).
 
 ## Task Breakdown
 
@@ -79,6 +85,12 @@ backend to use Runs as the primary anchor for measurements and events.
 - Add tests for new models and endpoints.
 - Update API documentation references.
 
+### F) Security Baseline
+
+- Add auth middleware with dev override (`AUTH_MODE=disabled` only in dev).
+- Add audit log table and emit events for mutations.
+- Add MIME validation and rate limits on upload.
+
 ## Checks and Exit Criteria
 
 - Run and DataSource models exist with migrations applied.
@@ -86,6 +98,7 @@ backend to use Runs as the primary anchor for measurements and events.
 - ts_utc is required and stored for curated data.
 - API provides run-centric data access.
 - Backfill migration is documented and reproducible.
+- Security baseline controls implemented and documented.
 
 ## Outputs and Locations
 

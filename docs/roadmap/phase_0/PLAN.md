@@ -12,6 +12,7 @@ minor refactors to avoid divergence.
 3) Produce a single source of truth for API surface (implemented vs planned).
 4) Align frontend API usage with the backend contract (remove or mark placeholders).
 5) Document governance decisions for admin-first MVP with audit-ready foundation.
+6) Define a minimal security baseline with explicit dev-friendly auth modes.
 
 ## Inputs (Current State)
 
@@ -47,6 +48,11 @@ minor refactors to avoid divergence.
 5) Admin-first governance notes:
    - Single admin role for MVP.
    - Audit log and provenance requirements (no e-signatures yet).
+
+6) Security baseline:
+   - Minimum auth requirements + dev-friendly overrides.
+   - Secrets management and TLS responsibility.
+   - Upload hardening and request bounds.
 
 ## Task Breakdown
 
@@ -101,6 +107,14 @@ minor refactors to avoid divergence.
   - actor, timestamp, action, target, before/after values.
 - Mark compliance features as future (RBAC, e-signature).
 
+### F) Security Baseline (Pre-Phase 1)
+
+- Define auth modes for dev vs prod (disabled only in dev).
+- Define minimal audit logging requirements.
+- Define secrets management and TLS termination expectations.
+- Define upload hardening (MIME validation, rate limits).
+- Define request bounds (max points, list sizes).
+
 ## Checks and Exit Criteria
 
 - Run/Experiment semantics agreed and documented.
@@ -116,5 +130,6 @@ minor refactors to avoid divergence.
 - API inventory: `docs/roadmap/phase_0/api-inventory.md`
 - Alignment notes: `docs/roadmap/phase_0/alignment-notes.md`
 - Governance notes: `docs/roadmap/phase_0/governance-notes.md`
+- Security baseline: `docs/roadmap/SECURITY_BASELINE.md`
 
 These files are created; keep them updated as Phase 0 evolves.
