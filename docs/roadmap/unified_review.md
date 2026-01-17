@@ -239,6 +239,38 @@ unverified assumptions.
   inline and there is no queue library referenced in backend code.
   `backend/app/api/endpoints/upload.py:89`
 
+## Decision Resolutions (Open Questions)
+
+These decisions resolve the four open questions called out in the reviews. They
+should be treated as baseline assumptions for Phase 1+ planning.
+
+1) Run vs Experiment structure
+- Decision: Use Experiment parent + Run child, with nullable `experiment_id` for
+  MVP so Runs can exist without a parent Experiment.
+- Rationale: Matches lab reality (campaigns/DOE) while keeping MVP flexible.
+- Tradeoffs: Slightly more schema complexity; UI must handle ungrouped runs.
+
+2) Legacy `ts_utc` handling
+- Decision: For legacy data that only has `time_hours`, set `ts_utc` to NULL and
+  preserve `time_hours` as authoritative relative time.
+- Rationale: Avoids synthetic absolute times that imply false provenance.
+- Tradeoffs: Legacy runs cannot be aligned by absolute time without re-ingest.
+
+3) Unreviewed metric visibility
+- Decision: Data mapped to `is_reviewed=false` metrics remains visible but is
+  flagged in API responses and the UI.
+- Rationale: Preserves scientific access while signaling governance status.
+- Tradeoffs: Requires UI/UX to surface flags; risk of users ignoring warnings.
+
+4) Phase 5 performance targets
+- Decision: Set initial limits to drive API and UI design.
+  - Max runs per request: 25 soft, 50 hard
+  - Max points per run: 5,000
+  - Response size: <= 50 MB, with `truncated=true` when capped
+  - Target latency: <= 2s for 20 runs x 1,000 points (dev), <= 5s worst-case
+- Rationale: Prevents over-fetching and anchors downsampling strategy.
+- Tradeoffs: Limits may feel restrictive; requires transparent truncation UX.
+
 ## Documentation Consistency Note
 
 The Phase 0 plan should be updated to remove the "not yet created" line to

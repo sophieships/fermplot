@@ -20,6 +20,10 @@ Optional:
 - ts_local: local time if provided by source.
 - time_offset_seconds: applied offset if drift correction is used.
 
+Legacy data policy:
+- If only relative `time_hours` exists, set `ts_utc` to NULL and preserve
+  `time_hours` as the authoritative relative time.
+
 ## Time Source Precedence
 
 Default precedence:

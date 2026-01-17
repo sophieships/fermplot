@@ -29,6 +29,13 @@ metrics.
 3) Frontend support:
    - Data structures for grid and overlay views
 
+## Performance Targets (Initial)
+
+- Max runs per request: 25 soft, 50 hard.
+- Max points per run: 5,000.
+- Response size: <= 50 MB; return `truncated=true` when capped.
+- Target latency: <= 2s for 20 runs x 1,000 points (dev); <= 5s worst-case.
+
 ## Critical Changes
 
 - Use event anchors for alignment when provided.

@@ -31,6 +31,7 @@ backend to use Runs as the primary anchor for measurements and events.
    - Create a Run per existing UploadedFile.
    - Link UploadedFile as DataSource.
    - Populate ts_utc when possible.
+   - Legacy measurements with only time_hours should keep ts_utc NULL.
 
 3) API changes:
    - Add run-centric endpoints for data retrieval.
@@ -57,6 +58,7 @@ backend to use Runs as the primary anchor for measurements and events.
   - Create Run from UploadedFile.
   - Attach DataSource to Run.
   - Populate Measurement.run_id from UploadedFile.
+  - Leave Measurement.ts_utc NULL when only relative time exists.
 
 ### C) API Contract Updates
 

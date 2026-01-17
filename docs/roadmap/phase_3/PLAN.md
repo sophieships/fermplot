@@ -31,6 +31,7 @@ across data sources. This prevents silent semantic drift.
 3) Workflow:
    - Admin approval for newly created metrics.
    - Flag unreviewed metrics in outputs.
+   - Data remains visible but flagged until reviewed.
 
 ## Critical Changes
 

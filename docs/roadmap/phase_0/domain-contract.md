@@ -35,6 +35,10 @@ Metric:
 
 ## Recommended Semantics (Default)
 
+Decision:
+- Use Experiment parent + Run child, with nullable `experiment_id` for MVP so
+  Runs can exist without a parent Experiment.
+
 Run:
 - Represents one vessel execution from run start to run end.
 - Includes online sensor data and offline assay results.
