@@ -297,8 +297,13 @@ class Measurement(Base):
     Attributes:
         id: Primary key UUID, auto-generated.
         file_id: Reference to source uploaded file (optional for manual entries).
+        run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
         time_hours: Time point in hours since experiment start.
+        ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
+        ts_raw: Original timestamp string from source.
+        time_source: Source of time data (controller, historian, export, manual, unknown).
+        timezone: IANA timezone for this measurement.
         unit_id: Reference to measurement unit (optional if specified in metadata).
         quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated').
         measurement_metadata: JSONB containing variable names, units, processing info.
@@ -340,10 +345,15 @@ class Measurement(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
     file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
+    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
     time_hours = Column(Float, nullable=False)
+    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    ts_raw = Column(String(100), nullable=True)
+    time_source = Column(String(20), nullable=True, server_default="export")
+    timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     quality = Column(String(20), nullable=False, server_default="good")
     measurement_metadata = Column('metadata', JSONB, nullable=True)
