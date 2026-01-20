@@ -3,12 +3,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.db.database import get_db
-from app.models.domain import Measurement, Run
+from app.models.domain import AuditLog, Measurement, Run, RunEvent
 from app.schemas.runs import (
     RunDataResponse,
     RunDataVariable,
     RunDetail,
+    RunEventCreate,
+    RunEventsResponse,
+    RunEventSummary,
     RunListResponse,
     RunSummary,
 )
@@ -141,4 +145,87 @@ async def get_run_data(
         unified_time=unified_time[:max_points] if len(unified_time) > max_points else unified_time,
         variables=variables,
         metadata=run.run_metadata,
+    )
+
+
+@router.get("/runs/{run_id}/events", response_model=RunEventsResponse)
+async def get_run_events(run_id: str, db: Session = Depends(get_db)):
+    """Get all events for a run."""
+    run = db.query(Run).filter(Run.id == run_id).first()
+    if not run:
+        raise HTTPException(404, "Run not found")
+
+    events = (
+        db.query(RunEvent)
+        .filter(RunEvent.run_id == run_id)
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at.asc())
+        .all()
+    )
+
+    return RunEventsResponse(
+        run_id=str(run.id),
+        events=[
+            RunEventSummary(
+                id=str(e.id),
+                event_type=e.event_type,
+                event_ts_utc=e.event_ts_utc,
+                time_source=e.time_source,
+                description=e.description,
+                created_at=e.created_at,
+                created_by=e.created_by,
+            )
+            for e in events
+        ],
+        total=len(events),
+    )
+
+
+@router.post("/runs/{run_id}/events", response_model=RunEventSummary)
+async def create_run_event(
+    run_id: str,
+    event: RunEventCreate,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Create a new event for a run (requires authentication)."""
+    run = db.query(Run).filter(Run.id == run_id).first()
+    if not run:
+        raise HTTPException(404, "Run not found")
+
+    db_event = RunEvent(
+        run_id=run.id,
+        event_type=event.event_type,
+        event_ts_utc=event.event_ts_utc,
+        event_ts_raw=event.event_ts_raw,
+        time_source=event.time_source,
+        timezone=event.timezone,
+        description=event.description,
+        event_metadata=event.metadata,
+        created_by=actor,
+    )
+    db.add(db_event)
+    db.flush()
+
+    audit_log = AuditLog(
+        actor=actor,
+        action="create",
+        target_type="run_event",
+        target_id=str(db_event.id),
+        after_json={
+            "run_id": str(run_id),
+            "event_type": event.event_type,
+            "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
+        },
+    )
+    db.add(audit_log)
+    db.commit()
+
+    return RunEventSummary(
+        id=str(db_event.id),
+        event_type=db_event.event_type,
+        event_ts_utc=db_event.event_ts_utc,
+        time_source=db_event.time_source,
+        description=db_event.description,
+        created_at=db_event.created_at,
+        created_by=db_event.created_by,
     )
