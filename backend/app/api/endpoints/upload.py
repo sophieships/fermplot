@@ -1,9 +1,11 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
+import hashlib
 import logging
 import os
 import shutil
 import uuid
+from datetime import datetime, timezone as tz
 from pathlib import Path
 
 import magic
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.csv_processor import CSVProcessor
 from app.db.database import get_db
-from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
+from app.models.domain import DataSource, Measurement, MeasurementType, Run, Unit, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.bioprocess import (
     AmbiguousResolution,
@@ -94,8 +96,13 @@ async def upload_file(
     safe_name = Path(file.filename).name
     file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
 
+    # Read file content for checksum and then write to disk
+    file_content = file.file.read()
+    checksum = hashlib.sha256(file_content).hexdigest()
+    file.file.seek(0)
+
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(file_content)
 
     # Resolve timezone: use provided value or fall back to system default
     effective_timezone = timezone
@@ -128,6 +135,28 @@ async def upload_file(
     db.add(db_file)
     db.flush()
 
+    # Create Run record for this upload
+    run_name = Path(safe_name).stem
+    db_run = Run(
+        name=run_name,
+        status="completed",
+        timezone=effective_timezone,
+        run_metadata={"source_file": safe_name},
+    )
+    db.add(db_run)
+    db.flush()
+
+    # Create DataSource linking file to run
+    db_data_source = DataSource(
+        run_id=db_run.id,
+        uploaded_file_id=db_file.id,
+        source_type="csv_upload",
+        source_name=safe_name,
+        checksum=checksum,
+        ingested_at=datetime.now(tz.utc),
+    )
+    db.add(db_data_source)
+
     codes = sorted({m['variable_name'] for m in result['measurements']})
     symbols = sorted({m['unit'] for m in result['measurements'] if m.get('unit')})
 
@@ -155,8 +184,11 @@ async def upload_file(
 
         db.add(Measurement(
             file_id=db_file.id,
+            run_id=db_run.id,
             measurement_type_id=mt_id,
             time_hours=float(m['time_hours']),
+            time_source="export",
+            timezone=effective_timezone,
             unit_id=unit_id,
             value_numeric=m['value'],
             measurement_metadata={
@@ -189,6 +221,7 @@ async def upload_file(
 
     return FileUploadResponse(
         file_id=str(db_file.id),
+        run_id=str(db_run.id),
         filename=safe_name,
         status="completed",
         rows_processed=result['metadata'].get('total_rows', 0),
