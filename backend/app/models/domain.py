@@ -443,3 +443,83 @@ class AuditLog(Base):
     request_id = Column(String(64), nullable=True)
     ip_address = Column(String(45), nullable=True)
     user_agent = Column(String(255), nullable=True)
+
+
+class Experiment(Base):
+    """High-level container for related runs (optional grouping).
+
+    Experiments provide organizational structure for multiple related runs,
+    such as a DOE study or process optimization campaign.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        name: Experiment name.
+        description: Detailed description.
+        objective: Scientific/engineering objective.
+        status: Experiment status (active, archived).
+        experiment_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "experiments"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    objective = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="active")
+    experiment_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class Run(Base):
+    """Central entity for a single bioprocess execution.
+
+    Represents one fermentation or bioprocess run with its associated data.
+    Runs can optionally belong to an Experiment for organizational grouping.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        experiment_id: Optional reference to parent experiment.
+        name: Run name/identifier.
+        description: Run description.
+        status: Run status (draft, running, completed, archived).
+        timezone: IANA timezone for this run's data.
+        run_start_ts_utc: Run start timestamp in UTC.
+        run_end_ts_utc: Run end timestamp in UTC.
+        run_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "runs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    experiment_id = Column(
+        UUID(as_uuid=True), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
+    )
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="draft")
+    timezone = Column(String(64), nullable=True)
+    run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    run_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
