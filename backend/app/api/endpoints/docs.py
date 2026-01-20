@@ -3,10 +3,11 @@
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import inspect, text
 
+from app.core.auth import require_auth
 from app.db.database import engine
 
 router = APIRouter()
@@ -142,7 +143,7 @@ async def get_database_docs_assets(path: str):
 
 
 @router.post("/build", summary="Trigger documentation build")
-async def build_documentation():
+async def build_documentation(actor: str = Depends(require_auth)):
     """Trigger a rebuild of the Sphinx documentation."""
     sphinx_dir = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx"
 

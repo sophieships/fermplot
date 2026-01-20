@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.db.database import get_db
 from app.models.settings import SystemSetting
 
@@ -55,7 +56,8 @@ async def list_settings(db: Session = Depends(get_db)):
 async def update_setting(
     key: str,
     update: SettingUpdate,
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Update a setting value."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()

@@ -10,6 +10,7 @@ import magic
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.core.csv_processor import CSVProcessor
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
@@ -65,7 +66,8 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
 async def upload_file(
     file: UploadFile = File(...),
     timezone: str | None = Form(None),
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Ingest a CSV file, parse measurements, and persist records.
 
