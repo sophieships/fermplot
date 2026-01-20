@@ -13,4 +13,5 @@ psycopg[binary]==3.2.10
 rapidfuzz>=3.0.0
 click>=8.0.0
 slowapi>=0.1.9
+python-magic>=0.4.27
 

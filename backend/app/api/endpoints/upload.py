@@ -6,6 +6,7 @@ import shutil
 import uuid
 from pathlib import Path
 
+import magic
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,20 @@ UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DEFAULT_UPLOAD_DIR)))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
+
+
+def _validate_mime_type(file: UploadFile) -> None:
+    """Validate file MIME type using libmagic."""
+    header = file.file.read(2048)
+    file.file.seek(0)
+
+    detected_mime = magic.from_buffer(header, mime=True)
+    if detected_mime not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported media type: {detected_mime}. Expected CSV file.",
+        )
 
 
 def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
@@ -70,6 +85,8 @@ async def upload_file(
             413,
             f"File too large: {actual_mb:.1f}MB exceeds {max_mb}MB limit",
         )
+
+    _validate_mime_type(file)
 
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
