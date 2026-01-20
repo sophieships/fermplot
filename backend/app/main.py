@@ -2,12 +2,20 @@
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 from app.api.endpoints import analysis, data, docs, metrics, settings, upload
+from app.core.rate_limit import limiter
 
 app = FastAPI(title="FermPlot API", version="0.1.0")
+
+# Rate limiting
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS for frontend (configurable via env)
 raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3100")
