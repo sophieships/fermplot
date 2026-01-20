@@ -1,3 +1,4 @@
+// NOTE: Placeholder endpoints. Backend bioprocess APIs are not implemented yet.
 import { z } from 'zod';
 import {
   type BioprocessBatch,

@@ -1,3 +1,4 @@
+// NOTE: Placeholder endpoints. Backend analytics APIs are not implemented yet.
 import { z } from 'zod';
 import { apiClient } from '../client';
 

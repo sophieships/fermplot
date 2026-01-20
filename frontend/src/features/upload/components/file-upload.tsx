@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import { apiClient } from '@/lib/api';
+import { FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
 import type { FileUploadResponse } from '../types/upload.types';
 
 const COMMON_TIMEZONES = [
@@ -38,13 +40,10 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   useEffect(() => {
     async function fetchDefaultTimezone() {
       try {
-        const response = await fetch('/api/settings/timezone/default');
-        if (response.ok) {
-          const data = await response.json();
-          setSelectedTimezone(data.timezone || 'UTC');
-        }
-      } catch {
-        // Use UTC as fallback if settings API fails
+        const data = await apiClient.get<{ timezone: string }>('/settings/timezone/default');
+        setSelectedTimezone(data.timezone || 'UTC');
+      } catch (error) {
+        console.warn('Failed to fetch default timezone, using UTC:', error);
       }
     }
     fetchDefaultTimezone();
@@ -90,17 +89,9 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     setBackendResponse(null);
 
     try {
-      const response = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await apiClient.upload<FileUploadResponse>('/upload', formData, {
+        schema: FileUploadResponseSchema,
       });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Upload failed');
-      }
-
-      const data: FileUploadResponse = await response.json();
       setBackendResponse(data);
       setUploadMessage(
         `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
@@ -199,7 +190,10 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
           <div>
-            <label htmlFor="timezone-select" className="block text-sm font-medium text-foreground mb-1">
+            <label
+              htmlFor="timezone-select"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
               Data Timezone
             </label>
             <select

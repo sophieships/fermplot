@@ -6,7 +6,8 @@ full GMP or Part 11 requirements.
 ## Admin-First Principle
 
 - All operations are performed by an admin role in MVP.
-- Authorization/roles are deferred, but auditability is required now.
+- Authentication is required (per security baseline); authorization/roles are
+  deferred, but auditability is required now.
 
 ## Admin-Only Actions (MVP)
 

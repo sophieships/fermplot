@@ -8,8 +8,8 @@ and backend contracts.
 1) Placeholder endpoints exist in frontend without backend support:
    - Analytics, bioprocess, files, equipment.
 
-2) Some data fetching bypasses the shared API client:
-   - Direct fetches used in analytics data hooks.
+2) Data fetching should not bypass the shared API client:
+   - No known direct fetch usage in analytics/upload after Phase 0 alignment.
 
 3) API naming drift:
    - Some frontend endpoints assume `/files/*`, while backend exposes `/upload`.

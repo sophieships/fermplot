@@ -1,3 +1,4 @@
+// NOTE: Placeholder endpoints. Backend exposes `/upload` rather than `/files/*`.
 import { z } from 'zod';
 import {
   type FileProcessingStatus,

@@ -64,8 +64,7 @@ Planned/placeholder (no backend implementation yet):
 - `/equipment/*` endpoints (list, log usage, maintenance, availability)
 
 Direct fetch usage:
-- `/api/data/{file_id}` and `/api/data/{file_id}/interpolated` are used directly
-  in the analytics feature (not through the API client).
+- None known after Phase 0 alignment; use `apiClient` for all JSON APIs.
 
 ## Gaps and Actions
 

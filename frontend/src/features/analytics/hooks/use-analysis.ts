@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { apiClient, isAPIError } from '@/lib/api';
 
 interface GrowthRateAnalysis {
   growth_rate: number | null;
@@ -53,24 +54,16 @@ export function useAnalysis(fileId: string | null) {
     setError(null);
 
     try {
-      const response = await fetch(`/api/analyze/${fileId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(
-          errorData.detail || `Analysis failed: ${response.status} ${response.statusText}`
-        );
-      }
-
-      const result: AnalysisResult = await response.json();
+      const result = await apiClient.post<AnalysisResult>(`/analyze/${fileId}`);
       setData(result);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to run analysis';
+      let message = 'Failed to run analysis';
+      if (isAPIError(err)) {
+        const body = err.body as { detail?: string } | undefined;
+        message = body?.detail || err.message;
+      } else if (err instanceof Error) {
+        message = err.message;
+      }
       console.error('Error running analysis:', err);
       setError(message);
       setData(null);

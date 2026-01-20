@@ -1,3 +1,4 @@
+// NOTE: Placeholder endpoints. Backend equipment APIs are not implemented yet.
 import { z } from 'zod';
 import {
   type CalibrationRecord,

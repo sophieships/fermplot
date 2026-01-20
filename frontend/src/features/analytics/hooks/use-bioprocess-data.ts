@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiClient, isAPIError } from '@/lib/api';
 
 interface TimeSeriesVariable {
   variable_name: string;
@@ -26,6 +27,7 @@ interface InterpolatedData {
 export function useBioprocessData(fileId: string | null) {
   const [data, setData] = useState<BioprocessData | null>(null);
   const [interpolatedData, setInterpolatedData] = useState<InterpolatedData | null>(null);
+  const [interpolatedError, setInterpolatedError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +36,7 @@ export function useBioprocessData(fileId: string | null) {
       setLoading(false);
       setData(null);
       setInterpolatedData(null);
+      setInterpolatedError(null);
       setError(null);
       return;
     }
@@ -41,34 +44,41 @@ export function useBioprocessData(fileId: string | null) {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
+      setInterpolatedError(null);
 
       try {
-        const response = await fetch(`/api/data/${fileId}`);
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          throw new Error(
-            errorData.detail || `Failed to fetch data: ${response.status} ${response.statusText}`
-          );
-        }
-
-        const rawData: BioprocessData = await response.json();
+        const rawData = await apiClient.get<BioprocessData>(`/data/${fileId}`);
         setData(rawData);
 
         try {
-          const interpResponse = await fetch(`/api/data/${fileId}/interpolated?max_points=1000`);
-          if (interpResponse.ok) {
-            const interpData: InterpolatedData = await interpResponse.json();
-            setInterpolatedData(interpData);
-          }
+          const interpData = await apiClient.get<InterpolatedData>(`/data/${fileId}/interpolated`, {
+            params: { max_points: 1000 },
+          });
+          setInterpolatedData(interpData);
         } catch (interpError) {
+          let interpMessage = 'Failed to fetch interpolated data';
+          if (isAPIError(interpError)) {
+            const body = interpError.body as { detail?: string } | undefined;
+            interpMessage = body?.detail || interpError.message;
+          } else if (interpError instanceof Error) {
+            interpMessage = interpError.message;
+          }
           console.warn('Could not fetch interpolated data:', interpError);
+          setInterpolatedError(interpMessage);
         }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Failed to fetch data';
+        let message = 'Failed to fetch data';
+        if (isAPIError(err)) {
+          const body = err.body as { detail?: string } | undefined;
+          message = body?.detail || err.message;
+        } else if (err instanceof Error) {
+          message = err.message;
+        }
         console.error('Error fetching bioprocess data:', err);
         setError(message);
         setData(null);
         setInterpolatedData(null);
+        setInterpolatedError(null);
       } finally {
         setLoading(false);
       }
@@ -127,6 +137,7 @@ export function useBioprocessData(fileId: string | null) {
     interpolatedData,
     loading,
     error,
+    interpolatedError,
     findVariable,
     getKeyVariables,
   };
