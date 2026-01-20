@@ -18,6 +18,8 @@ services:
       - fermplot_uploads:/app/uploads
     environment:
       - DEBUG=1
+      - ENV=development
+      - AUTH_MODE=disabled
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     restart: on-failure:3
 
