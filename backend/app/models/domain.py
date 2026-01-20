@@ -523,3 +523,73 @@ class Run(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
+
+
+class RunEvent(Base):
+    """Time-stamped events within a run (inoculation, induction, harvest, etc.).
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        run_id: Reference to parent run.
+        event_type: Type of event (inoculation, induction, feed_start, etc.).
+        event_ts_utc: Event timestamp in UTC.
+        event_ts_raw: Original timestamp string from source.
+        time_source: Source of time data (controller, historian, export, manual).
+        timezone: IANA timezone for this event.
+        description: Event description.
+        event_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of record creation.
+        created_by: Actor who created this event.
+    """
+
+    __tablename__ = "run_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type = Column(String(50), nullable=False)
+    event_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    event_ts_raw = Column(String(100), nullable=True)
+    time_source = Column(String(20), nullable=False, server_default="export")
+    timezone = Column(String(64), nullable=True)
+    description = Column(Text, nullable=True)
+    event_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    created_by = Column(String(255), nullable=True)
+
+
+class DataSource(Base):
+    """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        run_id: Reference to parent run.
+        uploaded_file_id: Optional reference to uploaded file.
+        source_type: Type of source (csv_upload, api_import, historian, lims).
+        source_name: Name/identifier of the source.
+        checksum: SHA256 checksum of source data.
+        ingested_at: Timestamp when data was ingested.
+        source_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of record creation.
+    """
+
+    __tablename__ = "data_sources"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    uploaded_file_id = Column(
+        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+    )
+    source_type = Column(String(50), nullable=False)
+    source_name = Column(String(255), nullable=True)
+    checksum = Column(String(64), nullable=True)
+    ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    source_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
