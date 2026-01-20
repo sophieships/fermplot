@@ -12,6 +12,7 @@ export interface ResolutionStatus {
 
 export interface FileUploadResponse {
   file_id: string;
+  run_id: string;
   filename: string;
   status: string;
   rows_processed: number;
