@@ -25,6 +25,7 @@ Examples:
 """
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     Float,
@@ -35,7 +36,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -403,3 +404,42 @@ class RunMetric(Base):
     value_json = Column(JSONB, nullable=True)
     run_metadata = Column('metadata', JSONB, nullable=True)
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+
+
+class AuditLog(Base):
+    """Append-only audit log for security and compliance tracking.
+
+    Records all significant system events including creates, updates, and deletes.
+    Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
+
+    Attributes:
+        id: Auto-incrementing BigInteger primary key.
+        event_time: Timestamp of the event (server default).
+        actor: Identifier of who performed the action.
+        action: Type of action (create, update, delete).
+        target_type: Type of entity affected (e.g., 'measurement', 'run').
+        target_id: ID of the affected entity.
+        before_json: State before the change (for updates/deletes).
+        after_json: State after the change (for creates/updates).
+        request_id: Request correlation ID for tracing.
+        ip_address: Client IP address.
+        user_agent: Client user agent string.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    event_time = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    actor = Column(String(255), nullable=False, server_default="system")
+    action = Column(String(50), nullable=False)
+    target_type = Column(String(50), nullable=False)
+    target_id = Column(String(64), nullable=True)
+    before_json = Column(JSONB, nullable=True)
+    after_json = Column(JSONB, nullable=True)
+    request_id = Column(String(64), nullable=True)
+    ip_address = Column(String(45), nullable=True)
+    user_agent = Column(String(255), nullable=True)

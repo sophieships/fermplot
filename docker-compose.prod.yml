@@ -8,7 +8,9 @@ services:
         condition: service_healthy
     environment:
       - ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com
-      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
+      - ENV=production
+      - AUTH_MODE=api_key
     volumes:
       - fermplot_data:/app/data
       - fermplot_uploads:/app/uploads
