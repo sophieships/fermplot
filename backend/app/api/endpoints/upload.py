@@ -3,7 +3,6 @@
 import hashlib
 import logging
 import os
-import shutil
 import uuid
 from datetime import datetime, timezone as tz
 from pathlib import Path
@@ -78,9 +77,11 @@ async def upload_file(
     """Ingest a CSV file, parse measurements, and persist records.
 
     Args:
+        request: FastAPI request object (used for rate limiting).
         file: CSV file to upload.
         timezone: Optional IANA timezone (e.g., 'America/New_York') for data
             without timezone info. If not provided, uses system default.
+        actor: Authenticated user/API key identifier.
         db: Database session.
     """
     if not file.filename.lower().endswith('.csv'):

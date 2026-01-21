@@ -5,7 +5,7 @@ import os
 from enum import Enum
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Header, HTTPException, Request, status
 
 
 class AuthMode(str, Enum):
