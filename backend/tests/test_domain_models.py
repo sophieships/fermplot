@@ -1,6 +1,5 @@
 """Tests for Phase 1 domain models: Run, Experiment, RunEvent, DataSource, AuditLog."""
 
-import pytest
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -8,13 +7,9 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     Experiment,
-    ExperimentStatus,
     Measurement,
     Run,
     RunEvent,
-    RunEventType,
-    RunStatus,
-    TimeSource,
 )
 
 
@@ -25,7 +20,7 @@ class TestExperimentModel:
         """Should create experiment with minimal required fields."""
         exp = Experiment(name="Test Experiment")
         assert exp.name == "Test Experiment"
-        assert exp.status == ExperimentStatus.ACTIVE
+        assert exp.status is None
 
     def test_experiment_creation_full(self):
         """Should create experiment with all fields."""
@@ -33,23 +28,14 @@ class TestExperimentModel:
             name="Full Experiment",
             description="A detailed description",
             objective="Test the system",
-            status=ExperimentStatus.ARCHIVED,
+            status="archived",
             experiment_metadata={"project": "Test Project"},
         )
         assert exp.name == "Full Experiment"
         assert exp.description == "A detailed description"
         assert exp.objective == "Test the system"
-        assert exp.status == ExperimentStatus.ARCHIVED
+        assert exp.status == "archived"
         assert exp.experiment_metadata["project"] == "Test Project"
-
-
-class TestExperimentStatus:
-    """Tests for ExperimentStatus enum."""
-
-    def test_valid_statuses(self):
-        """Should have expected status values."""
-        assert ExperimentStatus.ACTIVE.value == "active"
-        assert ExperimentStatus.ARCHIVED.value == "archived"
 
 
 class TestRunModel:
@@ -59,7 +45,7 @@ class TestRunModel:
         """Should create run with minimal required fields."""
         run = Run(name="Test Run")
         assert run.name == "Test Run"
-        assert run.status == RunStatus.DRAFT
+        assert run.status is None
 
     def test_run_creation_full(self):
         """Should create run with all fields."""
@@ -68,27 +54,16 @@ class TestRunModel:
             name="Full Run",
             experiment_id=uuid4(),
             description="A detailed run description",
-            status=RunStatus.COMPLETED,
+            status="completed",
             timezone="America/New_York",
             run_start_ts_utc=now,
             run_end_ts_utc=now,
             run_metadata={"source_file": "test.csv"},
         )
         assert run.name == "Full Run"
-        assert run.status == RunStatus.COMPLETED
+        assert run.status == "completed"
         assert run.timezone == "America/New_York"
         assert run.run_metadata["source_file"] == "test.csv"
-
-
-class TestRunStatus:
-    """Tests for RunStatus enum."""
-
-    def test_valid_statuses(self):
-        """Should have expected status values."""
-        assert RunStatus.DRAFT.value == "draft"
-        assert RunStatus.RUNNING.value == "running"
-        assert RunStatus.COMPLETED.value == "completed"
-        assert RunStatus.ARCHIVED.value == "archived"
 
 
 class TestRunEventModel:
@@ -100,14 +75,14 @@ class TestRunEventModel:
         now = datetime.now(timezone.utc)
         event = RunEvent(
             run_id=run_id,
-            event_type=RunEventType.INOCULATION,
+            event_type="inoculation",
             event_ts_utc=now,
-            time_source=TimeSource.MANUAL,
+            time_source="manual",
             description="Culture inoculated",
         )
         assert event.run_id == run_id
-        assert event.event_type == RunEventType.INOCULATION
-        assert event.time_source == TimeSource.MANUAL
+        assert event.event_type == "inoculation"
+        assert event.time_source == "manual"
 
     def test_run_event_with_raw_timestamp(self):
         """Should store raw timestamp string for provenance."""
@@ -115,35 +90,14 @@ class TestRunEventModel:
         now = datetime.now(timezone.utc)
         event = RunEvent(
             run_id=run_id,
-            event_type=RunEventType.INDUCTION,
+            event_type="induction",
             event_ts_utc=now,
             event_ts_raw="2025-01-15 10:30:00",
-            time_source=TimeSource.EXPORT,
+            time_source="export",
             timezone="UTC",
         )
         assert event.event_ts_raw == "2025-01-15 10:30:00"
         assert event.timezone == "UTC"
-
-
-class TestRunEventType:
-    """Tests for RunEventType enum."""
-
-    def test_valid_event_types(self):
-        """Should have expected event type values."""
-        expected_types = [
-            "inoculation",
-            "induction",
-            "feed_start",
-            "feed_pulse",
-            "harvest",
-            "phase_change",
-            "sample",
-            "alarm",
-            "deviation",
-            "note",
-        ]
-        actual_types = [e.value for e in RunEventType]
-        assert actual_types == expected_types
 
 
 class TestDataSourceModel:
@@ -225,18 +179,6 @@ class TestAuditLogModel:
         assert log.user_agent == "Mozilla/5.0"
 
 
-class TestTimeSource:
-    """Tests for TimeSource enum."""
-
-    def test_valid_time_sources(self):
-        """Should have expected time source values."""
-        assert TimeSource.CONTROLLER.value == "controller"
-        assert TimeSource.HISTORIAN.value == "historian"
-        assert TimeSource.EXPORT.value == "export"
-        assert TimeSource.MANUAL.value == "manual"
-        assert TimeSource.UNKNOWN.value == "unknown"
-
-
 class TestMeasurementTimeFields:
     """Tests for Measurement time provenance fields."""
 
@@ -250,14 +192,14 @@ class TestMeasurementTimeFields:
             time_hours=1.5,
             ts_utc=now,
             ts_raw="2025-01-15T10:30:00+00:00",
-            time_source=TimeSource.EXPORT,
+            time_source="export",
             timezone="UTC",
             value_numeric=42.0,
         )
         assert measurement.time_hours == 1.5
         assert measurement.ts_utc == now
         assert measurement.ts_raw == "2025-01-15T10:30:00+00:00"
-        assert measurement.time_source == TimeSource.EXPORT
+        assert measurement.time_source == "export"
         assert measurement.timezone == "UTC"
 
     def test_measurement_legacy_mode(self):
@@ -266,14 +208,14 @@ class TestMeasurementTimeFields:
             file_id=uuid4(),
             measurement_type_id=uuid4(),
             time_hours=2.0,
-            time_source=TimeSource.UNKNOWN,
+            time_source="unknown",
             value_numeric=100.0,
         )
         assert measurement.time_hours == 2.0
         assert measurement.ts_utc is None
         assert measurement.ts_raw is None
         assert measurement.run_id is None
-        assert measurement.time_source == TimeSource.UNKNOWN
+        assert measurement.time_source == "unknown"
 
     def test_measurement_time_source_default(self):
         """Time source should default to export for CSV uploads."""
@@ -281,7 +223,7 @@ class TestMeasurementTimeFields:
             file_id=uuid4(),
             measurement_type_id=uuid4(),
             time_hours=0.5,
-            time_source=TimeSource.EXPORT,
+            time_source="export",
             value_numeric=50.0,
         )
-        assert measurement.time_source == TimeSource.EXPORT
+        assert measurement.time_source == "export"
