@@ -59,12 +59,14 @@ def upgrade() -> None:
     # Create fermplot_app role with limited permissions
     # Note: This requires the migration to run as a superuser or owner role
     # The role creation is idempotent (won't fail if role exists)
+    # Password must be set manually after migration:
+    #   ALTER ROLE fermplot_app WITH PASSWORD 'secure-password-here';
     op.execute("""
         DO $$
         BEGIN
-            -- Create role if it doesn't exist
+            -- Create role if it doesn't exist (password set separately for security)
             IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'fermplot_app') THEN
-                CREATE ROLE fermplot_app WITH LOGIN PASSWORD 'fermplot_app';
+                CREATE ROLE fermplot_app WITH LOGIN;
             END IF;
         END
         $$;
