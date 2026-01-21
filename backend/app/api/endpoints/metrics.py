@@ -155,7 +155,7 @@ async def list_metrics(
     category: Optional[str] = Query(None, alias="measurement_category"),
     search: Optional[str] = Query(None),
     include_inactive: bool = Query(False),
-    include_unreviewed: bool = Query(False),
+    include_unreviewed: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),

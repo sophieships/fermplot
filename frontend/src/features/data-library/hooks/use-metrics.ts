@@ -15,10 +15,10 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<MeasurementCategory | undefined>(undefined);
   const [includeInactive, setIncludeInactive] = useState(false);
-  const [includeUnreviewed, setIncludeUnreviewed] = useState(false);
+  const [includeUnreviewed, setIncludeUnreviewed] = useState(true);
 
   const effectiveIncludeInactive = isAdmin && includeInactive;
-  const effectiveIncludeUnreviewed = isAdmin && includeUnreviewed;
+  const effectiveIncludeUnreviewed = isAdmin ? includeUnreviewed : true;
 
   const query = useQuery({
     queryKey: [
