@@ -9,11 +9,13 @@ from datetime import datetime, timezone as tz
 from pathlib import Path
 
 import magic
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.csv_processor import CSVProcessor
+from app.core.rate_limit import UPLOAD_LIMIT, limiter
+from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.models.domain import DataSource, Measurement, MeasurementType, Run, Unit, UploadedFile
 from app.models.settings import SystemSetting
@@ -65,7 +67,9 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
 
 
 @router.post("/upload", response_model=FileUploadResponse)
+@limiter.limit(UPLOAD_LIMIT)
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     timezone: str | None = Form(None),
     actor: str = Depends(require_auth),
@@ -104,6 +108,12 @@ async def upload_file(
     with open(file_path, "wb") as buffer:
         buffer.write(file_content)
 
+    if timezone:
+        try:
+            validate_iana_timezone(timezone)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     # Resolve timezone: use provided value or fall back to system default
     effective_timezone = timezone
     if not effective_timezone:
@@ -111,6 +121,15 @@ async def upload_file(
             SystemSetting.key == 'default_timezone'
         ).first()
         effective_timezone = setting.value if setting else 'UTC'
+    if not effective_timezone:
+        effective_timezone = 'UTC'
+    try:
+        validate_iana_timezone(effective_timezone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Invalid default timezone configured: {effective_timezone}",
+        ) from exc
 
     processor = CSVProcessor(db)
     result = processor.process_file(str(file_path))

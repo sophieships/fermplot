@@ -1,10 +1,11 @@
 """Endpoints for system settings management."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.settings import SystemSetting
 
@@ -53,7 +54,9 @@ async def list_settings(db: Session = Depends(get_db)):
 
 
 @router.put("/settings/{key}", response_model=SettingResponse)
+@limiter.limit(WRITE_LIMIT)
 async def update_setting(
+    request: Request,
     key: str,
     update: SettingUpdate,
     actor: str = Depends(require_auth),

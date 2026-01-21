@@ -4,12 +4,13 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import MeasurementType, MetricHierarchy
 from app.schemas.metrics import (
@@ -198,7 +199,9 @@ async def get_metric(code: str, db: Session = Depends(get_db)):
 @router.post(
     "/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED
 )
+@limiter.limit(WRITE_LIMIT)
 async def create_metric(
+    request: Request,
     metric_data: MetricCreate,
     actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -248,7 +251,9 @@ async def create_metric(
 
 
 @router.put("/metrics/{code}", response_model=MetricResponse)
+@limiter.limit(WRITE_LIMIT)
 async def update_metric(
+    request: Request,
     code: str,
     metric_data: MetricUpdate,
     actor: str = Depends(require_auth),
@@ -283,7 +288,9 @@ async def update_metric(
 
 
 @router.delete("/metrics/{code}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(WRITE_LIMIT)
 async def delete_metric(
+    request: Request,
     code: str,
     actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -296,7 +303,9 @@ async def delete_metric(
 
 
 @router.post("/metrics/{code}/review", response_model=MetricResponse)
+@limiter.limit(WRITE_LIMIT)
 async def review_metric(
+    request: Request,
     code: str,
     actor: str = Depends(require_auth),
     db: Session = Depends(get_db),

@@ -1,9 +1,10 @@
 """Endpoints for run-centric data access."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditLog, Measurement, Run, RunEvent
 from app.schemas.runs import (
@@ -181,7 +182,9 @@ async def get_run_events(run_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/runs/{run_id}/events", response_model=RunEventSummary)
+@limiter.limit(WRITE_LIMIT)
 async def create_run_event(
+    request: Request,
     run_id: str,
     event: RunEventCreate,
     actor: str = Depends(require_auth),
