@@ -25,6 +25,7 @@ class FileUploadResponse(BaseModel):
     """Response for successful CSV upload and ingestion."""
 
     file_id: str
+    run_id: str
     filename: str
     status: str
     rows_processed: int

@@ -1,7 +1,7 @@
 """Endpoints for retrieving raw and interpolated bioprocess data."""
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -71,7 +71,7 @@ async def get_file_data(
 @router.get("/data/{file_id}/interpolated")
 async def get_interpolated_data(
     file_id: str,
-    max_points: int = 1000,
+    max_points: int = Query(1000, ge=10, le=10000),
     db: Session = Depends(get_db)
 ):
     """Get data interpolated to a common time grid for visualization."""

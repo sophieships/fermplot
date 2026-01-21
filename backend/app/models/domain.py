@@ -25,6 +25,7 @@ Examples:
 """
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Column,
     Float,
@@ -35,7 +36,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -296,8 +297,13 @@ class Measurement(Base):
     Attributes:
         id: Primary key UUID, auto-generated.
         file_id: Reference to source uploaded file (optional for manual entries).
+        run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
         time_hours: Time point in hours since experiment start.
+        ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
+        ts_raw: Original timestamp string from source.
+        time_source: Source of time data (controller, historian, export, manual, unknown).
+        timezone: IANA timezone for this measurement.
         unit_id: Reference to measurement unit (optional if specified in metadata).
         quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated').
         measurement_metadata: JSONB containing variable names, units, processing info.
@@ -339,10 +345,15 @@ class Measurement(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
     file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
+    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
     time_hours = Column(Float, nullable=False)
+    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    ts_raw = Column(String(100), nullable=True)
+    time_source = Column(String(20), nullable=True, server_default="export")
+    timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     quality = Column(String(20), nullable=False, server_default="good")
     measurement_metadata = Column('metadata', JSONB, nullable=True)
@@ -403,3 +414,192 @@ class RunMetric(Base):
     value_json = Column(JSONB, nullable=True)
     run_metadata = Column('metadata', JSONB, nullable=True)
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
+
+
+class AuditLog(Base):
+    """Append-only audit log for security and compliance tracking.
+
+    Records all significant system events including creates, updates, and deletes.
+    Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
+
+    Attributes:
+        id: Auto-incrementing BigInteger primary key.
+        event_time: Timestamp of the event (server default).
+        actor: Identifier of who performed the action.
+        action: Type of action (create, update, delete).
+        target_type: Type of entity affected (e.g., 'measurement', 'run').
+        target_id: ID of the affected entity.
+        before_json: State before the change (for updates/deletes).
+        after_json: State after the change (for creates/updates).
+        request_id: Request correlation ID for tracing.
+        ip_address: Client IP address.
+        user_agent: Client user agent string.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    event_time = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    actor = Column(String(255), nullable=False, server_default="system")
+    action = Column(String(50), nullable=False)
+    target_type = Column(String(50), nullable=False)
+    target_id = Column(String(64), nullable=True)
+    before_json = Column(JSONB, nullable=True)
+    after_json = Column(JSONB, nullable=True)
+    request_id = Column(String(64), nullable=True)
+    ip_address = Column(String(45), nullable=True)
+    user_agent = Column(String(255), nullable=True)
+
+
+class Experiment(Base):
+    """High-level container for related runs (optional grouping).
+
+    Experiments provide organizational structure for multiple related runs,
+    such as a DOE study or process optimization campaign.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        name: Experiment name.
+        description: Detailed description.
+        objective: Scientific/engineering objective.
+        status: Experiment status (active, archived).
+        experiment_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "experiments"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    objective = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="active")
+    experiment_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class Run(Base):
+    """Central entity for a single bioprocess execution.
+
+    Represents one fermentation or bioprocess run with its associated data.
+    Runs can optionally belong to an Experiment for organizational grouping.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        experiment_id: Optional reference to parent experiment.
+        name: Run name/identifier.
+        description: Run description.
+        status: Run status (draft, running, completed, archived).
+        timezone: IANA timezone for this run's data.
+        run_start_ts_utc: Run start timestamp in UTC.
+        run_end_ts_utc: Run end timestamp in UTC.
+        run_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "runs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    experiment_id = Column(
+        UUID(as_uuid=True), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
+    )
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="draft")
+    timezone = Column(String(64), nullable=True)
+    run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    run_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class RunEvent(Base):
+    """Time-stamped events within a run (inoculation, induction, harvest, etc.).
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        run_id: Reference to parent run.
+        event_type: Type of event (inoculation, induction, feed_start, etc.).
+        event_ts_utc: Event timestamp in UTC.
+        event_ts_raw: Original timestamp string from source.
+        time_source: Source of time data (controller, historian, export, manual).
+        timezone: IANA timezone for this event.
+        description: Event description.
+        event_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of record creation.
+        created_by: Actor who created this event.
+    """
+
+    __tablename__ = "run_events"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type = Column(String(50), nullable=False)
+    event_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    event_ts_raw = Column(String(100), nullable=True)
+    time_source = Column(String(20), nullable=False, server_default="export")
+    timezone = Column(String(64), nullable=True)
+    description = Column(Text, nullable=True)
+    event_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    created_by = Column(String(255), nullable=True)
+
+
+class DataSource(Base):
+    """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        run_id: Reference to parent run.
+        uploaded_file_id: Optional reference to uploaded file.
+        source_type: Type of source (csv_upload, api_import, historian, lims).
+        source_name: Name/identifier of the source.
+        checksum: SHA256 checksum of source data.
+        ingested_at: Timestamp when data was ingested.
+        source_metadata: JSONB for flexible metadata.
+        created_at: Timestamp of record creation.
+    """
+
+    __tablename__ = "data_sources"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    uploaded_file_id = Column(
+        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+    )
+    source_type = Column(String(50), nullable=False)
+    source_name = Column(String(255), nullable=True)
+    checksum = Column(String(64), nullable=True)
+    ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    source_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )

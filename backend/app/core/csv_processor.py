@@ -110,9 +110,13 @@ class CSVProcessor:
                                 'variable_name': var_name,
                                 'variable_display_name': var_col_name,
                                 'value': var_val,
-                                'unit': unit
+                                'unit': unit,
+                                'ts_raw': None,
+                                'ts_utc': None,
                             })
                         else:
+                            # Preserve raw timestamp string for provenance
+                            ts_raw_str = str(time_cell) if time_cell is not None else None
                             ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
                             if pd.isna(ts):
                                 skipped_time_parsing += 1
@@ -126,7 +130,9 @@ class CSVProcessor:
                                 'variable_name': var_name,
                                 'variable_display_name': var_col_name,
                                 'value': var_val,
-                                'unit': unit
+                                'unit': unit,
+                                'ts_raw': ts_raw_str,
+                                'ts_utc': ts_py,
                             })
 
             # Convert timestamps to hours relative to earliest timestamp
@@ -140,6 +146,8 @@ class CSVProcessor:
                 elif m['kind'] != 'hours':
                     continue
                 del m2['kind']
+                # Preserve time provenance fields
+                m2['time_source'] = 'export'
                 all_measurements.append(m2)
                 unified_time_points.add(m2['time_hours'])
 

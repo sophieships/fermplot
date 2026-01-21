@@ -3,10 +3,13 @@
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
+from app.core.auth import require_auth
+from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import engine
 
 router = APIRouter()
@@ -69,8 +72,10 @@ async def get_database_schema():
 
         return schema_info
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to inspect database schema: {str(e)}")
+    except OperationalError:
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
+    except SQLAlchemyError as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
 @router.get("/schema/tables", summary="Get table list with row counts")
@@ -93,8 +98,10 @@ async def get_table_summary():
 
         return {"tables": tables}
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to get table summary: {str(e)}")
+    except OperationalError:
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
+    except SQLAlchemyError as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
@@ -142,7 +149,11 @@ async def get_database_docs_assets(path: str):
 
 
 @router.post("/build", summary="Trigger documentation build")
-async def build_documentation():
+@limiter.limit(WRITE_LIMIT)
+async def build_documentation(
+    request: Request,
+    actor: str = Depends(require_auth),
+):
     """Trigger a rebuild of the Sphinx documentation."""
     sphinx_dir = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx"
 
@@ -158,8 +169,10 @@ async def build_documentation():
         raise HTTPException(status_code=408, detail="Documentation build timed out")
     except FileNotFoundError:
         raise HTTPException(status_code=500, detail="Sphinx not found - ensure sphinx is installed")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to build documentation: {str(e)}")
+    except subprocess.SubprocessError as e:
+        raise HTTPException(status_code=500, detail=f"Documentation build failed: {str(e)}")
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"File system error: {e.strerror}")
 
     if result.returncode != 0:
         return {

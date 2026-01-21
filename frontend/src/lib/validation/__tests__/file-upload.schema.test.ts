@@ -46,6 +46,7 @@ describe('File Upload Schemas', () => {
   describe('FileUploadResponseSchema', () => {
     const baseResponse = {
       file_id: VALID_UUID,
+      run_id: VALID_UUID,
       filename: 'test.csv',
       status: 'completed',
       rows_processed: 100,
@@ -76,6 +77,7 @@ describe('File Upload Schemas', () => {
       const responseWithWarnings = {
         ...baseResponse,
         file_id: 'abc123',
+        run_id: 'def456',
         filename: 'data.csv',
         rows_processed: 50,
         columns_detected: ['Time (h)'],
@@ -86,7 +88,7 @@ describe('File Upload Schemas', () => {
     });
 
     it('should reject negative rows_processed', () => {
-      const invalidResponse = { ...baseResponse, file_id: 'abc', rows_processed: -5 };
+      const invalidResponse = { ...baseResponse, file_id: 'abc', run_id: 'def', rows_processed: -5 };
       expect(() => FileUploadResponseSchema.parse(invalidResponse)).toThrow();
     });
   });

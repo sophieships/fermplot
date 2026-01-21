@@ -40,5 +40,9 @@ def requires_postgres():
 @pytest.fixture(scope="session")
 def client():
     # Import app lazily to ensure env is set for tests that tweak it
+    try:
+        import magic  # noqa: F401
+    except Exception as exc:
+        pytest.skip(f"libmagic not available: {exc}")
     from app.main import app
     return TestClient(app)

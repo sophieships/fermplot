@@ -1,6 +1,7 @@
-import os
+import hashlib
 import io
-import json
+import os
+
 import pytest
 
 from fastapi.testclient import TestClient
@@ -10,6 +11,11 @@ from fastapi.testclient import TestClient
 def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     # Use a fixed base time for deterministic timestamps
     monkeypatch.setenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00Z")
+
+    # Set up API key auth
+    api_key = "test-integration-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     # Build a tiny CSV in-memory
     csv_content = """Time (h),Glucose (g/L),OD 600
@@ -21,7 +27,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         'file': ('test.csv', io.BytesIO(csv_content.encode('utf-8')), 'text/csv')
     }
 
-    r = client.post('/api/upload', files=files)
+    r = client.post('/api/upload', files=files, headers={"X-Api-Key": api_key})
     assert r.status_code == 200, r.text
     payload = r.json()
     file_id = payload['file_id']

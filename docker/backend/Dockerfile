@@ -26,8 +26,10 @@ RUN uv pip install --no-cache --compile-bytecode \
 FROM base AS development
 WORKDIR /app
 
-# Install development dependencies and tools (build-essential needed for numpy/pandas)
+# Install development dependencies and tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    libmagic1 \
+    tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Reuse runtime dependencies installed in builder to avoid compiling in dev
@@ -65,9 +67,11 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Create user/group first so we can COPY with ownership
+# Create user/group and install runtime dependencies
 RUN groupadd --system appgroup \
-  && useradd --system --create-home --no-log-init -g appgroup appuser
+  && useradd --system --create-home --no-log-init -g appgroup appuser \
+  && apt-get update && apt-get install -y --no-install-recommends libmagic1 tzdata \
+  && rm -rf /var/lib/apt/lists/*
 
 # Copy only the installed packages from builder stage
 COPY --from=builder /install /usr/local

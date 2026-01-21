@@ -1,17 +1,22 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
+import hashlib
 import logging
 import os
-import shutil
 import uuid
+from datetime import datetime, timezone as tz
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+import magic
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.core.csv_processor import CSVProcessor
+from app.core.rate_limit import UPLOAD_LIMIT, limiter
+from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
+from app.models.domain import DataSource, Measurement, MeasurementType, Run, Unit, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.bioprocess import (
     AmbiguousResolution,
@@ -27,6 +32,20 @@ UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DEFAULT_UPLOAD_DIR)))
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
+
+
+def _validate_mime_type(file: UploadFile) -> None:
+    """Validate file MIME type using libmagic."""
+    header = file.file.read(2048)
+    file.file.seek(0)
+
+    detected_mime = magic.from_buffer(header, mime=True)
+    if detected_mime not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported media type: {detected_mime}. Expected CSV file.",
+        )
 
 
 def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
@@ -47,17 +66,22 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
 
 
 @router.post("/upload", response_model=FileUploadResponse)
+@limiter.limit(UPLOAD_LIMIT)
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     timezone: str | None = Form(None),
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Ingest a CSV file, parse measurements, and persist records.
 
     Args:
+        request: FastAPI request object (used for rate limiting).
         file: CSV file to upload.
         timezone: Optional IANA timezone (e.g., 'America/New_York') for data
             without timezone info. If not provided, uses system default.
+        actor: Authenticated user/API key identifier.
         db: Database session.
     """
     if not file.filename.lower().endswith('.csv'):
@@ -71,12 +95,25 @@ async def upload_file(
             f"File too large: {actual_mb:.1f}MB exceeds {max_mb}MB limit",
         )
 
+    _validate_mime_type(file)
+
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
 
+    # Read file content for checksum and then write to disk
+    file_content = file.file.read()
+    checksum = hashlib.sha256(file_content).hexdigest()
+    file.file.seek(0)
+
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(file_content)
+
+    if timezone:
+        try:
+            validate_iana_timezone(timezone)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Resolve timezone: use provided value or fall back to system default
     effective_timezone = timezone
@@ -85,6 +122,15 @@ async def upload_file(
             SystemSetting.key == 'default_timezone'
         ).first()
         effective_timezone = setting.value if setting else 'UTC'
+    if not effective_timezone:
+        effective_timezone = 'UTC'
+    try:
+        validate_iana_timezone(effective_timezone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Invalid default timezone configured: {effective_timezone}",
+        ) from exc
 
     processor = CSVProcessor(db)
     result = processor.process_file(str(file_path))
@@ -108,6 +154,28 @@ async def upload_file(
     )
     db.add(db_file)
     db.flush()
+
+    # Create Run record for this upload
+    run_name = Path(safe_name).stem
+    db_run = Run(
+        name=run_name,
+        status="completed",
+        timezone=effective_timezone,
+        run_metadata={"source_file": safe_name},
+    )
+    db.add(db_run)
+    db.flush()
+
+    # Create DataSource linking file to run
+    db_data_source = DataSource(
+        run_id=db_run.id,
+        uploaded_file_id=db_file.id,
+        source_type="csv_upload",
+        source_name=safe_name,
+        checksum=checksum,
+        ingested_at=datetime.now(tz.utc),
+    )
+    db.add(db_data_source)
 
     codes = sorted({m['variable_name'] for m in result['measurements']})
     symbols = sorted({m['unit'] for m in result['measurements'] if m.get('unit')})
@@ -136,8 +204,13 @@ async def upload_file(
 
         db.add(Measurement(
             file_id=db_file.id,
+            run_id=db_run.id,
             measurement_type_id=mt_id,
             time_hours=float(m['time_hours']),
+            ts_utc=m.get('ts_utc'),
+            ts_raw=m.get('ts_raw'),
+            time_source=m.get('time_source', 'export'),
+            timezone=effective_timezone,
             unit_id=unit_id,
             value_numeric=m['value'],
             measurement_metadata={
@@ -170,6 +243,7 @@ async def upload_file(
 
     return FileUploadResponse(
         file_id=str(db_file.id),
+        run_id=str(db_run.id),
         filename=safe_name,
         status="completed",
         rows_processed=result['metadata'].get('total_rows', 0),

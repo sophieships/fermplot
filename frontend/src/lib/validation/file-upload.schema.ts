@@ -62,6 +62,7 @@ export const ResolutionStatusSchema = z.object({
 // Full file upload response from backend (CSV processing)
 export const FileUploadResponseSchema = z.object({
   file_id: z.string(),
+  run_id: z.string(),
   filename: z.string(),
   status: z.string(),
   rows_processed: z.number().int().nonnegative(),

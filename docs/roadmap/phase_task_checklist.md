@@ -35,46 +35,46 @@ verified findings in `docs/roadmap/unified_review.md`.
 
 ## Phase 1 - Domain Model Expansion
 
-- [ ] Add Experiment and Run models; `experiment_id` nullable for MVP.
-- [ ] Add RunEvent and DataSource models and migrations.
-- [ ] Extend Measurement with `ts_utc`, `timezone`, `time_source`, `ts_raw`.
-- [ ] Add run-centric endpoints (`/runs/{run_id}`, `/runs/{run_id}/data`,
+- [x] Add Experiment and Run models; `experiment_id` nullable for MVP.
+- [x] Add RunEvent and DataSource models and migrations.
+- [x] Extend Measurement with `ts_utc`, `timezone`, `time_source`, `ts_raw`.
+- [x] Add run-centric endpoints (`/runs/{run_id}`, `/runs/{run_id}/data`,
   `/runs/{run_id}/events`) while keeping file endpoints for compatibility.
-- [ ] Backfill script:
-  - [ ] Create Run per UploadedFile.
-  - [ ] Link UploadedFile as DataSource.
-  - [ ] Set `ts_utc` NULL for legacy relative-only data.
-- [ ] Migration runbook:
-  - [ ] Backup/restore steps.
-  - [ ] Downgrade testing or explicit rollback plan.
-- [ ] Update ingestion to create Run on upload and populate Run-related fields.
+- [x] Backfill script:
+  - [x] Create Run per UploadedFile.
+  - [x] Link UploadedFile as DataSource.
+  - [x] Set `ts_utc` NULL for legacy relative-only data.
+- [x] Migration runbook:
+  - [x] Backup/restore steps.
+  - [x] Downgrade testing or explicit rollback plan.
+- [x] Update ingestion to create Run on upload and populate Run-related fields.
 - [ ] Add model and endpoint tests (run-centric + legacy endpoints).
 
 ### Security Implementation (SECURITY_BASELINE.md)
 
-- [ ] **CRIT-01**: Implement authentication middleware.
+- [x] **CRIT-01**: Implement authentication middleware.
   - Add `slowapi` and `python-jose` (or `pyjwt`) to requirements.
   - Create `backend/app/core/auth.py` with `AUTH_MODE` support.
   - Require auth for `POST`, `PUT`, `PATCH`, `DELETE` endpoints.
   - Allow `AUTH_MODE=disabled` only when `ENV=development`.
-- [ ] **HIGH-05**: Add rate limiting middleware.
+- [x] **HIGH-05**: Add rate limiting middleware.
   - Add `slowapi` to requirements.
   - Configure limits: upload (5/min), data endpoints (100/min).
-- [ ] **HIGH-01**: Restrict CORS in production.
+- [x] **HIGH-01**: Restrict CORS in production.
   - Change `allow_methods=["GET", "POST", "PUT", "DELETE"]`.
   - Change `allow_headers=["Authorization", "Content-Type"]`.
   - Keep permissive settings only for `ENV=development`.
-- [ ] **HIGH-06**: Implement file content validation.
+- [x] **HIGH-06**: Implement file content validation.
   - Add `python-magic` to requirements.
   - Validate MIME type matches `.csv` extension.
   - Add CSV formula injection mitigation for exports.
-- [ ] **MED-04**: Add query parameter bounds.
+- [x] **MED-04**: Add query parameter bounds.
   - Add `max_points: int = Query(1000, ge=1, le=10000)` in `data.py`.
   - Audit all Query parameters for bounds.
-- [ ] **MED-02**: Document TLS termination strategy.
+- [x] **MED-02**: Document TLS termination strategy.
   - Add nginx HTTPS config template to `docker/nginx/`.
   - Document external load balancer option.
-- [ ] **Audit Logging**: Add append-only `audit_logs` table.
+- [x] **Audit Logging**: Add append-only `audit_logs` table.
   - Capture: actor, action, target_type, target_id, timestamp, before/after.
 
 ## Phase 2 - Staged Ingestion Pipeline

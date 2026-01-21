@@ -1,0 +1,74 @@
+events {}
+
+http {
+  # Enable gzip compression for text assets
+  gzip on;
+  gzip_comp_level 2;           # balance CPU vs savings
+  gzip_min_length 1024;        # only compress payloads >= 1KB
+  gzip_vary on;                # add Vary: Accept-Encoding for caches
+  gzip_proxied any;            # allow compression for proxied responses
+  gzip_types
+    text/plain
+    text/css
+    text/javascript
+    application/javascript
+    application/x-javascript
+    application/json
+    application/xml
+    text/xml
+    application/xhtml+xml
+    application/rss+xml
+    application/atom+xml
+    image/svg+xml;
+  # Note: Do not include text/event-stream to avoid buffering SSE
+
+  # Structured upstream timing logs
+  log_format upstream '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
+                      'rt=$request_time uct=$upstream_connect_time uht=$upstream_header_time urt=$upstream_response_time';
+
+  access_log /var/log/nginx/access.log upstream;
+  error_log  /var/log/nginx/error.log warn;
+
+  # Allow larger uploads (adjust as needed)
+  client_max_body_size 50m;
+
+  upstream frontend {
+    server frontend:3000;
+  }
+
+  upstream backend {
+    server backend:8000;
+  }
+
+  server {
+    listen 80;
+    server_name _;
+
+    proxy_read_timeout 60s;
+    proxy_send_timeout 60s;
+
+    # Proxy headers
+    set $proxy_headers "";
+
+    location /api/ {
+      # If adding SSE endpoints (e.g., /api/events), disable gzip to prevent buffering:
+      # location /api/events { gzip off; proxy_pass http://backend; }
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      # Inject API key for backend authentication (substituted by envsubst)
+      proxy_set_header X-API-Key "${API_KEY}";
+      proxy_pass http://backend;
+    }
+
+    location / {
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_pass http://frontend;
+    }
+  }
+}
