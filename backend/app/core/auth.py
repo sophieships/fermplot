@@ -2,11 +2,14 @@
 
 import hashlib
 import hmac
+import logging
 import os
 from enum import Enum
 from typing import Optional
 
 from fastapi import Header, HTTPException, Request, status
+
+logger = logging.getLogger(__name__)
 
 
 class AuthMode(str, Enum):
@@ -69,6 +72,10 @@ async def require_auth(
             api_key = authorization[7:]
 
         if not api_key:
+            logger.warning(
+                "Authentication failed: missing API key from %s",
+                request.client.host if request.client else "unknown",
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing API key",
@@ -76,6 +83,11 @@ async def require_auth(
             )
 
         if not _verify_api_key(api_key):
+            logger.warning(
+                "Authentication failed: invalid API key (prefix: %s...) from %s",
+                api_key[:4] if len(api_key) >= 4 else "****",
+                request.client.host if request.client else "unknown",
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid API key",
