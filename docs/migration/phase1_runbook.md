@@ -80,6 +80,9 @@ REVOKE UPDATE, DELETE ON audit_logs FROM fermplot_app;
 ### 1. Run Alembic Migrations
 
 **Important**: Run migrations using the `fermplot` owner role, not `fermplot_app`.
+The container entrypoint will skip migrations when `DATABASE_URL` uses
+`fermplot_app`; set `MIGRATION_DATABASE_URL` explicitly if you want
+entrypoint-driven migrations.
 
 ```bash
 # Set DATABASE_URL to use owner role
@@ -88,6 +91,11 @@ export DATABASE_URL="postgresql+psycopg://fermplot:fermplot@localhost:5432/fermp
 # Run migrations
 cd backend
 alembic upgrade head
+```
+
+If you rely on container startup to run migrations, set:
+```bash
+export MIGRATION_DATABASE_URL="postgresql+psycopg://fermplot:fermplot@db:5432/fermplot"
 ```
 
 Expected migrations:
