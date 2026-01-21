@@ -22,7 +22,6 @@ export type {
   UpdateEquipmentDTO,
 } from './endpoints/equipment';
 export { equipmentAPI } from './endpoints/equipment';
-export { filesAPI } from './endpoints/files';
 export * from './errors';
 export {
   type ErrorInterceptor,

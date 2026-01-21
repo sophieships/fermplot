@@ -25,7 +25,7 @@ verified findings in `docs/roadmap/unified_review.md`.
   - Document `AUTH_MODE` environment variable behavior.
 - [ ] **HIGH-03**: Align API paths between frontend and backend.
   - Audit `frontend/src/lib/api/endpoints/*.ts` against backend routes.
-  - Fix `/files/upload` → `/api/upload` mismatch.
+  - Remove `/files/*` placeholders and align upload to `/api/upload`.
 - [ ] **HIGH-02**: Migrate direct `fetch()` calls to `apiClient`.
   - `file-upload.tsx:41,93-96`
   - `use-bioprocess-data.ts:46,58`
