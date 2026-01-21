@@ -6,6 +6,22 @@ from uuid import uuid4
 from datetime import datetime, timezone
 
 from app.schemas.metrics import MetricCreate, MetricUpdate
+from starlette.requests import Request
+
+
+def make_request(method: str = "POST", path: str = "/") -> Request:
+    """Build a minimal Starlette request for rate-limited endpoints."""
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "headers": [],
+        "query_string": b"",
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+        "scheme": "http",
+    }
+    return Request(scope)
 
 
 class TestMetricSchemas:
@@ -185,33 +201,37 @@ class TestMetricsEndpointsWithMocks:
         assert len(result.metrics) == 2
 
     @pytest.mark.asyncio
-    async def test_list_metrics_requires_admin_for_unreviewed(self, monkeypatch):
-        """Should block unreviewed filter without admin token."""
+    async def test_list_metrics_includes_unreviewed_by_default(self):
+        """Should avoid filtering out unreviewed metrics when include_unreviewed=True."""
         from app.api.endpoints.metrics import list_metrics
-        from fastapi import HTTPException
 
-        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
+        mock_db = MagicMock()
+        mock_metrics = [
+            self._create_mock_metric(code="metric_1", name="Metric 1"),
+        ]
 
-        with pytest.raises(HTTPException) as exc_info:
-            await list_metrics(
-                category=None,
-                search=None,
-                include_inactive=False,
-                include_unreviewed=True,
-                limit=50,
-                offset=0,
-                admin_token=None,
-                db=MagicMock(),
-            )
+        mock_query = MagicMock()
+        mock_query.filter.return_value = mock_query
+        mock_query.count.return_value = 1
+        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = mock_metrics
+        mock_db.query.return_value = mock_query
 
-        assert exc_info.value.status_code == 403
+        await list_metrics(
+            category=None,
+            search=None,
+            include_inactive=False,
+            include_unreviewed=True,
+            limit=50,
+            offset=0,
+            db=mock_db,
+        )
+
+        assert mock_query.filter.call_count == 1
 
     @pytest.mark.asyncio
-    async def test_list_metrics_allows_admin_filters_with_token(self, monkeypatch):
-        """Should allow admin filters with valid token."""
+    async def test_list_metrics_allows_unreviewed_filter(self):
+        """Should allow listing with unreviewed metrics included."""
         from app.api.endpoints.metrics import list_metrics
-
-        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
 
         mock_db = MagicMock()
         mock_metrics = [
@@ -232,7 +252,6 @@ class TestMetricsEndpointsWithMocks:
             include_unreviewed=True,
             limit=50,
             offset=0,
-            admin_token="secret-token",
             db=mock_db,
         )
 
@@ -256,19 +275,32 @@ class TestMetricsEndpointsWithMocks:
         assert exc_info.value.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_create_metric_requires_admin_token(self, monkeypatch):
-        """Should block create when admin token is missing."""
+    async def test_create_metric_accepts_actor(self):
+        """Should accept create when actor is provided."""
         from app.api.endpoints.metrics import create_metric
-        from fastapi import HTTPException
-
-        monkeypatch.setenv("METRICS_ADMIN_TOKEN", "secret-token")
 
         metric_data = MetricCreate(display_name="New Metric Type")
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+        mock_db.add = MagicMock()
+        mock_db.commit = MagicMock()
+        mock_db.refresh = MagicMock()
 
-        with pytest.raises(HTTPException) as exc_info:
-            await create_metric(metric_data=metric_data, admin_token=None, db=MagicMock())
+        def capture_add(obj):
+            obj.id = uuid4()
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
 
-        assert exc_info.value.status_code == 403
+        mock_db.add.side_effect = capture_add
+
+        await create_metric(
+            request=make_request(),
+            metric_data=metric_data,
+            actor="api_key:test",
+            db=mock_db,
+        )
 
     @pytest.mark.asyncio
     async def test_create_metric_generates_code(self):
@@ -300,7 +332,11 @@ class TestMetricsEndpointsWithMocks:
 
         mock_db.add.side_effect = capture_add
 
-        result = await create_metric(metric_data=metric_data, db=mock_db)
+        result = await create_metric(
+            request=make_request(),
+            metric_data=metric_data,
+            db=mock_db,
+        )
 
         assert added_metric is not None
         assert added_metric.code == "new_metric_type"
@@ -320,7 +356,11 @@ class TestMetricsEndpointsWithMocks:
         metric_data = MetricCreate(display_name="Test Metric")
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(metric_data=metric_data, db=mock_db)
+            await create_metric(
+                request=make_request(),
+                metric_data=metric_data,
+                db=mock_db,
+            )
 
         assert exc_info.value.status_code == 409
 
@@ -335,7 +375,7 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await delete_metric(code="test_metric", db=mock_db)
+        await delete_metric(request=make_request(method="DELETE"), code="test_metric", db=mock_db)
 
         assert mock_metric.is_active is False
         mock_db.commit.assert_called_once()
@@ -351,7 +391,7 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await review_metric(code="test_metric", db=mock_db)
+        await review_metric(request=make_request(), code="test_metric", db=mock_db)
 
         assert mock_metric.is_reviewed is True
         mock_db.commit.assert_called_once()
@@ -447,7 +487,12 @@ class TestResolveMetricsEndpoint:
             validation_max=100.0
         )
 
-        await update_metric(code="test_metric", metric_data=update_data, db=mock_db)
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="test_metric",
+            metric_data=update_data,
+            db=mock_db,
+        )
 
         # Verify field mapping worked
         assert mock_metric.name == "Updated Name"
@@ -470,7 +515,12 @@ class TestResolveMetricsEndpoint:
         # Only update display_name
         update_data = MetricUpdate(display_name="New Name")
 
-        await update_metric(code="test_metric", metric_data=update_data, db=mock_db)
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="test_metric",
+            metric_data=update_data,
+            db=mock_db,
+        )
 
         assert mock_metric.name == "New Name"
         # Description should remain unchanged (not set to None)
@@ -578,7 +628,11 @@ class TestSubMetricsEndpoints:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(metric_data=metric_data, db=mock_db)
+            await create_metric(
+                request=make_request(),
+                metric_data=metric_data,
+                db=mock_db,
+            )
 
         assert exc_info.value.status_code == 422
         assert "own sub-metric" in exc_info.value.detail
@@ -619,7 +673,11 @@ class TestSubMetricsEndpoints:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(metric_data=metric_data, db=mock_db)
+            await create_metric(
+                request=make_request(),
+                metric_data=metric_data,
+                db=mock_db,
+            )
 
         assert exc_info.value.status_code == 422
         assert "Unknown sub-metric codes" in exc_info.value.detail
