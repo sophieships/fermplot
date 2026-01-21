@@ -29,6 +29,7 @@ WORKDIR /app
 # Install development dependencies and tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libmagic1 \
+    tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Reuse runtime dependencies installed in builder to avoid compiling in dev
@@ -69,7 +70,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Create user/group and install runtime dependencies
 RUN groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && apt-get update && apt-get install -y --no-install-recommends libmagic1 \
+  && apt-get update && apt-get install -y --no-install-recommends libmagic1 tzdata \
   && rm -rf /var/lib/apt/lists/*
 
 # Copy only the installed packages from builder stage

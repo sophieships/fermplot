@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.timezone import validate_iana_timezone
 
 
 class RunSummary(BaseModel):
@@ -88,6 +90,14 @@ class RunEventCreate(BaseModel):
     timezone: Optional[str] = None
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        validate_iana_timezone(value)
+        return value
 
 
 class RunEventsResponse(BaseModel):
