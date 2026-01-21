@@ -17,7 +17,7 @@ verified findings in `docs/roadmap/unified_review.md`.
 
 ### Security Prerequisites (from SECURITY_BASELINE.md)
 
-- [ ] **CRIT-02**: Remove hardcoded credentials from `docker-compose.prod.yml`.
+- [x] **CRIT-02**: Remove hardcoded credentials from `docker-compose.prod.yml`.
   - Replace with Docker secrets or `.env.prod` (gitignored).
   - Document credential rotation process.
 - [ ] **CRIT-01**: Define authentication strategy document.
