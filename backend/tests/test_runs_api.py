@@ -3,9 +3,10 @@
 import os
 import hashlib
 import pytest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
+from fastapi import HTTPException
 
 from app.core.auth import (
     AuthMode,
@@ -217,5 +218,189 @@ class TestMIMEValidation:
         """Should have reasonable max file size."""
         pytest.importorskip("magic", exc_type=ImportError)
         from app.api.endpoints.upload import MAX_FILE_SIZE
+
+
+class TestRunEndpointsWithMocks:
+    """Tests for run endpoints using mocked database sessions."""
+
+    def _create_mock_run(self, **overrides):
+        run = MagicMock()
+        run.id = overrides.get("id", uuid4())
+        run.name = overrides.get("name", "Test Run")
+        run.status = overrides.get("status", "completed")
+        run.description = overrides.get("description", "Run description")
+        run.timezone = overrides.get("timezone", "UTC")
+        run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
+        run.run_end_ts_utc = overrides.get("run_end_ts_utc")
+        run.run_metadata = overrides.get("run_metadata", {"source": "test"})
+        run.experiment_id = overrides.get("experiment_id", uuid4())
+        run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
+        run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
+        return run
+
+    def _create_mock_measurement(self, **overrides):
+        measurement = MagicMock()
+        measurement.time_hours = overrides.get("time_hours", 0.0)
+        measurement.value_numeric = overrides.get("value_numeric", 1.0)
+        measurement.measurement_metadata = overrides.get(
+            "measurement_metadata",
+            {
+                "variable_name": "OD600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        )
+        return measurement
+
+    def _create_mock_event(self, **overrides):
+        event = MagicMock()
+        event.id = overrides.get("id", uuid4())
+        event.event_type = overrides.get("event_type", "inoculation")
+        event.event_ts_utc = overrides.get("event_ts_utc", datetime.now(timezone.utc))
+        event.time_source = overrides.get("time_source", "manual")
+        event.description = overrides.get("description", "Event description")
+        event.created_at = overrides.get("created_at", datetime.now(timezone.utc))
+        event.created_by = overrides.get("created_by", "tester")
+        return event
+
+    @pytest.mark.asyncio
+    async def test_list_runs_returns_runs(self):
+        """Should return runs from list endpoint."""
+        from app.api.endpoints.runs import list_runs
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_run = self._create_mock_run()
+
+        mock_query.filter.return_value = mock_query
+        mock_query.count.return_value = 1
+        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
+            mock_run
+        ]
+        mock_db.query.return_value = mock_query
+
+        result = await list_runs(
+            status=None,
+            experiment_id=None,
+            limit=50,
+            offset=0,
+            db=mock_db,
+        )
+
+        assert result.total == 1
+        assert result.runs[0].id == str(mock_run.id)
+        assert result.runs[0].experiment_id == str(mock_run.experiment_id)
+
+    @pytest.mark.asyncio
+    async def test_get_run_not_found(self):
+        """Should return 404 when run is missing."""
+        from app.api.endpoints.runs import get_run
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+
+        with pytest.raises(HTTPException) as exc:
+            await get_run(run_id=str(uuid4()), db=mock_db)
+
+        assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_get_run_returns_detail(self):
+        """Should return run details when found."""
+        from app.api.endpoints.runs import get_run
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_run = self._create_mock_run()
+        mock_query.filter.return_value.first.return_value = mock_run
+        mock_db.query.return_value = mock_query
+
+        result = await get_run(run_id=str(mock_run.id), db=mock_db)
+
+        assert result.id == str(mock_run.id)
+        assert result.run_metadata["source"] == "test"
+
+    @pytest.mark.asyncio
+    async def test_get_run_data_aggregates_variables(self):
+        """Should return aggregated time series data."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        measurements = [
+            self._create_mock_measurement(
+                time_hours=0.0,
+                value_numeric=0.8,
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            self._create_mock_measurement(
+                time_hours=1.0,
+                value_numeric=1.2,
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            self._create_mock_measurement(
+                time_hours=0.0,
+                value_numeric=37.0,
+                measurement_metadata={
+                    "variable_name": "temperature",
+                    "variable_display_name": "Temperature",
+                    "unit_symbol": "C",
+                },
+            ),
+        ]
+
+        measurement_query = MagicMock()
+        measurement_query.filter.return_value.order_by.return_value.all.return_value = measurements
+
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await get_run_data(run_id=str(mock_run.id), max_points=1000, db=mock_db)
+
+        assert result.run_id == str(mock_run.id)
+        assert result.unified_time == [0.0, 1.0]
+        variables = {v.variable_name: v for v in result.variables}
+        assert set(variables.keys()) == {"OD600", "temperature"}
+        assert variables["OD600"].values == [0.8, 1.2]
+
+    @pytest.mark.asyncio
+    async def test_get_run_events_returns_events(self):
+        """Should return events for a run."""
+        from app.api.endpoints.runs import get_run_events
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        events = [
+            self._create_mock_event(event_type="inoculation"),
+            self._create_mock_event(event_type="feed_start"),
+        ]
+
+        event_query = MagicMock()
+        event_query.filter.return_value.order_by.return_value.all.return_value = events
+
+        mock_db.query.side_effect = [run_query, event_query]
+
+        result = await get_run_events(run_id=str(mock_run.id), db=mock_db)
+
+        assert result.run_id == str(mock_run.id)
+        assert result.total == 2
+        assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
         assert MAX_FILE_SIZE == 50 * 1024 * 1024  # 50MB
