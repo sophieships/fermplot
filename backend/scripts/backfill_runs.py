@@ -14,12 +14,12 @@ Usage:
 """
 
 import argparse
-import hashlib
 import logging
 import os
 import sys
 from datetime import datetime, timezone as tz
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -72,7 +72,18 @@ def create_run_for_file(
     """
     # Extract timezone from upload_metadata if available
     metadata = uploaded_file.upload_metadata or {}
-    file_timezone = metadata.get('timezone', 'UTC')
+    file_timezone = metadata.get('timezone')
+    if file_timezone:
+        try:
+            ZoneInfo(file_timezone)
+        except ZoneInfoNotFoundError:
+            logger.warning(
+                "Invalid timezone '%s' in upload metadata; defaulting to UTC",
+                file_timezone,
+            )
+            file_timezone = None
+    if not file_timezone:
+        file_timezone = 'UTC'
 
     run_name = Path(uploaded_file.filename).stem
 
@@ -106,7 +117,7 @@ def create_run_for_file(
         source_name=uploaded_file.filename,
         checksum=None,  # Not available for legacy files
         ingested_at=uploaded_file.created_at or datetime.now(tz.utc),
-        metadata={'backfilled': True}
+        source_metadata={'backfilled': True}
     )
     session.add(data_source)
     session.flush()
@@ -140,22 +151,36 @@ def update_measurements_for_run(
     if count == 0:
         return 0
 
-    # Update in batches
+    # Update in batches using a SELECT-then-UPDATE loop for Postgres compatibility
     updated = 0
-    while updated < count:
+    while True:
+        id_rows = session.execute(
+            text("""
+                SELECT id
+                FROM measurements
+                WHERE file_id = :file_id
+                  AND run_id IS NULL
+                ORDER BY id
+                LIMIT :batch_size
+            """),
+            {'file_id': file_id, 'batch_size': BATCH_SIZE}
+        ).fetchall()
+
+        if not id_rows:
+            break
+
+        ids = [row[0] for row in id_rows]
         session.execute(
             text("""
                 UPDATE measurements
                 SET run_id = :run_id,
                     time_source = COALESCE(time_source, 'unknown')
-                WHERE file_id = :file_id
-                  AND run_id IS NULL
-                LIMIT :batch_size
+                WHERE id = ANY(:ids)
             """),
-            {'run_id': run_id, 'file_id': file_id, 'batch_size': BATCH_SIZE}
+            {'run_id': run_id, 'ids': ids}
         )
         session.commit()
-        updated += BATCH_SIZE
+        updated += len(ids)
         if updated < count:
             logger.info(f"    Updated {min(updated, count)}/{count} measurements...")
 
