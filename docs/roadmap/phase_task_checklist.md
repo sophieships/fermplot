@@ -83,6 +83,8 @@ verified findings in `docs/roadmap/unified_review.md`.
 - [ ] Implement pipeline steps (intake, parse, normalize, validate, curate).
 - [ ] Add replayability with idempotent processing and job status tracking.
 - [ ] Persist metric mapping decisions (MetricMapping table per DataSource).
+- [ ] Define normalization scope: resolve metric + unit references in Phase 2, defer
+  unit conversion to Phase 3.
 - [ ] Document lineage links from raw -> normalized -> curated.
 - [ ] Decide on async ingestion cutoff (file size/timeout) or implement queue.
 - [ ] Add job status and ingestion history endpoints.

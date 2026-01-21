@@ -10,6 +10,7 @@ Status legend:
 - [ ] Add MeasurementRaw model.
 - [ ] Add MeasurementNormalized model.
 - [ ] Add IngestionJob model.
+- [ ] Add MetricMapping model for resolution history.
 - [ ] Add lineage references between stages.
 
 ## 2) Pipeline Orchestration

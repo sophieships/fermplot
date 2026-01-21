@@ -24,6 +24,7 @@ and reprocessing when mappings or rules evolve.
    - MeasurementRaw
    - MeasurementNormalized
    - IngestionJob
+   - MetricMapping (per DataSource resolution history)
 
 2) Pipeline runner:
    - Step orchestration (intake, parse, normalize, validate, curate)
@@ -48,8 +49,10 @@ and reprocessing when mappings or rules evolve.
    - Populate MeasurementRaw.
 
 3) Normalize:
-   - Resolve metric codes and units.
-   - Populate MeasurementNormalized with normalized values.
+   - Resolve metric codes and unit references.
+   - Persist mapping decisions (MetricMapping) for replayability.
+   - Populate MeasurementNormalized with normalized identifiers and raw values
+     (unit conversion deferred to Phase 3).
 
 4) Validate:
    - Apply basic structural checks (not full quality rules yet).

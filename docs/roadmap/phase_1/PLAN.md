@@ -55,7 +55,7 @@ backend to use Runs as the primary anchor for measurements and events.
 - Implement RunEvent with event_type taxonomy.
 - Implement DataSource referencing UploadedFile and future integrations.
 - Update Measurement model with time fields:
-  - ts_utc (required), timezone, time_source, ts_raw.
+  - ts_utc (nullable for relative-only data), timezone, time_source, ts_raw.
 
 ### B) Migrations and Backfill
 
@@ -102,7 +102,7 @@ Key deliverables:
 
 - Run and DataSource models exist with migrations applied.
 - All new measurements are linked to Run.
-- ts_utc is required and stored for curated data.
+- ts_utc is stored when available; legacy or relative-only data may remain NULL.
 - API provides run-centric data access.
 - Backfill migration is documented and reproducible.
 - Security baseline controls implemented and documented.

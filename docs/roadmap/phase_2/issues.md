@@ -4,13 +4,14 @@
 
 Summary:
 - Introduce MeasurementRaw and MeasurementNormalized tables.
+- Add MetricMapping for persisted resolution history.
 
 Scope:
 - Define schemas with lineage to Run and DataSource.
 - Include raw timestamps and normalized values.
 
 Acceptance:
-- Both tables exist with migrations.
+- Staging tables and MetricMapping exist with migrations.
 - Lineage fields are present.
 
 Dependencies:
@@ -39,6 +40,8 @@ Summary:
 Scope:
 - Write raw data to MeasurementRaw.
 - Resolve metrics and units into MeasurementNormalized.
+- Persist metric mapping decisions for replayability.
+- Defer unit conversion until Phase 3 (store raw values + unit references).
 - Curate final Measurements with lineage pointers.
 
 Acceptance:
