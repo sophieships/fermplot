@@ -1,6 +1,7 @@
 """Authentication middleware with AUTH_MODE support."""
 
 import hashlib
+import hmac
 import os
 from enum import Enum
 from typing import Optional
@@ -37,11 +38,11 @@ def _verify_api_key(api_key: str) -> bool:
     if not expected_hash:
         dev_key = os.getenv("DEV_API_KEY")
         if dev_key:
-            return api_key == dev_key
+            return hmac.compare_digest(api_key, dev_key)
         return False
 
     key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    return key_hash == expected_hash
+    return hmac.compare_digest(key_hash, expected_hash)
 
 
 async def require_auth(
