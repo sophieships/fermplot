@@ -206,6 +206,7 @@ class TestMIMEValidation:
 
     def test_allowed_mime_types(self):
         """Should allow expected MIME types for CSV."""
+        pytest.importorskip("magic", exc_type=ImportError)
         from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 
         assert "text/csv" in ALLOWED_MIME_TYPES
@@ -214,6 +215,7 @@ class TestMIMEValidation:
 
     def test_max_file_size(self):
         """Should have reasonable max file size."""
+        pytest.importorskip("magic", exc_type=ImportError)
         from app.api.endpoints.upload import MAX_FILE_SIZE
 
         assert MAX_FILE_SIZE == 50 * 1024 * 1024  # 50MB
