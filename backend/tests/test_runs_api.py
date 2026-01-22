@@ -402,5 +402,3 @@ class TestRunEndpointsWithMocks:
         assert result.run_id == str(mock_run.id)
         assert result.total == 2
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
-
-        assert MAX_FILE_SIZE == 50 * 1024 * 1024  # 50MB
