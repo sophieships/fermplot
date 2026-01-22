@@ -1,11 +1,14 @@
 'use client';
 
+import { IconUsers } from '@tabler/icons-react';
+import { ComingSoon } from '@/components/coming-soon';
+
 export default function TeamView() {
   return (
-    <div className="container mx-auto px-4 py-8">
-      <p className="text-gray-600 dark:text-gray-400">
-        Manage team members and collaboration settings.
-      </p>
-    </div>
+    <ComingSoon
+      title="Team Management"
+      description="Manage team members, assign roles, and configure collaboration settings for your organization."
+      icon={IconUsers}
+    />
   );
 }
