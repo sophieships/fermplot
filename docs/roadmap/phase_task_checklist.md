@@ -17,7 +17,7 @@ verified findings in `docs/roadmap/unified_review.md`.
 
 ### Security Prerequisites (from SECURITY_BASELINE.md)
 
-- [ ] **CRIT-02**: Remove hardcoded credentials from `docker-compose.prod.yml`.
+- [x] **CRIT-02**: Remove hardcoded credentials from `docker-compose.prod.yml`.
   - Replace with Docker secrets or `.env.prod` (gitignored).
   - Document credential rotation process.
 - [ ] **CRIT-01**: Define authentication strategy document.
@@ -25,7 +25,7 @@ verified findings in `docs/roadmap/unified_review.md`.
   - Document `AUTH_MODE` environment variable behavior.
 - [ ] **HIGH-03**: Align API paths between frontend and backend.
   - Audit `frontend/src/lib/api/endpoints/*.ts` against backend routes.
-  - Fix `/files/upload` → `/api/upload` mismatch.
+  - Remove `/files/*` placeholders and align upload to `/api/upload`.
 - [ ] **HIGH-02**: Migrate direct `fetch()` calls to `apiClient`.
   - `file-upload.tsx:41,93-96`
   - `use-bioprocess-data.ts:46,58`
@@ -83,6 +83,8 @@ verified findings in `docs/roadmap/unified_review.md`.
 - [ ] Implement pipeline steps (intake, parse, normalize, validate, curate).
 - [ ] Add replayability with idempotent processing and job status tracking.
 - [ ] Persist metric mapping decisions (MetricMapping table per DataSource).
+- [ ] Define normalization scope: resolve metric + unit references in Phase 2, defer
+  unit conversion to Phase 3.
 - [ ] Document lineage links from raw -> normalized -> curated.
 - [ ] Decide on async ingestion cutoff (file size/timeout) or implement queue.
 - [ ] Add job status and ingestion history endpoints.

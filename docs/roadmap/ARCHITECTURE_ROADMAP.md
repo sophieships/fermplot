@@ -15,8 +15,8 @@ the current application to the desired target state. No time estimates.
      an Experiment (DOE or campaign umbrella).
 
 2) Absolute time as primary, relative time as derived.
-   - Store all measurements with `ts_utc` plus source timezone and time source.
-   - Compute relative time (t=0) from run start or an event anchor.
+- Store measurements with `ts_utc` when available, plus source timezone and time source.
+- Compute relative time (t=0) from run start or an event anchor.
 
 3) Staged ingestion pipeline with provenance.
    - Raw -> Normalized -> Curated -> Analyzed, with job tracking and replay.

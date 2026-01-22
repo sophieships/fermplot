@@ -17,8 +17,13 @@ production and flexible overrides for development.
 
 1) Secrets management
 - Remove hardcoded credentials from `docker-compose.prod.yml`.
-- Use Docker secrets or environment files not committed to git.
+- Use Docker secrets or environment files not committed to git (e.g., `.env.prod`).
+- Keep a sanitized example file (e.g., `.env.prod.example`) in repo for setup.
+- Create `.env.prod` from the example before running production compose.
 - Rotate existing credentials once removed from git history.
+  - Update `.env.prod` with new values.
+  - Rotate database role passwords and API keys.
+  - Restart affected services to pick up new secrets.
 
 2) Authentication (minimal)
 - Implement an auth middleware with environment-driven modes:
