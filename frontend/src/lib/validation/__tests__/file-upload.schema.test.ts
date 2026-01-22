@@ -88,7 +88,12 @@ describe('File Upload Schemas', () => {
     });
 
     it('should reject negative rows_processed', () => {
-      const invalidResponse = { ...baseResponse, file_id: 'abc', run_id: 'def', rows_processed: -5 };
+      const invalidResponse = {
+        ...baseResponse,
+        file_id: 'abc',
+        run_id: 'def',
+        rows_processed: -5,
+      };
       expect(() => FileUploadResponseSchema.parse(invalidResponse)).toThrow();
     });
   });

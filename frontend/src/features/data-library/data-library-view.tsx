@@ -1,11 +1,18 @@
 'use client';
 
+import { IconDatabase } from '@tabler/icons-react';
+import { ComingSoon } from '@/components/coming-soon';
+
 export default function DataLibraryView() {
   return (
-    <div className="container mx-auto px-4 py-8">
-      <p className="text-gray-600 dark:text-gray-400">
-        Manage and explore your bioprocess data library.
-      </p>
-    </div>
+    <ComingSoon
+      title="Data Library"
+      description="Browse and manage your bioprocess data library. More features coming soon."
+      icon={IconDatabase}
+      relatedLink={{
+        label: 'Manage Metrics',
+        href: '/data-library/metrics',
+      }}
+    />
   );
 }
