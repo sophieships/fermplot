@@ -332,6 +332,85 @@ curl -X POST "http://localhost:8100/api/analyze/123e4567-e89b-12d3-a456-42661417
 
 ---
 
+## Ingestion Pipeline
+
+### `GET /api/runs/{run_id}/ingestions`
+
+List ingestion jobs for a run (via DataSource join).
+
+**Parameters:**
+
+- `run_id` (path, required): UUID of the run
+
+**Response Model**: `RunIngestionHistoryResponse`
+
+```json
+{
+  "run_id": "string",
+  "jobs": [
+    {
+      "id": "string",
+      "data_source_id": "string",
+      "status": "completed",
+      "current_step": "curate",
+      "created_at": "2026-01-26T00:00:00Z",
+      "completed_at": "2026-01-26T00:00:05Z"
+    }
+  ]
+}
+```
+
+### `GET /api/ingestions/{job_id}`
+
+Get detailed status of a single ingestion job, including per-step timing and counts.
+
+**Parameters:**
+
+- `job_id` (path, required): UUID of the ingestion job
+
+**Response Model**: `IngestionJobDetail`
+
+```json
+{
+  "id": "string",
+  "data_source_id": "string",
+  "status": "completed",
+  "current_step": "curate",
+  "step_details": {
+    "intake": {"file_path": "/uploads/file.csv", "checksum": "abc123", "elapsed_seconds": 0.001},
+    "parse": {"rows_parsed": 500, "elapsed_seconds": 0.12},
+    "normalize": {"columns_resolved": 5, "rows_normalized": 500, "elapsed_seconds": 0.08},
+    "validate": {"rows_validated": 500, "rows_flagged": 2, "elapsed_seconds": 0.03},
+    "curate": {"rows_curated": 500, "elapsed_seconds": 0.05}
+  },
+  "error_message": null,
+  "error_detail": null,
+  "started_at": "2026-01-26T00:00:00Z",
+  "completed_at": "2026-01-26T00:00:05Z",
+  "created_at": "2026-01-26T00:00:00Z",
+  "updated_at": "2026-01-26T00:00:05Z"
+}
+```
+
+### `POST /api/ingestions/{data_source_id}/reprocess`
+
+Trigger reprocessing of a data source through the full pipeline. Deletes existing raw, normalized, and curated rows while preserving confirmed metric mappings.
+
+**Parameters:**
+
+- `data_source_id` (path, required): UUID of the data source
+
+**Response Model**: `IngestionJobDetail` (same as above)
+
+**Example:**
+
+```bash
+curl -X POST "http://localhost:8100/api/ingestions/{data_source_id}/reprocess" \
+  -H "X-API-Key: your-api-key"
+```
+
+---
+
 ## Data Models
 
 ### TimeSeriesData
@@ -373,13 +452,15 @@ Upload operation result.
 ```json
 {
   "file_id": "string",             // UUID for future operations
+  "run_id": "string",              // UUID of the created run
   "filename": "string",            // Original filename
   "status": "string",              // Processing status
   "rows_processed": 0,             // Number of data rows processed
   "columns_detected": ["string"],  // Original CSV columns
   "time_ranges": {                 // Time range for each variable
     "variable_name": [0.0, 100.0] // [min_time, max_time]
-  }
+  },
+  "job_id": "string"              // UUID of the ingestion pipeline job (nullable)
 }
 ```
 
