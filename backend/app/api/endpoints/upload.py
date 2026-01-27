@@ -16,13 +16,14 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.models.domain import DataSource, Measurement, MeasurementType, Run, Unit, UploadedFile
+from app.models.domain import DataSource, Run, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadResponse,
     ResolutionStatus,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -132,25 +133,24 @@ async def upload_file(
             detail=f"Invalid default timezone configured: {effective_timezone}",
         ) from exc
 
-    processor = CSVProcessor(db)
-    result = processor.process_file(str(file_path))
-
-    if not result['success']:
+    # Pre-validate CSV before creating DB records
+    processor = CSVProcessor(db=None, require_db=False)
+    pre_result = processor.parse_to_raw(str(file_path))
+    if not pre_result["success"]:
         try:
             file_path.unlink()
         except OSError as cleanup_err:
             logger.warning(f"Failed to cleanup file {file_path}: {cleanup_err}")
-        raise HTTPException(400, f"Failed to process CSV: {result['error']}")
+        raise HTTPException(400, f"Failed to process CSV: {pre_result.get('error')}")
 
-    upload_metadata = dict(result['metadata'])
-    upload_metadata['resolution_status'] = result.get('resolution_status', {})
-    upload_metadata['timezone'] = effective_timezone
+    upload_metadata = dict(pre_result["metadata"])
+    upload_metadata["timezone"] = effective_timezone
 
     db_file = UploadedFile(
         filename=safe_name,
         file_size=file_path.stat().st_size,
         status="completed",
-        upload_metadata=upload_metadata
+        upload_metadata=upload_metadata,
     )
     db.add(db_file)
     db.flush()
@@ -176,66 +176,42 @@ async def upload_file(
         ingested_at=datetime.now(tz.utc),
     )
     db.add(db_data_source)
+    db.flush()
 
-    codes = sorted({m['variable_name'] for m in result['measurements']})
-    symbols = sorted({m['unit'] for m in result['measurements'] if m.get('unit')})
-
-    type_rows = db.query(MeasurementType).filter(MeasurementType.code.in_(codes)).all()
-    type_map = {t.code: (t.id, t.default_unit_id) for t in type_rows}
-
-    unit_rows = db.query(Unit).filter(Unit.symbol.in_(symbols)).all()
-    unit_map = {u.symbol: u.id for u in unit_rows}
-
-    skipped_measurements = []
-    for m in result['measurements']:
-        code = m['variable_name']
-        mt = type_map.get(code)
-        if not mt:
-            display = m.get('variable_display_name', code)
-            skipped_measurements.append(f"{display} (code: {code})")
-            logger.warning(f"Unknown measurement type code during upload: {code}")
-            continue
-        mt_id, default_unit_id = mt
-
-        symbol = m.get('unit')
-        unit_id = unit_map.get(symbol) if symbol else default_unit_id
-        if unit_id is None:
-            unit_id = default_unit_id
-
-        db.add(Measurement(
-            file_id=db_file.id,
-            run_id=db_run.id,
-            measurement_type_id=mt_id,
-            time_hours=float(m['time_hours']),
-            ts_utc=m.get('ts_utc'),
-            ts_raw=m.get('ts_raw'),
-            time_source=m.get('time_source', 'export'),
+    # Run the staged ingestion pipeline
+    pipeline = IngestionPipeline(db)
+    try:
+        job = pipeline.run(
+            file_path=str(file_path),
+            data_source_id=str(db_data_source.id),
+            run_id=str(db_run.id),
             timezone=effective_timezone,
-            unit_id=unit_id,
-            value_numeric=m['value'],
-            measurement_metadata={
-                'variable_name': m['variable_name'],
-                'variable_display_name': m['variable_display_name'],
-                'unit_symbol': symbol
-            }
-        ))
+            actor=actor,
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
     db.commit()
 
-    time_ranges = {}
-    for var_data in result['variables']:
-        if var_data['times']:
-            time_ranges[var_data['variable_display_name']] = [
-                min(var_data['times']),
-                max(var_data['times'])
+    # Build response from pipeline results
+    # Re-run process_file for time_ranges and resolution_status (lightweight, no DB writes)
+    full_processor = CSVProcessor(db)
+    full_result = full_processor.process_file(str(file_path))
+
+    time_ranges: dict[str, list[float]] = {}
+    for var_data in full_result.get("variables", []):
+        if var_data["times"]:
+            time_ranges[var_data["variable_display_name"]] = [
+                min(var_data["times"]),
+                max(var_data["times"]),
             ]
 
-    resolution_status = _build_resolution_status(result.get('resolution_status', {}))
+    resolution_status = _build_resolution_status(
+        full_result.get("resolution_status", {})
+    )
 
-    skipped_unique = sorted(set(skipped_measurements))
-    warnings = []
-    if skipped_unique:
-        warnings.append(f"Skipped {len(skipped_unique)} unknown measurement types")
+    warnings: list[str] = []
     if resolution_status.fallback:
         warnings.append(
             f"Used fallback naming for {len(resolution_status.fallback)} columns"
@@ -246,10 +222,11 @@ async def upload_file(
         run_id=str(db_run.id),
         filename=safe_name,
         status="completed",
-        rows_processed=result['metadata'].get('total_rows', 0),
-        columns_detected=result['metadata'].get('original_columns', []),
+        rows_processed=pre_result["metadata"].get("total_rows", 0),
+        columns_detected=pre_result["metadata"].get("original_columns", []),
         time_ranges=time_ranges,
         resolution_status=resolution_status,
-        skipped_measurements=skipped_unique,
+        skipped_measurements=[],
         warnings=warnings,
+        job_id=str(job.id),
     )
