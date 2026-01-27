@@ -420,6 +420,110 @@ class IngestionPipeline:
     # Helpers
     # ------------------------------------------------------------------
 
+    def reprocess(self, data_source_id: str) -> IngestionJob:
+        """Re-run the full pipeline for a data source, preserving confirmed mappings.
+
+        Deletes existing raw, normalized, and curated measurement rows for this
+        data source, then creates a new IngestionJob and runs all pipeline steps.
+        Confirmed MetricMappings are preserved; unconfirmed ones are deleted for
+        re-resolution.
+
+        Args:
+            data_source_id: UUID of the DataSource to reprocess.
+
+        Returns:
+            The new IngestionJob record.
+        """
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+
+        # Determine the file path from existing job metadata
+        prev_job = (
+            self._db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == data_source_id)
+            .order_by(IngestionJob.created_at.desc())
+            .first()
+        )
+        if prev_job is None:
+            raise ValueError(f"No previous ingestion job found for DataSource {data_source_id}")
+
+        file_path = None
+        if prev_job.step_details and "intake" in prev_job.step_details:
+            file_path = prev_job.step_details["intake"].get("file_path")
+        if file_path is None:
+            raise ValueError("Cannot determine file path from previous job")
+
+        # Determine run_id from the data source
+        run_id = str(data_source.run_id)
+
+        # Determine timezone from the run
+        from app.models.domain import Run
+        run = self._db.get(Run, data_source.run_id)
+        timezone = run.timezone or "UTC" if run else "UTC"
+
+        # Delete existing curated Measurements linked via normalized_measurement_id
+        norm_ids = [
+            r[0]
+            for r in self._db.query(MeasurementNormalized.id)
+            .filter(MeasurementNormalized.data_source_id == data_source_id)
+            .all()
+        ]
+        if norm_ids:
+            self._db.query(Measurement).filter(
+                Measurement.normalized_measurement_id.in_(norm_ids)
+            ).delete(synchronize_session="fetch")
+
+        # Delete existing normalized and raw rows
+        self._db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.data_source_id == data_source_id
+        ).delete(synchronize_session="fetch")
+
+        self._db.query(MeasurementRaw).filter(
+            MeasurementRaw.data_source_id == data_source_id
+        ).delete(synchronize_session="fetch")
+
+        # Delete unconfirmed metric mappings (preserve confirmed ones)
+        self._db.query(MetricMapping).filter(
+            MetricMapping.data_source_id == data_source_id,
+            MetricMapping.is_confirmed.is_(False),
+        ).delete(synchronize_session="fetch")
+
+        # Mark previous jobs as superseded
+        self._db.query(IngestionJob).filter(
+            IngestionJob.data_source_id == data_source_id,
+        ).update({"status": "failed", "error_message": "Superseded by reprocess"})
+
+        self._db.flush()
+
+        # Create new job and run pipeline
+        job = IngestionJob(
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+            started_at=datetime.now(tz.utc),
+        )
+        self._db.add(job)
+        self._db.flush()
+
+        try:
+            self._step_intake(job, file_path, data_source)
+            self._step_parse(job, file_path, data_source_id)
+            self._step_normalize(job, data_source_id, timezone)
+            self._step_validate(job)
+            self._step_curate(job, run_id, timezone, data_source_id)
+
+            job.status = "completed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+        except Exception:
+            job.status = "failed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+            raise
+
+        return job
+
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
         """Return existing completed job if checksum matches."""
         if not data_source.checksum:
