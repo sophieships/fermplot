@@ -189,6 +189,106 @@ class CSVProcessor:
                 }
             }
 
+    def parse_to_raw(self, file_path: str) -> dict[str, Any]:
+        """Parse CSV into raw measurement dicts without metric resolution.
+
+        Returns:
+            Dict with 'success', 'raw_records' (list of row dicts), and 'metadata'.
+            Each raw record contains: column_name, value_raw, value_numeric,
+            time_raw, time_hours, ts_utc, unit_raw, row_index.
+        """
+        try:
+            df = pd.read_csv(file_path, encoding='utf-8-sig')
+            time_groups = self._identify_time_groups(df)
+
+            raw_records: list[dict[str, Any]] = []
+            timestamp_records: list[dict[str, Any]] = []
+            global_ts_base = None
+            skipped_non_numeric = 0
+            skipped_time_parsing = 0
+
+            for time_col_idx, group in time_groups.items():
+                variable_cols = group['variables']
+                kind = group['kind']
+                for var_col_idx in variable_cols:
+                    var_col_name = df.columns[var_col_idx]
+                    unit = self._extract_unit(var_col_name)
+
+                    subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
+
+                    for row_idx, row in subset.iterrows():
+                        time_cell = row.iloc[0]
+                        val_cell = row.iloc[1]
+                        try:
+                            value_numeric = float(val_cell)
+                        except (ValueError, TypeError):
+                            skipped_non_numeric += 1
+                            continue
+
+                        record: dict[str, Any] = {
+                            'row_index': int(row_idx),
+                            'column_name': var_col_name,
+                            'value_raw': str(val_cell),
+                            'value_numeric': value_numeric,
+                            'unit_raw': unit,
+                        }
+
+                        if kind == 'hours':
+                            try:
+                                time_hours = float(time_cell)
+                            except (ValueError, TypeError):
+                                skipped_time_parsing += 1
+                                continue
+                            record['time_raw'] = str(time_cell)
+                            record['time_hours'] = time_hours
+                            record['ts_utc'] = None
+                            raw_records.append(record)
+                        else:
+                            ts_raw_str = str(time_cell) if time_cell is not None else None
+                            ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
+                            if pd.isna(ts):
+                                skipped_time_parsing += 1
+                                continue
+                            ts_py = ts.to_pydatetime()
+                            if global_ts_base is None or ts_py < global_ts_base:
+                                global_ts_base = ts_py
+                            record['time_raw'] = ts_raw_str
+                            record['ts_utc'] = ts_py
+                            record['_timestamp'] = ts_py
+                            timestamp_records.append(record)
+
+            # Convert timestamp records to hours relative to earliest
+            for rec in timestamp_records:
+                if global_ts_base is not None:
+                    rec['time_hours'] = (rec['_timestamp'] - global_ts_base).total_seconds() / 3600.0
+                else:
+                    rec['time_hours'] = 0.0
+                del rec['_timestamp']
+                raw_records.append(rec)
+
+            metadata = {
+                'total_rows': len(df),
+                'original_columns': list(df.columns),
+                'time_columns_found': len(time_groups),
+                'skipped_non_numeric': skipped_non_numeric,
+                'skipped_time_parsing': skipped_time_parsing,
+            }
+
+            return {
+                'success': True,
+                'raw_records': raw_records,
+                'metadata': metadata,
+            }
+
+        except (ValueError, pd.errors.ParserError, KeyError) as e:
+            logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
+            return {
+                'success': False,
+                'error': str(e),
+                'raw_records': [],
+                'metadata': {},
+            }
+
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""
         time_groups: dict[int, dict[str, Any]] = {}
