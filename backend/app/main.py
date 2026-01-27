@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api.endpoints import analysis, data, docs, metrics, runs, settings, upload
+from app.api.endpoints import analysis, data, docs, ingestion, metrics, runs, settings, upload
 from app.core.rate_limit import limiter
 
 app = FastAPI(title="FermPlot API", version="0.1.0")
@@ -45,6 +45,7 @@ app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
+app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 
 @app.get("/")
 def read_root():
