@@ -1,0 +1,25 @@
+#!/bin/bash
+# Git pre-commit hook to sync AGENTS.md from CLAUDE.md
+set -euo pipefail
+
+PROJECT_ROOT="$(git rev-parse --show-toplevel)"
+SCRIPT_DIR="$PROJECT_ROOT/scripts"
+
+claude_files_changed=$(git diff --cached --name-only | grep -E "^(CLAUDE|AGENTS)\.md$" || true)
+
+if [ -z "$claude_files_changed" ]; then
+    exit 0
+fi
+
+echo -e "📄 CLAUDE/AGENTS changes detected"
+echo -e "🔄 Syncing AGENTS.md from CLAUDE.md..."
+if output=$("$SCRIPT_DIR/sync_agents.sh" 2>&1); then
+    echo -e "✅ AGENTS.md synced"
+else
+    echo -e "⚠️  Failed to sync AGENTS.md"
+    echo "Error details:"
+    echo "$output"
+    exit 1
+fi
+
+exit 0
