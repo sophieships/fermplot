@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.core.auth import get_current_actor, require_auth
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob
 from app.schemas.ingestion import (
@@ -16,7 +16,7 @@ from app.schemas.ingestion import (
 from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_auth)])
 
 
 @router.get(
@@ -25,7 +25,6 @@ router = APIRouter()
 )
 def list_run_ingestions(
     run_id: str,
-    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
@@ -65,7 +64,6 @@ def list_run_ingestions(
 )
 def get_ingestion_job(
     job_id: str,
-    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
@@ -95,7 +93,7 @@ def get_ingestion_job(
 )
 def reprocess_data_source(
     data_source_id: str,
-    actor: str = Depends(require_auth),
+    actor: str = Depends(get_current_actor),
     db: Session = Depends(get_db),
 ):
     """Trigger reprocessing of a data source through the full pipeline."""
