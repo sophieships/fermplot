@@ -81,13 +81,13 @@ def _apply_sub_metrics(
     codes = [sub_metric.code for sub_metric in sub_metrics]
     if len(codes) != len(set(codes)):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Sub-metric codes must be unique.",
         )
 
     if parent_metric.code in codes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A metric cannot be its own sub-metric.",
         )
 
@@ -106,7 +106,7 @@ def _apply_sub_metrics(
     missing = [code for code in codes if code not in child_metric_by_code]
     if missing:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unknown sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
