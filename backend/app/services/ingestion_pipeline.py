@@ -52,6 +52,8 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        # Ensure pending DataSource INSERTs are materialized before child writes.
+        self._db.flush()
 
         # Duplicate detection: if a completed job exists with matching checksum, return it
         existing_job = self._find_completed_job(data_source)

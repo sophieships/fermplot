@@ -260,7 +260,9 @@ class CSVProcessor:
             # Convert timestamp records to hours relative to earliest
             for rec in timestamp_records:
                 if global_ts_base is not None:
-                    rec['time_hours'] = (rec['_timestamp'] - global_ts_base).total_seconds() / 3600.0
+                    rec['time_hours'] = (
+                        rec['_timestamp'] - global_ts_base
+                    ).total_seconds() / 3600.0
                 else:
                     rec['time_hours'] = 0.0
                 del rec['_timestamp']
@@ -389,11 +391,12 @@ class CSVProcessor:
                 alternative_names=self._build_alternative_names(column_name),
             )
             try:
-                self.db.add(new_metric)
-                self.db.flush()
+                # Keep the parent ingestion transaction intact when this metric already exists.
+                with self.db.begin_nested():
+                    self.db.add(new_metric)
+                    self.db.flush()
                 return (new_code, 'auto_created', None)
             except IntegrityError as e:
-                self.db.rollback()
                 error_str = str(e).lower()
                 if 'unique' not in error_str and 'duplicate' not in error_str:
                     logger.error(f"Unexpected IntegrityError creating metric {new_code}: {e}")

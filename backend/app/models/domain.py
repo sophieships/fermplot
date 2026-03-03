@@ -665,7 +665,8 @@ class MetricMapping(Base):
         column_name: Original CSV column header.
         measurement_type_id: Resolved metric type.
         unit_id: Resolved unit (nullable).
-        resolution_method: How the mapping was resolved (exact, fuzzy, auto_created, manual, fallback).
+        resolution_method: How the mapping was resolved
+            (exact, fuzzy, auto_created, manual, fallback).
         confidence: Resolution confidence score (0-100).
         candidates_json: Alternative candidates considered during resolution.
         is_confirmed: Whether a user has confirmed this mapping.
