@@ -25,6 +25,7 @@ router = APIRouter()
 )
 def list_run_ingestions(
     run_id: str,
+    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
@@ -64,6 +65,7 @@ def list_run_ingestions(
 )
 def get_ingestion_job(
     job_id: str,
+    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
