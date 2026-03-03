@@ -1,9 +1,8 @@
 """Tests for MetricResolver service."""
 
-import pytest
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock
 
-from app.services.metric_resolver import MetricResolver, ResolveResult
+from app.services.metric_resolver import MetricResolver
 
 
 class TestNormalize:

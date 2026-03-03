@@ -2,7 +2,9 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
@@ -19,8 +21,6 @@ if not os.getenv("UPLOAD_DIR"):
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(scope="session")

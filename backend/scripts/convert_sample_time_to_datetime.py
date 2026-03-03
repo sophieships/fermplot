@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-Convert fermPlot sample CSVs that use multiple "Time (h)" columns into
-equivalent CSVs with timestamp columns.
+"""Convert fermPlot sample CSVs from "Time (h)" columns to timestamp columns.
 
 Usage:
   python backend/scripts/convert_sample_time_to_datetime.py \
@@ -38,6 +36,7 @@ def find_time_columns(columns: List[str]) -> List[int]:
 
 
 def convert_file(src: Path, dst: Path, start_ts: pd.Timestamp) -> None:
+    """Convert matching time columns in one CSV file into ISO 8601 timestamps."""
     # Use utf-8-sig to gracefully handle a UTF-8 BOM if present
     df = pd.read_csv(src, encoding="utf-8-sig")
 
@@ -85,10 +84,23 @@ def convert_file(src: Path, dst: Path, start_ts: pd.Timestamp) -> None:
 
 
 def main() -> None:
+    """Convert all CSV files in a directory from time-hours to timestamps."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input-dir", default="backend/sample-data", help="Input directory with CSVs")
-    parser.add_argument("--output-dir", default="backend/sample-data-datetime", help="Output directory for converted CSVs")
-    parser.add_argument("--start", default="2025-01-01T08:00:00Z", help="Arbitrary start datetime (ISO 8601)")
+    parser.add_argument(
+        "--input-dir",
+        default="backend/sample-data",
+        help="Input directory with CSVs",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="backend/sample-data-datetime",
+        help="Output directory for converted CSVs",
+    )
+    parser.add_argument(
+        "--start",
+        default="2025-01-01T08:00:00Z",
+        help="Arbitrary start datetime (ISO 8601)",
+    )
     args = parser.parse_args()
 
     in_dir = Path(args.input_dir)
@@ -112,4 +124,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

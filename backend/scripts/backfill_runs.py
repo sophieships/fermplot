@@ -213,6 +213,7 @@ def run_verification_queries(session: Session) -> dict:
 
 
 def main():
+    """Backfill run and data source records for legacy uploaded files."""
     parser = argparse.ArgumentParser(
         description='Backfill Run records for legacy uploaded files'
     )

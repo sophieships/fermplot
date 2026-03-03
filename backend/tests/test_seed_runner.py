@@ -1,8 +1,6 @@
 """Tests for seed runner functionality."""
 
-import pytest
-from unittest.mock import MagicMock, patch, call
-from uuid import uuid4
+from unittest.mock import MagicMock, patch
 
 from app.db.seeds.runner import seed_metrics
 
