@@ -70,6 +70,7 @@ class IngestionPipeline:
             status="running",
             step_details={},
             started_at=datetime.now(tz.utc),
+            actor=actor,
         )
         self._db.add(job)
         self._db.flush()
@@ -422,7 +423,7 @@ class IngestionPipeline:
     # Helpers
     # ------------------------------------------------------------------
 
-    def reprocess(self, data_source_id: str) -> IngestionJob:
+    def reprocess(self, data_source_id: str, actor: str) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
         Deletes existing raw, normalized, and curated measurement rows for this
@@ -432,6 +433,7 @@ class IngestionPipeline:
 
         Args:
             data_source_id: UUID of the DataSource to reprocess.
+            actor: Authenticated user/key identifier.
 
         Returns:
             The new IngestionJob record.
@@ -504,6 +506,7 @@ class IngestionPipeline:
             status="running",
             step_details={},
             started_at=datetime.now(tz.utc),
+            actor=actor,
         )
         self._db.add(job)
         self._db.flush()

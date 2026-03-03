@@ -75,6 +75,7 @@ def get_ingestion_job(
         id=str(job.id),
         data_source_id=str(job.data_source_id),
         status=job.status,
+        actor=job.actor,
         current_step=job.current_step,
         step_details=job.step_details or {},
         error_message=job.error_message,
@@ -102,7 +103,7 @@ def reprocess_data_source(
 
     pipeline = IngestionPipeline(db)
     try:
-        job = pipeline.reprocess(data_source_id)
+        job = pipeline.reprocess(data_source_id, actor)
         db.commit()
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -115,6 +116,7 @@ def reprocess_data_source(
         id=str(job.id),
         data_source_id=str(job.data_source_id),
         status=job.status,
+        actor=job.actor,
         current_step=job.current_step,
         step_details=job.step_details or {},
         error_message=job.error_message,

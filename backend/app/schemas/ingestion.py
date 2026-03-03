@@ -39,6 +39,7 @@ class IngestionJobDetail(BaseModel):
     id: str
     data_source_id: str
     status: str
+    actor: str | None = None
     current_step: Optional[str] = None
     step_details: dict[str, Any] = Field(default_factory=dict)
     error_message: Optional[str] = None

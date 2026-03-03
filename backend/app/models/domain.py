@@ -623,6 +623,7 @@ class IngestionJob(Base):
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.
         error_detail: Structured error detail on failure.
+        actor: Authenticated user/API key that triggered the job.
         started_at: When the job began execution.
         completed_at: When the job finished (success or failure).
         created_at: Record creation timestamp.
@@ -645,6 +646,7 @@ class IngestionJob(Base):
     error_detail = Column(JSONB, nullable=True)
     started_at = Column(TIMESTAMP(timezone=True), nullable=True)
     completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    actor = Column(String(255), nullable=True)
     created_at = Column(
         "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
