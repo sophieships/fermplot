@@ -618,7 +618,7 @@ class IngestionJob(Base):
     Attributes:
         id: Primary key UUID.
         data_source_id: Reference to the data source being ingested.
-        status: Job status (pending, running, completed, failed).
+        status: Job status (pending, running, completed, failed, superseded).
         current_step: Current pipeline step (intake, parse, normalize, validate, curate).
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.

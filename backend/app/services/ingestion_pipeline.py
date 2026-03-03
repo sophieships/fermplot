@@ -494,7 +494,7 @@ class IngestionPipeline:
         # Mark previous jobs as superseded
         self._db.query(IngestionJob).filter(
             IngestionJob.data_source_id == data_source_id,
-        ).update({"status": "failed", "error_message": "Superseded by reprocess"})
+        ).update({"status": "superseded", "error_message": None})
 
         self._db.flush()
 
