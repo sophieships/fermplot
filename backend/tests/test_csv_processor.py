@@ -225,7 +225,11 @@ def test_integrity_error_recovery_on_concurrent_create():
         candidates=[],
     )
 
-    # Simulate unique constraint violation on flush
+    # Simulate unique constraint violation inside begin_nested() savepoint
+    nested_ctx = MagicMock()
+    nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
+    nested_ctx.__exit__ = MagicMock(return_value=False)
+    processor.db.begin_nested.return_value = nested_ctx
     processor.db.flush.side_effect = IntegrityError(
         "duplicate key", None, Exception("unique constraint")
     )
@@ -238,7 +242,8 @@ def test_integrity_error_recovery_on_concurrent_create():
 
     assert status == "resolved"
     assert code == "temperature"
-    processor.db.rollback.assert_called_once()
+    # Savepoint rollback is handled by begin_nested() context manager, not explicit rollback
+    processor.db.begin_nested.assert_called_once()
 
 
 def test_sparse_like_example_multi_time_blocks():
@@ -369,7 +374,11 @@ def test_non_unique_integrity_error_is_reraised():
         candidates=[],
     )
 
-    # Simulate non-unique constraint violation (e.g., foreign key)
+    # Simulate non-unique constraint violation inside begin_nested() savepoint
+    nested_ctx = MagicMock()
+    nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
+    nested_ctx.__exit__ = MagicMock(return_value=False)
+    processor.db.begin_nested.return_value = nested_ctx
     processor.db.flush.side_effect = IntegrityError(
         "foreign key violation", None, Exception("fk constraint")
     )
@@ -377,7 +386,8 @@ def test_non_unique_integrity_error_is_reraised():
     with pytest.raises(IntegrityError):
         processor._resolve_variable("Temperature (C)")
 
-    processor.db.rollback.assert_called_once()
+    # Savepoint handles rollback via context manager
+    processor.db.begin_nested.assert_called_once()
 
 
 def test_require_db_raises_runtime_error():

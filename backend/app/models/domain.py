@@ -30,11 +30,13 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
@@ -361,6 +363,11 @@ class Measurement(Base):
     value_text = Column(Text, nullable=True)
     value_json = Column(JSONB, nullable=True)
     binary_data = Column(LargeBinary, nullable=True)
+    normalized_measurement_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 class RunMetric(Base):
@@ -600,6 +607,228 @@ class DataSource(Base):
     checksum = Column(String(64), nullable=True)
     ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)
     source_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class IngestionJob(Base):
+    """Tracks a single ingestion pipeline execution for a data source.
+
+    Attributes:
+        id: Primary key UUID.
+        data_source_id: Reference to the data source being ingested.
+        status: Job status (pending, running, completed, failed, superseded).
+        current_step: Current pipeline step (intake, parse, normalize, validate, curate).
+        step_details: Per-step status, timing, and row counts.
+        error_message: Human-readable error summary on failure.
+        error_detail: Structured error detail on failure.
+        actor: Authenticated user/API key that triggered the job.
+        started_at: When the job began execution.
+        completed_at: When the job finished (success or failure).
+        created_at: Record creation timestamp.
+        updated_at: Record last-modified timestamp.
+    """
+
+    __tablename__ = "ingestion_jobs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    data_source_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = Column(String(20), nullable=False, server_default="pending", index=True)
+    current_step = Column(String(20), nullable=True)
+    step_details = Column(JSONB, nullable=True)
+    error_message = Column(Text, nullable=True)
+    error_detail = Column(JSONB, nullable=True)
+    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    actor = Column(String(255), nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class MetricMapping(Base):
+    """Persisted column-to-metric resolution for a data source.
+
+    Attributes:
+        id: Primary key UUID.
+        data_source_id: Reference to the data source.
+        column_name: Original CSV column header.
+        measurement_type_id: Resolved metric type.
+        unit_id: Resolved unit (nullable).
+        resolution_method: How the mapping was resolved
+            (exact, fuzzy, auto_created, manual, fallback).
+        confidence: Resolution confidence score (0-100).
+        candidates_json: Alternative candidates considered during resolution.
+        is_confirmed: Whether a user has confirmed this mapping.
+        created_at: Record creation timestamp.
+        updated_at: Record last-modified timestamp.
+    """
+
+    __tablename__ = "metric_mappings"
+    __table_args__ = (
+        UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    data_source_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    column_name = Column(String(255), nullable=False)
+    measurement_type_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id"),
+        nullable=False,
+    )
+    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    resolution_method = Column(String(20), nullable=False)
+    confidence = Column(Float, nullable=False, server_default="0")
+    candidates_json = Column(JSONB, nullable=True)
+    is_confirmed = Column(Boolean, nullable=False, server_default="false")
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class MeasurementRaw(Base):
+    """Raw parsed measurement data before metric resolution.
+
+    Attributes:
+        id: Primary key UUID.
+        job_id: Reference to the ingestion job.
+        data_source_id: Reference to the data source.
+        row_index: Row position in the source CSV.
+        column_name: Original CSV column header.
+        time_raw: Original time string from CSV.
+        time_hours: Parsed time in hours.
+        ts_utc: Parsed absolute timestamp in UTC.
+        value_raw: Original value string from CSV.
+        value_numeric: Parsed numeric value.
+        unit_raw: Unit string extracted from column header.
+        raw_metadata: Additional raw parsing metadata.
+        created_at: Record creation timestamp.
+    """
+
+    __tablename__ = "measurements_raw"
+    __table_args__ = (
+        Index("idx_raw_job_id", "job_id"),
+        Index("idx_raw_data_source_id", "data_source_id"),
+        Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    data_source_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    row_index = Column(Integer, nullable=False)
+    column_name = Column(String(255), nullable=False)
+    time_raw = Column(String(100), nullable=True)
+    time_hours = Column(Float, nullable=True)
+    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    value_raw = Column(String(500), nullable=True)
+    value_numeric = Column(Float, nullable=True)
+    unit_raw = Column(String(50), nullable=True)
+    raw_metadata = Column(JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class MeasurementNormalized(Base):
+    """Normalized measurement data with resolved metrics and validation.
+
+    Attributes:
+        id: Primary key UUID.
+        raw_measurement_id: Reference to the raw measurement.
+        job_id: Reference to the ingestion job.
+        data_source_id: Reference to the data source.
+        measurement_type_id: Resolved measurement type.
+        metric_mapping_id: Reference to the metric mapping used.
+        time_hours: Time in hours (from raw).
+        ts_utc: Absolute timestamp in UTC.
+        ts_raw: Original timestamp string.
+        time_source: Source of time data.
+        timezone: IANA timezone.
+        unit_id: Resolved unit.
+        value_numeric: Numeric value.
+        value_text: Text value for non-numeric data.
+        quality: Data quality indicator.
+        validation_flags: Validation results from the validate step.
+        norm_metadata: Additional normalization metadata.
+        created_at: Record creation timestamp.
+    """
+
+    __tablename__ = "measurements_normalized"
+    __table_args__ = (
+        Index("idx_norm_job_id", "job_id"),
+        Index("idx_norm_data_source_id", "data_source_id"),
+        Index("idx_norm_raw_id", "raw_measurement_id"),
+        Index("idx_norm_type_time", "measurement_type_id", "time_hours"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    raw_measurement_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurements_raw.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    data_source_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    measurement_type_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id"),
+        nullable=False,
+    )
+    metric_mapping_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("metric_mappings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    time_hours = Column(Float, nullable=False)
+    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    ts_raw = Column(String(100), nullable=True)
+    time_source = Column(String(20), nullable=False, server_default="export")
+    timezone = Column(String(64), nullable=True)
+    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    value_numeric = Column(Float, nullable=True)
+    value_text = Column(Text, nullable=True)
+    quality = Column(String(20), nullable=False, server_default="good")
+    validation_flags = Column(JSONB, nullable=True)
+    norm_metadata = Column(JSONB, nullable=True)
     created_at = Column(
         "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

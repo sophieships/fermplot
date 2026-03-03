@@ -1,0 +1,574 @@
+"""Staged ingestion pipeline: raw -> normalized -> curated."""
+
+import logging
+import time
+from datetime import datetime, timezone as tz
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.csv_processor import CSVProcessor
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
+from app.services.metric_resolver import MetricResolver
+
+logger = logging.getLogger(__name__)
+
+
+class IngestionPipeline:
+    """Orchestrates the 5-step staged ingestion pipeline."""
+
+    def __init__(self, db: Session):
+        self._db = db
+
+    def run(
+        self,
+        file_path: str,
+        data_source_id: str,
+        run_id: str,
+        timezone: str,
+        actor: str,
+    ) -> IngestionJob:
+        """Execute the full pipeline for a data source.
+
+        Args:
+            file_path: Path to the CSV file on disk.
+            data_source_id: UUID of the DataSource record.
+            run_id: UUID of the parent Run record.
+            timezone: IANA timezone for time interpretation.
+            actor: Authenticated user/key identifier.
+
+        Returns:
+            The completed (or failed) IngestionJob record.
+        """
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+        # Ensure pending DataSource INSERTs are materialized before child writes.
+        self._db.flush()
+
+        # Duplicate detection: if a completed job exists with matching checksum, return it
+        existing_job = self._find_completed_job(data_source)
+        if existing_job is not None:
+            logger.info(
+                "Returning existing completed job %s for data_source %s",
+                existing_job.id,
+                data_source_id,
+            )
+            return existing_job
+
+        job = IngestionJob(
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+            started_at=datetime.now(tz.utc),
+            actor=actor,
+        )
+        self._db.add(job)
+        self._db.flush()
+
+        try:
+            self._step_intake(job, file_path, data_source)
+            self._step_parse(job, file_path, data_source_id)
+            self._step_normalize(job, data_source_id, timezone)
+            self._step_validate(job)
+            self._step_curate(job, run_id, timezone, data_source_id)
+
+            job.status = "completed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+        except Exception:
+            job.status = "failed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+            raise
+
+        return job
+
+    # ------------------------------------------------------------------
+    # Pipeline steps
+    # ------------------------------------------------------------------
+
+    def _step_intake(
+        self,
+        job: IngestionJob,
+        file_path: str,
+        data_source: DataSource,
+    ) -> None:
+        """Validate the file exists and record intake metadata."""
+        step = "intake"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        import os
+
+        if not os.path.isfile(file_path):
+            self._fail_step(job, step, f"File not found: {file_path}")
+            raise FileNotFoundError(file_path)
+
+        self._record_step(job, step, t0, {"file_path": file_path, "checksum": data_source.checksum})
+
+    def _step_parse(
+        self,
+        job: IngestionJob,
+        file_path: str,
+        data_source_id: str,
+    ) -> None:
+        """Parse CSV into MeasurementRaw rows."""
+        step = "parse"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        processor = CSVProcessor(db=self._db, require_db=False)
+        result = processor.parse_to_raw(file_path)
+
+        if not result["success"]:
+            self._fail_step(job, step, result.get("error", "Parse failed"))
+            raise ValueError(f"CSV parse failed: {result.get('error')}")
+
+        raw_records = result["raw_records"]
+        raw_batch = []
+        for rec in raw_records:
+            raw_batch.append(
+                MeasurementRaw(
+                    job_id=job.id,
+                    data_source_id=data_source_id,
+                    row_index=rec["row_index"],
+                    column_name=rec["column_name"],
+                    time_raw=rec.get("time_raw"),
+                    time_hours=rec.get("time_hours"),
+                    ts_utc=rec.get("ts_utc"),
+                    value_raw=rec.get("value_raw"),
+                    value_numeric=rec.get("value_numeric"),
+                    unit_raw=rec.get("unit_raw"),
+                )
+            )
+
+        if raw_batch:
+            self._db.add_all(raw_batch)
+        self._db.flush()
+        self._record_step(job, step, t0, {
+            "rows_parsed": len(raw_records),
+            "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
+            "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
+        })
+
+    def _step_normalize(
+        self,
+        job: IngestionJob,
+        data_source_id: str,
+        timezone: str,
+    ) -> None:
+        """Resolve metrics via MetricResolver and create MeasurementNormalized rows."""
+        step = "normalize"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        raw_rows: list[MeasurementRaw] = (
+            self._db.query(MeasurementRaw)
+            .filter(MeasurementRaw.job_id == job.id)
+            .all()
+        )
+
+        resolver = MetricResolver(self._db)
+        processor = CSVProcessor(db=self._db, require_db=True)
+
+        # Build metric mappings per unique column_name
+        column_names = sorted({r.column_name for r in raw_rows})
+        mapping_cache: dict[str, MetricMapping] = {}
+
+        for col_name in column_names:
+            # Check for existing confirmed mapping
+            existing = (
+                self._db.query(MetricMapping)
+                .filter(
+                    MetricMapping.data_source_id == data_source_id,
+                    MetricMapping.column_name == col_name,
+                    MetricMapping.is_confirmed.is_(True),
+                )
+                .first()
+            )
+            if existing:
+                mapping_cache[col_name] = existing
+                continue
+
+            # Resolve via MetricResolver + auto-create
+            var_name, status, candidates = processor._resolve_variable(col_name)
+
+            # Map resolution status to method name
+            method_map = {
+                "resolved": "exact",
+                "auto_created": "auto_created",
+                "ambiguous": "fuzzy",
+                "fallback": "fallback",
+            }
+            resolution_method = method_map.get(status, "fallback")
+
+            # Look up metric type
+            mt = (
+                self._db.query(MeasurementType)
+                .filter(MeasurementType.code == var_name)
+                .first()
+            )
+            if mt is None:
+                logger.warning("No metric type found for code %s (column %s)", var_name, col_name)
+                continue
+
+            # Look up unit from column header
+            unit_raw = processor._extract_unit(col_name)
+            unit_id = None
+            if unit_raw:
+                unit_row = self._db.query(Unit).filter(Unit.symbol == unit_raw).first()
+                unit_id = unit_row.id if unit_row else None
+            if unit_id is None:
+                unit_id = mt.default_unit_id
+
+            # Resolve confidence from resolver
+            resolve_result = resolver.resolve(col_name)
+            confidence = resolve_result.confidence
+
+            candidates_json = None
+            if candidates:
+                candidates_json = candidates
+
+            mapping = MetricMapping(
+                data_source_id=data_source_id,
+                column_name=col_name,
+                measurement_type_id=mt.id,
+                unit_id=unit_id,
+                resolution_method=resolution_method,
+                confidence=confidence,
+                candidates_json=candidates_json,
+                is_confirmed=False,
+            )
+            self._db.add(mapping)
+            self._db.flush()
+            mapping_cache[col_name] = mapping
+
+        # Create normalized rows
+        normalized_batch = []
+        for raw in raw_rows:
+            mapping = mapping_cache.get(raw.column_name)
+            if mapping is None:
+                continue
+
+            normalized_batch.append(
+                MeasurementNormalized(
+                    raw_measurement_id=raw.id,
+                    job_id=job.id,
+                    data_source_id=data_source_id,
+                    measurement_type_id=mapping.measurement_type_id,
+                    metric_mapping_id=mapping.id,
+                    time_hours=raw.time_hours,
+                    ts_utc=raw.ts_utc,
+                    ts_raw=raw.time_raw,
+                    time_source="export",
+                    timezone=timezone,
+                    unit_id=mapping.unit_id,
+                    value_numeric=raw.value_numeric,
+                    quality="good",
+                )
+            )
+
+        norm_count = len(normalized_batch)
+        if normalized_batch:
+            self._db.add_all(normalized_batch)
+        self._db.flush()
+        self._record_step(job, step, t0, {
+            "columns_resolved": len(mapping_cache),
+            "rows_normalized": norm_count,
+        })
+
+    def _step_validate(self, job: IngestionJob) -> None:
+        """Run range checks and set validation_flags on normalized rows."""
+        step = "validate"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        norm_rows: list[MeasurementNormalized] = (
+            self._db.query(MeasurementNormalized)
+            .filter(MeasurementNormalized.job_id == job.id)
+            .all()
+        )
+
+        # Build type cache for range checks
+        type_ids = {r.measurement_type_id for r in norm_rows}
+        types = (
+            self._db.query(MeasurementType)
+            .filter(MeasurementType.id.in_(type_ids))
+            .all()
+        )
+        type_map = {t.id: t for t in types}
+
+        flagged = 0
+        for norm in norm_rows:
+            mt = type_map.get(norm.measurement_type_id)
+            if mt is None or norm.value_numeric is None:
+                continue
+
+            flags: dict[str, Any] = {}
+            if mt.valid_range_min is not None and norm.value_numeric < float(mt.valid_range_min):
+                flags["below_range"] = {
+                    "value": norm.value_numeric,
+                    "min": float(mt.valid_range_min),
+                }
+                norm.quality = "questionable"
+            if mt.valid_range_max is not None and norm.value_numeric > float(mt.valid_range_max):
+                flags["above_range"] = {
+                    "value": norm.value_numeric,
+                    "max": float(mt.valid_range_max),
+                }
+                norm.quality = "questionable"
+
+            if flags:
+                norm.validation_flags = flags
+                flagged += 1
+
+        self._db.flush()
+        self._record_step(job, step, t0, {
+            "rows_validated": len(norm_rows),
+            "rows_flagged": flagged,
+        })
+
+    def _step_curate(
+        self,
+        job: IngestionJob,
+        run_id: str,
+        timezone: str,
+        data_source_id: str,
+    ) -> None:
+        """Promote normalized rows into the curated measurements table."""
+        step = "curate"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        # Get the file_id from the data source
+        data_source = self._db.get(DataSource, data_source_id)
+        file_id = data_source.uploaded_file_id if data_source else None
+
+        norm_rows: list[MeasurementNormalized] = (
+            self._db.query(MeasurementNormalized)
+            .filter(MeasurementNormalized.job_id == job.id)
+            .all()
+        )
+
+        # Build display name lookup from raw rows
+        raw_ids = [n.raw_measurement_id for n in norm_rows]
+        raw_rows = (
+            self._db.query(MeasurementRaw)
+            .filter(MeasurementRaw.id.in_(raw_ids))
+            .all()
+        ) if raw_ids else []
+        raw_map = {r.id: r for r in raw_rows}
+
+        # Build metric code lookup
+        type_ids = {n.measurement_type_id for n in norm_rows}
+        types = (
+            self._db.query(MeasurementType)
+            .filter(MeasurementType.id.in_(type_ids))
+            .all()
+        ) if type_ids else []
+        type_map = {t.id: t for t in types}
+
+        # Build unit symbol lookup
+        unit_ids = {n.unit_id for n in norm_rows if n.unit_id}
+        units = (
+            self._db.query(Unit)
+            .filter(Unit.id.in_(unit_ids))
+            .all()
+        ) if unit_ids else []
+        unit_map = {u.id: u.symbol for u in units}
+
+        curated_batch = []
+        for norm in norm_rows:
+            raw = raw_map.get(norm.raw_measurement_id)
+            mt = type_map.get(norm.measurement_type_id)
+            unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
+
+            curated_batch.append(
+                Measurement(
+                    file_id=file_id,
+                    run_id=run_id,
+                    measurement_type_id=norm.measurement_type_id,
+                    time_hours=norm.time_hours,
+                    ts_utc=norm.ts_utc,
+                    ts_raw=norm.ts_raw,
+                    time_source=norm.time_source,
+                    timezone=timezone,
+                    unit_id=norm.unit_id,
+                    value_numeric=norm.value_numeric,
+                    quality=norm.quality,
+                    measurement_metadata={
+                        "variable_name": mt.code if mt else "",
+                        "variable_display_name": raw.column_name if raw else "",
+                        "unit_symbol": unit_symbol,
+                    },
+                    normalized_measurement_id=norm.id,
+                )
+            )
+
+        curated_count = len(curated_batch)
+        if curated_batch:
+            self._db.add_all(curated_batch)
+        self._db.flush()
+        self._record_step(job, step, t0, {"rows_curated": curated_count})
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def reprocess(self, data_source_id: str, actor: str) -> IngestionJob:
+        """Re-run the full pipeline for a data source, preserving confirmed mappings.
+
+        Deletes existing raw, normalized, and curated measurement rows for this
+        data source, then creates a new IngestionJob and runs all pipeline steps.
+        Confirmed MetricMappings are preserved; unconfirmed ones are deleted for
+        re-resolution.
+
+        Args:
+            data_source_id: UUID of the DataSource to reprocess.
+            actor: Authenticated user/key identifier.
+
+        Returns:
+            The new IngestionJob record.
+        """
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+
+        # Determine the file path from existing job metadata
+        prev_job = (
+            self._db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == data_source_id)
+            .order_by(IngestionJob.created_at.desc())
+            .first()
+        )
+        if prev_job is None:
+            raise ValueError(f"No previous ingestion job found for DataSource {data_source_id}")
+
+        file_path = None
+        if prev_job.step_details and "intake" in prev_job.step_details:
+            file_path = prev_job.step_details["intake"].get("file_path")
+        if file_path is None:
+            raise ValueError("Cannot determine file path from previous job")
+
+        # Determine run_id from the data source
+        run_id = str(data_source.run_id)
+
+        # Determine timezone from the run
+        from app.models.domain import Run
+        run = self._db.get(Run, data_source.run_id)
+        timezone = run.timezone or "UTC" if run else "UTC"
+
+        # Delete existing curated Measurements linked via normalized_measurement_id
+        norm_ids = [
+            r[0]
+            for r in self._db.query(MeasurementNormalized.id)
+            .filter(MeasurementNormalized.data_source_id == data_source_id)
+            .all()
+        ]
+        if norm_ids:
+            self._db.query(Measurement).filter(
+                Measurement.normalized_measurement_id.in_(norm_ids)
+            ).delete(synchronize_session="fetch")
+
+        # Delete existing normalized and raw rows
+        self._db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.data_source_id == data_source_id
+        ).delete(synchronize_session="fetch")
+
+        self._db.query(MeasurementRaw).filter(
+            MeasurementRaw.data_source_id == data_source_id
+        ).delete(synchronize_session="fetch")
+
+        # Delete unconfirmed metric mappings (preserve confirmed ones)
+        self._db.query(MetricMapping).filter(
+            MetricMapping.data_source_id == data_source_id,
+            MetricMapping.is_confirmed.is_(False),
+        ).delete(synchronize_session="fetch")
+
+        # Mark previous jobs as superseded
+        self._db.query(IngestionJob).filter(
+            IngestionJob.data_source_id == data_source_id,
+        ).update({"status": "superseded", "error_message": None})
+
+        self._db.flush()
+
+        # Create new job and run pipeline
+        job = IngestionJob(
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+            started_at=datetime.now(tz.utc),
+            actor=actor,
+        )
+        self._db.add(job)
+        self._db.flush()
+
+        try:
+            self._step_intake(job, file_path, data_source)
+            self._step_parse(job, file_path, data_source_id)
+            self._step_normalize(job, data_source_id, timezone)
+            self._step_validate(job)
+            self._step_curate(job, run_id, timezone, data_source_id)
+
+            job.status = "completed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+        except Exception:
+            job.status = "failed"
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+            raise
+
+        return job
+
+    def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
+        """Return existing completed job if checksum matches."""
+        if not data_source.checksum:
+            return None
+        return (
+            self._db.query(IngestionJob)
+            .filter(
+                IngestionJob.data_source_id == str(data_source.id),
+                IngestionJob.status == "completed",
+            )
+            .first()
+        )
+
+    def _record_step(
+        self,
+        job: IngestionJob,
+        step: str,
+        t0: float,
+        details: dict[str, Any],
+    ) -> None:
+        """Record step timing and details in the job."""
+        elapsed = time.monotonic() - t0
+        step_info = {**details, "elapsed_seconds": round(elapsed, 4)}
+        if job.step_details is None:
+            job.step_details = {}
+        # SQLAlchemy JSONB mutation detection
+        updated = dict(job.step_details)
+        updated[step] = step_info
+        job.step_details = updated
+        self._db.flush()
+
+    def _fail_step(self, job: IngestionJob, step: str, message: str) -> None:
+        """Record a step failure on the job."""
+        job.error_message = f"Step '{step}' failed: {message}"
+        job.error_detail = {"step": step, "message": message}
+        self._db.flush()

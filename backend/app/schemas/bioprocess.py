@@ -34,6 +34,7 @@ class FileUploadResponse(BaseModel):
     resolution_status: Optional[ResolutionStatus] = None
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    job_id: Optional[str] = None
 
 
 class MeasurementPoint(BaseModel):

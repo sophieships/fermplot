@@ -1,0 +1,130 @@
+"""Ingestion pipeline status and reprocessing endpoints."""
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.auth import require_auth
+from app.db.database import get_db
+from app.models.domain import DataSource, IngestionJob
+from app.schemas.ingestion import (
+    IngestionJobDetail,
+    IngestionJobSummary,
+    RunIngestionHistoryResponse,
+)
+from app.services.ingestion_pipeline import IngestionPipeline
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+@router.get(
+    "/runs/{run_id}/ingestions",
+    response_model=RunIngestionHistoryResponse,
+)
+def list_run_ingestions(
+    run_id: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """List ingestion jobs for a run (via DataSource join)."""
+    data_sources = (
+        db.query(DataSource)
+        .filter(DataSource.run_id == run_id)
+        .all()
+    )
+    ds_ids = [str(ds.id) for ds in data_sources]
+
+    jobs = (
+        db.query(IngestionJob)
+        .filter(IngestionJob.data_source_id.in_(ds_ids))
+        .order_by(IngestionJob.created_at.desc())
+        .all()
+    )
+
+    return RunIngestionHistoryResponse(
+        run_id=run_id,
+        jobs=[
+            IngestionJobSummary(
+                id=str(j.id),
+                data_source_id=str(j.data_source_id),
+                status=j.status,
+                current_step=j.current_step,
+                created_at=j.created_at,
+                completed_at=j.completed_at,
+            )
+            for j in jobs
+        ],
+    )
+
+
+@router.get(
+    "/ingestions/{job_id}",
+    response_model=IngestionJobDetail,
+)
+def get_ingestion_job(
+    job_id: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Get detailed status of a single ingestion job."""
+    job = db.get(IngestionJob, job_id)
+    if job is None:
+        raise HTTPException(404, f"Ingestion job {job_id} not found")
+
+    return IngestionJobDetail(
+        id=str(job.id),
+        data_source_id=str(job.data_source_id),
+        status=job.status,
+        actor=job.actor,
+        current_step=job.current_step,
+        step_details=job.step_details or {},
+        error_message=job.error_message,
+        error_detail=job.error_detail,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
+@router.post(
+    "/ingestions/{data_source_id}/reprocess",
+    response_model=IngestionJobDetail,
+)
+def reprocess_data_source(
+    data_source_id: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Trigger reprocessing of a data source through the full pipeline."""
+    data_source = db.get(DataSource, data_source_id)
+    if data_source is None:
+        raise HTTPException(404, f"DataSource {data_source_id} not found")
+
+    pipeline = IngestionPipeline(db)
+    try:
+        job = pipeline.reprocess(data_source_id, actor)
+        db.commit()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        db.rollback()
+        logger.error("Reprocessing failed for %s: %s", data_source_id, exc, exc_info=True)
+        raise HTTPException(500, f"Reprocessing failed: {exc}") from exc
+
+    return IngestionJobDetail(
+        id=str(job.id),
+        data_source_id=str(job.data_source_id),
+        status=job.status,
+        actor=job.actor,
+        current_step=job.current_step,
+        step_details=job.step_details or {},
+        error_message=job.error_message,
+        error_detail=job.error_detail,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
