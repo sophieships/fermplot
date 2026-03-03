@@ -1,12 +1,14 @@
+"""Alembic environment configuration for backend database migrations."""
+
 from __future__ import annotations
 
-from logging.config import fileConfig
 import os
 import sys
+from logging.config import fileConfig
 from pathlib import Path
 
-from sqlalchemy import engine_from_config, pool
 from alembic import context
+from sqlalchemy import engine_from_config, pool
 
 # Ensure project root is on sys.path so `import app...` works even when
 # Alembic runs from the alembic/ directory.
@@ -15,10 +17,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # Import metadata from models (single Base shared across modules)
-from app.models.base import Base
-from app.models.domain import *  # Ensure all models are imported for metadata
+from app.models.base import Base  # noqa: E402
+import app.models.domain  # noqa: E402,F401
 
-# this is the Alembic Config object, which provides access to the values within the .ini file in use.
+# this is the Alembic Config object, which provides access to values in use.
 config = context.config
 
 # Interpret the config file for Python logging.
@@ -33,7 +35,9 @@ if db_url:
 # add your model's MetaData object here for 'autogenerate' support
 target_metadata = Base.metadata
 
+
 def run_migrations_offline() -> None:
+    """Run migrations in offline mode without creating an Engine."""
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -47,6 +51,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Run migrations in online mode using a live database connection."""
     connectable = engine_from_config(
         config.get_section(config.config_ini_section),
         prefix="sqlalchemy.",
