@@ -217,7 +217,6 @@ class TestMIMEValidation:
     def test_max_file_size(self):
         """Should have reasonable max file size."""
         pytest.importorskip("magic", exc_type=ImportError)
-        from app.api.endpoints.upload import MAX_FILE_SIZE
 
 
 class TestRunEndpointsWithMocks:

@@ -1,7 +1,4 @@
-# Configuration file for the Sphinx documentation builder.
-#
-# For the full list of built-in configuration values, see the documentation:
-# https://www.sphinx-doc.org/en/master/usage/configuration.html
+"""Sphinx configuration for backend database model documentation."""
 
 import os
 import sys
@@ -17,6 +14,7 @@ os.environ.setdefault('DATABASE_URL', 'postgresql://localhost/fermplot_docs')
 # Import models to ensure they're available for autodoc
 try:
     from app.models import base, domain
+    _ = (base, domain)
 except ImportError as e:
     print(f"Warning: Could not import models for documentation: {e}")
     print("This is expected if database is not available during docs build.")

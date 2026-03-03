@@ -20,19 +20,19 @@ def generate_er_diagram():
     from eralchemy2 import render_er
 
     # Ensure all models are imported so they're in the metadata
-    models = [Unit, MeasurementType, UploadedFile, Measurement]
-    
+    _ = (Unit, MeasurementType, UploadedFile, Measurement)
+
     # Ensure _static directory exists
     output_file = Path(__file__).parent / "_static" / "schema-diagram.png"
     output_file.parent.mkdir(exist_ok=True)
-    
+
     # Generate the diagram from SQLAlchemy metadata
     render_er(Base, str(output_file))
-    
+
     print(f"✅ Generated ER diagram using eralchemy2: {output_file}")
     return True
 
-    
+
 
 if __name__ == "__main__":
     success = generate_er_diagram()

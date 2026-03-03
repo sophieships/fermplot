@@ -183,7 +183,9 @@ class TestMetricsEndpointsWithMocks:
         mock_query = MagicMock()
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 2
-        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = mock_metrics
+        ordered_query = mock_query.order_by.return_value
+        paged_query = ordered_query.offset.return_value.limit.return_value
+        paged_query.all.return_value = mock_metrics
         mock_db.query.return_value = mock_query
 
         # Pass explicit values to bypass FastAPI Query defaults
@@ -213,7 +215,9 @@ class TestMetricsEndpointsWithMocks:
         mock_query = MagicMock()
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 1
-        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = mock_metrics
+        ordered_query = mock_query.order_by.return_value
+        paged_query = ordered_query.offset.return_value.limit.return_value
+        paged_query.all.return_value = mock_metrics
         mock_db.query.return_value = mock_query
 
         await list_metrics(
@@ -332,7 +336,7 @@ class TestMetricsEndpointsWithMocks:
 
         mock_db.add.side_effect = capture_add
 
-        result = await create_metric(
+        await create_metric(
             request=make_request(),
             metric_data=metric_data,
             db=mock_db,
@@ -645,7 +649,6 @@ class TestSubMetricsEndpoints:
         from fastapi import HTTPException
 
         mock_db = MagicMock()
-        mock_query = MagicMock()
 
         # First call: check existing metric (returns None)
         # Second call: fetch child metrics (returns empty list)
