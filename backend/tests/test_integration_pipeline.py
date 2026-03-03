@@ -7,7 +7,7 @@ to verify end-to-end behavior without requiring a live database.
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
@@ -16,13 +16,7 @@ import pytest
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
     MeasurementRaw,
-    MeasurementType,
-    MetricMapping,
-    Run,
-    Unit,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 
@@ -41,8 +35,6 @@ class TestFullPipelineFlow:
         """run() should create an IngestionJob that ends in completed status."""
         ds_id = uuid4()
         run_id = uuid4()
-        mt_id = uuid4()
-        unit_id = uuid4()
 
         ds = DataSource(
             id=ds_id,
@@ -52,17 +44,6 @@ class TestFullPipelineFlow:
             checksum="unique_checksum_123",
             ingested_at=datetime.now(timezone.utc),
         )
-
-        mt = MeasurementType(
-            id=mt_id,
-            code="od_600",
-            name="OD 600",
-            is_active=True,
-            is_reviewed=False,
-            alternative_names=["OD 600"],
-        )
-
-        unit = Unit(id=unit_id, symbol="%", name="percent", unit_type="fraction")
 
         # Track added objects
         added_objects = []
@@ -205,10 +186,11 @@ class TestParseToRawIntegration:
         pipeline._step_parse(job, file_path, str(uuid4()))
 
         # Verify 3 MeasurementRaw objects were added
-        assert db.add.call_count == 3
+        assert db.add_all.call_count == 1
+        assert len(db.add_all.call_args[0][0]) == 3
 
         # Check the first added raw record
-        first_raw = db.add.call_args_list[0][0][0]
+        first_raw = db.add_all.call_args[0][0][0]
         assert isinstance(first_raw, MeasurementRaw)
         assert first_raw.column_name == "Temperature (°C)"
         assert first_raw.unit_raw == "°C"

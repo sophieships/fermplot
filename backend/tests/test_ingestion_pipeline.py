@@ -3,7 +3,7 @@
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pandas as pd
@@ -13,9 +13,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
-    MetricMapping,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 
@@ -80,7 +78,7 @@ class TestStepIntake:
 
 class TestStepParse:
     def test_parse_creates_raw_records(self):
-        """Parse step should call add() for each raw record."""
+        """Parse step should batch raw records with add_all()."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(
@@ -93,7 +91,8 @@ class TestStepParse:
         pipeline._step_parse(job, file_path, str(uuid4()))
 
         # Two data rows, each with one variable -> 2 raw records
-        assert db.add.call_count == 2
+        assert db.add_all.call_count == 1
+        assert len(db.add_all.call_args[0][0]) == 2
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
