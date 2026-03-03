@@ -137,8 +137,9 @@ class IngestionPipeline:
             raise ValueError(f"CSV parse failed: {result.get('error')}")
 
         raw_records = result["raw_records"]
+        raw_batch = []
         for rec in raw_records:
-            self._db.add(
+            raw_batch.append(
                 MeasurementRaw(
                     job_id=job.id,
                     data_source_id=data_source_id,
@@ -153,6 +154,8 @@ class IngestionPipeline:
                 )
             )
 
+        if raw_batch:
+            self._db.add_all(raw_batch)
         self._db.flush()
         self._record_step(job, step, t0, {
             "rows_parsed": len(raw_records),
@@ -254,13 +257,13 @@ class IngestionPipeline:
             mapping_cache[col_name] = mapping
 
         # Create normalized rows
-        norm_count = 0
+        normalized_batch = []
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None:
                 continue
 
-            self._db.add(
+            normalized_batch.append(
                 MeasurementNormalized(
                     raw_measurement_id=raw.id,
                     job_id=job.id,
@@ -277,8 +280,10 @@ class IngestionPipeline:
                     quality="good",
                 )
             )
-            norm_count += 1
 
+        norm_count = len(normalized_batch)
+        if normalized_batch:
+            self._db.add_all(normalized_batch)
         self._db.flush()
         self._record_step(job, step, t0, {
             "columns_resolved": len(mapping_cache),
@@ -387,13 +392,13 @@ class IngestionPipeline:
         ) if unit_ids else []
         unit_map = {u.id: u.symbol for u in units}
 
-        curated_count = 0
+        curated_batch = []
         for norm in norm_rows:
             raw = raw_map.get(norm.raw_measurement_id)
             mt = type_map.get(norm.measurement_type_id)
             unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
 
-            self._db.add(
+            curated_batch.append(
                 Measurement(
                     file_id=file_id,
                     run_id=run_id,
@@ -414,8 +419,10 @@ class IngestionPipeline:
                     normalized_measurement_id=norm.id,
                 )
             )
-            curated_count += 1
 
+        curated_count = len(curated_batch)
+        if curated_batch:
+            self._db.add_all(curated_batch)
         self._db.flush()
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
