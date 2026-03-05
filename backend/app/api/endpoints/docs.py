@@ -84,10 +84,12 @@ async def get_table_summary():
     try:
         inspector = inspect(engine)
         tables = []
+        identifier_preparer = engine.dialect.identifier_preparer
 
         for table_name in inspector.get_table_names():
+            quoted_table_name = identifier_preparer.quote(table_name)
             with engine.connect() as conn:
-                result = conn.execute(text(f"SELECT COUNT(*) FROM {table_name}"))
+                result = conn.execute(text(f"SELECT COUNT(*) FROM {quoted_table_name}"))
                 row_count = result.scalar()
 
             tables.append({
