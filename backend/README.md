@@ -344,7 +344,7 @@ docker run -d \
 ### Health Checks
 
 ```bash
-# Basic health check
+# Readiness check (includes a database probe)
 curl http://localhost:8100/health
 
 # Check API response time

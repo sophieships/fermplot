@@ -2,13 +2,18 @@
 
 import os
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.api.endpoints import analysis, data, docs, ingestion, metrics, runs, settings, upload
 from app.core.rate_limit import limiter
+from app.db.database import get_db
 
 app = FastAPI(title="FermPlot API", version="0.1.0")
 
@@ -47,12 +52,22 @@ app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 
+
 @app.get("/")
 def read_root():
     """Return basic service status for the API root."""
     return {"message": "FermPlot API is running"}
 
+
 @app.get("/health")
-def health_check():
-    """Return health check status for readiness/liveness probes."""
-    return {"status": "healthy"}
+def health_check(db: Session = Depends(get_db)):
+    """Return readiness status after verifying database connectivity."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unhealthy", "database": "disconnected"},
+        )
+
+    return {"status": "healthy", "database": "connected"}

@@ -44,13 +44,23 @@ Most endpoints return JSON responses with appropriate HTTP status codes:
 
 #### `GET /health`
 
-Check API service health.
+Check API readiness and verify database connectivity.
 
-**Response:**
+**Successful response (`200`):**
 
 ```json
 {
-  "status": "healthy"
+  "status": "healthy",
+  "database": "connected"
+}
+```
+
+**Database unavailable (`503`):**
+
+```json
+{
+  "status": "unhealthy",
+  "database": "disconnected"
 }
 ```
 
