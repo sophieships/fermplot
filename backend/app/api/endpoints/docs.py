@@ -1,5 +1,6 @@
 """Documentation endpoints for serving generated database schema docs."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -14,9 +15,45 @@ from app.db.database import engine
 
 router = APIRouter()
 
-SPHINX_BUILD_DIR = (
-    Path(__file__).parent.parent.parent.parent / "docs" / "sphinx" / "_build" / "html"
-)
+BACKEND_DIR = Path(__file__).resolve().parents[3]
+SPHINX_SOURCE_DIR = BACKEND_DIR / "docs" / "sphinx"
+SPHINX_BUILD_DIR = SPHINX_SOURCE_DIR / "_build" / "html"
+SPHINX_DOCTREE_DIR = SPHINX_SOURCE_DIR / "_build" / "doctrees"
+DOCS_BUILD_TIMEOUT_SECONDS = 60
+DOCS_BUILD_OUTPUT_LIMIT = 4000
+REDACTED_PATH = "[path]"
+REDACTED_ENV_VALUE = "[redacted]"
+ENV_ASSIGNMENT_PATTERN = re.compile(r"(?m)\b(export\s+)?([A-Z][A-Z0-9_]{1,63})=([^\s]+)")
+ABSOLUTE_PATH_PATTERN = re.compile(r"(?<![A-Za-z0-9+.-])(?:/[A-Za-z0-9._-]+)+/?")
+
+
+def _sanitize_build_output(output: str) -> str:
+    """Redact sensitive paths and environment variable values from build output."""
+    sanitized = output.strip()
+    if not sanitized:
+        return sanitized
+
+    sanitized = ENV_ASSIGNMENT_PATTERN.sub(
+        lambda match: f"{match.group(1) or ''}{match.group(2)}={REDACTED_ENV_VALUE}",
+        sanitized,
+    )
+
+    known_paths = {
+        str(BACKEND_DIR),
+        str(SPHINX_SOURCE_DIR),
+        str(SPHINX_BUILD_DIR),
+        str(SPHINX_DOCTREE_DIR),
+        str(Path.home()),
+    }
+    for path in sorted(known_paths, key=len, reverse=True):
+        if path:
+            sanitized = sanitized.replace(path, REDACTED_PATH)
+
+    sanitized = ABSOLUTE_PATH_PATTERN.sub(REDACTED_PATH, sanitized)
+    if len(sanitized) > DOCS_BUILD_OUTPUT_LIMIT:
+        sanitized = f"{sanitized[:DOCS_BUILD_OUTPUT_LIMIT]}...[truncated]"
+
+    return sanitized
 
 
 @router.get("/schema", summary="Get live database schema information")
@@ -157,34 +194,46 @@ async def build_documentation(
     actor: str = Depends(require_auth),
 ):
     """Trigger a rebuild of the Sphinx documentation."""
-    sphinx_dir = Path(__file__).parent.parent.parent.parent / "docs" / "sphinx"
+    SPHINX_BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    SPHINX_DOCTREE_DIR.mkdir(parents=True, exist_ok=True)
 
     try:
         result = subprocess.run(
-            ["make", "html"],
-            cwd=sphinx_dir,
+            [
+                "sphinx-build",
+                "-b",
+                "html",
+                "-d",
+                str(SPHINX_DOCTREE_DIR),
+                str(SPHINX_SOURCE_DIR),
+                str(SPHINX_BUILD_DIR),
+            ],
+            cwd=SPHINX_SOURCE_DIR,
             capture_output=True,
             text=True,
-            timeout=60
+            timeout=DOCS_BUILD_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
         raise HTTPException(status_code=408, detail="Documentation build timed out")
     except FileNotFoundError:
-        raise HTTPException(status_code=500, detail="Sphinx not found - ensure sphinx is installed")
-    except subprocess.SubprocessError as e:
-        raise HTTPException(status_code=500, detail=f"Documentation build failed: {str(e)}")
-    except OSError as e:
-        raise HTTPException(status_code=500, detail=f"File system error: {e.strerror}")
+        raise HTTPException(status_code=500, detail="Sphinx build command not available")
+    except subprocess.SubprocessError:
+        raise HTTPException(status_code=500, detail="Documentation build process failed")
+    except OSError:
+        raise HTTPException(status_code=500, detail="Documentation build failed due to file system error")
 
     if result.returncode != 0:
+        error_output = _sanitize_build_output("\n".join(
+            part for part in (result.stderr, result.stdout) if part and part.strip()
+        ))
         return {
             "status": "error",
             "message": "Documentation build failed",
-            "error": result.stderr
+            "error": error_output,
         }
 
     return {
         "status": "success",
         "message": "Documentation built successfully",
-        "output": result.stdout
+        "output": _sanitize_build_output(result.stdout),
     }
