@@ -40,6 +40,68 @@ def _build_variables_from_rows(rows: list) -> tuple[list[dict], list[float]]:
     return list(variables_dict.values()), sorted(time_set)
 
 
+def _average_duplicate_time_points(
+    times: list[float],
+    values: list[float | None],
+) -> tuple[list[float], list[float]]:
+    """Sort a time series and average values that share the same timestamp."""
+    grouped_values: dict[float, list[float]] = {}
+
+    for time_point, value in zip(times, values, strict=False):
+        if value is None:
+            continue
+        grouped_values.setdefault(float(time_point), []).append(float(value))
+
+    if not grouped_values:
+        return [], []
+
+    normalized_times = sorted(grouped_values)
+    normalized_values = [
+        float(np.mean(grouped_values[time_point]))
+        for time_point in normalized_times
+    ]
+    return normalized_times, normalized_values
+
+
+def _derive_time_tolerance(time_grid: list[float]) -> float:
+    """Derive a conservative snapping window from the output grid spacing."""
+    unique_times = sorted(set(time_grid))
+    if len(unique_times) < 2:
+        return 1e-9
+
+    steps = [
+        next_time - current_time
+        for current_time, next_time in zip(unique_times, unique_times[1:], strict=False)
+        if next_time > current_time
+    ]
+    if not steps:
+        return 1e-9
+
+    return min(steps) / 2
+
+
+def _interpolate_single_point(
+    time_grid: list[float],
+    time_point: float,
+    value: float,
+) -> list[float | None]:
+    """Snap a single measurement to the nearest compatible output point."""
+    if not time_grid:
+        return []
+
+    tolerance = _derive_time_tolerance(time_grid)
+    nearest_index = min(
+        range(len(time_grid)),
+        key=lambda index: abs(time_grid[index] - time_point),
+    )
+
+    interpolated_values: list[float | None] = [None] * len(time_grid)
+    if abs(time_grid[nearest_index] - time_point) <= tolerance:
+        interpolated_values[nearest_index] = value
+
+    return interpolated_values
+
+
 @router.get("/data/{file_id}", response_model=BioprocessDataResponse)
 async def get_file_data(
     file_id: str,
@@ -95,8 +157,10 @@ async def get_interpolated_data(
 
     interpolated_data = {}
     for var in raw_data.variables:
-        times = list(var.times or [])
-        values = list(var.values or [])
+        times, values = _average_duplicate_time_points(
+            list(var.times or []),
+            list(var.values or []),
+        )
 
         if not times or not values:
             continue
@@ -105,12 +169,12 @@ async def get_interpolated_data(
             interpolated_values = np.interp(time_grid, times, values)
             interpolated_data[var.variable_display_name] = interpolated_values.tolist()
         else:
-            # Single point: nearest neighbor with ~0.1h tolerance
             single_time, single_value = times[0], values[0]
-            interpolated_data[var.variable_display_name] = [
-                single_value if abs(t - single_time) < 0.1 else None
-                for t in time_grid
-            ]
+            interpolated_data[var.variable_display_name] = _interpolate_single_point(
+                time_grid,
+                single_time,
+                single_value,
+            )
 
     return {
         'file_id': file_id,
