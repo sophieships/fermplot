@@ -159,3 +159,50 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     assert table_name in table_summaries
     assert table_summaries[table_name]["row_count"] == 0
     assert table_summaries[table_name]["column_count"] == 1
+
+
+def test_database_docs_assets_serves_file_within_build_dir(client, monkeypatch, tmp_path):
+    """Should serve files that stay within the generated docs directory."""
+    build_dir = tmp_path / "html"
+    asset_path = build_dir / "_static" / "app.css"
+    asset_path.parent.mkdir(parents=True)
+    asset_path.write_text("body { color: black; }", encoding="utf-8")
+    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
+
+    response = client.get("/api/docs/database/_static/app.css")
+
+    assert response.status_code == 200
+    assert response.content == b"body { color: black; }"
+
+
+def test_database_docs_assets_blocks_path_traversal(client, monkeypatch, tmp_path):
+    """Should reject traversal attempts that resolve outside the docs build dir."""
+    build_dir = tmp_path / "html"
+    build_dir.mkdir()
+    (tmp_path / "outside.txt").write_text("should not be served", encoding="utf-8")
+    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
+
+    response = client.get("/api/docs/database/%2e%2e/outside.txt")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Access denied"
+
+
+def test_database_docs_assets_blocks_symlink_escape(client, monkeypatch, tmp_path):
+    """Should reject symlink escapes that point outside the docs build dir."""
+    build_dir = tmp_path / "html"
+    build_static_dir = build_dir / "_static"
+    build_static_dir.mkdir(parents=True)
+
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.js").write_text("console.log('secret')", encoding="utf-8")
+
+    symlink_dir = build_static_dir / "linked-outside"
+    symlink_dir.symlink_to(outside_dir, target_is_directory=True)
+    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
+
+    response = client.get("/api/docs/database/_static/linked-outside/secret.js")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Access denied"

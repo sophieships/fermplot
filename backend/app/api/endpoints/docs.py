@@ -179,7 +179,11 @@ make html
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
 async def get_database_docs_assets(path: str):
     """Serve static assets for database documentation."""
-    file_path = SPHINX_BUILD_DIR / path
+    build_dir = SPHINX_BUILD_DIR.resolve()
+    file_path = (SPHINX_BUILD_DIR / path).resolve()
+
+    if not file_path.is_relative_to(build_dir):
+        raise HTTPException(status_code=403, detail="Access denied")
 
     if not file_path.exists() or not file_path.is_file():
         raise HTTPException(status_code=404, detail="Documentation file not found")
