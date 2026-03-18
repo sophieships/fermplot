@@ -57,7 +57,7 @@ def _sanitize_build_output(output: str) -> str:
 
 
 @router.get("/schema", summary="Get live database schema information")
-async def get_database_schema():
+async def get_database_schema(actor: str = Depends(require_auth)):
     """Return live database schema including tables, columns, and relationships."""
     try:
         inspector = inspect(engine)
@@ -116,7 +116,7 @@ async def get_database_schema():
 
 
 @router.get("/schema/tables", summary="Get table list with row counts")
-async def get_table_summary():
+async def get_table_summary(actor: str = Depends(require_auth)):
     """Return summary of all tables with row counts and column counts."""
     try:
         inspector = inspect(engine)
@@ -145,7 +145,7 @@ async def get_table_summary():
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
-async def get_database_docs():
+async def get_database_docs(actor: str = Depends(require_auth)):
     """Serve generated Sphinx HTML documentation for the database schema."""
     index_file = SPHINX_BUILD_DIR / "index.html"
 
@@ -177,7 +177,10 @@ make html
 
 
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
-async def get_database_docs_assets(path: str):
+async def get_database_docs_assets(
+    path: str,
+    actor: str = Depends(require_auth),
+):
     """Serve static assets for database documentation."""
     build_dir = SPHINX_BUILD_DIR.resolve()
     file_path = (SPHINX_BUILD_DIR / path).resolve()

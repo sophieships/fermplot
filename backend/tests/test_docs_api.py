@@ -11,6 +11,8 @@ from starlette.requests import Request
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 
 from app.api.endpoints import docs
+from app.core.auth import require_auth
+from app.main import app
 
 
 def make_request(method: str = "POST", path: str = "/api/docs/build") -> Request:
@@ -142,6 +144,16 @@ class TestBuildDocumentation:
         assert exc_info.value.detail == "Documentation build timed out"
 
 
+@pytest.fixture
+def authenticated_client(client):
+    """Override auth so endpoint tests exercise docs behavior after auth passes."""
+    app.dependency_overrides[require_auth] = lambda: "test-actor"
+    try:
+        yield client
+    finally:
+        app.dependency_overrides.pop(require_auth, None)
+
+
 @pytest.mark.asyncio
 async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     """Should safely query row counts for table names requiring quoting."""
@@ -153,7 +165,7 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
 
     monkeypatch.setattr(docs, "engine", engine)
 
-    result = await docs.get_table_summary()
+    result = await docs.get_table_summary(actor="test")
 
     table_summaries = {table["name"]: table for table in result["tables"]}
     assert table_name in table_summaries
@@ -161,7 +173,11 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     assert table_summaries[table_name]["column_count"] == 1
 
 
-def test_database_docs_assets_serves_file_within_build_dir(client, monkeypatch, tmp_path):
+def test_database_docs_assets_serves_file_within_build_dir(
+    authenticated_client,
+    monkeypatch,
+    tmp_path,
+):
     """Should serve files that stay within the generated docs directory."""
     build_dir = tmp_path / "html"
     asset_path = build_dir / "_static" / "app.css"
@@ -169,26 +185,34 @@ def test_database_docs_assets_serves_file_within_build_dir(client, monkeypatch, 
     asset_path.write_text("body { color: black; }", encoding="utf-8")
     monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
 
-    response = client.get("/api/docs/database/_static/app.css")
+    response = authenticated_client.get("/api/docs/database/_static/app.css")
 
     assert response.status_code == 200
     assert response.content == b"body { color: black; }"
 
 
-def test_database_docs_assets_blocks_path_traversal(client, monkeypatch, tmp_path):
+def test_database_docs_assets_blocks_path_traversal(
+    authenticated_client,
+    monkeypatch,
+    tmp_path,
+):
     """Should reject traversal attempts that resolve outside the docs build dir."""
     build_dir = tmp_path / "html"
     build_dir.mkdir()
     (tmp_path / "outside.txt").write_text("should not be served", encoding="utf-8")
     monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
 
-    response = client.get("/api/docs/database/%2e%2e/outside.txt")
+    response = authenticated_client.get("/api/docs/database/%2e%2e/outside.txt")
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Access denied"
 
 
-def test_database_docs_assets_blocks_symlink_escape(client, monkeypatch, tmp_path):
+def test_database_docs_assets_blocks_symlink_escape(
+    authenticated_client,
+    monkeypatch,
+    tmp_path,
+):
     """Should reject symlink escapes that point outside the docs build dir."""
     build_dir = tmp_path / "html"
     build_static_dir = build_dir / "_static"
@@ -202,7 +226,9 @@ def test_database_docs_assets_blocks_symlink_escape(client, monkeypatch, tmp_pat
     symlink_dir.symlink_to(outside_dir, target_is_directory=True)
     monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
 
-    response = client.get("/api/docs/database/_static/linked-outside/secret.js")
+    response = authenticated_client.get(
+        "/api/docs/database/_static/linked-outside/secret.js"
+    )
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Access denied"

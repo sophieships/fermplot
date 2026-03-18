@@ -4,6 +4,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.db.database import get_db
 from app.models.domain import Measurement, UploadedFile
 from app.schemas.bioprocess import BioprocessDataResponse
@@ -105,7 +106,8 @@ def _interpolate_single_point(
 @router.get("/data/{file_id}", response_model=BioprocessDataResponse)
 async def get_file_data(
     file_id: str,
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Return raw time-series data and metadata for a given upload."""
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
@@ -134,10 +136,11 @@ async def get_file_data(
 async def get_interpolated_data(
     file_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""
-    raw_data = await get_file_data(file_id, db)
+    raw_data = await get_file_data(file_id=file_id, actor=actor, db=db)
 
     if not raw_data.unified_time:
         return {

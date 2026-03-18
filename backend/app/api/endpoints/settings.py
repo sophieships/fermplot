@@ -27,7 +27,11 @@ class SettingUpdate(BaseModel):
 
 
 @router.get("/settings/{key}", response_model=SettingResponse)
-async def get_setting(key: str, db: Session = Depends(get_db)):
+async def get_setting(
+    key: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
@@ -40,7 +44,10 @@ async def get_setting(key: str, db: Session = Depends(get_db)):
 
 
 @router.get("/settings", response_model=list[SettingResponse])
-async def list_settings(db: Session = Depends(get_db)):
+async def list_settings(
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
     """List all system settings."""
     settings = db.query(SystemSetting).order_by(SystemSetting.key).all()
     return [
@@ -79,7 +86,10 @@ async def update_setting(
 
 
 @router.get("/settings/timezone/default")
-async def get_default_timezone(db: Session = Depends(get_db)) -> dict:
+async def get_default_timezone(
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> dict:
     """Get the default timezone for data imports.
 
     Convenience endpoint for the upload flow to get just the timezone value.

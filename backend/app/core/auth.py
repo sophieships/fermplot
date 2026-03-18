@@ -84,8 +84,7 @@ async def require_auth(
 
         if not _verify_api_key(api_key):
             logger.warning(
-                "Authentication failed: invalid API key (prefix: %s...) from %s",
-                api_key[:4] if len(api_key) >= 4 else "****",
+                "Authentication failed: invalid API key from %s",
                 request.client.host if request.client else "unknown",
             )
             raise HTTPException(
@@ -94,7 +93,7 @@ async def require_auth(
                 headers={"WWW-Authenticate": "X-API-Key"},
             )
 
-        return f"api_key:{api_key[:8]}..."
+        return f"api_key:{hashlib.sha256(api_key.encode()).hexdigest()[:12]}"
 
     if auth_mode == AuthMode.JWT:
         raise HTTPException(
@@ -128,6 +127,6 @@ async def get_current_actor(
             api_key = authorization[7:]
 
         if api_key and _verify_api_key(api_key):
-            return f"api_key:{api_key[:8]}..."
+            return f"api_key:{hashlib.sha256(api_key.encode()).hexdigest()[:12]}"
 
     return "anonymous"

@@ -11,7 +11,7 @@ def _get_client_ip(request: Request) -> str:
     """Extract client IP, checking X-Forwarded-For for proxy setups."""
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[-1].strip()
     return get_remote_address(request)
 
 
