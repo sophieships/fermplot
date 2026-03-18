@@ -367,13 +367,57 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await get_run_data(run_id=str(mock_run.id), max_points=1000, db=mock_db)
+        result = await get_run_data(
+            run_id=str(mock_run.id), max_points=1000, actor="test", db=mock_db
+        )
 
         assert result.run_id == str(mock_run.id)
         assert result.unified_time == [0.0, 1.0]
         variables = {v.variable_name: v for v in result.variables}
         assert set(variables.keys()) == {"OD600", "temperature"}
         assert variables["OD600"].values == [0.8, 1.2]
+
+    @pytest.mark.asyncio
+    async def test_get_run_data_downsamples_variables_with_unified_time(self):
+        """Should downsample per-variable data to match truncated unified_time."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        # Create 20 measurements across 10 time points for one variable
+        measurements = [
+            self._create_mock_measurement(
+                time_hours=float(t),
+                value_numeric=float(t * 10),
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            )
+            for t in range(20)
+        ]
+
+        measurement_query = MagicMock()
+        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
+            measurements
+        )
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await get_run_data(
+            run_id=str(mock_run.id), max_points=10, actor="test", db=mock_db
+        )
+
+        assert len(result.unified_time) == 10
+        od_var = next(v for v in result.variables if v.variable_name == "OD600")
+        assert len(od_var.times) == len(result.unified_time)
+        assert len(od_var.values) == len(od_var.times)
+        # All returned times should be in the unified_time set
+        assert set(od_var.times) == set(result.unified_time)
 
     @pytest.mark.asyncio
     async def test_get_run_events_returns_events(self):

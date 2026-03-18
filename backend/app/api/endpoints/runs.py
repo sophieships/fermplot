@@ -133,23 +133,40 @@ async def get_run_data(
         variables_dict[var_name]["times"].append(r.time_hours)
         variables_dict[var_name]["values"].append(r.value_numeric)
 
+    unified_time = sorted(time_set)
+
+    # Downsample to max_points by selecting evenly-spaced indices
+    if len(unified_time) > max_points:
+        step = len(unified_time) / max_points
+        keep_indices = {int(i * step) for i in range(max_points)}
+        keep_times = {unified_time[i] for i in keep_indices}
+        unified_time = [unified_time[i] for i in sorted(keep_indices)]
+    else:
+        keep_times = None  # no filtering needed
+
     variables = [
         RunDataVariable(
             variable_name=v["variable_name"],
             variable_display_name=v["variable_display_name"],
             unit=v["unit"],
-            times=v["times"],
-            values=v["values"],
+            times=(
+                [t for t in v["times"] if t in keep_times]
+                if keep_times is not None
+                else v["times"]
+            ),
+            values=(
+                [val for t, val in zip(v["times"], v["values"]) if t in keep_times]
+                if keep_times is not None
+                else v["values"]
+            ),
         )
         for v in variables_dict.values()
     ]
 
-    unified_time = sorted(time_set)
-
     return RunDataResponse(
         run_id=str(run.id),
         run_name=run.name,
-        unified_time=unified_time[:max_points] if len(unified_time) > max_points else unified_time,
+        unified_time=unified_time,
         variables=variables,
         metadata=run.run_metadata,
     )
