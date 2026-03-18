@@ -1,6 +1,7 @@
 """Endpoints for metric resolution and management."""
 
 import logging
+import re
 from typing import Optional
 from uuid import UUID
 
@@ -32,8 +33,9 @@ router = APIRouter()
 
 
 def _generate_code(display_name: str) -> str:
-    """Generate code from display name by lowercasing and replacing spaces."""
-    return display_name.lower().replace(" ", "_")
+    """Generate a normalized metric code from a display name."""
+    code = re.sub(r"[^a-z0-9_]+", "_", display_name.strip().lower())
+    return re.sub(r"_+", "_", code).strip("_")
 
 
 def _get_metric_or_404(code: str, db: Session) -> MeasurementType:

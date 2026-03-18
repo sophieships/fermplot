@@ -140,6 +140,24 @@ class TestGenerateCode:
 
         assert _generate_code("Viable Cell Density") == "viable_cell_density"
 
+    @pytest.mark.parametrize(
+        ("display_name", "expected_code"),
+        [
+            ("DO (%)", "do"),
+            ("Biomass  (g/L)", "biomass_g_l"),
+            ("  Leading and Trailing  ", "leading_and_trailing"),
+            ("Turbidité μg/mL", "turbidit_g_ml"),
+            ("___Already__Slugged___", "already_slugged"),
+            ("", ""),
+            ("   ", ""),
+        ],
+    )
+    def test_generate_code_normalizes_edge_cases(self, display_name, expected_code):
+        """Should normalize punctuation, spacing, non-ASCII, and empty names."""
+        from app.api.endpoints.metrics import _generate_code
+
+        assert _generate_code(display_name) == expected_code
+
 
 class TestMetricsEndpointsWithMocks:
     """Tests for metrics endpoints using mocked database."""
