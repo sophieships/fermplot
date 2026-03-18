@@ -137,29 +137,6 @@ export const retryAfterInterceptor: ErrorInterceptor = async (error) => {
   return error;
 };
 
-const responseCache = new Map<string, { data: unknown; timestamp: number }>();
-const CACHE_DURATION = 5 * 60 * 1000;
-
-export const cacheInterceptor: ResponseInterceptor = async (response, request) => {
-  if (request.method !== 'GET' || !response.ok) return response;
-
-  const cacheKey = request.url;
-  const clonedResponse = response.clone();
-  const data = await clonedResponse.json();
-
-  responseCache.set(cacheKey, { data, timestamp: Date.now() });
-
-  // Clean expired cache entries
-  const now = Date.now();
-  for (const [key, value] of responseCache.entries()) {
-    if (now - value.timestamp > CACHE_DURATION) {
-      responseCache.delete(key);
-    }
-  }
-
-  return response;
-};
-
 export const analyticsInterceptor: ResponseInterceptor = async (response, request) => {
   const analytics = (window as { analytics?: { track: (event: string, data: unknown) => void } })
     .analytics;
