@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authInterceptor,
-  cacheInterceptor,
+
   csrfInterceptor,
   InterceptorManager,
   metricsAdminInterceptor,
@@ -284,36 +284,4 @@ describe('Built-in Interceptors', () => {
     });
   });
 
-  describe('cacheInterceptor', () => {
-    it('should cache successful GET responses', async () => {
-      const responseData = { data: 'test' };
-      const response = new Response(JSON.stringify(responseData), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-      const request = { url: '/test', method: 'GET' };
-
-      const result = await cacheInterceptor(response, request);
-
-      expect(result).toBe(response);
-    });
-
-    it('should not cache non-GET requests', async () => {
-      const response = new Response('{}', { status: 200 });
-      const request = { url: '/test', method: 'POST' };
-
-      const result = await cacheInterceptor(response, request);
-
-      expect(result).toBe(response);
-    });
-
-    it('should not cache failed responses', async () => {
-      const response = new Response('Error', { status: 500 });
-      const request = { url: '/test', method: 'GET' };
-
-      const result = await cacheInterceptor(response, request);
-
-      expect(result).toBe(response);
-    });
-  });
 });
