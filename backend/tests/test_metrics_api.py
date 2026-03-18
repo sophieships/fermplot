@@ -735,26 +735,26 @@ class TestSubMetricsEndpoints:
             )
 
         assert exc_info.value.status_code == 422
-        assert "Unknown sub-metric codes" in exc_info.value.detail
+        assert "Unknown or inactive sub-metric codes" in exc_info.value.detail
 
     @pytest.mark.asyncio
     async def test_create_metric_with_inactive_sub_metric_returns_422(self):
-        """Should reject sub_metrics referencing inactive metric codes."""
+        """Should reject sub_metrics referencing inactive metric codes.
+
+        The DB query filters is_active=True, so inactive metrics are excluded
+        from results and reported as unknown/inactive.
+        """
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
         from fastapi import HTTPException
 
         mock_db = MagicMock()
-        inactive_child = self._create_mock_metric(
-            code="inactive_child",
-            name="Inactive Child",
-            is_active=False,
-        )
 
         def query_side_effect(model):
             result = MagicMock()
             result.filter.return_value.first.return_value = None
-            result.filter.return_value.all.return_value = [inactive_child]
+            # DB-level is_active filter excludes the inactive child
+            result.filter.return_value.all.return_value = []
             return result
 
         mock_db.query.side_effect = query_side_effect
@@ -782,4 +782,4 @@ class TestSubMetricsEndpoints:
             )
 
         assert exc_info.value.status_code == 422
-        assert "Inactive sub-metric codes" in exc_info.value.detail
+        assert "Unknown or inactive sub-metric codes" in exc_info.value.detail
