@@ -102,25 +102,18 @@ def _apply_sub_metrics(
 
     child_metrics = (
         db.query(MeasurementType)
-        .filter(MeasurementType.code.in_(codes))
+        .filter(
+            MeasurementType.code.in_(codes),
+            MeasurementType.is_active.is_(True),
+        )
         .all()
     )
     child_metric_by_code = {metric.code: metric for metric in child_metrics}
     missing = [code for code in codes if code not in child_metric_by_code]
-    inactive = [
-        code
-        for code in codes
-        if code in child_metric_by_code and not child_metric_by_code[code].is_active
-    ]
     if missing:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Unknown sub-metric codes: {', '.join(sorted(set(missing)))}",
-        )
-    if inactive:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Inactive sub-metric codes: {', '.join(sorted(set(inactive)))}",
+            detail=f"Unknown or inactive sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
     try:
