@@ -3,6 +3,28 @@ import io
 
 import pytest
 
+from app.api.endpoints import upload as upload_endpoint
+from app.db.database import SessionLocal
+from app.models.domain import DataSource, Run, UploadedFile
+
+
+def _post_upload(
+    client,
+    api_key: str,
+    filename: str,
+    csv_content: str,
+    timezone: str = "UTC",
+):
+    files = {
+        'file': (filename, io.BytesIO(csv_content.encode('utf-8')), 'text/csv')
+    }
+    return client.post(
+        '/api/upload',
+        data={"timezone": timezone},
+        files=files,
+        headers={"X-Api-Key": api_key},
+    )
+
 
 
 @pytest.mark.integration
@@ -21,17 +43,12 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
 2,15.0,0.25
 """
 
-    files = {
-        'file': ('test.csv', io.BytesIO(csv_content.encode('utf-8')), 'text/csv')
-    }
-
-    r = client.post('/api/upload', files=files, headers={"X-Api-Key": api_key})
+    r = _post_upload(client, api_key, 'test.csv', csv_content)
     assert r.status_code == 200, r.text
     payload = r.json()
     file_id = payload['file_id']
 
     # Verify rows in combined measurements
-    from app.db.database import SessionLocal
     from app.models.domain import Measurement
 
     with SessionLocal() as db:
@@ -43,3 +60,102 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         # Sanity check times are within expected window (base + 0h to +2h)
         times = sorted([r.time_hours for r in rows if r.time_hours is not None])
         assert times, "No timestamps stored"
+
+
+@pytest.mark.integration
+def test_upload_validation_failure_cleans_up_temp_file(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-validation-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    def fail_parse(self, file_path: str):
+        return {"success": False, "error": "invalid csv"}
+
+    monkeypatch.setattr(upload_endpoint.CSVProcessor, "parse_to_raw", fail_parse)
+
+    csv_content = """Time (h),Glucose (g/L)
+0,13.0
+"""
+
+    response = _post_upload(client, api_key, 'validation-failure.csv', csv_content)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Failed to process CSV: invalid csv"
+    assert list(tmp_path.iterdir()) == []
+
+    with SessionLocal() as db:
+        assert (
+            db.query(UploadedFile)
+            .filter(UploadedFile.filename == "validation-failure.csv")
+            .count()
+            == 0
+        )
+        assert (
+            db.query(Run)
+            .filter(Run.name == "validation-failure")
+            .count()
+            == 0
+        )
+        assert (
+            db.query(DataSource)
+            .filter(DataSource.source_name == "validation-failure.csv")
+            .count()
+            == 0
+        )
+
+
+@pytest.mark.integration
+def test_upload_pipeline_failure_cleans_up_final_file(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-pipeline-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    def fail_pipeline(
+        self,
+        file_path: str,
+        data_source_id: str,
+        run_id: str,
+        timezone: str,
+        actor: str,
+    ):
+        raise RuntimeError("pipeline exploded")
+
+    monkeypatch.setattr(upload_endpoint.IngestionPipeline, "run", fail_pipeline)
+
+    csv_content = """Time (h),Glucose (g/L)
+0,13.0
+"""
+
+    response = _post_upload(client, api_key, 'pipeline-failure.csv', csv_content)
+
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"] == "Ingestion pipeline failed: pipeline exploded"
+    assert list(tmp_path.iterdir()) == []
+
+    with SessionLocal() as db:
+        assert (
+            db.query(UploadedFile)
+            .filter(UploadedFile.filename == "pipeline-failure.csv")
+            .count()
+            == 0
+        )
+        assert (
+            db.query(Run)
+            .filter(Run.name == "pipeline-failure")
+            .count()
+            == 0
+        )
+        assert (
+            db.query(DataSource)
+            .filter(DataSource.source_name == "pipeline-failure.csv")
+            .count()
+            == 0
+        )
