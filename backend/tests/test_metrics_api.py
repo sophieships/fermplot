@@ -492,8 +492,8 @@ class TestResolveMetricsEndpoint:
             assert len(result.resolved) == 0
 
     @pytest.mark.asyncio
-    async def test_update_metric_field_mapping(self):
-        """Should correctly map schema fields to model fields."""
+    async def test_update_metric_allowlist_updates_display_name(self):
+        """Should map and update allowed fields only."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -505,8 +505,6 @@ class TestResolveMetricsEndpoint:
 
         update_data = MetricUpdate(
             display_name="Updated Name",
-            validation_min=0.0,
-            validation_max=100.0
         )
 
         await update_metric(
@@ -516,10 +514,36 @@ class TestResolveMetricsEndpoint:
             db=mock_db,
         )
 
-        # Verify field mapping worked
         assert mock_metric.name == "Updated Name"
-        assert mock_metric.valid_range_min == 0.0
-        assert mock_metric.valid_range_max == 100.0
+
+    @pytest.mark.asyncio
+    async def test_update_metric_ignores_disallowed_fields(self):
+        """Should not mutate fields outside the explicit allowlist."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.metrics import MetricUpdate
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric()
+        mock_metric.valid_range_min = 1.0
+        mock_metric.valid_range_max = 2.0
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        update_data = MetricUpdate(
+            validation_min=0.0,
+            validation_max=100.0,
+        )
+
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="test_metric",
+            metric_data=update_data,
+            db=mock_db,
+        )
+
+        assert mock_metric.valid_range_min == 1.0
+        assert mock_metric.valid_range_max == 2.0
 
     @pytest.mark.asyncio
     async def test_update_metric_partial_update(self):

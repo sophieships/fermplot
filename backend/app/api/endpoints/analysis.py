@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.core.calculations import BioprocessCalculator
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, UploadedFile
@@ -64,7 +65,8 @@ def _find_first_match(variables: dict, candidates: list) -> dict | None:
 @router.post("/analyze/{file_id}")
 async def analyze_data(
     file_id: str,
-    db: Session = Depends(get_db)
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
 ):
     """Run growth, yield, and peak analyses for an uploaded file."""
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()

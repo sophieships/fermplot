@@ -27,6 +27,7 @@ async def list_runs(
     experiment_id: str | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """List runs with optional filtering and pagination."""
@@ -61,7 +62,11 @@ async def list_runs(
 
 
 @router.get("/runs/{run_id}", response_model=RunDetail)
-async def get_run(run_id: str, db: Session = Depends(get_db)):
+async def get_run(
+    run_id: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
     """Get detailed information about a specific run."""
     run = db.query(Run).filter(Run.id == run_id).first()
     if not run:
@@ -86,6 +91,7 @@ async def get_run(run_id: str, db: Session = Depends(get_db)):
 async def get_run_data(
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
+    actor: str = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
@@ -150,7 +156,11 @@ async def get_run_data(
 
 
 @router.get("/runs/{run_id}/events", response_model=RunEventsResponse)
-async def get_run_events(run_id: str, db: Session = Depends(get_db)):
+async def get_run_events(
+    run_id: str,
+    actor: str = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
     """Get all events for a run."""
     run = db.query(Run).filter(Run.id == run_id).first()
     if not run:
