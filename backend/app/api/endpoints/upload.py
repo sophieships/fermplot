@@ -3,10 +3,12 @@
 import hashlib
 import logging
 import os
+import shutil
 import tempfile
 import uuid
 from datetime import datetime, timezone as tz
 from pathlib import Path
+from typing import BinaryIO
 
 import magic
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -35,6 +37,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
+STREAM_CHUNK_SIZE = 1024 * 1024
 
 
 def _validate_mime_type(file: UploadFile) -> None:
@@ -78,6 +81,111 @@ def _cleanup_upload_file(path: Path | None) -> None:
         logger.warning("Failed to cleanup file %s: %s", path, exc)
 
 
+class _HashingWriter:
+    """Write-through file wrapper that updates a hash as bytes stream to disk."""
+
+    def __init__(self, destination: BinaryIO, hasher: "hashlib._Hash"):
+        self._destination = destination
+        self._hasher = hasher
+
+    def write(self, chunk: bytes) -> int:
+        self._hasher.update(chunk)
+        return self._destination.write(chunk)
+
+    def flush(self) -> None:
+        self._destination.flush()
+
+
+def _stream_upload_to_disk(file: UploadFile, destination: BinaryIO) -> str:
+    """Stream an uploaded file to disk while computing a SHA-256 checksum."""
+    hasher = hashlib.sha256()
+    file.file.seek(0)
+    shutil.copyfileobj(
+        file.file,
+        _HashingWriter(destination, hasher),
+        length=STREAM_CHUNK_SIZE,
+    )
+    destination.flush()
+    file.file.seek(0)
+    return hasher.hexdigest()
+
+
+def _build_time_ranges(pre_result: dict) -> dict[str, list[float]]:
+    """Build response time ranges from parse_to_raw metadata."""
+    metadata = pre_result.get("metadata", {})
+    time_ranges: dict[str, list[float]] = {}
+
+    variables = metadata.get("variables", [])
+    if variables:
+        for variable in variables:
+            column_name = variable.get("column_name")
+            time_range = variable.get("time_range")
+            if column_name and time_range:
+                time_ranges[column_name] = [time_range[0], time_range[1]]
+        return time_ranges
+
+    for record in pre_result.get("raw_records", []):
+        column_name = record.get("column_name")
+        time_hours = record.get("time_hours")
+        if column_name is None or time_hours is None:
+            continue
+
+        if column_name not in time_ranges:
+            time_ranges[column_name] = [time_hours, time_hours]
+        else:
+            time_ranges[column_name][0] = min(time_ranges[column_name][0], time_hours)
+            time_ranges[column_name][1] = max(time_ranges[column_name][1], time_hours)
+
+    return time_ranges
+
+
+def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatus:
+    """Build response resolution status without reparsing the uploaded file."""
+    raw_status = pre_result.get("metadata", {}).get("resolution_status")
+    if isinstance(raw_status, dict):
+        return _build_resolution_status(raw_status)
+
+    columns = [
+        variable["column_name"]
+        for variable in pre_result.get("metadata", {}).get("variables", [])
+        if variable.get("column_name")
+    ]
+    if not columns:
+        columns = list(
+            dict.fromkeys(
+                record["column_name"]
+                for record in pre_result.get("raw_records", [])
+                if record.get("column_name")
+            )
+        )
+
+    processor = CSVProcessor(db=db, require_db=True)
+    resolved_status: dict[str, list[str] | dict[str, dict[str, list[str] | str]]] = {
+        'resolved': [],
+        'auto_created': [],
+        'ambiguous': {},
+        'fallback': [],
+    }
+
+    for column_name in columns:
+        resolved_name, status, candidates = processor._resolve_variable(column_name)
+        if status == 'resolved':
+            resolved_status['resolved'].append(column_name)
+        elif status == 'auto_created':
+            resolved_status['auto_created'].append(column_name)
+        elif status == 'ambiguous' and candidates:
+            ambiguous = resolved_status['ambiguous']
+            if isinstance(ambiguous, dict):
+                ambiguous[column_name] = {
+                    'selected': resolved_name,
+                    'candidates': candidates,
+                }
+        elif status == 'fallback':
+            resolved_status['fallback'].append(column_name)
+
+    return _build_resolution_status(resolved_status)
+
+
 @router.post("/upload", response_model=FileUploadResponse)
 @limiter.limit(UPLOAD_LIMIT)
 async def upload_file(
@@ -116,10 +224,6 @@ async def upload_file(
     temp_file_path: Path | None = None
     upload_completed = False
 
-    # Read file content for checksum and then write to disk
-    file_content = file.file.read()
-    checksum = hashlib.sha256(file_content).hexdigest()
-    file.file.seek(0)
     try:
         with tempfile.NamedTemporaryFile(
             dir=UPLOAD_DIR,
@@ -127,7 +231,7 @@ async def upload_file(
             suffix=".csv.tmp",
             delete=False,
         ) as buffer:
-            buffer.write(file_content)
+            checksum = _stream_upload_to_disk(file, buffer)
             temp_file_path = Path(buffer.name)
 
         if timezone:
@@ -213,21 +317,8 @@ async def upload_file(
         except Exception as exc:
             raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
-        # Re-run process_file for response metadata while still inside the transaction.
-        full_processor = CSVProcessor(db)
-        full_result = full_processor.process_file(str(file_path))
-
-        time_ranges: dict[str, list[float]] = {}
-        for var_data in full_result.get("variables", []):
-            if var_data["times"]:
-                time_ranges[var_data["variable_display_name"]] = [
-                    min(var_data["times"]),
-                    max(var_data["times"]),
-                ]
-
-        resolution_status = _build_resolution_status(
-            full_result.get("resolution_status", {})
-        )
+        time_ranges = _build_time_ranges(pre_result)
+        resolution_status = _resolve_resolution_status(pre_result, db)
 
         warnings: list[str] = []
         if resolution_status.fallback:
@@ -251,6 +342,7 @@ async def upload_file(
 
         db.commit()
         upload_completed = True
+        _cleanup_upload_file(file_path)
         return response
     except HTTPException:
         db.rollback()

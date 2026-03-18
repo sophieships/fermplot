@@ -16,6 +16,16 @@ from app.services.metric_resolver import MetricResolver
 logger = logging.getLogger(__name__)
 
 
+def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
+    """Track per-column time bounds while parsing raw records."""
+    if summary['time_range'] is None:
+        summary['time_range'] = [time_hours, time_hours]
+    else:
+        summary['time_range'][0] = min(summary['time_range'][0], time_hours)
+        summary['time_range'][1] = max(summary['time_range'][1], time_hours)
+    summary['point_count'] += 1
+
+
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
@@ -195,7 +205,8 @@ class CSVProcessor:
         Returns:
             Dict with 'success', 'raw_records' (list of row dicts), and 'metadata'.
             Each raw record contains: column_name, value_raw, value_numeric,
-            time_raw, time_hours, ts_utc, unit_raw, row_index.
+            time_raw, time_hours, ts_utc, unit_raw, row_index. Metadata includes
+            per-column variable summaries with time ranges derived from valid rows.
         """
         try:
             df = pd.read_csv(file_path, encoding='utf-8-sig')
@@ -203,6 +214,7 @@ class CSVProcessor:
 
             raw_records: list[dict[str, Any]] = []
             timestamp_records: list[dict[str, Any]] = []
+            variable_summaries: dict[str, dict[str, Any]] = {}
             global_ts_base = None
             skipped_non_numeric = 0
             skipped_time_parsing = 0
@@ -213,6 +225,17 @@ class CSVProcessor:
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
                     unit = self._extract_unit(var_col_name)
+                    summary = variable_summaries.setdefault(
+                        var_col_name,
+                        {
+                            'column_name': var_col_name,
+                            'unit': unit,
+                            'point_count': 0,
+                            'time_range': None,
+                        },
+                    )
+                    if summary['unit'] is None and unit is not None:
+                        summary['unit'] = unit
 
                     subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
 
@@ -243,6 +266,7 @@ class CSVProcessor:
                             record['time_hours'] = time_hours
                             record['ts_utc'] = None
                             raw_records.append(record)
+                            _update_time_range(summary, time_hours)
                         else:
                             ts_raw_str = str(time_cell) if time_cell is not None else None
                             ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
@@ -267,11 +291,16 @@ class CSVProcessor:
                     rec['time_hours'] = 0.0
                 del rec['_timestamp']
                 raw_records.append(rec)
+                _update_time_range(
+                    variable_summaries[rec['column_name']],
+                    rec['time_hours'],
+                )
 
             metadata = {
                 'total_rows': len(df),
                 'original_columns': list(df.columns),
                 'time_columns_found': len(time_groups),
+                'variables': list(variable_summaries.values()),
                 'skipped_non_numeric': skipped_non_numeric,
                 'skipped_time_parsing': skipped_time_parsing,
             }
