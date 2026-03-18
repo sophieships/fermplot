@@ -214,6 +214,14 @@ class TestParseCsvProcessorMethod:
 
         assert result["success"] is True
         assert len(result["raw_records"]) == 2
+        assert result["metadata"]["variables"] == [
+            {
+                "column_name": "pH",
+                "unit": None,
+                "point_count": 2,
+                "time_range": [0.0, 1.0],
+            }
+        ]
 
         rec = result["raw_records"][0]
         assert rec["column_name"] == "pH"
