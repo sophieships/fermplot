@@ -220,7 +220,10 @@ async def build_documentation(
     except subprocess.SubprocessError:
         raise HTTPException(status_code=500, detail="Documentation build process failed")
     except OSError:
-        raise HTTPException(status_code=500, detail="Documentation build failed due to file system error")
+        raise HTTPException(
+            status_code=500,
+            detail="Documentation build failed due to file system error",
+        )
 
     if result.returncode != 0:
         error_output = _sanitize_build_output("\n".join(
