@@ -622,6 +622,40 @@ class TestSubMetricsEndpoints:
         metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
         return metric
 
+    def test_fetch_sub_metrics_filters_inactive_children(self):
+        """Should exclude inactive child metrics from sub-metric responses."""
+        from app.api.endpoints.metrics import _fetch_sub_metrics
+
+        mock_db = MagicMock()
+        base_query = MagicMock()
+        joined_query = MagicMock()
+        parent_filtered_query = MagicMock()
+        active_filtered_query = MagicMock()
+        ordered_query = MagicMock()
+
+        mock_db.query.return_value = base_query
+        base_query.join.return_value = joined_query
+        joined_query.filter.return_value = parent_filtered_query
+        parent_filtered_query.filter.return_value = active_filtered_query
+        active_filtered_query.order_by.return_value = ordered_query
+
+        link = MagicMock()
+        link.priority = 1
+        child_metric = self._create_mock_metric(
+            code="child_metric",
+            name="Child Metric",
+            is_active=True,
+        )
+        ordered_query.all.return_value = [(link, child_metric)]
+
+        result = _fetch_sub_metrics(mock_db, uuid4())
+
+        assert len(result) == 1
+        assert result[0].code == "child_metric"
+        assert "measurement_types.is_active IS true" in str(
+            parent_filtered_query.filter.call_args.args[0]
+        )
+
     @pytest.mark.asyncio
     async def test_create_metric_with_self_reference_returns_422(self):
         """Should reject sub_metrics containing the parent's own code."""
@@ -702,3 +736,50 @@ class TestSubMetricsEndpoints:
 
         assert exc_info.value.status_code == 422
         assert "Unknown sub-metric codes" in exc_info.value.detail
+
+    @pytest.mark.asyncio
+    async def test_create_metric_with_inactive_sub_metric_returns_422(self):
+        """Should reject sub_metrics referencing inactive metric codes."""
+        from app.api.endpoints.metrics import create_metric
+        from app.schemas.metrics import SubMetricInput
+        from fastapi import HTTPException
+
+        mock_db = MagicMock()
+        inactive_child = self._create_mock_metric(
+            code="inactive_child",
+            name="Inactive Child",
+            is_active=False,
+        )
+
+        def query_side_effect(model):
+            result = MagicMock()
+            result.filter.return_value.first.return_value = None
+            result.filter.return_value.all.return_value = [inactive_child]
+            return result
+
+        mock_db.query.side_effect = query_side_effect
+        mock_db.add = MagicMock()
+        mock_db.flush = MagicMock()
+
+        def capture_add(obj):
+            obj.id = uuid4()
+            obj.code = "parent_metric"
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        metric_data = MetricCreate(
+            display_name="Parent Metric",
+            sub_metrics=[SubMetricInput(code="inactive_child", priority=1)]
+        )
+
+        with pytest.raises(HTTPException) as exc_info:
+            await create_metric(
+                request=make_request(),
+                metric_data=metric_data,
+                db=mock_db,
+            )
+
+        assert exc_info.value.status_code == 422
+        assert "Inactive sub-metric codes" in exc_info.value.detail
