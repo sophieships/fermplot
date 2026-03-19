@@ -1,0 +1,12 @@
+# gitleaks configuration for fermplot-redesign
+# https://github.com/gitleaks/gitleaks
+
+[extend]
+# Use the default gitleaks rules as a base
+useDefault = true
+
+# Allowlist paths that contain example/placeholder credentials only
+[allowlist]
+paths = [
+    '''backend/docs/API\.md''',
+]
