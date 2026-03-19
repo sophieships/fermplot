@@ -5,7 +5,7 @@ services:
     environment:
       - POSTGRES_DB=fermplot
       - POSTGRES_USER=fermplot
-      - POSTGRES_PASSWORD=fermplot
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-fermplot}
     volumes:
       - fermplot_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +28,7 @@ services:
     networks:
       - fermplot_network
     environment:
-      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://fermplot:fermplot@db:5432/fermplot}
       - UPLOAD_DIR=/app/uploads
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:

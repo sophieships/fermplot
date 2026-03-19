@@ -172,7 +172,7 @@ Key environment variables for deployment:
 
 ```bash
 # Database
-DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot
 
 # File uploads
 UPLOAD_DIR=./uploads

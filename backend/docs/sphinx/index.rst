@@ -38,7 +38,7 @@ The database uses PostgreSQL with the following connection pattern:
 
 .. code-block:: python
 
-   DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@db:5432/fermplot"
+   DATABASE_URL = "postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot"
 
 Migrations are managed through Alembic in the ``backend/alembic/versions/`` directory.
 
