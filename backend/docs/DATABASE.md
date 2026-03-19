@@ -99,7 +99,7 @@ open http://localhost:8000/api/docs/database/
 ### Database Connection
 ```python
 # Database URL pattern  
-DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@db:5432/fermplot"
+DATABASE_URL = "postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot"
 
 # Migration directory
 backend/alembic/versions/

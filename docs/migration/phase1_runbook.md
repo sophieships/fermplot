@@ -86,7 +86,7 @@ entrypoint-driven migrations.
 
 ```bash
 # Set DATABASE_URL to use owner role
-export DATABASE_URL="postgresql+psycopg://fermplot:fermplot@localhost:5432/fermplot"
+export DATABASE_URL="postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@localhost:5432/fermplot"
 
 # Run migrations
 cd backend
@@ -95,7 +95,7 @@ alembic upgrade head
 
 If you rely on container startup to run migrations, set:
 ```bash
-export MIGRATION_DATABASE_URL="postgresql+psycopg://fermplot:fermplot@db:5432/fermplot"
+export MIGRATION_DATABASE_URL="postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot"
 ```
 
 Expected migrations:

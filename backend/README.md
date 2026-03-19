@@ -171,8 +171,8 @@ pip install -r requirements.txt
 
 ```bash
 # Database
-DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot  # PostgreSQL
-# For development: postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot
+DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot  # PostgreSQL
+# For development: postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@localhost:5532/fermplot
 
 # File Storage
 UPLOAD_DIR=./uploads  # Directory for uploaded files
@@ -334,7 +334,7 @@ docker run -d \
   -p 8100:8000 \
   -v ./uploads:/app/uploads \
   -v ./data:/app/data \
-  -e DATABASE_URL=postgresql+psycopg://fermplot:fermplot@postgres:5432/fermplot \
+  -e DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@postgres:5432/fermplot \
   --name fermplot-backend \
   fermplot-backend
 ```
