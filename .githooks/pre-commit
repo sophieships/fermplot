@@ -1,9 +1,23 @@
 #!/bin/bash
-# Git pre-commit hook to sync AGENTS.md from CLAUDE.md
+# Git pre-commit hook: gitleaks secret scanning + AGENTS.md sync
 set -euo pipefail
 
 PROJECT_ROOT="$(git rev-parse --show-toplevel)"
 SCRIPT_DIR="$PROJECT_ROOT/scripts"
+
+if command -v gitleaks >/dev/null 2>&1; then
+    echo "Running gitleaks staged scan..."
+    if ! gitleaks git --pre-commit --staged --no-banner; then
+        echo "Error: gitleaks found secrets in staged changes." >&2
+        exit 1
+    fi
+elif [ "${SKIP_GITLEAKS:-0}" = "1" ]; then
+    echo "Warning: gitleaks not found; skipping (SKIP_GITLEAKS=1)." >&2
+else
+    echo "Error: gitleaks not installed. Install: https://github.com/gitleaks/gitleaks#installing" >&2
+    echo "To skip: SKIP_GITLEAKS=1 git commit ..." >&2
+    exit 1
+fi
 
 claude_files_changed=$(git diff --cached --name-only | grep -E "^(CLAUDE|AGENTS)\.md$" || true)
 
