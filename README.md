@@ -53,6 +53,10 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 - Docker and Docker Compose
 - Git
 
+### Secrets
+
+Environment secrets (`.env`) are managed via the private [`sophieships/dev-secrets`](https://github.com/sophieships/dev-secrets) repo using SOPS + age encryption. After cloning, run `bootstrap.sh` from that repo to decrypt and place `.env` files. See `.env.example` for the expected variables.
+
 ### Quick Start (Full Stack)
 
 1. **Clone the repository**
@@ -61,7 +65,9 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
    cd fermplot-redesign
    ```
 
-2. **Start the full stack**
+2. **Set up secrets** (see [Secrets](#secrets) above)
+
+3. **Start the full stack**
    ```bash
    # Development environment (recommended)
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
