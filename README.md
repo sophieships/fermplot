@@ -95,6 +95,16 @@ For development commands and workflows:
 - **Docker Operations**: See [`docker/README.md`](docker/README.md) - Container management and deployment
 - **Project Discovery**: Run `bash scripts/discover.sh` to explore current project state
 
+### Git Hooks
+
+Enable the repository-managed hooks after cloning:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The pre-commit hook keeps `AGENTS.md` synced with `CLAUDE.md` and runs `gitleaks` on staged changes when it is available on `PATH`.
+
 ### Project Structure
 
 For current project structure: `bash scripts/discover.sh structure`
