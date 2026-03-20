@@ -109,22 +109,31 @@ jobs:
 
       - name: Wait for Postgres
         run: |
+          pg_ready=false
           for i in {1..30}; do
             if pg_isready -h localhost -p 5432 -U fermplot -d fermplot; then
+              pg_ready=true
               break
             fi
             sleep 2
           done
+          if [ "$pg_ready" = "false" ]; then
+            echo "::warning::pg_isready exhausted 30 retries; falling back to Python connection check"
+          fi
           .venv/bin/python - <<'PY'
           import os, time, sys
           import psycopg
+          last_err = None
           for i in range(60):
               try:
                   with psycopg.connect(os.environ.get("DATABASE_URL", "postgresql://fermplot:fermplot@localhost:5432/fermplot"), connect_timeout=2):
                       sys.exit(0)
-              except Exception:
+              except Exception as e:
+                  last_err = e
+                  if i % 10 == 9:
+                      print(f"Still waiting for Postgres (attempt {i+1}/60): {e}", file=sys.stderr)
                   time.sleep(2)
-          print("Postgres not ready", file=sys.stderr)
+          print(f"Postgres not ready after 60 attempts. Last error: {last_err}", file=sys.stderr)
           sys.exit(1)
           PY
 

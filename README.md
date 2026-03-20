@@ -103,7 +103,9 @@ Enable the repository-managed hooks after cloning:
 git config core.hooksPath .githooks
 ```
 
-The pre-commit hook keeps `AGENTS.md` synced with `CLAUDE.md` and runs `gitleaks` on staged changes when it is available on `PATH`.
+The pre-commit hook runs `gitleaks` on staged changes (required — install via [gitleaks](https://github.com/gitleaks/gitleaks#installing)) and keeps `AGENTS.md` synced with `CLAUDE.md`.
+
+If you previously used the `pre-commit` framework, uninstall the old hook: `pre-commit uninstall`.
 
 ### Project Structure
 
