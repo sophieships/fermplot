@@ -278,6 +278,8 @@ Wrap each feature in error boundaries to prevent cascade failures
 ### Key Documentation
 - **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
 - **API Documentation**: `backend/docs/API.md`
+- **Design Contracts**: `docs/contracts/` — locked decisions for metric identity and measurement read/write. **Read before working on any metric, quality, curation, or comparison issue.**
+- **Implementation Plan**: `docs/IMPLEMENTATION_PLAN_2026-03-21.md` — wave sequencing and dispatch rules
 - **Docker Operations**: `docker/README.md`
 - **Task Tracking**: `.claude/TODO.md`
 - **Comment Standards**: [Code Comment Standards](#code-comment-standards) (this file)
