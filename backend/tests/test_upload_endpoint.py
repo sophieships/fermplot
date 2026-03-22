@@ -221,7 +221,8 @@ async def test_upload_success_persists_durable_file_and_stores_path(
     original_cleanup = upload_endpoint._cleanup_upload_file
 
     def track_cleanup(path):
-        cleanup_calls.append(path)
+        if path is not None:
+            cleanup_calls.append(path)
         original_cleanup(path)
 
     monkeypatch.setattr(upload_endpoint, "_cleanup_upload_file", track_cleanup)

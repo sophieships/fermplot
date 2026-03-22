@@ -123,7 +123,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
 
 
 @pytest.mark.integration
-def test_upload_pipeline_failure_cleans_up_final_file(
+def test_upload_pipeline_failure_preserves_durable_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = "test-pipeline-key"
@@ -152,7 +152,9 @@ def test_upload_pipeline_failure_cleans_up_final_file(
 
     assert response.status_code == 500, response.text
     assert response.json()["detail"] == "Ingestion pipeline failed: pipeline exploded"
-    assert list(tmp_path.iterdir()) == []
+    stored_files = list(tmp_path.rglob("pipeline-failure.csv"))
+    assert len(stored_files) == 1
+    assert stored_files[0].read_text() == csv_content
 
     with SessionLocal() as db:
         assert (

@@ -244,7 +244,6 @@ async def upload_file(
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
     stored_file_path: Path | None = None
-    upload_completed = False
 
     try:
         with tempfile.NamedTemporaryFile(
@@ -366,7 +365,6 @@ async def upload_file(
         )
 
         db.commit()
-        upload_completed = True
         return response
     except HTTPException:
         db.rollback()
@@ -375,6 +373,4 @@ async def upload_file(
         db.rollback()
         raise HTTPException(500, f"Upload failed: {exc}") from exc
     finally:
-        if not upload_completed:
-            _cleanup_upload_file(temp_file_path)
-            _cleanup_upload_file(stored_file_path)
+        _cleanup_upload_file(temp_file_path)
