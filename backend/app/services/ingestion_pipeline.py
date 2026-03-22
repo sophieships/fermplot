@@ -19,6 +19,7 @@ from app.models.domain import (
     Unit,
 )
 from app.services.metric_resolver import MetricResolver
+from app.services.run_temporal_boundaries import update_run_temporal_boundaries
 
 logger = logging.getLogger(__name__)
 
@@ -424,6 +425,7 @@ class IngestionPipeline:
         if curated_batch:
             self._db.add_all(curated_batch)
         self._db.flush()
+        update_run_temporal_boundaries(self._db, run_id)
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
     # ------------------------------------------------------------------
