@@ -182,6 +182,107 @@ class MeasurementType(Base):
     )
 
 
+class User(Base):
+    """Human user account for interactive access and audit attribution.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        email: Unique email address used for identity lookup.
+        display_name: Human-readable name shown in UI and audit views.
+        is_active: Whether the user can authenticate and act in the system.
+        created_at: Timestamp of record creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "users"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    email = Column(String(255), nullable=False, unique=True)
+    display_name = Column(String(255), nullable=False)
+    is_active = Column(Boolean, nullable=False, server_default="true")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class Role(Base):
+    """Named RBAC role assigned to users.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        name: Unique role name (admin, scientist, technician, viewer).
+        description: Human-readable description of the role's purpose.
+    """
+
+    __tablename__ = "roles"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name = Column(String(50), nullable=False, unique=True)
+    description = Column(Text, nullable=True)
+
+
+class UserRole(Base):
+    """Join table mapping users to roles with assignment metadata.
+
+    Attributes:
+        user_id: Reference to the assigned user.
+        role_id: Reference to the assigned role.
+        assigned_at: Timestamp when the role was granted.
+        assigned_by: Nullable UUID of the assigning actor for audit provenance.
+    """
+
+    __tablename__ = "user_roles"
+
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    role_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    assigned_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    assigned_by = Column(UUID(as_uuid=True), nullable=True)
+
+
+class ServicePrincipal(Base):
+    """Non-human actor used for API-key authentication and automation.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        name: Human-readable identifier for the service or integration.
+        api_key_hash: Stored SHA256 hash for API key authentication lookup.
+        is_active: Whether the principal can still authenticate.
+        created_at: Timestamp of record creation.
+    """
+
+    __tablename__ = "service_principals"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name = Column(String(255), nullable=False)
+    api_key_hash = Column(String(64), nullable=False, unique=True)
+    is_active = Column(Boolean, nullable=False, server_default="true")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class MetricHierarchy(Base):
     """Parent-child relationships between metrics with priority ordering.
 
