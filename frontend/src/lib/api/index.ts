@@ -1,27 +1,15 @@
 // Core exports
 export { APIClient, apiClient } from './client';
-export type {
-  ComparisonData,
-  RecentActivity,
-  SummaryMetrics,
-  TimeSeriesData,
-} from './endpoints/analytics';
-export { analyticsAPI } from './endpoints/analytics';
-// Re-export commonly used types
-export type {
-  BioprocessFilters,
-  CreateBioprocessDTO,
-  UpdateBioprocessDTO,
-} from './endpoints/bioprocess';
 
-// Endpoint exports
-export { bioprocessAPI } from './endpoints/bioprocess';
-export type {
-  CreateEquipmentDTO,
-  LogUsageDTO,
-  UpdateEquipmentDTO,
-} from './endpoints/equipment';
-export { equipmentAPI } from './endpoints/equipment';
+// Only backend-backed endpoint clients are promoted through this barrel.
+export {
+  type MetricCreateDTO,
+  type MetricResolveRequest,
+  type MetricsListParams,
+  type MetricUpdateDTO,
+  metricsAPI,
+  type SubMetricDTO,
+} from './endpoints/metrics';
 export * from './errors';
 export {
   type ErrorInterceptor,

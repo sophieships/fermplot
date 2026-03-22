@@ -1,4 +1,5 @@
-// NOTE: Placeholder endpoints. Backend bioprocess APIs are not implemented yet.
+// ⚠️ PLACEHOLDER — NOT BACKED BY PRODUCTION API. Do not extend without implementing the backend first.
+// Intentionally excluded from frontend/src/lib/api/index.ts.
 import { z } from 'zod';
 import {
   type BioprocessBatch,
