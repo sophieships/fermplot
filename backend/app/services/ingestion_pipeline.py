@@ -16,10 +16,11 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     MetricMapping,
+    Run,
     Unit,
 )
 from app.services.metric_resolver import MetricResolver
-from app.services.run_temporal_boundaries import update_run_temporal_boundaries
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
 logger = logging.getLogger(__name__)
 
@@ -425,7 +426,15 @@ class IngestionPipeline:
         if curated_batch:
             self._db.add_all(curated_batch)
         self._db.flush()
-        update_run_temporal_boundaries(self._db, run_id)
+        run = self._db.get(Run, run_id)
+        if run is None:
+            logger.warning(
+                "Run %s not found after curation; skipping temporal boundary update",
+                run_id,
+            )
+        else:
+            refresh_run_temporal_boundaries(self._db, run, log=logger)
+            self._db.flush()
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
     # ------------------------------------------------------------------
@@ -471,7 +480,6 @@ class IngestionPipeline:
         run_id = str(data_source.run_id)
 
         # Determine timezone from the run
-        from app.models.domain import Run
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 

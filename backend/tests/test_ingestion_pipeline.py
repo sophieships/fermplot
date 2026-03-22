@@ -3,8 +3,7 @@
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
@@ -13,15 +12,11 @@ import pytest
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementNormalized,
     MeasurementType,
+    Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.run_temporal_boundaries import (
-    derive_boundaries_from_measurements,
-    update_run_temporal_boundaries,
-)
 
 
 def _write_csv(df: pd.DataFrame) -> str:
@@ -199,6 +194,70 @@ class TestStepValidate:
         assert job.step_details["validate"]["rows_flagged"] == 0
 
 
+class TestStepCurate:
+    def test_curate_refreshes_run_temporal_boundaries(self):
+        """Curate step should recompute run boundaries after writes."""
+        run_id = uuid4()
+        data_source_id = uuid4()
+        raw_id = uuid4()
+        normalized_id = uuid4()
+        measurement_type_id = uuid4()
+        unit_id = uuid4()
+
+        norm = MeasurementNormalized(
+            id=normalized_id,
+            raw_measurement_id=raw_id,
+            job_id=uuid4(),
+            data_source_id=data_source_id,
+            measurement_type_id=measurement_type_id,
+            time_hours=1.0,
+            ts_utc=datetime.now(timezone.utc),
+            unit_id=unit_id,
+            value_numeric=5.0,
+            quality="good",
+        )
+        raw = MagicMock(id=raw_id, column_name="OD 600")
+        measurement_type = MagicMock(id=measurement_type_id, code="od_600")
+        unit = MagicMock(id=unit_id, symbol="AU")
+        data_source = DataSource(
+            id=data_source_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            checksum="abc123",
+        )
+        data_source.uploaded_file_id = uuid4()
+        run = Run(name="Test Run")
+        run.id = run_id
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            [norm],
+            [raw],
+            [measurement_type],
+            [unit],
+        ]
+        db.get.side_effect = lambda model, id_: {
+            DataSource: data_source,
+            Run: run,
+        }.get(model)
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        with patch(
+            "app.services.ingestion_pipeline.refresh_run_temporal_boundaries"
+        ) as refresh_boundaries:
+            pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
+
+        refresh_boundaries.assert_called_once_with(db, run, log=ANY)
+        assert job.step_details["curate"]["rows_curated"] == 1
+
+
 class TestStepDetails:
     def test_step_details_accumulate(self):
         """Each step should add its entry to step_details without overwriting."""
@@ -235,111 +294,3 @@ class TestFailStep:
         assert "parse" in job.error_message
         assert job.error_detail["step"] == "parse"
         assert job.error_detail["message"] == "File corrupted"
-
-
-class TestRunTemporalBoundaries:
-    def test_derives_boundaries_from_absolute_timestamps(self):
-        measurements = [
-            Measurement(
-                time_hours=6.0,
-                ts_utc=datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc),
-                measurement_type_id=uuid4(),
-            ),
-            Measurement(
-                time_hours=0.0,
-                ts_utc=datetime(2025, 1, 1, 8, 0, tzinfo=timezone.utc),
-                measurement_type_id=uuid4(),
-            ),
-        ]
-
-        boundaries = derive_boundaries_from_measurements(
-            measurements,
-            upload_anchor_utc=datetime(2025, 1, 2, 0, 0, tzinfo=timezone.utc),
-            run_id="run-abs",
-        )
-
-        assert boundaries.run_start_ts_utc == datetime(
-            2025, 1, 1, 8, 0, tzinfo=timezone.utc
-        )
-        assert boundaries.run_end_ts_utc == datetime(
-            2025, 1, 1, 12, 0, tzinfo=timezone.utc
-        )
-        assert boundaries.source == "absolute_timestamps"
-
-    def test_derives_boundaries_from_relative_time_hours(self):
-        measurements = [
-            Measurement(
-                time_hours=-1.0,
-                ts_utc=None,
-                measurement_type_id=uuid4(),
-            ),
-            Measurement(
-                time_hours=3.5,
-                ts_utc=None,
-                measurement_type_id=uuid4(),
-            ),
-        ]
-        upload_anchor = datetime(2025, 1, 1, 8, 0, tzinfo=timezone.utc)
-
-        boundaries = derive_boundaries_from_measurements(
-            measurements,
-            upload_anchor_utc=upload_anchor,
-            run_id="run-rel",
-        )
-
-        assert boundaries.run_start_ts_utc == datetime(
-            2025, 1, 1, 7, 0, tzinfo=timezone.utc
-        )
-        assert boundaries.run_end_ts_utc == datetime(
-            2025, 1, 1, 11, 30, tzinfo=timezone.utc
-        )
-        assert boundaries.source == "relative_offsets"
-
-    def test_empty_run_leaves_boundaries_null(self, caplog):
-        boundaries = derive_boundaries_from_measurements(
-            [],
-            upload_anchor_utc=datetime(2025, 1, 1, 8, 0, tzinfo=timezone.utc),
-            run_id="run-empty",
-        )
-
-        assert boundaries.run_start_ts_utc is None
-        assert boundaries.run_end_ts_utc is None
-        assert "no measurements" in caplog.text.lower()
-
-    def test_update_run_temporal_boundaries_sets_run_fields(self):
-        run_id = uuid4()
-        run = SimpleNamespace(
-            id=run_id,
-            run_start_ts_utc=None,
-            run_end_ts_utc=None,
-        )
-        measurement_rows = [
-            SimpleNamespace(
-                ts_utc=datetime(2025, 1, 1, 8, 0, tzinfo=timezone.utc),
-                time_hours=0.0,
-            ),
-            SimpleNamespace(
-                ts_utc=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
-                time_hours=2.0,
-            ),
-        ]
-
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.all.return_value = measurement_rows
-
-        anchor_query = MagicMock()
-        anchor_query.outerjoin.return_value.filter.return_value.all.return_value = []
-
-        db = MagicMock()
-        db.get.return_value = run
-        db.query.side_effect = [measurement_query, anchor_query]
-
-        boundaries = update_run_temporal_boundaries(db, str(run_id))
-
-        assert run.run_start_ts_utc == datetime(
-            2025, 1, 1, 8, 0, tzinfo=timezone.utc
-        )
-        assert run.run_end_ts_utc == datetime(
-            2025, 1, 1, 10, 0, tzinfo=timezone.utc
-        )
-        assert boundaries.source == "absolute_timestamps"

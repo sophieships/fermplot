@@ -1,132 +1,157 @@
-"""Derive run temporal boundaries from measurement timestamps."""
+"""Helpers for deriving persisted run temporal boundaries."""
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone as tz
-from typing import Any, Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Protocol
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Measurement, Run, UploadedFile
+from app.models.domain import DataSource, Measurement, Run
 
 logger = logging.getLogger(__name__)
 
 
+class MeasurementTimeLike(Protocol):
+    """Measurement fields required for temporal boundary derivation."""
+
+    ts_utc: datetime | None
+    time_hours: float | None
+
+
 @dataclass(frozen=True)
-class RunTemporalBoundaries:
-    """Computed UTC boundaries for a run."""
+class TemporalBoundaryResult:
+    """Derived run boundary timestamps and the source used to compute them."""
 
-    run_start_ts_utc: datetime | None
-    run_end_ts_utc: datetime | None
-    source: str | None = None
+    start_ts_utc: datetime | None
+    end_ts_utc: datetime | None
+    source: str | None
 
 
-def _normalize_utc(value: datetime | None) -> datetime | None:
-    """Normalize datetimes to timezone-aware UTC."""
+def _as_utc(value: datetime | None) -> datetime | None:
+    """Normalize datetimes to timezone-aware UTC values."""
     if value is None:
         return None
     if value.tzinfo is None:
-        return value.replace(tzinfo=tz.utc)
-    return value.astimezone(tz.utc)
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
-def derive_boundaries_from_measurements(
-    measurements: Sequence[Any],
-    upload_anchor_utc: datetime | None,
+def derive_run_temporal_boundaries(
+    measurements: Iterable[MeasurementTimeLike],
+    upload_anchor_ts_utc: datetime | None,
     *,
     run_id: str | None = None,
-) -> RunTemporalBoundaries:
-    """Derive run boundaries using absolute timestamps first, then relative offsets.
+    log: logging.Logger | None = None,
+) -> TemporalBoundaryResult:
+    """Derive run start/end timestamps using the ingestion fallback chain.
 
-    Fallback chain:
-    1. Absolute measurement timestamps use min/max `ts_utc` directly.
-    2. Relative-only rows use the upload anchor plus min/max `time_hours`.
-    3. No measurements leaves boundaries unset and logs a warning.
+    Fallback order:
+    1. Absolute measurement timestamps (`ts_utc`) win when present.
+    2. Relative-only measurements use `upload_anchor_ts_utc + time_hours`.
+    3. Runs with no usable measurements stay NULL and emit a warning.
     """
+    active_logger = log or logger
+    measurement_list = list(measurements)
     absolute_timestamps = sorted(
-        normalized
-        for measurement in measurements
-        if (normalized := _normalize_utc(getattr(measurement, "ts_utc", None))) is not None
+        _as_utc(measurement.ts_utc)
+        for measurement in measurement_list
+        if measurement.ts_utc is not None
     )
     if absolute_timestamps:
-        return RunTemporalBoundaries(
-            run_start_ts_utc=absolute_timestamps[0],
-            run_end_ts_utc=absolute_timestamps[-1],
-            source="absolute_timestamps",
+        return TemporalBoundaryResult(
+            start_ts_utc=absolute_timestamps[0],
+            end_ts_utc=absolute_timestamps[-1],
+            source="absolute",
         )
 
-    relative_offsets = [
-        float(offset)
-        for measurement in measurements
-        if (offset := getattr(measurement, "time_hours", None)) is not None
-    ]
-    if not relative_offsets:
-        logger.warning(
-            "Run %s has no measurements; leaving temporal boundaries unset",
+    relative_hours = sorted(
+        measurement.time_hours
+        for measurement in measurement_list
+        if measurement.time_hours is not None
+    )
+    anchor = _as_utc(upload_anchor_ts_utc)
+    if relative_hours and anchor is not None:
+        return TemporalBoundaryResult(
+            start_ts_utc=anchor + timedelta(hours=relative_hours[0]),
+            end_ts_utc=anchor + timedelta(hours=relative_hours[-1]),
+            source="relative",
+        )
+
+    if relative_hours:
+        active_logger.warning(
+            "Run %s has only relative measurement times and no upload anchor; "
+            "leaving temporal boundaries NULL",
             run_id or "<unknown>",
         )
-        return RunTemporalBoundaries(None, None, source="no_measurements")
-
-    normalized_anchor = _normalize_utc(upload_anchor_utc)
-    if normalized_anchor is None:
-        logger.warning(
-            "Run %s has only relative measurements and no upload anchor; leaving "
-            "temporal boundaries unset",
+    else:
+        active_logger.warning(
+            "Run %s has no measurements with usable time data; "
+            "leaving temporal boundaries NULL",
             run_id or "<unknown>",
         )
-        return RunTemporalBoundaries(None, None, source="missing_upload_anchor")
 
-    return RunTemporalBoundaries(
-        run_start_ts_utc=normalized_anchor + timedelta(hours=min(relative_offsets)),
-        run_end_ts_utc=normalized_anchor + timedelta(hours=max(relative_offsets)),
-        source="relative_offsets",
+    return TemporalBoundaryResult(
+        start_ts_utc=None,
+        end_ts_utc=None,
+        source=None,
     )
 
 
-def get_run_upload_anchor(session: Session, run_id: str) -> datetime | None:
-    """Return the earliest available upload anchor for a run."""
-    candidates = (
-        session.query(DataSource.ingested_at, UploadedFile.created_at)
-        .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
-        .filter(DataSource.run_id == run_id)
-        .all()
-    )
-
-    anchors = [
-        normalized
-        for ingested_at, uploaded_at in candidates
-        if (
-            normalized := _normalize_utc(ingested_at)
-            or _normalize_utc(uploaded_at)
+def get_run_upload_anchor_ts_utc(session: Session, run_id: object) -> datetime | None:
+    """Return the earliest ingestion timestamp available for a run."""
+    row = (
+        session.query(DataSource.ingested_at)
+        .filter(
+            DataSource.run_id == run_id,
+            DataSource.ingested_at.isnot(None),
         )
-        is not None
-    ]
-    return min(anchors) if anchors else None
+        .order_by(DataSource.ingested_at.asc())
+        .first()
+    )
+    if row is None:
+        return None
+    if isinstance(row, datetime):
+        return _as_utc(row)
+    return _as_utc(row[0])
 
 
-def compute_run_temporal_boundaries(session: Session, run_id: str) -> RunTemporalBoundaries:
-    """Compute run boundaries from persisted measurements and upload metadata."""
+def refresh_run_temporal_boundaries(
+    session: Session,
+    run: Run,
+    *,
+    overwrite_existing: bool = True,
+    dry_run: bool = False,
+    log: logging.Logger | None = None,
+) -> TemporalBoundaryResult | None:
+    """Recompute and optionally persist run temporal boundaries from measurements."""
+    active_logger = log or logger
+    if (
+        not overwrite_existing
+        and run.run_start_ts_utc is not None
+        and run.run_end_ts_utc is not None
+    ):
+        active_logger.info(
+            "Run %s already has temporal boundaries; skipping",
+            run.id,
+        )
+        return None
+
     measurements = (
-        session.query(Measurement.ts_utc, Measurement.time_hours)
-        .filter(Measurement.run_id == run_id)
+        session.query(Measurement)
+        .filter(Measurement.run_id == run.id)
         .all()
     )
-    upload_anchor_utc = get_run_upload_anchor(session, run_id)
-    return derive_boundaries_from_measurements(
+    result = derive_run_temporal_boundaries(
         measurements,
-        upload_anchor_utc,
-        run_id=str(run_id),
+        get_run_upload_anchor_ts_utc(session, run.id),
+        run_id=str(run.id),
+        log=active_logger,
     )
 
+    if dry_run:
+        return result
 
-def update_run_temporal_boundaries(session: Session, run_id: str) -> RunTemporalBoundaries:
-    """Update a run with derived temporal boundaries."""
-    run = session.get(Run, run_id)
-    if run is None:
-        raise ValueError(f"Run {run_id} not found")
-
-    boundaries = compute_run_temporal_boundaries(session, run_id)
-    run.run_start_ts_utc = boundaries.run_start_ts_utc
-    run.run_end_ts_utc = boundaries.run_end_ts_utc
-    session.flush()
-    return boundaries
+    run.run_start_ts_utc = result.start_ts_utc
+    run.run_end_ts_utc = result.end_ts_utc
+    return result

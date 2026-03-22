@@ -1,5 +1,15 @@
 #!/usr/bin/env python
-"""Backfill missing run temporal boundaries from stored measurements."""
+"""Backfill missing run temporal boundaries from persisted measurements.
+
+Fallback order:
+1. Absolute measurement timestamps (`ts_utc`) are used directly.
+2. Relative-only measurements use the earliest upload timestamp plus `time_hours`.
+3. Runs with no usable measurements stay NULL and emit a warning.
+
+Usage:
+    python scripts/backfill_temporal_boundaries.py --dry-run
+    python scripts/backfill_temporal_boundaries.py
+"""
 
 import argparse
 import logging
@@ -14,7 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.models.domain import Run
-from app.services.run_temporal_boundaries import compute_run_temporal_boundaries
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,40 +41,50 @@ def get_database_url() -> str:
     return url
 
 
+def find_runs_missing_temporal_boundaries(session: Session) -> list[Run]:
+    """Return runs that still need their start boundary backfilled."""
+    return (
+        session.query(Run)
+        .filter(Run.run_start_ts_utc.is_(None))
+        .order_by(Run.created_at.asc())
+        .all()
+    )
+
+
 def backfill_run_temporal_boundaries(
     session: Session,
     run: Run,
     *,
     dry_run: bool = False,
 ) -> bool:
-    """Backfill one run if its start boundary is currently missing."""
-    if run.run_start_ts_utc is not None:
-        return False
-
-    boundaries = compute_run_temporal_boundaries(session, str(run.id))
-    if boundaries.run_start_ts_utc is None or boundaries.run_end_ts_utc is None:
-        logger.warning("Skipping run %s; no derivable temporal boundaries", run.id)
+    """Derive and optionally persist temporal boundaries for one run."""
+    result = refresh_run_temporal_boundaries(
+        session,
+        run,
+        overwrite_existing=False,
+        dry_run=dry_run,
+        log=logger,
+    )
+    if result is None or result.start_ts_utc is None or result.end_ts_utc is None:
         return False
 
     if dry_run:
         logger.info(
-            "Would update run %s: %s -> %s (%s)",
+            "Run %s would be updated: start=%s end=%s source=%s",
             run.id,
-            boundaries.run_start_ts_utc.isoformat(),
-            boundaries.run_end_ts_utc.isoformat(),
-            boundaries.source,
+            result.start_ts_utc.isoformat(),
+            result.end_ts_utc.isoformat(),
+            result.source,
         )
         return True
 
-    run.run_start_ts_utc = boundaries.run_start_ts_utc
-    run.run_end_ts_utc = boundaries.run_end_ts_utc
     session.flush()
     logger.info(
-        "Updated run %s: %s -> %s (%s)",
+        "Run %s updated: start=%s end=%s source=%s",
         run.id,
-        boundaries.run_start_ts_utc.isoformat(),
-        boundaries.run_end_ts_utc.isoformat(),
-        boundaries.source,
+        result.start_ts_utc.isoformat(),
+        result.end_ts_utc.isoformat(),
+        result.source,
     )
     return True
 
@@ -72,7 +92,7 @@ def backfill_run_temporal_boundaries(
 def main() -> None:
     """Backfill missing run temporal boundaries."""
     parser = argparse.ArgumentParser(
-        description="Backfill run temporal boundaries from measurements",
+        description="Backfill missing run temporal boundaries",
     )
     parser.add_argument(
         "--dry-run",
@@ -81,30 +101,28 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.dry_run:
+        logger.info("DRY RUN - No changes will be made")
+
     engine = create_engine(get_database_url())
     session_local = sessionmaker(bind=engine)
 
     with session_local() as session:
-        runs = (
-            session.query(Run)
-            .filter(Run.run_start_ts_utc.is_(None))
-            .order_by(Run.created_at.asc())
-            .all()
-        )
+        runs = find_runs_missing_temporal_boundaries(session)
+        logger.info("Found %s runs missing temporal boundaries", len(runs))
 
-        logger.info("Found %s runs with NULL run_start_ts_utc", len(runs))
         updated = 0
-        for run in runs:
+        for index, run in enumerate(runs, start=1):
+            logger.info("Processing run %s/%s: %s", index, len(runs), run.id)
             if backfill_run_temporal_boundaries(session, run, dry_run=args.dry_run):
                 updated += 1
 
         if args.dry_run:
+            logger.info("DRY RUN SUMMARY: would update %s runs", updated)
             session.rollback()
-            logger.info("Dry run complete; %s runs would be updated", updated)
-            return
-
-        session.commit()
-        logger.info("Backfill complete; updated %s runs", updated)
+        else:
+            session.commit()
+            logger.info("BACKFILL COMPLETE: updated %s runs", updated)
 
 
 if __name__ == "__main__":
