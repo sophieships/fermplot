@@ -18,6 +18,7 @@ from app.models.domain import (
     MetricMapping,
     Run,
     Unit,
+    UploadedFile,
 )
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
@@ -441,6 +442,26 @@ class IngestionPipeline:
     # Helpers
     # ------------------------------------------------------------------
 
+    def _resolve_file_path_for_data_source(self, data_source: DataSource) -> str:
+        """Resolve the best available source-file path for ingestion or reprocessing."""
+        if data_source.uploaded_file_id is not None:
+            uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
+            if uploaded_file is not None and uploaded_file.file_path:
+                return uploaded_file.file_path
+
+        prev_job = (
+            self._db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == data_source.id)
+            .order_by(IngestionJob.created_at.desc())
+            .first()
+        )
+        if prev_job and prev_job.step_details and "intake" in prev_job.step_details:
+            file_path = prev_job.step_details["intake"].get("file_path")
+            if file_path:
+                return file_path
+
+        raise ValueError(f"Cannot determine file path for DataSource {data_source.id}")
+
     def reprocess(self, data_source_id: str, actor: str) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
@@ -460,21 +481,7 @@ class IngestionPipeline:
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
 
-        # Determine the file path from existing job metadata
-        prev_job = (
-            self._db.query(IngestionJob)
-            .filter(IngestionJob.data_source_id == data_source_id)
-            .order_by(IngestionJob.created_at.desc())
-            .first()
-        )
-        if prev_job is None:
-            raise ValueError(f"No previous ingestion job found for DataSource {data_source_id}")
-
-        file_path = None
-        if prev_job.step_details and "intake" in prev_job.step_details:
-            file_path = prev_job.step_details["intake"].get("file_path")
-        if file_path is None:
-            raise ValueError("Cannot determine file path from previous job")
+        file_path = self._resolve_file_path_for_data_source(data_source)
 
         # Determine run_id from the data source
         run_id = str(data_source.run_id)

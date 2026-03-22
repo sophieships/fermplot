@@ -1,5 +1,6 @@
 import hashlib
 import io
+from pathlib import Path
 
 import pytest
 
@@ -61,6 +62,19 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         times = sorted([r.time_hours for r in rows if r.time_hours is not None])
         assert times, "No timestamps stored"
 
+        uploaded_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+        assert uploaded_file is not None
+        assert uploaded_file.file_path is not None
+        assert Path(uploaded_file.file_path).exists()
+
+        data_source = (
+            db.query(DataSource)
+            .filter(DataSource.uploaded_file_id == file_id)
+            .first()
+        )
+        assert data_source is not None
+        assert Path(uploaded_file.file_path).parent.name == str(data_source.id)
+
 
 @pytest.mark.integration
 def test_upload_validation_failure_cleans_up_temp_file(
@@ -69,7 +83,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
     api_key = "test-validation-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
     def fail_parse(self, file_path: str):
@@ -115,7 +129,7 @@ def test_upload_pipeline_failure_cleans_up_final_file(
     api_key = "test-pipeline-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
     def fail_pipeline(

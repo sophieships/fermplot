@@ -14,8 +14,8 @@ if not os.getenv("DATABASE_URL"):
     os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
 
 # Use a temporary upload directory for tests to avoid permission issues.
-if not os.getenv("UPLOAD_DIR"):
-    os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="fermplot-uploads-")
+if not os.getenv("UPLOAD_STORAGE_DIR"):
+    os.environ["UPLOAD_STORAGE_DIR"] = tempfile.mkdtemp(prefix="fermplot-uploads-")
 
 # Ensure the backend package root is on sys.path so `import app.*` works
 PROJECT_ROOT = Path(__file__).resolve().parents[1]

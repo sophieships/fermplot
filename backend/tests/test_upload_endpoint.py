@@ -1,6 +1,7 @@
 import hashlib
 import inspect
 import io
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ import pytest
 from starlette.datastructures import Headers, UploadFile
 
 from app.api.endpoints import upload as upload_endpoint
+from app.models.domain import DataSource, UploadedFile as UploadedFileModel
 from app.schemas.bioprocess import ResolutionStatus
 
 
@@ -134,7 +136,7 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_upload_success_cleans_up_final_file_and_skips_reprocessing(
+async def test_upload_success_persists_durable_file_and_stores_path(
     monkeypatch, tmp_path
 ):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
@@ -184,7 +186,7 @@ async def test_upload_success_cleans_up_final_file_and_skips_reprocessing(
         },
     }
 
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
     monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
     monkeypatch.setattr(
@@ -210,6 +212,7 @@ async def test_upload_success_cleans_up_final_file_and_skips_reprocessing(
             self.db = db
 
         def run(self, **kwargs):
+            assert Path(kwargs["file_path"]).exists()
             return SimpleNamespace(id=uuid4())
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FakePipeline)
@@ -238,7 +241,17 @@ async def test_upload_success_cleans_up_final_file_and_skips_reprocessing(
     assert response.warnings == ["Used fallback naming for 1 columns"]
     assert db.committed is True
     assert db.rolled_back is False
-    assert cleanup_calls
-    assert cleanup_calls[-1].name.endswith("_success.csv")
-    assert not cleanup_calls[-1].exists()
-    assert list(tmp_path.iterdir()) == []
+    assert cleanup_calls == []
+
+    db_file = next(obj for obj in db._added if isinstance(obj, UploadedFileModel))
+    data_source = next(obj for obj in db._added if isinstance(obj, DataSource))
+    expected_path = tmp_path / str(data_source.id) / "success.csv"
+
+    assert db_file.file_path == str(expected_path)
+    assert expected_path.exists()
+    assert expected_path.read_bytes() == content
+    assert sorted(
+        path.relative_to(tmp_path).as_posix()
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    ) == [f"{data_source.id}/success.csv"]

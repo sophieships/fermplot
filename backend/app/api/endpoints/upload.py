@@ -31,9 +31,24 @@ from app.services.ingestion_pipeline import IngestionPipeline
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-DEFAULT_UPLOAD_DIR = Path(__file__).resolve().parents[3] / "uploads"
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(DEFAULT_UPLOAD_DIR)))
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+BACKEND_DIR = Path(__file__).resolve().parents[3]
+DEFAULT_UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
+
+
+def _resolve_upload_storage_dir() -> Path:
+    """Resolve the durable upload storage directory from environment."""
+    configured_dir = os.getenv("UPLOAD_STORAGE_DIR") or os.getenv("UPLOAD_DIR")
+    if not configured_dir:
+        return DEFAULT_UPLOAD_STORAGE_DIR
+
+    storage_dir = Path(configured_dir)
+    if storage_dir.is_absolute():
+        return storage_dir
+    return (BACKEND_DIR / storage_dir).resolve()
+
+
+UPLOAD_STORAGE_DIR = _resolve_upload_storage_dir()
+UPLOAD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
@@ -79,6 +94,13 @@ def _cleanup_upload_file(path: Path | None) -> None:
         path.unlink(missing_ok=True)
     except OSError as exc:
         logger.warning("Failed to cleanup file %s: %s", path, exc)
+
+
+def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
+    """Build the durable per-data-source storage path for an uploaded file."""
+    storage_dir = UPLOAD_STORAGE_DIR / data_source_id
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    return storage_dir / filename
 
 
 class _HashingWriter:
@@ -220,13 +242,13 @@ async def upload_file(
 
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
-    file_path = UPLOAD_DIR / f"{file_id}_{safe_name}"
     temp_file_path: Path | None = None
+    stored_file_path: Path | None = None
     upload_completed = False
 
     try:
         with tempfile.NamedTemporaryFile(
-            dir=UPLOAD_DIR,
+            dir=UPLOAD_STORAGE_DIR,
             prefix=f"{file_id}_",
             suffix=".csv.tmp",
             delete=False,
@@ -266,15 +288,12 @@ async def upload_file(
                 f"Failed to process CSV: {pre_result.get('error')}",
             )
 
-        temp_file_path.replace(file_path)
-        temp_file_path = None
-
         upload_metadata = dict(pre_result["metadata"])
         upload_metadata["timezone"] = effective_timezone
 
         db_file = UploadedFile(
             filename=safe_name,
-            file_size=file_path.stat().st_size,
+            file_size=temp_file_path.stat().st_size,
             status="completed",
             upload_metadata=upload_metadata,
         )
@@ -304,11 +323,17 @@ async def upload_file(
         db.add(db_data_source)
         db.flush()
 
+        stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
+        temp_file_path.replace(stored_file_path)
+        temp_file_path = None
+        db_file.file_path = str(stored_file_path)
+        db_file.file_size = stored_file_path.stat().st_size
+
         # Run the staged ingestion pipeline
         pipeline = IngestionPipeline(db)
         try:
             job = pipeline.run(
-                file_path=str(file_path),
+                file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
@@ -342,7 +367,6 @@ async def upload_file(
 
         db.commit()
         upload_completed = True
-        _cleanup_upload_file(file_path)
         return response
     except HTTPException:
         db.rollback()
@@ -353,4 +377,4 @@ async def upload_file(
     finally:
         if not upload_completed:
             _cleanup_upload_file(temp_file_path)
-            _cleanup_upload_file(file_path)
+            _cleanup_upload_file(stored_file_path)

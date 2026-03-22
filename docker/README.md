@@ -175,7 +175,7 @@ Key environment variables for deployment:
 DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot
 
 # File uploads
-UPLOAD_DIR=./uploads
+UPLOAD_STORAGE_DIR=./storage/uploads
 
 # CORS (comma-separated origins)
 ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3001
@@ -256,10 +256,10 @@ docker run --rm \
 3. **File upload issues**
    ```bash
    # Check upload directory permissions
-   docker exec fermplot-backend ls -la /app/uploads
-   
-   # Verify UPLOAD_DIR environment
-   docker exec fermplot-backend printenv UPLOAD_DIR
+   docker exec fermplot-backend ls -la /app/storage/uploads
+
+   # Verify UPLOAD_STORAGE_DIR environment
+   docker exec fermplot-backend printenv UPLOAD_STORAGE_DIR
    ```
 
 ### Complete Rebuild

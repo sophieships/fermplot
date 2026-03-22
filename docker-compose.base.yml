@@ -29,7 +29,7 @@ services:
       - fermplot_network
     environment:
       - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://fermplot:fermplot@db:5432/fermplot}
-      - UPLOAD_DIR=/app/uploads
+      - UPLOAD_STORAGE_DIR=/app/storage/uploads
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
