@@ -10,11 +10,6 @@ export {
   metricsAPI,
   type SubMetricDTO,
 } from './endpoints/metrics';
-export {
-  type RunDataParams,
-  runsAPI,
-  type RunsListParams,
-} from './endpoints/runs';
 export * from './errors';
 export {
   type ErrorInterceptor,
