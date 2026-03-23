@@ -246,9 +246,10 @@ async def test_upload_success_persists_durable_file_and_stores_path(
 
     db_file = next(obj for obj in db._added if isinstance(obj, UploadedFileModel))
     data_source = next(obj for obj in db._added if isinstance(obj, DataSource))
+    expected_relative = f"{data_source.id}/success.csv"
     expected_path = tmp_path / str(data_source.id) / "success.csv"
 
-    assert db_file.file_path == str(expected_path)
+    assert db_file.file_path == expected_relative
     assert expected_path.exists()
     assert expected_path.read_bytes() == content
     assert sorted(

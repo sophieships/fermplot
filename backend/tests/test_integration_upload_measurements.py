@@ -1,10 +1,10 @@
 import hashlib
 import io
-from pathlib import Path
 
 import pytest
 
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.models.domain import DataSource, Run, UploadedFile
 
@@ -65,7 +65,8 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         uploaded_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
         assert uploaded_file is not None
         assert uploaded_file.file_path is not None
-        assert Path(uploaded_file.file_path).exists()
+        full_path = resolve_upload_path(uploaded_file.file_path)
+        assert full_path.exists()
 
         data_source = (
             db.query(DataSource)
@@ -73,7 +74,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
             .first()
         )
         assert data_source is not None
-        assert Path(uploaded_file.file_path).parent.name == str(data_source.id)
+        assert uploaded_file.file_path == f"{data_source.id}/test.csv"
 
 
 @pytest.mark.integration

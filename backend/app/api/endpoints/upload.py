@@ -48,11 +48,21 @@ def _resolve_upload_storage_dir() -> Path:
 
 
 UPLOAD_STORAGE_DIR = _resolve_upload_storage_dir()
-UPLOAD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    UPLOAD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+except OSError as exc:
+    raise RuntimeError(
+        f"Cannot create upload storage directory {UPLOAD_STORAGE_DIR}: {exc}"
+    ) from exc
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 STREAM_CHUNK_SIZE = 1024 * 1024
+
+
+def resolve_upload_path(relative_path: str) -> Path:
+    """Resolve a relative upload path to its full filesystem path."""
+    return UPLOAD_STORAGE_DIR / relative_path
 
 
 def _validate_mime_type(file: UploadFile) -> None:
@@ -323,9 +333,9 @@ async def upload_file(
         db.flush()
 
         stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
-        temp_file_path.replace(stored_file_path)
+        shutil.move(str(temp_file_path), str(stored_file_path))
         temp_file_path = None
-        db_file.file_path = str(stored_file_path)
+        db_file.file_path = f"{db_data_source.id}/{safe_name}"
         db_file.file_size = stored_file_path.stat().st_size
 
         # Run the staged ingestion pipeline
@@ -371,6 +381,7 @@ async def upload_file(
         raise
     except Exception as exc:
         db.rollback()
+        logger.exception("Upload failed for %s", safe_name)
         raise HTTPException(500, f"Upload failed: {exc}") from exc
     finally:
         _cleanup_upload_file(temp_file_path)

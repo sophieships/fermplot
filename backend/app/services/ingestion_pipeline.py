@@ -447,8 +447,13 @@ class IngestionPipeline:
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
             if uploaded_file is not None and uploaded_file.file_path:
-                return uploaded_file.file_path
+                from app.api.endpoints.upload import resolve_upload_path
+                return str(resolve_upload_path(uploaded_file.file_path))
 
+        logger.warning(
+            "UploadedFile %s has no durable path; falling back to job metadata",
+            data_source.uploaded_file_id,
+        )
         prev_job = (
             self._db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == data_source.id)
