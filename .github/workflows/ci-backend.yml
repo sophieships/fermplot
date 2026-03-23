@@ -74,7 +74,7 @@ jobs:
         env:
           POSTGRES_DB: fermplot
           POSTGRES_USER: fermplot
-          POSTGRES_PASSWORD: ${{ vars.TEST_DB_PASSWORD || 'fermplot' }}
+          POSTGRES_PASSWORD: testpass_ci
         ports:
           - 5432:5432
         options: >-
@@ -84,7 +84,7 @@ jobs:
           --health-retries 5
 
     env:
-      DATABASE_URL: postgresql+psycopg://fermplot:${{ vars.TEST_DB_PASSWORD || 'fermplot' }}@localhost:5432/fermplot
+      DATABASE_URL: postgresql+psycopg://fermplot:testpass_ci@localhost:5432/fermplot
 
     steps:
       - name: Checkout
