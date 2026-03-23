@@ -327,13 +327,13 @@ class IngestionPipeline:
                     "value": norm.value_numeric,
                     "min": float(mt.valid_range_min),
                 }
-                norm.quality = "questionable"
+                norm.quality = "suspect"
             if mt.valid_range_max is not None and norm.value_numeric > float(mt.valid_range_max):
                 flags["above_range"] = {
                     "value": norm.value_numeric,
                     "max": float(mt.valid_range_max),
                 }
-                norm.quality = "questionable"
+                norm.quality = "suspect"
 
             if flags:
                 norm.validation_flags = flags

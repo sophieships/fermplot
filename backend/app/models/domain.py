@@ -27,6 +27,7 @@ Examples:
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Float,
     ForeignKey,
@@ -438,6 +439,10 @@ class Measurement(Base):
     * Easy time-based calculations and filtering
     * Consistent time representation across different sampling frequencies
 
+    The locked quality vocabulary is defined in
+    ``docs/contracts/measurement-rw.md`` and must stay aligned with the
+    ingestion pipeline and database constraints.
+
     Attributes:
         id: Primary key UUID, auto-generated.
         file_id: Reference to source uploaded file (optional for manual entries).
@@ -449,7 +454,8 @@ class Measurement(Base):
         time_source: Source of time data (controller, historian, export, manual, unknown).
         timezone: IANA timezone for this measurement.
         unit_id: Reference to measurement unit (optional if specified in metadata).
-        quality: Data quality indicator ('good', 'questionable', 'bad', 'interpolated').
+        quality: Locked quality indicator (`good`, `suspect`, `bad`) per
+            ``docs/contracts/measurement-rw.md``.
         measurement_metadata: JSONB containing variable names, units, processing info.
         value_numeric: Numeric measurement value (most common).
         value_text: Text-based measurement value.
@@ -486,6 +492,12 @@ class Measurement(Base):
         ... )
     """
     __tablename__ = "measurements"
+    __table_args__ = (
+        CheckConstraint(
+            "quality IN ('good','suspect','bad')",
+            name="chk_measurements_quality",
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
     file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
@@ -905,6 +917,10 @@ class MeasurementRaw(Base):
 class MeasurementNormalized(Base):
     """Normalized measurement data with resolved metrics and validation.
 
+    The locked quality vocabulary is defined in
+    ``docs/contracts/measurement-rw.md`` and must stay aligned with the
+    ingestion pipeline and database constraints.
+
     Attributes:
         id: Primary key UUID.
         raw_measurement_id: Reference to the raw measurement.
@@ -920,7 +936,8 @@ class MeasurementNormalized(Base):
         unit_id: Resolved unit.
         value_numeric: Numeric value.
         value_text: Text value for non-numeric data.
-        quality: Data quality indicator.
+        quality: Locked quality indicator (`good`, `suspect`, `bad`) per
+            ``docs/contracts/measurement-rw.md``.
         validation_flags: Validation results from the validate step.
         norm_metadata: Additional normalization metadata.
         created_at: Record creation timestamp.
@@ -928,6 +945,10 @@ class MeasurementNormalized(Base):
 
     __tablename__ = "measurements_normalized"
     __table_args__ = (
+        CheckConstraint(
+            "quality IN ('good','suspect','bad')",
+            name="chk_measurements_normalized_quality",
+        ),
         Index("idx_norm_job_id", "job_id"),
         Index("idx_norm_data_source_id", "data_source_id"),
         Index("idx_norm_raw_id", "raw_measurement_id"),
