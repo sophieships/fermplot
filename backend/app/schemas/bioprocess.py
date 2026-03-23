@@ -22,9 +22,9 @@ class ResolutionStatus(BaseModel):
 
 
 class FileUploadResponse(BaseModel):
-    """Response for successful CSV upload and ingestion."""
+    """Response for CSV upload outcomes, including duplicate short-circuits."""
 
-    file_id: str
+    file_id: Optional[str] = None
     data_source_id: str
     run_id: str
     filename: str

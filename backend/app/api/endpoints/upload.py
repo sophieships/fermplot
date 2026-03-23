@@ -22,6 +22,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -350,12 +351,59 @@ def _build_upload_metadata(
     effective_timezone: str,
     resolution_status: ResolutionStatus,
 ) -> dict:
-    """Persist upload metadata needed to rebuild future duplicate responses."""
+    """Build upload metadata needed to rebuild future duplicate responses."""
     upload_metadata = dict(pre_result["metadata"])
     upload_metadata["timezone"] = effective_timezone
     upload_metadata["time_ranges"] = _build_time_ranges(pre_result)
     upload_metadata["resolution_status"] = resolution_status.model_dump(mode="python")
     return upload_metadata
+
+
+def _is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
+    """Return whether an integrity error came from the run/checksum dedup index."""
+    constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    if constraint_name == "ix_data_sources_run_id_checksum":
+        return True
+
+    return "ix_data_sources_run_id_checksum" in str(exc)
+
+
+def _build_duplicate_upload_response(
+    *,
+    response: Response,
+    db: Session,
+    data_source: DataSource,
+    run: Run,
+    effective_timezone: str,
+    checksum: str,
+    actor: str,
+    fallback_filename: str,
+    log_message: str,
+) -> FileUploadResponse:
+    """Build and commit a duplicate-upload response, persisting any timezone backfill."""
+    existing_file = _get_uploaded_file_for_data_source(db, data_source)
+    payload = _build_upload_response(
+        data_source=data_source,
+        run=run,
+        uploaded_file=existing_file,
+        db=db,
+        fallback_filename=fallback_filename,
+        is_duplicate=True,
+    )
+
+    if not run.timezone:
+        run.timezone = effective_timezone
+
+    logger.info(
+        log_message,
+        run.id,
+        data_source.id,
+        checksum,
+        actor,
+    )
+    response.status_code = status.HTTP_200_OK
+    db.commit()
+    return payload
 
 
 def _get_uploaded_file_for_data_source(
@@ -426,7 +474,7 @@ def _build_upload_response(
         )
 
     return FileUploadResponse(
-        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else "",
+        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
         data_source_id=str(data_source.id),
         run_id=str(run.id),
         filename=uploaded_file.filename if uploaded_file else fallback_filename,
@@ -458,7 +506,7 @@ async def upload_file(
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
-    """Ingest a CSV file, parse measurements, and persist records.
+    """Upload a CSV file, deduplicate existing run attachments, and start ingestion.
 
     Args:
         request: FastAPI request object (used for rate limiting).
@@ -500,6 +548,7 @@ async def upload_file(
             temp_file_path = Path(buffer.name)
 
         existing_run = _get_run_or_404(db, run_id) if run_id else None
+        existing_run_id = str(existing_run.id) if existing_run is not None else None
         effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
         if existing_run is not None and not existing_run.timezone:
             existing_run.timezone = effective_timezone
@@ -513,24 +562,49 @@ async def upload_file(
             )
 
         if existing_duplicate is not None and not force_reprocess:
-            response.status_code = status.HTTP_200_OK
-            existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
-            return _build_upload_response(
+            return _build_duplicate_upload_response(
+                response=response,
+                db=db,
                 data_source=existing_duplicate,
                 run=existing_run,
-                uploaded_file=existing_file,
-                db=db,
+                effective_timezone=effective_timezone,
+                checksum=checksum,
+                actor=actor,
                 fallback_filename=safe_name,
-                is_duplicate=True,
+                log_message=(
+                    "Skipping duplicate upload for run %s; "
+                    "reusing data source %s for checksum %s (actor=%s)"
+                ),
             )
 
         if existing_duplicate is not None and force_reprocess:
             existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
             pipeline = IngestionPipeline(db)
+            logger.info(
+                "Force reprocessing duplicate upload for run %s; "
+                "reusing data source %s for checksum %s (actor=%s)",
+                existing_run.id,
+                existing_duplicate.id,
+                checksum,
+                actor,
+            )
             try:
                 job = pipeline.reprocess(str(existing_duplicate.id), actor=actor)
-            except Exception as exc:
-                raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
+            except ValueError as exc:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    f"Cannot reprocess existing data source: {exc}",
+                ) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND,
+                    f"Cannot reprocess missing source file: {exc}",
+                ) from exc
+            except IntegrityError as exc:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"Cannot reprocess existing data source due to an integrity conflict: {exc}",
+                ) from exc
 
             response_payload = _build_upload_response(
                 data_source=existing_duplicate,
@@ -578,13 +652,49 @@ async def upload_file(
             )
         else:
             db_run = existing_run
-            db_data_source = _attach_to_existing_run(
-                db,
-                run=db_run,
-                safe_name=safe_name,
-                uploaded_file=db_file,
-                checksum=checksum,
-            )
+            try:
+                db_data_source = _attach_to_existing_run(
+                    db,
+                    run=db_run,
+                    safe_name=safe_name,
+                    uploaded_file=db_file,
+                    checksum=checksum,
+                )
+            except IntegrityError as exc:
+                if not _is_duplicate_checksum_integrity_error(exc):
+                    raise
+
+                db.rollback()
+                if existing_run_id is None:
+                    raise
+
+                db_run = _get_run_or_404(db, existing_run_id)
+                existing_duplicate = _find_duplicate_datasource(
+                    db,
+                    existing_run_id,
+                    checksum,
+                )
+                if existing_duplicate is None:
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT,
+                        "Upload conflicted with a concurrent duplicate, but no existing "
+                        "data source could be resolved.",
+                    ) from exc
+
+                return _build_duplicate_upload_response(
+                    response=response,
+                    db=db,
+                    data_source=existing_duplicate,
+                    run=db_run,
+                    effective_timezone=effective_timezone,
+                    checksum=checksum,
+                    actor=actor,
+                    fallback_filename=safe_name,
+                    log_message=(
+                        "Resolved concurrent duplicate upload for run %s; "
+                        "reusing data source %s for checksum %s (actor=%s)"
+                    ),
+                )
 
         stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
         shutil.move(str(temp_file_path), str(stored_file_path))

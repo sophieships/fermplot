@@ -36,7 +36,7 @@ def _post_upload(
     )
 
 
-def _create_run(name: str, timezone: str = "UTC") -> str:
+def _create_run(name: str, timezone: str | None = "UTC") -> str:
     with SessionLocal() as db:
         run = Run(name=name, status="completed", timezone=timezone)
         db.add(run)
@@ -302,6 +302,71 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 
     stored_files = list(tmp_path.rglob("duplicate.csv"))
     assert len(stored_files) == 1
+
+
+@pytest.mark.integration
+def test_duplicate_upload_persists_missing_run_timezone_backfill(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-duplicate-timezone-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+    checksum = hashlib.sha256(csv_content.encode("utf-8")).hexdigest()
+    run_id = _create_run("duplicate-timezone-backfill", timezone=None)
+
+    with SessionLocal() as db:
+        uploaded_file = UploadedFile(
+            filename="duplicate-timezone.csv",
+            file_size=len(csv_content.encode("utf-8")),
+            status="completed",
+            upload_metadata={
+                "total_rows": 2,
+                "original_columns": ["Time (h)", "OD 600"],
+                "time_ranges": {"OD 600": [0.0, 1.0]},
+                "resolution_status": {
+                    "resolved": ["OD 600"],
+                    "auto_created": [],
+                    "ambiguous": {},
+                    "fallback": [],
+                },
+                "timezone": "America/Chicago",
+            },
+        )
+        db.add(uploaded_file)
+        db.flush()
+
+        data_source = DataSource(
+            run_id=run_id,
+            uploaded_file_id=uploaded_file.id,
+            source_type="csv_upload",
+            source_name="duplicate-timezone.csv",
+            checksum=checksum,
+        )
+        db.add(data_source)
+        db.commit()
+
+    response = _post_upload(
+        client,
+        api_key,
+        "duplicate-timezone.csv",
+        csv_content,
+        timezone="America/Chicago",
+        run_id=run_id,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_duplicate"] is True
+
+    with SessionLocal() as db:
+        run = db.query(Run).filter(Run.id == run_id).first()
+        assert run is not None
+        assert run.timezone == "America/Chicago"
 
 
 @pytest.mark.integration

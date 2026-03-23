@@ -6,11 +6,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import Response
+from fastapi import HTTPException, Response
 from starlette.datastructures import Headers, UploadFile
+from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints import upload as upload_endpoint
-from app.models.domain import DataSource, UploadedFile as UploadedFileModel
+from app.models.domain import DataSource, Run, UploadedFile as UploadedFileModel
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 
@@ -27,8 +28,9 @@ class _FakeQuery:
 
 
 class _FakeDB:
-    def __init__(self):
+    def __init__(self, objects=None):
         self._added = []
+        self._objects = objects or {}
         self.committed = False
         self.rolled_back = False
 
@@ -42,6 +44,9 @@ class _FakeDB:
         for obj in self._added:
             if getattr(obj, "id", None) is None:
                 obj.id = uuid4()
+
+    def get(self, model, identifier):
+        return self._objects.get((model, identifier))
 
     def commit(self):
         self.committed = True
@@ -275,3 +280,217 @@ async def test_upload_success_persists_durable_file_and_stores_path(
         for path in tmp_path.rglob("*")
         if path.is_file()
     ) == [f"{data_source.id}/success.csv"]
+
+
+@pytest.mark.asyncio
+async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch, tmp_path):
+    content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
+    upload = UploadFile(
+        filename="race.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    checksum = hashlib.sha256(content).hexdigest()
+    existing_file = UploadedFileModel(
+        id=uuid4(),
+        filename="race.csv",
+        status="completed",
+        upload_metadata={
+            "total_rows": 2,
+            "original_columns": ["Time (h)", "OD 600"],
+            "time_ranges": {"OD 600": [0.0, 1.0]},
+            "resolution_status": {
+                "resolved": ["OD 600"],
+                "auto_created": [],
+                "ambiguous": {},
+                "fallback": [],
+            },
+        },
+    )
+    existing_data_source = DataSource(
+        id=uuid4(),
+        run_id=uuid4(),
+        uploaded_file_id=existing_file.id,
+        source_type="csv_upload",
+        source_name="race.csv",
+        checksum=checksum,
+    )
+    db = _FakeDB(objects={(UploadedFileModel, existing_file.id): existing_file})
+
+    pre_result = {
+        "success": True,
+        "raw_records": [],
+        "metadata": {
+            "total_rows": 2,
+            "original_columns": ["Time (h)", "OD 600"],
+            "variables": [
+                {
+                    "column_name": "OD 600",
+                    "unit": None,
+                    "point_count": 2,
+                    "time_range": [0.0, 1.0],
+                }
+            ],
+        },
+    }
+    initial_run = Run(
+        id=existing_data_source.run_id,
+        name="Race Run",
+        status="completed",
+        timezone=None,
+    )
+    refreshed_run = Run(
+        id=existing_data_source.run_id,
+        name="Race Run",
+        status="completed",
+        timezone=None,
+    )
+    run_calls = {"count": 0}
+    duplicate_calls = {"count": 0}
+
+    def fake_get_run(db, run_id: str):
+        run_calls["count"] += 1
+        assert run_id == str(existing_data_source.run_id)
+        return initial_run if run_calls["count"] == 1 else refreshed_run
+
+    def fake_find_duplicate(db, run_id: str, found_checksum: str):
+        duplicate_calls["count"] += 1
+        assert run_id == str(existing_data_source.run_id)
+        assert found_checksum == checksum
+        if duplicate_calls["count"] == 1:
+            return None
+        return existing_data_source
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "_get_run_or_404", fake_get_run)
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_resolve_effective_timezone",
+        lambda db, requested_timezone, run: "America/Chicago",
+    )
+    monkeypatch.setattr(upload_endpoint, "_find_duplicate_datasource", fake_find_duplicate)
+    monkeypatch.setattr(
+        upload_endpoint.CSVProcessor,
+        "parse_to_raw",
+        lambda self, file_path: pre_result,
+    )
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_resolve_resolution_status",
+        lambda pre_result, db: ResolutionStatus(),
+    )
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_attach_to_existing_run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            IntegrityError(
+                "INSERT INTO data_sources ...",
+                {},
+                Exception("ix_data_sources_run_id_checksum"),
+            )
+        ),
+    )
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    response = Response()
+    payload = await handler(
+        request=SimpleNamespace(),
+        response=response,
+        file=upload,
+        run_id=str(existing_data_source.run_id),
+        force_reprocess=False,
+        timezone="America/Chicago",
+        actor="test-actor",
+        db=db,
+    )
+
+    assert response.status_code == 200
+    assert payload.is_duplicate is True
+    assert payload.data_source_id == str(existing_data_source.id)
+    assert payload.file_id == str(existing_file.id)
+    assert db.rolled_back is True
+    assert db.committed is True
+    assert refreshed_run.timezone == "America/Chicago"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("exc", "expected_status", "expected_detail"),
+    [
+        (ValueError("cannot determine file path"), 422, "Cannot reprocess existing data source"),
+        (FileNotFoundError("missing.csv"), 404, "Cannot reprocess missing source file"),
+        (
+            IntegrityError("UPDATE ingestion_jobs ...", {}, Exception("constraint")),
+            409,
+            "integrity conflict",
+        ),
+    ],
+)
+async def test_force_reprocess_maps_expected_exceptions(
+    monkeypatch, tmp_path, exc, expected_status, expected_detail
+):
+    content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
+    upload = UploadFile(
+        filename="reprocess.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    existing_file = UploadedFileModel(
+        id=uuid4(),
+        filename="reprocess.csv",
+        status="completed",
+        upload_metadata={},
+    )
+    existing_run = Run(id=uuid4(), name="Reprocess Run", status="completed", timezone="UTC")
+    existing_data_source = DataSource(
+        id=uuid4(),
+        run_id=existing_run.id,
+        uploaded_file_id=existing_file.id,
+        source_type="csv_upload",
+        source_name="reprocess.csv",
+        checksum=hashlib.sha256(content).hexdigest(),
+    )
+    db = _FakeDB(objects={(UploadedFileModel, existing_file.id): existing_file})
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "_get_run_or_404", lambda db, run_id: existing_run)
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_resolve_effective_timezone",
+        lambda db, requested_timezone, run: "UTC",
+    )
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_find_duplicate_datasource",
+        lambda db, run_id, checksum: existing_data_source,
+    )
+
+    class _FailingPipeline:
+        def __init__(self, db):
+            self.db = db
+
+        def reprocess(self, data_source_id: str, actor: str):
+            raise exc
+
+    monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FailingPipeline)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=str(existing_run.id),
+            force_reprocess=True,
+            timezone="UTC",
+            actor="test-actor",
+            db=db,
+        )
+
+    assert caught.value.status_code == expected_status
+    assert expected_detail in caught.value.detail
+    assert db.rolled_back is True
