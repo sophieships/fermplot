@@ -1,9 +1,10 @@
 """Helpers for deriving persisted run temporal boundaries."""
 
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Iterable, Protocol
+from typing import Iterable, Literal, Protocol
 
 from sqlalchemy.orm import Session
 
@@ -25,7 +26,12 @@ class TemporalBoundaryResult:
 
     start_ts_utc: datetime | None
     end_ts_utc: datetime | None
-    source: str | None
+    source: Literal["absolute", "relative"] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate co-nullity of start and end timestamps."""
+        if (self.start_ts_utc is None) != (self.end_ts_utc is None):
+            raise ValueError("start and end must both be set or both be None")
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -98,7 +104,10 @@ def derive_run_temporal_boundaries(
     )
 
 
-def get_run_upload_anchor_ts_utc(session: Session, run_id: object) -> datetime | None:
+def get_run_upload_anchor_ts_utc(
+    session: Session,
+    run_id: str | uuid.UUID,
+) -> datetime | None:
     """Return the earliest ingestion timestamp available for a run."""
     row = (
         session.query(DataSource.ingested_at)
@@ -111,8 +120,6 @@ def get_run_upload_anchor_ts_utc(session: Session, run_id: object) -> datetime |
     )
     if row is None:
         return None
-    if isinstance(row, datetime):
-        return _as_utc(row)
     return _as_utc(row[0])
 
 
@@ -150,6 +157,19 @@ def refresh_run_temporal_boundaries(
     )
 
     if dry_run:
+        return result
+
+    # Guard against overwriting non-NULL boundaries with NULL
+    if (
+        run.run_start_ts_utc is not None
+        and result.start_ts_utc is None
+        and not overwrite_existing
+    ):
+        active_logger.warning(
+            "Run %s has existing boundaries but new result is NULL; "
+            "skipping update",
+            run.id,
+        )
         return result
 
     run.run_start_ts_utc = result.start_ts_utc

@@ -112,17 +112,30 @@ def main() -> None:
         logger.info("Found %s runs missing temporal boundaries", len(runs))
 
         updated = 0
+        failed = 0
         for index, run in enumerate(runs, start=1):
             logger.info("Processing run %s/%s: %s", index, len(runs), run.id)
-            if backfill_run_temporal_boundaries(session, run, dry_run=args.dry_run):
-                updated += 1
+            try:
+                if backfill_run_temporal_boundaries(session, run, dry_run=args.dry_run):
+                    updated += 1
+            except Exception:
+                logger.exception("Failed to backfill run %s", run.id)
+                failed += 1
 
         if args.dry_run:
-            logger.info("DRY RUN SUMMARY: would update %s runs", updated)
+            logger.info(
+                "DRY RUN SUMMARY: would update %s runs, %s failed",
+                updated,
+                failed,
+            )
             session.rollback()
         else:
             session.commit()
-            logger.info("BACKFILL COMPLETE: updated %s runs", updated)
+            logger.info(
+                "BACKFILL COMPLETE: updated %s runs, %s failed",
+                updated,
+                failed,
+            )
 
 
 if __name__ == "__main__":

@@ -428,7 +428,7 @@ class IngestionPipeline:
         self._db.flush()
         run = self._db.get(Run, run_id)
         if run is None:
-            logger.warning(
+            logger.error(
                 "Run %s not found after curation; skipping temporal boundary update",
                 run_id,
             )
