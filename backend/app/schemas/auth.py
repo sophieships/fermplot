@@ -1,11 +1,14 @@
 """Pydantic schemas for authentication and principal identity."""
 
-from typing import Literal
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.domain import ServicePrincipal, User
+if TYPE_CHECKING:
+    from app.models.domain import ServicePrincipal, User
 
 
 class Principal(BaseModel):

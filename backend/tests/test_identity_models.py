@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import psycopg
+import psycopg.sql
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -15,8 +16,6 @@ from app.schemas.auth import Principal
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-IDENTITY_HEAD_REVISION = "87e844d44a9f"
-
 
 def _require_local_postgres() -> None:
     try:
@@ -31,7 +30,11 @@ def _create_temp_database() -> str:
     db_name = f"identity_models_{uuid4().hex}"
     with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
-            cur.execute(f'CREATE DATABASE "{db_name}"')
+            cur.execute(
+                psycopg.sql.SQL("CREATE DATABASE {}").format(
+                    psycopg.sql.Identifier(db_name)
+                )
+            )
     return db_name
 
 
@@ -46,7 +49,11 @@ def _drop_temp_database(db_name: str) -> None:
                 """,
                 (db_name,),
             )
-            cur.execute(f'DROP DATABASE IF EXISTS "{db_name}"')
+            cur.execute(
+                psycopg.sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                    psycopg.sql.Identifier(db_name)
+                )
+            )
 
 
 def _alembic_config(db_url: str) -> Config:
@@ -64,16 +71,13 @@ def test_identity_migration_runs_cleanly(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), "head")
+        command.upgrade(_alembic_config(db_url), "87e844d44a9f")
 
         inspector = inspect(engine)
-        assert {"users", "roles", "user_roles", "service_principals"}.issubset(
-            set(inspector.get_table_names())
-        )
-
-        with engine.connect() as conn:
-            revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert revision == IDENTITY_HEAD_REVISION
+        assert {
+            "users", "roles", "user_roles",
+            "service_principals", "service_principal_roles",
+        }.issubset(set(inspector.get_table_names()))
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -88,7 +92,7 @@ def test_identity_roles_seeded(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), "head")
+        command.upgrade(_alembic_config(db_url), "87e844d44a9f")
 
         with engine.connect() as conn:
             roles = conn.execute(text("SELECT name FROM roles ORDER BY name")).scalars().all()

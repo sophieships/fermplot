@@ -70,6 +70,12 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text('CURRENT_TIMESTAMP'),
         ),
+        sa.Column(
+            'updated_at',
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
+            server_default=sa.text('CURRENT_TIMESTAMP'),
+        ),
     )
 
     op.create_table(
@@ -108,21 +114,67 @@ def upgrade() -> None:
             ('viewer', 'Read-only access to platform data')
     """)
 
-    # Existing API key auth is still environment-backed (API_KEY_HASH / DEV_API_KEY),
-    # so there is no persisted API-key dataset to migrate into service_principals yet.
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON users TO fermplot_app;")
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON roles TO fermplot_app;")
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON user_roles TO fermplot_app;")
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON service_principals TO fermplot_app;")
+    op.create_table(
+        'service_principal_roles',
+        sa.Column(
+            'service_principal_id',
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey('service_principals.id', ondelete='CASCADE'),
+            primary_key=True,
+            nullable=False,
+        ),
+        sa.Column(
+            'role_id',
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey('roles.id', ondelete='CASCADE'),
+            primary_key=True,
+            nullable=False,
+        ),
+        sa.Column(
+            'assigned_at',
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
+            server_default=sa.text('CURRENT_TIMESTAMP'),
+        ),
+        sa.Column('assigned_by', postgresql.UUID(as_uuid=True), nullable=True),
+    )
+
+    op.create_index(
+        'idx_service_principal_roles_role_id',
+        'service_principal_roles',
+        ['role_id'],
+        postgresql_using='btree',
+    )
+
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fermplot_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON users TO fermplot_app;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON roles TO fermplot_app;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON user_roles TO fermplot_app;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON service_principals TO fermplot_app;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON service_principal_roles TO fermplot_app;
+            END IF;
+        END $$;
+    """)
 
 
 def downgrade() -> None:
     """Drop identity tables and seeded role data."""
-    op.execute("REVOKE ALL PRIVILEGES ON service_principals FROM fermplot_app;")
-    op.execute("REVOKE ALL PRIVILEGES ON user_roles FROM fermplot_app;")
-    op.execute("REVOKE ALL PRIVILEGES ON roles FROM fermplot_app;")
-    op.execute("REVOKE ALL PRIVILEGES ON users FROM fermplot_app;")
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fermplot_app') THEN
+                REVOKE ALL PRIVILEGES ON service_principal_roles FROM fermplot_app;
+                REVOKE ALL PRIVILEGES ON service_principals FROM fermplot_app;
+                REVOKE ALL PRIVILEGES ON user_roles FROM fermplot_app;
+                REVOKE ALL PRIVILEGES ON roles FROM fermplot_app;
+                REVOKE ALL PRIVILEGES ON users FROM fermplot_app;
+            END IF;
+        END $$;
+    """)
 
+    op.drop_index('idx_service_principal_roles_role_id', table_name='service_principal_roles')
+    op.drop_table('service_principal_roles')
     op.drop_index('idx_user_roles_role_id', table_name='user_roles')
     op.drop_table('user_roles')
     op.drop_table('service_principals')

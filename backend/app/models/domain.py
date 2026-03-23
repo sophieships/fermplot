@@ -229,6 +229,9 @@ class Role(Base):
     description = Column(Text, nullable=True)
 
 
+ROLE_NAMES: frozenset[str] = frozenset({"admin", "scientist", "technician", "viewer"})
+
+
 class UserRole(Base):
     """Join table mapping users to roles with assignment metadata.
 
@@ -281,6 +284,42 @@ class ServicePrincipal(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class ServicePrincipalRole(Base):
+    """Join table mapping service principals to roles with assignment metadata.
+
+    Attributes:
+        service_principal_id: Reference to the assigned service principal.
+        role_id: Reference to the assigned role.
+        assigned_at: Timestamp when the role was granted.
+        assigned_by: Nullable UUID of the assigning actor for audit provenance.
+    """
+
+    __tablename__ = "service_principal_roles"
+
+    service_principal_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("service_principals.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    role_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    assigned_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    assigned_by = Column(UUID(as_uuid=True), nullable=True)
 
 
 class MetricHierarchy(Base):
