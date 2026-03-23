@@ -1,8 +1,27 @@
 # FermPlot Implementation Master Plan — 2026-03-21
 
-**Status:** Refreshed against the live GitHub backlog on 2026-03-22  
+**Status:** Updated 2026-03-23 after Wave 0 batch 1 merge  
 **Reviewed by:** Sappho (inline) + Codex (gpt-5.4)  
 **Role of this document:** Planning summary and decision record. The live GitHub issue queue is the authoritative execution source.
+
+---
+
+## Progress Log
+
+### 2026-03-23 — Wave 0 Batch 1 Completed
+
+**Merged (4 PRs, all pr-reviewed before merge):**
+- **PR #218 → #210** (Principal schema): User, Role, UserRole, ServicePrincipal, ServicePrincipalRole tables + migration + Principal Pydantic schema. Conditional GRANT/REVOKE for CI compatibility. ROLE_NAMES constant.
+- **PR #217 → #195** (Temporal boundaries): `run_temporal_boundaries` service with absolute→relative→NULL fallback chain. Backfill script with dry-run + per-run error isolation. Pipeline integration after curation step.
+- **PR #219 → #213** (Durable file storage): Stopped deleting source files. Relative paths in DB for portability. `shutil.move` for cross-device safety. Migration adds `file_path` to `uploaded_files`.
+- **PR #220 → #206** (Quality vocabulary): Standardized on `good|suspect|bad`. CHECK constraints on both measurement tables. Migration handles `questionable`→`suspect` and `interpolated`→`good` backfill. Proper downgrade.
+
+**Also merged:**
+- **PR #221** (CI fix): Changed integration test DB password from `fermplot` to `testpass_ci` to prevent GitHub Actions secret masking.
+
+**Migration chain:** `0010` → `87e844d44a9f` (identity) → `0011` (file_path) → `b48bfe970d86` (quality vocab)
+
+**Issues closed:** #210, #195, #213, #206, #207 (previously), #142 (previously), #196 (previously), #197 (previously)
 
 ---
 
@@ -64,10 +83,13 @@ Wave 0 is no longer “create the foundations.” It is “finish the foundation
 
 ### Wave 0 exit criteria
 
-- `#142` is merged and placeholder frontend clients or re-exports are removed or explicitly marked non-production.
-- `#192`, `#194`, and `#195` are merged or decomposed into agent-ready leaf issues with no unresolved contracts.
-- `#193` defines a principal model, ships `GET /api/auth/me`, and keeps API-key auth working.
-- `#196` and `#197` are backed by committed contract docs in [`docs/contracts/metric-identity.md`](~/Documents/GitHub/fermplot-redesign/docs/contracts/metric-identity.md) and [`docs/contracts/measurement-rw.md`](~/Documents/GitHub/fermplot-redesign/docs/contracts/measurement-rw.md).
+- ✅ `#142` is merged and placeholder frontend clients or re-exports are removed or explicitly marked non-production.
+- ⬜ `#192` needs `#208` (replace mock data) and `#209` (run detail route) — `#207` (API client) already merged.
+- ⬜ `#194` needs `#214` (upload to existing run) — `#213` (durable storage) already merged.
+- ✅ `#195` is merged — temporal boundaries populated during ingestion with backfill script.
+- ⬜ `#193` needs `#211` (auth layer refactor + `/api/auth/me`) and `#212` (frontend context) — `#210` (principal schema) already merged.
+- ✅ `#196` and `#197` are backed by committed contract docs in `docs/contracts/`.
+- ✅ Quality vocabulary standardized via `#206` — `good|suspect|bad` with CHECK constraints.
 - No Wave 2, 3, or 4 issue is still ambiguous about identity, metric versioning, quality storage, canonical read model, or correction semantics.
 
 ---
