@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.requests import Request
 
 from app.core.auth import (
@@ -94,6 +95,33 @@ async def test_require_auth_returns_service_principal(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.asyncio
+async def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch):
+    """Should authenticate API keys passed via Authorization bearer header."""
+    api_key = "service-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    service_principal = ServicePrincipal(
+        id=uuid4(),
+        name="Automation Worker",
+        api_key_hash=api_key_hash,
+        is_active=True,
+    )
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+
+    principal = await require_auth(
+        request=_make_request(),
+        x_api_key=None,
+        authorization=f"Bearer {api_key}",
+        db=_make_db(service_principal=service_principal, roles=["viewer"]),
+    )
+
+    assert principal.id == service_principal.id
+    assert principal.roles == ["viewer"]
+
+
+@pytest.mark.asyncio
 async def test_require_auth_returns_synthetic_principal_without_record(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -118,6 +146,35 @@ async def test_require_auth_returns_synthetic_principal_without_record(
 
 
 @pytest.mark.asyncio
+async def test_require_auth_falls_back_to_legacy_principal_on_db_error(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should fall back to legacy principal when DB lookup fails."""
+    api_key = "legacy-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    db = MagicMock()
+    principal_query = MagicMock()
+    principal_query.filter.side_effect = SQLAlchemyError("db hiccup")
+    db.query.return_value = principal_query
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+
+    with caplog.at_level("ERROR"):
+        principal = await require_auth(
+            request=_make_request(),
+            x_api_key=api_key,
+            authorization=None,
+            db=db,
+        )
+
+    assert principal.display_name == f"api_key:{api_key_hash[:12]}"
+    assert "Failed to resolve service principal" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_require_auth_rejects_invalid_key(monkeypatch: pytest.MonkeyPatch):
     """Should reject an invalid API key with 401."""
     monkeypatch.setenv("AUTH_MODE", "api_key")
@@ -134,6 +191,36 @@ async def test_require_auth_rejects_invalid_key(monkeypatch: pytest.MonkeyPatch)
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == "Invalid API key"
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_inactive_service_principal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should reject API keys tied to inactive service principals."""
+    api_key = "service-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    inactive_principal = ServicePrincipal(
+        id=uuid4(),
+        name="Disabled Worker",
+        api_key_hash=api_key_hash,
+        is_active=False,
+    )
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(),
+            x_api_key=api_key,
+            authorization=None,
+            db=_make_db(service_principal=inactive_principal),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Inactive service principal"
 
 
 @pytest.mark.asyncio
@@ -194,6 +281,58 @@ async def test_get_current_actor_returns_anonymous_when_unauthenticated(
     assert principal.id == ANONYMOUS_PRINCIPAL_ID
     assert principal.display_name == "anonymous"
     assert principal.roles == []
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_returns_authenticated_principal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should resolve the authenticated principal for valid credentials."""
+    api_key = "service-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    service_principal = ServicePrincipal(
+        id=uuid4(),
+        name="Automation Worker",
+        api_key_hash=api_key_hash,
+        is_active=True,
+    )
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+
+    principal = await get_current_actor(
+        request=_make_request(),
+        x_api_key=api_key,
+        authorization=None,
+        db=_make_db(service_principal=service_principal, roles=["viewer"]),
+    )
+
+    assert principal.id == service_principal.id
+    assert principal.display_name == "Automation Worker"
+    assert principal.roles == ["viewer"]
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should log invalid credentials before downgrading to anonymous."""
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
+
+    with caplog.at_level("WARNING"):
+        principal = await get_current_actor(
+            request=_make_request(),
+            x_api_key="wrong-key",
+            authorization=None,
+            db=MagicMock(),
+        )
+
+    assert principal.id == ANONYMOUS_PRINCIPAL_ID
+    assert "Authentication downgraded to anonymous: invalid API key" in caplog.text
 
 
 def test_get_auth_me_returns_resolved_principal(

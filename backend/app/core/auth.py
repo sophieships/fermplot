@@ -10,6 +10,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.database import get_db
 from app.models.domain import Role, ServicePrincipal, ServicePrincipalRole
@@ -29,11 +30,16 @@ class AuthMode(str, Enum):
     DISABLED = "disabled"
 
 
+class InactiveServicePrincipalError(Exception):
+    """Raised when a matched service principal has been deactivated."""
+
+
 def get_auth_mode() -> AuthMode:
     """Get the current authentication mode from environment.
 
     Raises:
         RuntimeError: If AUTH_MODE=disabled when ENV is not development.
+        RuntimeError: If AUTH_MODE is not one of the supported values.
     """
     mode = os.getenv("AUTH_MODE", "api_key")
     env = os.getenv("ENV", "production")
@@ -41,7 +47,13 @@ def get_auth_mode() -> AuthMode:
     if mode == "disabled" and env != "development":
         raise RuntimeError("AUTH_MODE=disabled only allowed when ENV=development")
 
-    return AuthMode(mode)
+    try:
+        return AuthMode(mode)
+    except ValueError as exc:
+        valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
+        raise RuntimeError(
+            f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}."
+        ) from exc
 
 
 def _verify_api_key(api_key: str) -> bool:
@@ -51,6 +63,11 @@ def _verify_api_key(api_key: str) -> bool:
         dev_key = os.getenv("DEV_API_KEY")
         if dev_key:
             return hmac.compare_digest(api_key, dev_key)
+        if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
+            logger.error(
+                "API_KEY_HASH is not configured while AUTH_MODE=api_key; "
+                "rejecting API key authentication"
+            )
         return False
 
     key_hash = _hash_api_key(api_key)
@@ -58,7 +75,7 @@ def _verify_api_key(api_key: str) -> bool:
 
 
 def _hash_api_key(api_key: str) -> str:
-    """Hash an API key using the configured SHA-256 scheme."""
+    """Hash an API key using SHA-256."""
     return hashlib.sha256(api_key.encode()).hexdigest()
 
 
@@ -104,32 +121,54 @@ def _build_legacy_api_key_principal(api_key_hash: str) -> Principal:
     )
 
 
+def _request_client_host(request: Request) -> str:
+    """Return the client host string used in auth logs."""
+    return request.client.host if request.client else "unknown"
+
+
 def _resolve_service_principal(
     db: Session,
     api_key_hash: str,
 ) -> Principal:
     """Resolve a DB-backed service principal or fall back to the legacy form."""
-    service_principal = (
-        db.query(ServicePrincipal)
-        .filter(
-            ServicePrincipal.api_key_hash == api_key_hash,
-            ServicePrincipal.is_active.is_(True),
+    try:
+        service_principal = (
+            db.query(ServicePrincipal)
+            .filter(ServicePrincipal.api_key_hash == api_key_hash)
+            .first()
         )
-        .first()
-    )
-    if service_principal is None:
+    except SQLAlchemyError:
+        logger.exception(
+            "Failed to resolve service principal for API key hash prefix %s",
+            api_key_hash[:12],
+        )
         return _build_legacy_api_key_principal(api_key_hash)
 
-    role_rows = (
-        db.query(Role.name)
-        .join(
-            ServicePrincipalRole,
-            ServicePrincipalRole.role_id == Role.id,
+    if service_principal is None:
+        return _build_legacy_api_key_principal(api_key_hash)
+    if not service_principal.is_active:
+        raise InactiveServicePrincipalError(
+            f"Service principal {service_principal.id} is inactive"
         )
-        .filter(ServicePrincipalRole.service_principal_id == service_principal.id)
-        .order_by(Role.name)
-        .all()
-    )
+
+    try:
+        role_rows = (
+            db.query(Role.name)
+            .join(
+                ServicePrincipalRole,
+                ServicePrincipalRole.role_id == Role.id,
+            )
+            .filter(ServicePrincipalRole.service_principal_id == service_principal.id)
+            .order_by(Role.name)
+            .all()
+        )
+    except SQLAlchemyError:
+        logger.exception(
+            "Failed to resolve roles for service principal %s; using legacy principal",
+            service_principal.id,
+        )
+        return _build_legacy_api_key_principal(api_key_hash)
+
     roles = [role_name for (role_name,) in role_rows]
     return Principal.from_service_principal(service_principal, roles)
 
@@ -145,7 +184,7 @@ async def require_auth(
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ) -> Principal:
-    """Dependency that requires authentication for mutating endpoints.
+    """Dependency that requires an authenticated principal.
 
     Returns:
         The authenticated principal.
@@ -163,7 +202,7 @@ async def require_auth(
         if not api_key:
             logger.warning(
                 "Authentication failed: missing API key from %s",
-                request.client.host if request.client else "unknown",
+                _request_client_host(request),
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -174,7 +213,7 @@ async def require_auth(
         if not _verify_api_key(api_key):
             logger.warning(
                 "Authentication failed: invalid API key from %s",
-                request.client.host if request.client else "unknown",
+                _request_client_host(request),
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -182,7 +221,18 @@ async def require_auth(
                 headers={"WWW-Authenticate": "X-API-Key"},
             )
 
-        return _resolve_api_key_principal(db, api_key)
+        try:
+            return _resolve_api_key_principal(db, api_key)
+        except InactiveServicePrincipalError:
+            logger.warning(
+                "Authentication failed: inactive service principal from %s",
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Inactive service principal",
+                headers={"WWW-Authenticate": "X-API-Key"},
+            ) from None
 
     if auth_mode == AuthMode.JWT:
         raise HTTPException(
@@ -213,7 +263,20 @@ async def get_current_actor(
 
     if auth_mode == AuthMode.API_KEY:
         api_key = _extract_api_key(x_api_key, authorization)
-        if api_key and _verify_api_key(api_key):
-            return _resolve_api_key_principal(db, api_key)
+        if api_key:
+            if not _verify_api_key(api_key):
+                logger.warning(
+                    "Authentication downgraded to anonymous: invalid API key from %s",
+                    _request_client_host(request),
+                )
+                return _build_anonymous_principal()
+            try:
+                return _resolve_api_key_principal(db, api_key)
+            except InactiveServicePrincipalError:
+                logger.warning(
+                    "Authentication downgraded to anonymous: inactive service principal from %s",
+                    _request_client_host(request),
+                )
+                return _build_anonymous_principal()
 
     return _build_anonymous_principal()
