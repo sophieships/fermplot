@@ -217,14 +217,16 @@ def _resolve_effective_timezone(
     requested_timezone: str | None,
     run: Run | None = None,
 ) -> str:
-    """Resolve upload timezone, preferring the existing run timezone when present."""
+    """Resolve upload timezone from request, run, or system defaults."""
     if requested_timezone:
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    effective_timezone = run.timezone if run and run.timezone else requested_timezone
+    effective_timezone = requested_timezone or (
+        run.timezone if run and run.timezone else None
+    )
     if not effective_timezone:
         setting = db.query(SystemSetting).filter(
             SystemSetting.key == 'default_timezone'
@@ -362,9 +364,8 @@ def _build_upload_metadata(
 def _is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
     """Return whether an integrity error came from the run/checksum dedup index."""
     constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-    if constraint_name == "ix_data_sources_run_id_checksum":
-        return True
-
+    if constraint_name is not None:
+        return constraint_name == "ix_data_sources_run_id_checksum"
     return "ix_data_sources_run_id_checksum" in str(exc)
 
 
@@ -443,12 +444,15 @@ def _load_response_data(
     if not isinstance(time_ranges, dict):
         time_ranges = _build_time_ranges(metadata_result)
 
-    return (
-        upload_metadata.get("total_rows", 0),
-        upload_metadata.get("original_columns", []),
-        time_ranges,
-        resolution_status,
-    )
+    total_rows = upload_metadata.get("total_rows")
+    if not isinstance(total_rows, int):
+        total_rows = 0
+
+    original_columns = upload_metadata.get("original_columns")
+    if not isinstance(original_columns, list):
+        original_columns = []
+
+    return (total_rows, original_columns, time_ranges, resolution_status)
 
 
 def _build_upload_response(
@@ -519,6 +523,9 @@ async def upload_file(
         actor: Authenticated principal.
         db: Database session.
     """
+    if file.filename is None:
+        raise HTTPException(400, "Filename is required")
+
     if not file.filename.lower().endswith('.csv'):
         raise HTTPException(400, "Only CSV files are supported")
 
@@ -605,6 +612,15 @@ async def upload_file(
                     status.HTTP_409_CONFLICT,
                     f"Cannot reprocess existing data source due to an integrity conflict: {exc}",
                 ) from exc
+            except Exception as exc:
+                logger.exception(
+                    "Unexpected error reprocessing data source %s",
+                    existing_duplicate.id,
+                )
+                raise HTTPException(
+                    500,
+                    f"Unexpected ingestion pipeline error: {exc}",
+                ) from exc
 
             response_payload = _build_upload_response(
                 data_source=existing_duplicate,
@@ -666,7 +682,10 @@ async def upload_file(
 
                 db.rollback()
                 if existing_run_id is None:
-                    raise
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT,
+                        "Concurrent duplicate race condition unresolved",
+                    ) from exc
 
                 db_run = _get_run_or_404(db, existing_run_id)
                 existing_duplicate = _find_duplicate_datasource(
@@ -713,6 +732,10 @@ async def upload_file(
                 actor=actor.display_name,
             )
         except Exception as exc:
+            logger.exception(
+                "Ingestion pipeline failed for data source %s",
+                db_data_source.id,
+            )
             raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
         response_payload = _build_upload_response(

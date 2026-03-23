@@ -65,6 +65,16 @@ def make_principal(display_name: str = "test-actor") -> Principal:
     )
 
 
+def _make_integrity_error(
+    constraint_name: str | None = None,
+    fallback_message: str = "constraint",
+):
+    orig = Exception(fallback_message)
+    if constraint_name is not None:
+        orig.diag = SimpleNamespace(constraint_name=constraint_name)
+    return IntegrityError("INSERT INTO data_sources ...", {}, orig)
+
+
 def test_stream_upload_to_disk_writes_checksum():
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
@@ -150,6 +160,104 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
         fallback=[],
     )
     assert resolved_columns == ["OD 600", "Glucose"]
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (_make_integrity_error("ix_data_sources_run_id_checksum"), True),
+        (_make_integrity_error("some_other_constraint"), False),
+        (_make_integrity_error(None, "other constraint"), False),
+        (_make_integrity_error(None, "ix_data_sources_run_id_checksum"), True),
+    ],
+)
+def test_is_duplicate_checksum_integrity_error(exc, expected):
+    assert upload_endpoint._is_duplicate_checksum_integrity_error(exc) is expected
+
+
+def test_load_response_data_defaults_none_metadata():
+    uploaded_file = UploadedFileModel(
+        filename="metadata.csv",
+        upload_metadata={
+            "total_rows": None,
+            "original_columns": None,
+            "time_ranges": None,
+            "resolution_status": None,
+        },
+    )
+
+    rows_processed, columns_detected, time_ranges, resolution_status = (
+        upload_endpoint._load_response_data(uploaded_file, None, _FakeDB())
+    )
+
+    assert rows_processed == 0
+    assert columns_detected == []
+    assert time_ranges == {}
+    assert resolution_status == ResolutionStatus()
+
+
+@pytest.mark.parametrize(
+    ("requested_timezone", "run_timezone", "expected_timezone"),
+    [
+        (None, None, "UTC"),
+        ("America/Chicago", None, "America/Chicago"),
+        (None, "America/New_York", "America/New_York"),
+        ("America/Chicago", "America/New_York", "America/Chicago"),
+    ],
+)
+def test_resolve_effective_timezone_matrix(
+    monkeypatch, requested_timezone, run_timezone, expected_timezone
+):
+    validated_timezones = []
+
+    def fake_validate(timezone: str):
+        validated_timezones.append(timezone)
+
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", fake_validate)
+
+    run = None
+    if run_timezone is not None:
+        run = Run(
+            id=uuid4(),
+            name="Timezone Run",
+            status="completed",
+            timezone=run_timezone,
+        )
+
+    effective_timezone = upload_endpoint._resolve_effective_timezone(
+        _FakeDB(),
+        requested_timezone,
+        run,
+    )
+
+    assert effective_timezone == expected_timezone
+    assert validated_timezones[-1] == expected_timezone
+
+
+@pytest.mark.asyncio
+async def test_upload_rejects_missing_filename():
+    upload = UploadFile(
+        filename=None,
+        file=io.BytesIO(b"Time (h),OD 600\n0,0.1\n"),
+        size=24,
+        headers=Headers({"content-type": "text/csv"}),
+    )
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            actor="test-actor",
+            db=_FakeDB(),
+        )
+
+    assert caught.value.status_code == 400
+    assert caught.value.detail == "Filename is required"
 
 
 @pytest.mark.asyncio
@@ -426,6 +534,7 @@ async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch,
             409,
             "integrity conflict",
         ),
+        (RuntimeError("pipeline blew up"), 500, "Unexpected ingestion pipeline error"),
     ],
 )
 async def test_force_reprocess_maps_expected_exceptions(
@@ -477,6 +586,12 @@ async def test_force_reprocess_maps_expected_exceptions(
             raise exc
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FailingPipeline)
+    logged_messages = []
+    monkeypatch.setattr(
+        upload_endpoint.logger,
+        "exception",
+        lambda message, data_source_id: logged_messages.append((message, data_source_id)),
+    )
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
@@ -493,4 +608,88 @@ async def test_force_reprocess_maps_expected_exceptions(
 
     assert caught.value.status_code == expected_status
     assert expected_detail in caught.value.detail
+    assert db.rolled_back is True
+    if expected_status == 500:
+        assert logged_messages == [
+            ("Unexpected error reprocessing data source %s", existing_data_source.id)
+        ]
+    else:
+        assert logged_messages == []
+
+
+@pytest.mark.asyncio
+async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
+    content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
+    upload = UploadFile(
+        filename="pipeline-error.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+    pre_result = {
+        "success": True,
+        "raw_records": [],
+        "metadata": {
+            "total_rows": 2,
+            "original_columns": ["Time (h)", "OD 600"],
+            "variables": [
+                {
+                    "column_name": "OD 600",
+                    "unit": None,
+                    "point_count": 2,
+                    "time_range": [0.0, 1.0],
+                }
+            ],
+        },
+    }
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+    monkeypatch.setattr(
+        upload_endpoint.CSVProcessor,
+        "parse_to_raw",
+        lambda self, file_path: pre_result,
+    )
+    monkeypatch.setattr(
+        upload_endpoint,
+        "_resolve_resolution_status",
+        lambda pre_result, db: ResolutionStatus(),
+    )
+
+    class _FailingPipeline:
+        def __init__(self, db):
+            self.db = db
+
+        def run(self, **kwargs):
+            raise RuntimeError("pipeline exploded")
+
+    monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FailingPipeline)
+    logged_messages = []
+    monkeypatch.setattr(
+        upload_endpoint.logger,
+        "exception",
+        lambda message, data_source_id: logged_messages.append((message, data_source_id)),
+    )
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            actor="test-actor",
+            db=db,
+        )
+
+    data_source = next(obj for obj in db._added if isinstance(obj, DataSource))
+    assert caught.value.status_code == 500
+    assert "Ingestion pipeline failed: pipeline exploded" == caught.value.detail
+    assert logged_messages == [
+        ("Ingestion pipeline failed for data source %s", data_source.id)
+    ]
     assert db.rolled_back is True
