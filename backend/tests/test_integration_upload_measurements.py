@@ -4,6 +4,7 @@ import io
 import pytest
 
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.models.domain import DataSource, Run, UploadedFile
 
@@ -61,6 +62,20 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         times = sorted([r.time_hours for r in rows if r.time_hours is not None])
         assert times, "No timestamps stored"
 
+        uploaded_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+        assert uploaded_file is not None
+        assert uploaded_file.file_path is not None
+        full_path = resolve_upload_path(uploaded_file.file_path)
+        assert full_path.exists()
+
+        data_source = (
+            db.query(DataSource)
+            .filter(DataSource.uploaded_file_id == file_id)
+            .first()
+        )
+        assert data_source is not None
+        assert uploaded_file.file_path == f"{data_source.id}/test.csv"
+
 
 @pytest.mark.integration
 def test_upload_validation_failure_cleans_up_temp_file(
@@ -69,7 +84,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
     api_key = "test-validation-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
     def fail_parse(self, file_path: str):
@@ -109,13 +124,13 @@ def test_upload_validation_failure_cleans_up_temp_file(
 
 
 @pytest.mark.integration
-def test_upload_pipeline_failure_cleans_up_final_file(
+def test_upload_pipeline_failure_preserves_durable_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = "test-pipeline-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
     def fail_pipeline(
@@ -138,7 +153,9 @@ def test_upload_pipeline_failure_cleans_up_final_file(
 
     assert response.status_code == 500, response.text
     assert response.json()["detail"] == "Ingestion pipeline failed: pipeline exploded"
-    assert list(tmp_path.iterdir()) == []
+    stored_files = list(tmp_path.rglob("pipeline-failure.csv"))
+    assert len(stored_files) == 1
+    assert stored_files[0].read_text() == csv_content
 
     with SessionLocal() as db:
         assert (

@@ -15,7 +15,7 @@ services:
       - ./backend:/app
       - /app/venv
       - fermplot_data:/app/data
-      - fermplot_uploads:/app/uploads
+      - fermplot_uploads:/app/storage/uploads
     environment:
       - DEBUG=1
       - ENV=development

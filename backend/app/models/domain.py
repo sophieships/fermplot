@@ -372,6 +372,7 @@ class UploadedFile(Base):
     Attributes:
         id: Primary key UUID, auto-generated.
         filename: Original filename of uploaded CSV.
+        file_path: Durable on-disk path for the stored source file.
         file_size: Size of uploaded file in bytes.
         status: Processing status ('processing', 'completed', 'failed').
         upload_metadata: JSONB containing processing and context metadata.
@@ -400,6 +401,7 @@ class UploadedFile(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
     filename = Column(String(255), nullable=False)
+    file_path = Column(Text, nullable=True)
     file_size = Column(Integer, nullable=False)
     status = Column(String(20), nullable=False, server_default='completed')
     upload_metadata = Column(JSONB, nullable=True)

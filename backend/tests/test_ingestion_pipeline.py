@@ -3,6 +3,7 @@
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from app.models.domain import (
     MeasurementNormalized,
     MeasurementType,
     Run,
+    UploadedFile,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 
@@ -294,3 +296,84 @@ class TestFailStep:
         assert "parse" in job.error_message
         assert job.error_detail["step"] == "parse"
         assert job.error_detail["message"] == "File corrupted"
+
+
+class TestReprocess:
+    def test_reprocess_uses_uploaded_file_durable_path(self, tmp_path):
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+
+        data_source_id = uuid4()
+        run_id = uuid4()
+        uploaded_file_id = uuid4()
+        file_path = tmp_path / "stored.csv"
+        file_path.write_text("Time (h),OD 600\n0,0.1\n")
+
+        data_source = DataSource(
+            id=data_source_id,
+            run_id=run_id,
+            uploaded_file_id=uploaded_file_id,
+            source_type="csv_upload",
+            source_name="stored.csv",
+            checksum="checksum-123",
+            ingested_at=datetime.now(timezone.utc),
+        )
+        uploaded_file = UploadedFile(
+            id=uploaded_file_id,
+            filename="stored.csv",
+            file_path=str(file_path),
+            file_size=file_path.stat().st_size,
+            status="completed",
+        )
+        run = Run(id=run_id, name="Stored Run", timezone="UTC")
+
+        def get_side_effect(model, identifier):
+            if model is DataSource and identifier == str(data_source_id):
+                return data_source
+            if model is UploadedFile and identifier == uploaded_file_id:
+                return uploaded_file
+            if model is Run and identifier == run_id:
+                return run
+            return None
+
+        db.get.side_effect = get_side_effect
+
+        def query_side_effect(model):
+            query = MagicMock()
+            query.filter.return_value = query
+            query.order_by.return_value = query
+            query.delete.return_value = 0
+            query.update.return_value = 1
+
+            if model is IngestionJob:
+                query.first.return_value = SimpleNamespace(step_details={})
+                return query
+
+            if getattr(model, "class_", None) is MeasurementNormalized:
+                query.all.return_value = []
+                return query
+
+            return query
+
+        db.query.side_effect = query_side_effect
+
+        intake_calls: list[str] = []
+        parse_calls: list[str] = []
+
+        def record_intake(job, resolved_file_path, ds):
+            intake_calls.append(resolved_file_path)
+
+        def record_parse(job, resolved_file_path, resolved_data_source_id):
+            parse_calls.append(resolved_file_path)
+
+        pipeline._step_intake = record_intake
+        pipeline._step_parse = record_parse
+        pipeline._step_normalize = lambda *args, **kwargs: None
+        pipeline._step_validate = lambda *args, **kwargs: None
+        pipeline._step_curate = lambda *args, **kwargs: None
+
+        job = pipeline.reprocess(str(data_source_id), actor="test-user")
+
+        assert job.status == "completed"
+        assert intake_calls == [str(file_path)]
+        assert parse_calls == [str(file_path)]

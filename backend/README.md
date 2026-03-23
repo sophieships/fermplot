@@ -175,7 +175,7 @@ DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot  # 
 # For development: postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@localhost:5532/fermplot
 
 # File Storage
-UPLOAD_DIR=./uploads  # Directory for uploaded files
+UPLOAD_STORAGE_DIR=./storage/uploads  # Durable source files under backend/storage/uploads
 
 # CORS (comma-separated origins)
 ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3101
