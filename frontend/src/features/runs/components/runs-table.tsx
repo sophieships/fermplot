@@ -66,7 +66,7 @@ function getRunField<T>(params: ValueGetterParams, field: keyof RunView): T | nu
 }
 
 function formatDate(date: Date | undefined): string {
-  if (!date) return '--';
+  if (!date || isNaN(date.getTime())) return '--';
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 

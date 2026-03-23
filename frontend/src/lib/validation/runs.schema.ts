@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { RunStatus } from '../../features/runs/types';
 
 export const RunSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
-  status: z.string(),
+  status: z.nativeEnum(RunStatus),
   timezone: z.string().nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),
@@ -15,7 +16,7 @@ export const RunDetailSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable().optional(),
-  status: z.string(),
+  status: z.nativeEnum(RunStatus),
   timezone: z.string().nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),

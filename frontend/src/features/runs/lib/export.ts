@@ -38,24 +38,28 @@ function runsToJSON(runs: RunView[]): string {
 
 export async function exportRuns(runs: RunView[], options: ExportOptions): Promise<void> {
   if (runs.length === 0) {
-    alert('No runs to export');
-    return;
+    throw new Error('No runs to export');
   }
 
   const timestamp = new Date().toISOString().split('T')[0];
   const isCSV = options.format === 'csv';
 
-  const content = isCSV ? runsToCSV(runs) : runsToJSON(runs);
-  const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
-  const mimeType = isCSV ? 'text/csv' : 'application/json';
+  try {
+    const content = isCSV ? runsToCSV(runs) : runsToJSON(runs);
+    const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
+    const mimeType = isCSV ? 'text/csv' : 'application/json';
 
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('Export failed:', err);
+    throw err;
+  }
 }

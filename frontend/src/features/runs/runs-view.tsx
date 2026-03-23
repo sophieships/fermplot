@@ -12,17 +12,28 @@ import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
-import type { GroupingOption, RunStatus, RunView } from './types';
+import type { GroupingOption, RunView } from './types';
 
-function toRunView(summary: RunSummary): RunView {
+function parseDateOrFallback(dateStr: string): Date {
+  const d = new Date(dateStr);
+  return isNaN(d.getTime()) ? new Date(0) : d;
+}
+
+function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
+  if (!dateStr) return undefined;
+  const d = new Date(dateStr);
+  return isNaN(d.getTime()) ? undefined : d;
+}
+
+export function toRunView(summary: RunSummary): RunView {
   return {
     id: summary.id,
     name: summary.name,
-    status: summary.status as RunStatus,
+    status: summary.status,
     timezone: summary.timezone ?? undefined,
-    startTime: summary.run_start_ts_utc ? new Date(summary.run_start_ts_utc) : undefined,
-    endTime: summary.run_end_ts_utc ? new Date(summary.run_end_ts_utc) : undefined,
-    createdAt: new Date(summary.created_at),
+    startTime: parseDateOrUndefined(summary.run_start_ts_utc),
+    endTime: parseDateOrUndefined(summary.run_end_ts_utc),
+    createdAt: parseDateOrFallback(summary.created_at),
     experimentId: summary.experiment_id ?? undefined,
   };
 }
@@ -49,6 +60,7 @@ function RunsViewContent() {
       const response = await runsAPI.list();
       setRuns(response.runs.map(toRunView));
     } catch (err) {
+      console.error(err);
       const message = err instanceof Error ? err.message : 'Failed to load runs';
       setError(message);
     } finally {
@@ -75,11 +87,7 @@ function RunsViewContent() {
 
   const handleExport = async (format: 'csv' | 'json') => {
     const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
-    await exportRuns(runsToExport, {
-      format,
-      includeMetadata: true,
-      includeMeasurements: false,
-    });
+    await exportRuns(runsToExport, { format });
   };
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);

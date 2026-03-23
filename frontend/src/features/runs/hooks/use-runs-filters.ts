@@ -3,17 +3,24 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
-import type { RunStatus, RunsFilterState, RunView } from '../types';
+import { RunStatus } from '../types';
+import type { RunsFilterState, RunView } from '../types';
 
 export function useRunsFilters(runs: RunView[]) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const [filters, setFilters] = useState<RunsFilterState>(() => ({
-    status: (searchParams.get('status') as RunStatus) || 'all',
-    searchQuery: searchParams.get('search') || '',
-  }));
+  const [filters, setFilters] = useState<RunsFilterState>(() => {
+    const statusParam = searchParams.get('status');
+    const validStatuses = Object.values(RunStatus) as string[];
+    const status: RunStatus | 'all' =
+      statusParam && validStatuses.includes(statusParam) ? (statusParam as RunStatus) : 'all';
+    return {
+      status,
+      searchQuery: searchParams.get('search') || '',
+    };
+  });
 
   const updateUrl = useDebouncedCallback((newFilters: RunsFilterState) => {
     const params = new URLSearchParams();

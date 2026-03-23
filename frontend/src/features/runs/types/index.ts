@@ -30,7 +30,4 @@ export type GroupingOption = 'experiment' | 'status' | 'none';
 
 export interface ExportOptions {
   format: 'csv' | 'json';
-  includeMetadata: boolean;
-  includeMeasurements: boolean;
-  measurementCodes?: string[];
 }

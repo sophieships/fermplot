@@ -237,9 +237,9 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.searchQuery).toBe('BPR-2024-001');
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(
-        result.current.filteredRuns.every((run) => run.name.includes('BPR-2024-001'))
-      ).toBe(true);
+      expect(result.current.filteredRuns.every((run) => run.name.includes('BPR-2024-001'))).toBe(
+        true
+      );
     });
 
     it('should clear filters', () => {
@@ -276,11 +276,7 @@ describe('Hooks and Utilities Tests', () => {
     it('should export runs as CSV', async () => {
       const mockDownload = mockFileDownload();
       const testRuns = mockRuns.slice(0, 3);
-      const options: ExportOptions = {
-        format: 'csv',
-        includeMetadata: true,
-        includeMeasurements: false,
-      };
+      const options: ExportOptions = { format: 'csv' };
 
       await exportRuns(testRuns, options);
 
@@ -291,11 +287,7 @@ describe('Hooks and Utilities Tests', () => {
     it('should export runs as JSON', async () => {
       const mockDownload = mockFileDownload();
       const testRuns = mockRuns.slice(0, 2);
-      const options: ExportOptions = {
-        format: 'json',
-        includeMetadata: false,
-        includeMeasurements: true,
-      };
+      const options: ExportOptions = { format: 'json' };
 
       await exportRuns(testRuns, options);
 
@@ -306,27 +298,17 @@ describe('Hooks and Utilities Tests', () => {
     it('should handle export with metadata', async () => {
       const mockDownload = mockFileDownload();
       const testRuns = mockRuns.slice(0, 1);
-      const options: ExportOptions = {
-        format: 'csv',
-        includeMetadata: true,
-        includeMeasurements: false,
-      };
+      const options: ExportOptions = { format: 'csv' };
 
       await exportRuns(testRuns, options);
 
       expect(mockDownload.click).toHaveBeenCalled();
     });
 
-    it('should handle empty runs array', async () => {
-      const options: ExportOptions = {
-        format: 'csv',
-        includeMetadata: true,
-        includeMeasurements: false,
-      };
+    it('should throw when runs array is empty', async () => {
+      const options: ExportOptions = { format: 'csv' };
 
-      await exportRuns([], options);
-
-      expect(global.alert).toHaveBeenCalledWith('No runs to export');
+      await expect(exportRuns([], options)).rejects.toThrow('No runs to export');
     });
   });
 
