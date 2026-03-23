@@ -3,7 +3,7 @@
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
@@ -14,6 +14,7 @@ from app.models.domain import (
     IngestionJob,
     MeasurementNormalized,
     MeasurementType,
+    Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 
@@ -191,6 +192,70 @@ class TestStepValidate:
         assert norm.quality == "good"
         assert norm.validation_flags is None
         assert job.step_details["validate"]["rows_flagged"] == 0
+
+
+class TestStepCurate:
+    def test_curate_refreshes_run_temporal_boundaries(self):
+        """Curate step should recompute run boundaries after writes."""
+        run_id = uuid4()
+        data_source_id = uuid4()
+        raw_id = uuid4()
+        normalized_id = uuid4()
+        measurement_type_id = uuid4()
+        unit_id = uuid4()
+
+        norm = MeasurementNormalized(
+            id=normalized_id,
+            raw_measurement_id=raw_id,
+            job_id=uuid4(),
+            data_source_id=data_source_id,
+            measurement_type_id=measurement_type_id,
+            time_hours=1.0,
+            ts_utc=datetime.now(timezone.utc),
+            unit_id=unit_id,
+            value_numeric=5.0,
+            quality="good",
+        )
+        raw = MagicMock(id=raw_id, column_name="OD 600")
+        measurement_type = MagicMock(id=measurement_type_id, code="od_600")
+        unit = MagicMock(id=unit_id, symbol="AU")
+        data_source = DataSource(
+            id=data_source_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            checksum="abc123",
+        )
+        data_source.uploaded_file_id = uuid4()
+        run = Run(name="Test Run")
+        run.id = run_id
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            [norm],
+            [raw],
+            [measurement_type],
+            [unit],
+        ]
+        db.get.side_effect = lambda model, id_: {
+            DataSource: data_source,
+            Run: run,
+        }.get(model)
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        with patch(
+            "app.services.ingestion_pipeline.refresh_run_temporal_boundaries"
+        ) as refresh_boundaries:
+            pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
+
+        refresh_boundaries.assert_called_once_with(db, run, log=ANY)
+        assert job.step_details["curate"]["rows_curated"] == 1
 
 
 class TestStepDetails:
