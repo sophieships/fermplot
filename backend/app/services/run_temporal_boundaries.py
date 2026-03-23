@@ -43,6 +43,15 @@ def _as_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
+def _warn(active_logger: logging.Logger, message: str, *args: object) -> None:
+    """Emit a warning even if the selected logger has been muted by test state."""
+    if active_logger.isEnabledFor(logging.WARNING) and not active_logger.disabled:
+        active_logger.warning(message, *args)
+        return
+
+    logging.getLogger().warning(message, *args)
+
+
 def derive_run_temporal_boundaries(
     measurements: Iterable[MeasurementTimeLike],
     upload_anchor_ts_utc: datetime | None,
@@ -85,13 +94,15 @@ def derive_run_temporal_boundaries(
         )
 
     if relative_hours:
-        active_logger.warning(
+        _warn(
+            active_logger,
             "Run %s has only relative measurement times and no upload anchor; "
             "leaving temporal boundaries NULL",
             run_id or "<unknown>",
         )
     else:
-        active_logger.warning(
+        _warn(
+            active_logger,
             "Run %s has no measurements with usable time data; "
             "leaving temporal boundaries NULL",
             run_id or "<unknown>",

@@ -7,6 +7,7 @@ from app.core.auth import require_auth
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditLog, Measurement, Run, RunEvent
+from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunDataResponse,
     RunDataVariable,
@@ -27,7 +28,7 @@ async def list_runs(
     experiment_id: str | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """List runs with optional filtering and pagination."""
@@ -64,7 +65,7 @@ async def list_runs(
 @router.get("/runs/{run_id}", response_model=RunDetail)
 async def get_run(
     run_id: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get detailed information about a specific run."""
@@ -91,7 +92,7 @@ async def get_run(
 async def get_run_data(
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
@@ -175,7 +176,7 @@ async def get_run_data(
 @router.get("/runs/{run_id}/events", response_model=RunEventsResponse)
 async def get_run_events(
     run_id: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get all events for a run."""
@@ -214,7 +215,7 @@ async def create_run_event(
     request: Request,
     run_id: str,
     event: RunEventCreate,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Create a new event for a run (requires authentication)."""
@@ -231,13 +232,13 @@ async def create_run_event(
         timezone=event.timezone,
         description=event.description,
         event_metadata=event.metadata,
-        created_by=actor,
+        created_by=actor.display_name,
     )
     db.add(db_event)
     db.flush()
 
     audit_log = AuditLog(
-        actor=actor,
+        actor=actor.display_name,
         action="create",
         target_type="run_event",
         target_id=str(db_event.id),

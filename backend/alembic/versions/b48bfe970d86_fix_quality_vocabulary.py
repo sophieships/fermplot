@@ -28,6 +28,7 @@ def _replace_check_constraint(table_name: str, constraint_name: str, condition: 
 
 
 def upgrade() -> None:
+    """Normalize legacy quality values and refresh the table constraints."""
     op.execute("UPDATE measurements SET quality = 'suspect' WHERE quality = 'questionable'")
     op.execute(
         "UPDATE measurements_normalized SET quality = 'suspect' WHERE quality = 'questionable'"
@@ -46,6 +47,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Restore the prior quality vocabulary and constraint definitions."""
     # Remove the new constraints
     op.execute(
         'ALTER TABLE "measurements" '

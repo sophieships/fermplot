@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.db.database import get_db
 from app.models.domain import Measurement, UploadedFile
+from app.schemas.auth import Principal
 from app.schemas.bioprocess import BioprocessDataResponse
 
 router = APIRouter()
@@ -106,7 +107,7 @@ def _interpolate_single_point(
 @router.get("/data/{file_id}", response_model=BioprocessDataResponse)
 async def get_file_data(
     file_id: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Return raw time-series data and metadata for a given upload."""
@@ -136,7 +137,7 @@ async def get_file_data(
 async def get_interpolated_data(
     file_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""

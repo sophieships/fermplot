@@ -14,6 +14,7 @@ from app.core.auth import require_auth
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import MeasurementType, MetricHierarchy
+from app.schemas.auth import Principal
 from app.schemas.metrics import (
     AmbiguousMetricResolution,
     MetricCreate,
@@ -209,7 +210,7 @@ async def get_metric(code: str, db: Session = Depends(get_db)):
 async def create_metric(
     request: Request,
     metric_data: MetricCreate,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Create a new metric with auto-generated code from display_name."""
@@ -262,7 +263,7 @@ async def update_metric(
     request: Request,
     code: str,
     metric_data: MetricUpdate,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Update an existing metric."""
@@ -305,7 +306,7 @@ async def update_metric(
 async def delete_metric(
     request: Request,
     code: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Soft delete a metric by setting is_active=False."""
@@ -320,7 +321,7 @@ async def delete_metric(
 async def review_metric(
     request: Request,
     code: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Mark an auto-created metric as reviewed."""

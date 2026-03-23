@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_actor, require_auth
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob
+from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionJobDetail,
     IngestionJobSummary,
@@ -93,7 +94,7 @@ def get_ingestion_job(
 )
 def reprocess_data_source(
     data_source_id: str,
-    actor: str = Depends(get_current_actor),
+    actor: Principal = Depends(get_current_actor),
     db: Session = Depends(get_db),
 ):
     """Trigger reprocessing of a data source through the full pipeline."""
@@ -103,7 +104,7 @@ def reprocess_data_source(
 
     pipeline = IngestionPipeline(db)
     try:
-        job = pipeline.reprocess(data_source_id, actor)
+        job = pipeline.reprocess(data_source_id, actor.display_name)
         db.commit()
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
