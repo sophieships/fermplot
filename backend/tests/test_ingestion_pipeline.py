@@ -152,7 +152,7 @@ class TestStepValidate:
 
         pipeline._step_validate(job)
 
-        assert norm.quality == "questionable"
+        assert norm.quality == "suspect"
         assert norm.validation_flags is not None
         assert "above_range" in norm.validation_flags
         assert job.step_details["validate"]["rows_flagged"] == 1
