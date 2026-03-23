@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import type { Run } from '../types';
+import type { RunView } from '../types';
 
-export function useRunsSelection(runs: Run[]) {
+export function useRunsSelection(runs: RunView[]) {
   const [selectedRunIds, setSelectedRunIds] = useState<Set<string>>(new Set());
 
   const toggleRunSelection = useCallback((runId: string) => {

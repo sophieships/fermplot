@@ -6,30 +6,26 @@ import { RunsTable } from '../components/runs-table';
 import {
   collapseAllGroups,
   expandAllGroups,
-  groupByCellLine,
   groupByExperiment,
   groupByStatus,
   groupData,
   toggleGroupExpansion,
 } from '../lib/grouping';
-import { CellLineType, type Run, RunStatus } from '../types';
+import { type RunView, RunStatus } from '../types';
 import { createMockCellRendererParams, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Grouping Functionality', () => {
-  let mockRuns: Run[];
+  let mockRuns: RunView[];
   let mockOnSelectionChange: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     // Generate runs with diverse properties for grouping
     mockRuns = generateTestRuns(12);
     // Override some properties to ensure diverse grouping
-    mockRuns[0].experimentName = 'Experiment A';
-    mockRuns[1].experimentName = 'Experiment A';
-    mockRuns[2].experimentName = 'Experiment B';
-    mockRuns[3].experimentName = 'Experiment B';
-    mockRuns[4].cellLine = CellLineType.CHO_K1;
-    mockRuns[5].cellLine = CellLineType.CHO_DG44;
-    mockRuns[6].cellLine = CellLineType.CHO_K1;
+    mockRuns[0].experimentId = 'exp-a';
+    mockRuns[1].experimentId = 'exp-a';
+    mockRuns[2].experimentId = 'exp-b';
+    mockRuns[3].experimentId = 'exp-b';
     mockRuns[7].status = RunStatus.RUNNING;
     mockRuns[8].status = RunStatus.COMPLETED;
     mockRuns[9].status = RunStatus.FAILED;
@@ -38,7 +34,7 @@ describe('Grouping Functionality', () => {
   });
 
   describe('Group by Experiment', () => {
-    it('should group runs by experiment name', async () => {
+    it('should group runs by experiment id', async () => {
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 6)}
@@ -85,42 +81,6 @@ describe('Grouping Functionality', () => {
         const newExpandedGroups = toggleGroupExpansion(expandedGroups, firstGroup.groupKey);
         groupedData = groupByExperiment(testRuns, newExpandedGroups);
         dataRows = groupedData.filter((row) => row.rowType === 'data');
-        expect(dataRows.length).toBeGreaterThan(0);
-      }
-    });
-  });
-
-  describe('Group by Cell Line', () => {
-    it('should group runs by cell line', () => {
-      const expandedGroups = new Set<string>();
-      const groupedData = groupByCellLine(mockRuns.slice(0, 6), expandedGroups);
-
-      // Should have group headers
-      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
-      expect(groupHeaders.length).toBeGreaterThan(0);
-
-      // Each group should have correct cell line name
-      groupHeaders.forEach((group) => {
-        expect(group.groupName).toBeDefined();
-        expect(['CHO-K1', 'CHO-DG44', 'CHO-S', 'HEK293']).toContain(group.groupName);
-      });
-    });
-
-    it('should expand cell line groups correctly', () => {
-      const expandedGroups = new Set<string>();
-      const testRuns = mockRuns.slice(0, 6);
-
-      // Get initial grouped data
-      let groupedData = groupByCellLine(testRuns, expandedGroups);
-      const firstGroup = groupedData.find((row) => row.rowType === 'group');
-
-      if (firstGroup?.groupKey) {
-        // Expand the group
-        const newExpandedGroups = new Set([firstGroup.groupKey]);
-        groupedData = groupByCellLine(testRuns, newExpandedGroups);
-
-        // Should now have data rows
-        const dataRows = groupedData.filter((row) => row.rowType === 'data');
         expect(dataRows.length).toBeGreaterThan(0);
       }
     });
@@ -180,10 +140,6 @@ describe('Grouping Functionality', () => {
 
       // Test experiment grouping
       result = groupData(testRuns, 'experiment', expandedGroups);
-      expect(result.some((row) => row.rowType === 'group')).toBe(true);
-
-      // Test cell line grouping
-      result = groupData(testRuns, 'cellLine', expandedGroups);
       expect(result.some((row) => row.rowType === 'group')).toBe(true);
 
       // Test status grouping
@@ -341,7 +297,7 @@ describe('Grouping Functionality', () => {
         <RunsTable
           runs={mockRuns.slice(0, 6)}
           onSelectionChange={mockOnSelectionChange}
-          groupBy="cellLine"
+          groupBy="status"
         />
       );
 
@@ -416,7 +372,7 @@ describe('Grouping Functionality', () => {
       const identicalRuns = generateTestRuns(3);
       // Make all runs have the same experiment
       identicalRuns.forEach((run) => {
-        run.experimentName = 'Same Experiment';
+        run.experimentId = 'same-experiment';
       });
 
       const expandedGroups = new Set<string>();

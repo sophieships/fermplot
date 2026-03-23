@@ -1,6 +1,5 @@
 'use client';
 
-import { IconChevronRight } from '@tabler/icons-react';
 import {
   CellStyleModule,
   ClientSideRowModelModule,
@@ -28,8 +27,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { groupData, toggleGroupExpansion } from '../lib/grouping';
-import { formatDuration, getStatusColor } from '../lib/mock-data';
-import type { GroupingOption, Run } from '../types';
+import { getStatusColor } from '../lib/run-utils';
+import type { GroupingOption, RunView } from '../types';
 import { GroupHeaderRenderer } from './group-header-renderer';
 
 ModuleRegistry.registerModules([
@@ -48,9 +47,9 @@ ModuleRegistry.registerModules([
 ]);
 
 interface RunsTableProps {
-  runs: Run[];
+  runs: RunView[];
   loading?: boolean;
-  onRowClick?: (run: Run) => void;
+  onRowClick?: (run: RunView) => void;
   selectedRunIds?: Set<string>;
   onSelectionChange: (selectedIds: Set<string>) => void;
   groupBy: GroupingOption;
@@ -61,47 +60,19 @@ function isDataRow(params: { data?: { rowType?: string } }): boolean {
   return params.data?.rowType === 'data';
 }
 
-function getRunField<T>(params: ValueGetterParams, field: keyof Run): T | null {
+function getRunField<T>(params: ValueGetterParams, field: keyof RunView): T | null {
   if (!isDataRow(params)) return null;
   return (params.data?.data?.[field] as T) ?? null;
 }
 
-function MeasurementCellRenderer({ data, colDef }: ICellRendererParams) {
-  if (!data || !colDef?.field || data.rowType === 'group') return null;
-
-  const runData = data.data;
-  if (!runData) return null;
-
-  const measurementCode = colDef.field.replace('measurement_', '');
-  const measurement = runData.measurements?.find(
-    (m: { code: string }) => m.code === measurementCode
-  );
-
-  if (!measurement) return <span className="text-gray-400">--</span>;
-
-  const hasSubMeasurements = measurement.subMeasurements && measurement.subMeasurements.length > 0;
-
-  return (
-    <div className="flex items-center gap-1">
-      {hasSubMeasurements && <IconChevronRight className="h-3 w-3 text-gray-400" />}
-      <span>
-        {measurement.latestValue?.toFixed(2)} {measurement.unit}
-      </span>
-    </div>
-  );
+function formatDate(date: Date | undefined): string {
+  if (!date) return '--';
+  return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
   return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
-}
-
-function getMeasurementLatestValue(params: ValueGetterParams, code: string): number | null {
-  if (!isDataRow(params)) return null;
-  const measurement = params.data?.data?.measurements?.find(
-    (m: { code: string }) => m.code === code
-  );
-  return measurement?.latestValue ?? null;
 }
 
 export function RunsTable({
@@ -134,8 +105,8 @@ export function RunsTable({
     return () => window.removeEventListener('resize', autoSizeColumns);
   }, [autoSizeColumns]);
 
-  const columnDefs = useMemo<ColDef[]>(() => {
-    const baseCols: ColDef[] = [
+  const columnDefs = useMemo<ColDef[]>(
+    () => [
       {
         field: 'selection',
         headerCheckboxSelection: true,
@@ -146,17 +117,17 @@ export function RunsTable({
         suppressHeaderMenuButton: false,
       },
       {
-        field: 'runNumber',
-        headerName: 'Run',
-        flex: 2.7,
-        minWidth: 120,
+        field: 'name',
+        headerName: 'Name',
+        flex: 2.5,
+        minWidth: 140,
         cellClass: 'font-medium',
-        valueGetter: (params) => getRunField<string>(params, 'runNumber'),
+        valueGetter: (params) => getRunField<string>(params, 'name'),
         cellRenderer: (params: ICellRendererParams) => {
           if (params.data?.rowType === 'group') {
             return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
           }
-          return params.data?.data?.runNumber || '';
+          return params.data?.data?.name || '';
         },
       },
       {
@@ -169,77 +140,52 @@ export function RunsTable({
           isDataRow(params) ? <StatusCellRenderer {...params} /> : null,
       },
       {
-        field: 'duration',
-        headerName: 'Duration',
-        flex: 1.1,
-        minWidth: 100,
-        valueGetter: (params) => {
-          const duration = getRunField<Run['duration']>(params, 'duration');
-          if (!duration) return null;
-          return (duration.days * 24 + duration.hours) * 60 + duration.minutes;
-        },
+        field: 'startTime',
+        headerName: 'Start Time',
+        flex: 1.5,
+        minWidth: 130,
+        valueGetter: (params) => getRunField<Date>(params, 'startTime'),
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
-          const duration = params.data?.data?.duration;
-          return duration ? formatDuration(duration) : '--';
+          return formatDate(params.data?.data?.startTime);
         },
       },
       {
-        field: 'cellLine',
-        headerName: 'Cell Line',
-        flex: 1,
-        minWidth: 100,
-        valueGetter: (params) => getRunField<string>(params, 'cellLine'),
-        cellRenderer: (params: ICellRendererParams) =>
-          isDataRow(params) ? params.data?.data?.cellLine || '' : null,
-      },
-      {
-        field: 'vesselVolume',
-        headerName: 'Volume',
-        flex: 0.8,
-        minWidth: 80,
-        valueGetter: (params) => getRunField<number>(params, 'vesselVolume'),
+        field: 'endTime',
+        headerName: 'End Time',
+        flex: 1.5,
+        minWidth: 130,
+        valueGetter: (params) => getRunField<Date>(params, 'endTime'),
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
-          const volume = params.data?.data?.vesselVolume;
-          return volume ? `${volume}L` : '';
+          return formatDate(params.data?.data?.endTime);
         },
       },
       {
-        field: 'processControl',
-        headerName: 'Control',
-        flex: 1.1,
-        minWidth: 110,
-        valueGetter: (params) => getRunField<string>(params, 'processControl'),
+        field: 'createdAt',
+        headerName: 'Created At',
+        flex: 1.5,
+        minWidth: 130,
+        valueGetter: (params) => getRunField<Date>(params, 'createdAt'),
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
-          const value = params.data?.data?.processControl;
-          return value ? value.charAt(0).toUpperCase() + value.slice(1).replace('_', '-') : '';
+          return formatDate(params.data?.data?.createdAt);
         },
       },
-    ];
-
-    const measurementConfigs = [
-      { code: 'od_600', header: 'OD600', flex: 0.9, minWidth: 85 },
-      { code: 'do', header: 'DO (%)', flex: 0.9, minWidth: 85 },
-      { code: 'ph', header: 'pH', flex: 0.8, minWidth: 75 },
-      { code: 'glucose', header: 'Glucose', flex: 0.9, minWidth: 85 },
-      { code: 'product_concentration', header: 'Titer', flex: 0.9, minWidth: 85 },
-    ];
-
-    const measurementCols: ColDef[] = measurementConfigs.map(
-      ({ code, header, flex, minWidth }) => ({
-        field: `measurement_${code}`,
-        headerName: header,
-        flex,
-        minWidth,
-        valueGetter: (params: ValueGetterParams) => getMeasurementLatestValue(params, code),
-        cellRenderer: MeasurementCellRenderer,
-      })
-    );
-
-    return [...baseCols, ...measurementCols];
-  }, [onToggleGroup]);
+      {
+        field: 'experimentId',
+        headerName: 'Experiment',
+        flex: 1.5,
+        minWidth: 120,
+        valueGetter: (params) => getRunField<string>(params, 'experimentId'),
+        cellRenderer: (params: ICellRendererParams) => {
+          if (!isDataRow(params)) return null;
+          return params.data?.data?.experimentId || '--';
+        },
+      },
+    ],
+    [onToggleGroup]
+  );
 
   const defaultColDef = useMemo(
     () => ({

@@ -3,17 +3,15 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
-import type { CellLineType, ProcessControlType, Run, RunStatus, RunsFilterState } from '../types';
+import type { RunStatus, RunsFilterState, RunView } from '../types';
 
-export function useRunsFilters(runs: Run[]) {
+export function useRunsFilters(runs: RunView[]) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [filters, setFilters] = useState<RunsFilterState>(() => ({
     status: (searchParams.get('status') as RunStatus) || 'all',
-    cellLine: (searchParams.get('cellLine') as CellLineType) || 'all',
-    processControl: (searchParams.get('processControl') as ProcessControlType) || 'all',
     searchQuery: searchParams.get('search') || '',
   }));
 
@@ -21,9 +19,6 @@ export function useRunsFilters(runs: Run[]) {
     const params = new URLSearchParams();
 
     if (newFilters.status !== 'all') params.set('status', newFilters.status);
-    if (newFilters.cellLine !== 'all') params.set('cellLine', newFilters.cellLine);
-    if (newFilters.processControl !== 'all')
-      params.set('processControl', newFilters.processControl);
     if (newFilters.searchQuery) params.set('search', newFilters.searchQuery);
 
     const queryString = params.toString();
@@ -44,8 +39,6 @@ export function useRunsFilters(runs: Run[]) {
   const clearFilters = useCallback(() => {
     const clearedFilters: RunsFilterState = {
       status: 'all',
-      cellLine: 'all',
-      processControl: 'all',
       searchQuery: '',
     };
     setFilters(clearedFilters);
@@ -55,21 +48,10 @@ export function useRunsFilters(runs: Run[]) {
   const filteredRuns = useMemo(() => {
     return runs.filter((run) => {
       if (filters.status !== 'all' && run.status !== filters.status) return false;
-      if (filters.cellLine !== 'all' && run.cellLine !== filters.cellLine) return false;
-      if (filters.processControl !== 'all' && run.processControl !== filters.processControl)
-        return false;
 
       if (filters.searchQuery) {
         const query = filters.searchQuery.toLowerCase();
-        const searchableText = [
-          run.runNumber,
-          run.experimentName,
-          run.status,
-          run.cellLine,
-          run.metadata?.operator || '',
-          run.metadata?.notes || '',
-          ...(run.metadata?.tags || []),
-        ]
+        const searchableText = [run.name, run.status, run.experimentId || '']
           .join(' ')
           .toLowerCase();
 
@@ -81,11 +63,7 @@ export function useRunsFilters(runs: Run[]) {
   }, [runs, filters]);
 
   const hasActiveFilters = useMemo(
-    () =>
-      filters.status !== 'all' ||
-      filters.cellLine !== 'all' ||
-      filters.processControl !== 'all' ||
-      filters.searchQuery.length > 0,
+    () => filters.status !== 'all' || filters.searchQuery.length > 0,
     [filters]
   );
 

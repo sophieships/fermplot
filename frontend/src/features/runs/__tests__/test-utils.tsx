@@ -2,14 +2,7 @@ import { type RenderOptions, render } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
-import {
-  CellLineType,
-  type Duration,
-  type Experiment,
-  ProcessControlType,
-  type Run,
-  RunStatus,
-} from '../types';
+import { type RunView, RunStatus } from '../types';
 
 // Mock browser APIs
 Object.defineProperty(window, 'matchMedia', {
@@ -66,35 +59,17 @@ export function renderWithProviders(ui: ReactElement, options: CustomRenderOptio
 }
 
 // Mock data generators for testing
-export function generateTestDuration(): Duration {
-  return {
-    days: 7,
-    hours: 12,
-    minutes: 30,
-  };
-}
-
-export function generateTestRun(overrides: Partial<Run> = {}): Run {
-  const baseRun: Run = {
+export function generateTestRun(overrides: Partial<RunView> = {}): RunView {
+  const baseRun: RunView = {
     id: `test-run-${Math.random().toString(36).substr(2, 9)}`,
-    runNumber: `BPR-2024-${Math.floor(Math.random() * 999)
+    name: `BPR-2024-${Math.floor(Math.random() * 999)
       .toString()
       .padStart(3, '0')}`,
-    experimentId: 'test-exp-1',
-    experimentName: 'Test Experiment',
     status: RunStatus.COMPLETED,
     startTime: new Date('2024-01-15T08:00:00Z'),
     endTime: new Date('2024-01-22T20:30:00Z'),
-    duration: generateTestDuration(),
-    cellLine: CellLineType.CHO_K1,
-    processControl: ProcessControlType.AUTOMATED,
-    vesselVolume: 50,
-    measurements: [],
-    metadata: {
-      operator: 'Test Operator',
-      notes: 'Test notes',
-      tags: ['test'],
-    },
+    createdAt: new Date('2024-01-14T10:00:00Z'),
+    experimentId: 'test-exp-1',
   };
 
   return { ...baseRun, ...overrides };
@@ -105,53 +80,16 @@ function getTestStatus(index: number): RunStatus {
   return statuses[index % 4];
 }
 
-function getTestExperimentName(index: number): string {
-  const names = ['Experiment A', 'Experiment B', 'Experiment C'];
-  return names[index % 3];
-}
-
-export function generateTestRuns(count: number, overrides: Partial<Run> = {}): Run[] {
+export function generateTestRuns(count: number, overrides: Partial<RunView> = {}): RunView[] {
   return Array.from({ length: count }, (_, index) =>
     generateTestRun({
       id: `test-run-${index + 1}`,
-      runNumber: `BPR-2024-${(index + 1).toString().padStart(3, '0')}`,
-      experimentName: getTestExperimentName(index),
+      name: `BPR-2024-${(index + 1).toString().padStart(3, '0')}`,
+      experimentId: `test-exp-${(index % 3) + 1}`,
       status: getTestStatus(index),
-      cellLine: index % 2 === 0 ? CellLineType.CHO_K1 : CellLineType.CHO_DG44,
       ...overrides,
     })
   );
-}
-
-export function generateTestExperiments(): Experiment[] {
-  return [
-    {
-      id: 'test-exp-1',
-      name: 'Test Experiment A',
-      description: 'Test experiment description A',
-      runCount: 5,
-      startDate: new Date('2024-01-01'),
-      endDate: new Date('2024-01-31'),
-      protocol: 'TEST-PROT-001',
-    },
-    {
-      id: 'test-exp-2',
-      name: 'Test Experiment B',
-      description: 'Test experiment description B',
-      runCount: 8,
-      startDate: new Date('2024-02-01'),
-      endDate: new Date('2024-02-28'),
-      protocol: 'TEST-PROT-002',
-    },
-    {
-      id: 'test-exp-3',
-      name: 'Test Experiment C',
-      description: 'Test experiment description C',
-      runCount: 3,
-      startDate: new Date('2024-03-01'),
-      protocol: 'TEST-PROT-003',
-    },
-  ];
 }
 
 // Helper functions for common test scenarios

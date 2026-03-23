@@ -139,7 +139,7 @@ vi.mock('ag-grid-react', () => ({
         (
           row: {
             rowType?: string;
-            data?: { id: string; runNumber?: string };
+            data?: { id: string; name?: string };
             id?: string;
             groupName?: string;
           },
@@ -165,7 +165,7 @@ vi.mock('ag-grid-react', () => ({
             React.createElement(
               'span',
               { 'data-testid': `row-content-${rowId}` },
-              isDataRow ? row.data?.runNumber : row.groupName
+              isDataRow ? row.data?.name : row.groupName
             )
           );
         }

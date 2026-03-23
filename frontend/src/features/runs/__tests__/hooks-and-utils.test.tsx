@@ -29,14 +29,8 @@ function renderHookWithProviders<TProps, TResult>(
 import { useRunsFilters } from '../hooks/use-runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns } from '../lib/export';
-import { formatDuration, getStatusColor } from '../lib/mock-data';
-import {
-  CellLineType,
-  type ExportOptions,
-  ProcessControlType,
-  type Run,
-  RunStatus,
-} from '../types';
+import { getStatusColor } from '../lib/run-utils';
+import { type ExportOptions, type RunView, RunStatus } from '../types';
 
 // Mock Next.js router for useRunsFilters tests
 vi.mock('next/navigation', () => ({
@@ -53,7 +47,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('Hooks and Utilities Tests', () => {
-  let mockRuns: Run[];
+  let mockRuns: RunView[];
 
   beforeEach(() => {
     // Mock alert for export tests
@@ -64,10 +58,6 @@ describe('Hooks and Utilities Tests', () => {
     mockRuns[0].status = RunStatus.COMPLETED;
     mockRuns[1].status = RunStatus.RUNNING;
     mockRuns[2].status = RunStatus.FAILED;
-    mockRuns[3].cellLine = CellLineType.CHO_K1;
-    mockRuns[4].cellLine = CellLineType.CHO_DG44;
-    mockRuns[5].processControl = ProcessControlType.AUTOMATED;
-    mockRuns[6].processControl = ProcessControlType.MANUAL;
   });
 
   describe('useRunsSelection Hook', () => {
@@ -216,8 +206,6 @@ describe('Hooks and Utilities Tests', () => {
       const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
 
       expect(result.current.filters.status).toBe('all');
-      expect(result.current.filters.cellLine).toBe('all');
-      expect(result.current.filters.processControl).toBe('all');
       expect(result.current.filters.searchQuery).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);
       expect(result.current.filteredRuns).toHaveLength(mockRuns.length);
@@ -240,36 +228,6 @@ describe('Hooks and Utilities Tests', () => {
       expect(result.current.filteredCount).toBeLessThan(result.current.totalCount);
     });
 
-    it('should filter by cell line', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
-
-      act(() => {
-        result.current.updateFilters({ cellLine: CellLineType.CHO_K1 });
-      });
-
-      expect(result.current.filters.cellLine).toBe(CellLineType.CHO_K1);
-      expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every((run) => run.cellLine === CellLineType.CHO_K1)).toBe(
-        true
-      );
-    });
-
-    it('should filter by process control', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
-
-      act(() => {
-        result.current.updateFilters({ processControl: ProcessControlType.AUTOMATED });
-      });
-
-      expect(result.current.filters.processControl).toBe(ProcessControlType.AUTOMATED);
-      expect(result.current.hasActiveFilters).toBe(true);
-      expect(
-        result.current.filteredRuns.every(
-          (run) => run.processControl === ProcessControlType.AUTOMATED
-        )
-      ).toBe(true);
-    });
-
     it('should filter by search query', () => {
       const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
 
@@ -280,25 +238,7 @@ describe('Hooks and Utilities Tests', () => {
       expect(result.current.filters.searchQuery).toBe('BPR-2024-001');
       expect(result.current.hasActiveFilters).toBe(true);
       expect(
-        result.current.filteredRuns.every((run) => run.runNumber.includes('BPR-2024-001'))
-      ).toBe(true);
-    });
-
-    it('should combine multiple filters', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
-
-      act(() => {
-        result.current.updateFilters({
-          status: RunStatus.COMPLETED,
-          cellLine: CellLineType.CHO_K1,
-        });
-      });
-
-      expect(result.current.hasActiveFilters).toBe(true);
-      expect(
-        result.current.filteredRuns.every(
-          (run) => run.status === RunStatus.COMPLETED && run.cellLine === CellLineType.CHO_K1
-        )
+        result.current.filteredRuns.every((run) => run.name.includes('BPR-2024-001'))
       ).toBe(true);
     });
 
@@ -309,7 +249,6 @@ describe('Hooks and Utilities Tests', () => {
       act(() => {
         result.current.updateFilters({
           status: RunStatus.COMPLETED,
-          cellLine: CellLineType.CHO_K1,
           searchQuery: 'test',
         });
       });
@@ -322,8 +261,6 @@ describe('Hooks and Utilities Tests', () => {
       });
 
       expect(result.current.filters.status).toBe('all');
-      expect(result.current.filters.cellLine).toBe('all');
-      expect(result.current.filters.processControl).toBe('all');
       expect(result.current.filters.searchQuery).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);
       expect(result.current.filteredRuns).toHaveLength(mockRuns.length);
@@ -380,21 +317,6 @@ describe('Hooks and Utilities Tests', () => {
       expect(mockDownload.click).toHaveBeenCalled();
     });
 
-    it('should handle export with measurements', async () => {
-      const mockDownload = mockFileDownload();
-      const testRuns = mockRuns.slice(0, 1);
-      const options: ExportOptions = {
-        format: 'json',
-        includeMetadata: false,
-        includeMeasurements: true,
-        measurementCodes: ['od_600', 'ph'],
-      };
-
-      await exportRuns(testRuns, options);
-
-      expect(mockDownload.click).toHaveBeenCalled();
-    });
-
     it('should handle empty runs array', async () => {
       const options: ExportOptions = {
         format: 'csv',
@@ -408,30 +330,7 @@ describe('Hooks and Utilities Tests', () => {
     });
   });
 
-  describe('Mock Data Utilities', () => {
-    describe('formatDuration', () => {
-      it('should format duration correctly', () => {
-        const duration = { days: 7, hours: 12, minutes: 30 };
-        const formatted = formatDuration(duration);
-
-        expect(formatted).toBe('7d 12h 30m');
-      });
-
-      it('should handle zero values', () => {
-        const duration = { days: 0, hours: 0, minutes: 0 };
-        const formatted = formatDuration(duration);
-
-        expect(formatted).toBe('0d 0h 0m');
-      });
-
-      it('should handle large values', () => {
-        const duration = { days: 365, hours: 23, minutes: 59 };
-        const formatted = formatDuration(duration);
-
-        expect(formatted).toBe('365d 23h 59m');
-      });
-    });
-
+  describe('Status Utilities', () => {
     describe('getStatusColor', () => {
       it('should return correct color for completed status', () => {
         const color = getStatusColor(RunStatus.COMPLETED);
