@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import Response
 from starlette.datastructures import Headers, UploadFile
 
 from app.api.endpoints import upload as upload_endpoint
@@ -242,7 +243,10 @@ async def test_upload_success_persists_durable_file_and_stores_path(
     handler = inspect.unwrap(upload_endpoint.upload_file)
     response = await handler(
         request=SimpleNamespace(),
+        response=Response(),
         file=upload,
+        run_id=None,
+        force_reprocess=False,
         timezone="UTC",
         actor=make_principal(),
         db=db,
@@ -252,6 +256,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(
     assert response.time_ranges == {"OD 600": [0.0, 1.0]}
     assert response.resolution_status.fallback == ["OD 600"]
     assert response.warnings == ["Used fallback naming for 1 columns"]
+    assert response.is_duplicate is False
     assert db.committed is True
     assert db.rolled_back is False
     assert cleanup_calls == []
@@ -262,6 +267,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(
     expected_path = tmp_path / str(data_source.id) / "success.csv"
 
     assert db_file.file_path == expected_relative
+    assert response.data_source_id == str(data_source.id)
     assert expected_path.exists()
     assert expected_path.read_bytes() == content
     assert sorted(

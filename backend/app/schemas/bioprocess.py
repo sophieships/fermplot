@@ -25,6 +25,7 @@ class FileUploadResponse(BaseModel):
     """Response for successful CSV upload and ingestion."""
 
     file_id: str
+    data_source_id: str
     run_id: str
     filename: str
     status: str
@@ -35,6 +36,7 @@ class FileUploadResponse(BaseModel):
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     job_id: Optional[str] = None
+    is_duplicate: bool = False
 
 
 class MeasurementPoint(BaseModel):

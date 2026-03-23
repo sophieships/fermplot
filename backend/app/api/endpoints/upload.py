@@ -11,7 +11,17 @@ from pathlib import Path
 from typing import BinaryIO
 
 import magic
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -172,6 +182,67 @@ def _build_time_ranges(pre_result: dict) -> dict[str, list[float]]:
     return time_ranges
 
 
+def _find_duplicate_datasource(
+    db: Session,
+    run_id: str,
+    checksum: str,
+) -> DataSource | None:
+    """Return an existing data source with the same checksum in the target run."""
+    return (
+        db.query(DataSource)
+        .filter(
+            DataSource.run_id == run_id,
+            DataSource.checksum == checksum,
+        )
+        .first()
+    )
+
+
+def _get_run_or_404(db: Session, run_id: str) -> Run:
+    """Fetch a run by ID or raise 404."""
+    try:
+        run_uuid = uuid.UUID(run_id)
+    except ValueError as exc:
+        raise HTTPException(404, f"Run {run_id} not found") from exc
+
+    run = db.query(Run).filter(Run.id == run_uuid).first()
+    if run is None:
+        raise HTTPException(404, f"Run {run_id} not found")
+    return run
+
+
+def _resolve_effective_timezone(
+    db: Session,
+    requested_timezone: str | None,
+    run: Run | None = None,
+) -> str:
+    """Resolve upload timezone, preferring the existing run timezone when present."""
+    if requested_timezone:
+        try:
+            validate_iana_timezone(requested_timezone)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    effective_timezone = run.timezone if run and run.timezone else requested_timezone
+    if not effective_timezone:
+        setting = db.query(SystemSetting).filter(
+            SystemSetting.key == 'default_timezone'
+        ).first()
+        effective_timezone = setting.value if setting else 'UTC'
+    if not effective_timezone:
+        effective_timezone = 'UTC'
+
+    try:
+        validate_iana_timezone(effective_timezone)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Invalid default timezone configured: {effective_timezone}",
+        ) from exc
+
+    return effective_timezone
+
+
 def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatus:
     """Build response resolution status without reparsing the uploaded file."""
     raw_status = pre_result.get("metadata", {}).get("resolution_status")
@@ -219,11 +290,170 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
     return _build_resolution_status(resolved_status)
 
 
-@router.post("/upload", response_model=FileUploadResponse)
+def _create_run_and_datasource(
+    db: Session,
+    *,
+    safe_name: str,
+    effective_timezone: str,
+    uploaded_file: UploadedFile,
+    checksum: str,
+) -> tuple[Run, DataSource]:
+    """Create a new run and attached data source for an uploaded file."""
+    run_name = Path(safe_name).stem
+    db_run = Run(
+        name=run_name,
+        status="completed",
+        timezone=effective_timezone,
+        run_metadata={"source_file": safe_name},
+    )
+    db.add(db_run)
+    db.flush()
+
+    db_data_source = DataSource(
+        run_id=db_run.id,
+        uploaded_file_id=uploaded_file.id,
+        source_type="csv_upload",
+        source_name=safe_name,
+        checksum=checksum,
+        ingested_at=datetime.now(tz.utc),
+    )
+    db.add(db_data_source)
+    db.flush()
+
+    return db_run, db_data_source
+
+
+def _attach_to_existing_run(
+    db: Session,
+    *,
+    run: Run,
+    safe_name: str,
+    uploaded_file: UploadedFile,
+    checksum: str,
+) -> DataSource:
+    """Create a new data source attached to an existing run."""
+    db_data_source = DataSource(
+        run_id=run.id,
+        uploaded_file_id=uploaded_file.id,
+        source_type="csv_upload",
+        source_name=safe_name,
+        checksum=checksum,
+        ingested_at=datetime.now(tz.utc),
+    )
+    db.add(db_data_source)
+    db.flush()
+    return db_data_source
+
+
+def _build_upload_metadata(
+    pre_result: dict,
+    effective_timezone: str,
+    resolution_status: ResolutionStatus,
+) -> dict:
+    """Persist upload metadata needed to rebuild future duplicate responses."""
+    upload_metadata = dict(pre_result["metadata"])
+    upload_metadata["timezone"] = effective_timezone
+    upload_metadata["time_ranges"] = _build_time_ranges(pre_result)
+    upload_metadata["resolution_status"] = resolution_status.model_dump(mode="python")
+    return upload_metadata
+
+
+def _get_uploaded_file_for_data_source(
+    db: Session,
+    data_source: DataSource,
+) -> UploadedFile | None:
+    """Fetch the uploaded file associated with a data source when present."""
+    if data_source.uploaded_file_id is None:
+        return None
+    return db.get(UploadedFile, data_source.uploaded_file_id)
+
+
+def _load_response_data(
+    uploaded_file: UploadedFile | None,
+    pre_result: dict | None,
+    db: Session,
+) -> tuple[int, list[str], dict[str, list[float]], ResolutionStatus]:
+    """Build response fields from fresh parse results or stored upload metadata."""
+    if pre_result is not None:
+        return (
+            pre_result["metadata"].get("total_rows", 0),
+            pre_result["metadata"].get("original_columns", []),
+            _build_time_ranges(pre_result),
+            _resolve_resolution_status(pre_result, db),
+        )
+
+    upload_metadata = dict(uploaded_file.upload_metadata or {}) if uploaded_file else {}
+    metadata_result = {"metadata": upload_metadata, "raw_records": []}
+    raw_status = upload_metadata.get("resolution_status")
+
+    if isinstance(raw_status, dict):
+        resolution_status = _build_resolution_status(raw_status)
+    else:
+        resolution_status = _resolve_resolution_status(metadata_result, db)
+
+    time_ranges = upload_metadata.get("time_ranges")
+    if not isinstance(time_ranges, dict):
+        time_ranges = _build_time_ranges(metadata_result)
+
+    return (
+        upload_metadata.get("total_rows", 0),
+        upload_metadata.get("original_columns", []),
+        time_ranges,
+        resolution_status,
+    )
+
+
+def _build_upload_response(
+    *,
+    data_source: DataSource,
+    run: Run,
+    uploaded_file: UploadedFile | None,
+    db: Session,
+    fallback_filename: str,
+    pre_result: dict | None = None,
+    job_id: str | None = None,
+    is_duplicate: bool = False,
+) -> FileUploadResponse:
+    """Build the upload response for new uploads or duplicate short-circuits."""
+    rows_processed, columns_detected, time_ranges, resolution_status = (
+        _load_response_data(uploaded_file, pre_result, db)
+    )
+
+    warnings: list[str] = []
+    if resolution_status.fallback:
+        warnings.append(
+            f"Used fallback naming for {len(resolution_status.fallback)} columns"
+        )
+
+    return FileUploadResponse(
+        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else "",
+        data_source_id=str(data_source.id),
+        run_id=str(run.id),
+        filename=uploaded_file.filename if uploaded_file else fallback_filename,
+        status=uploaded_file.status if uploaded_file else "completed",
+        rows_processed=rows_processed,
+        columns_detected=columns_detected,
+        time_ranges=time_ranges,
+        resolution_status=resolution_status,
+        skipped_measurements=[],
+        warnings=warnings,
+        job_id=job_id,
+        is_duplicate=is_duplicate,
+    )
+
+
+@router.post(
+    "/upload",
+    response_model=FileUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 @limiter.limit(UPLOAD_LIMIT)
 async def upload_file(
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
+    run_id: str | None = Form(None),
+    force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -232,7 +462,10 @@ async def upload_file(
 
     Args:
         request: FastAPI request object (used for rate limiting).
+        response: FastAPI response object for status-code overrides.
         file: CSV file to upload.
+        run_id: Optional existing run ID to attach this upload to.
+        force_reprocess: Reprocess an existing matching checksum in the target run.
         timezone: Optional IANA timezone (e.g., 'America/New_York') for data
             without timezone info. If not provided, uses system default.
         actor: Authenticated principal.
@@ -266,28 +499,49 @@ async def upload_file(
             checksum = _stream_upload_to_disk(file, buffer)
             temp_file_path = Path(buffer.name)
 
-        if timezone:
-            try:
-                validate_iana_timezone(timezone)
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        existing_run = _get_run_or_404(db, run_id) if run_id else None
+        effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
+        if existing_run is not None and not existing_run.timezone:
+            existing_run.timezone = effective_timezone
 
-        # Resolve timezone: use provided value or fall back to system default
-        effective_timezone = timezone
-        if not effective_timezone:
-            setting = db.query(SystemSetting).filter(
-                SystemSetting.key == 'default_timezone'
-            ).first()
-            effective_timezone = setting.value if setting else 'UTC'
-        if not effective_timezone:
-            effective_timezone = 'UTC'
-        try:
-            validate_iana_timezone(effective_timezone)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Invalid default timezone configured: {effective_timezone}",
-            ) from exc
+        existing_duplicate = None
+        if existing_run is not None:
+            existing_duplicate = _find_duplicate_datasource(
+                db,
+                str(existing_run.id),
+                checksum,
+            )
+
+        if existing_duplicate is not None and not force_reprocess:
+            response.status_code = status.HTTP_200_OK
+            existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
+            return _build_upload_response(
+                data_source=existing_duplicate,
+                run=existing_run,
+                uploaded_file=existing_file,
+                db=db,
+                fallback_filename=safe_name,
+                is_duplicate=True,
+            )
+
+        if existing_duplicate is not None and force_reprocess:
+            existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
+            pipeline = IngestionPipeline(db)
+            try:
+                job = pipeline.reprocess(str(existing_duplicate.id), actor=actor)
+            except Exception as exc:
+                raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
+
+            response_payload = _build_upload_response(
+                data_source=existing_duplicate,
+                run=existing_run,
+                uploaded_file=existing_file,
+                db=db,
+                fallback_filename=safe_name,
+                job_id=str(job.id),
+            )
+            db.commit()
+            return response_payload
 
         # Pre-validate CSV before creating DB records or publishing the final path.
         processor = CSVProcessor(db=None, require_db=False)
@@ -298,8 +552,12 @@ async def upload_file(
                 f"Failed to process CSV: {pre_result.get('error')}",
             )
 
-        upload_metadata = dict(pre_result["metadata"])
-        upload_metadata["timezone"] = effective_timezone
+        resolution_status = _resolve_resolution_status(pre_result, db)
+        upload_metadata = _build_upload_metadata(
+            pre_result,
+            effective_timezone,
+            resolution_status,
+        )
 
         db_file = UploadedFile(
             filename=safe_name,
@@ -310,28 +568,23 @@ async def upload_file(
         db.add(db_file)
         db.flush()
 
-        # Create Run record for this upload
-        run_name = Path(safe_name).stem
-        db_run = Run(
-            name=run_name,
-            status="completed",
-            timezone=effective_timezone,
-            run_metadata={"source_file": safe_name},
-        )
-        db.add(db_run)
-        db.flush()
-
-        # Create DataSource linking file to run
-        db_data_source = DataSource(
-            run_id=db_run.id,
-            uploaded_file_id=db_file.id,
-            source_type="csv_upload",
-            source_name=safe_name,
-            checksum=checksum,
-            ingested_at=datetime.now(tz.utc),
-        )
-        db.add(db_data_source)
-        db.flush()
+        if existing_run is None:
+            db_run, db_data_source = _create_run_and_datasource(
+                db,
+                safe_name=safe_name,
+                effective_timezone=effective_timezone,
+                uploaded_file=db_file,
+                checksum=checksum,
+            )
+        else:
+            db_run = existing_run
+            db_data_source = _attach_to_existing_run(
+                db,
+                run=db_run,
+                safe_name=safe_name,
+                uploaded_file=db_file,
+                checksum=checksum,
+            )
 
         stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
         shutil.move(str(temp_file_path), str(stored_file_path))
@@ -352,31 +605,18 @@ async def upload_file(
         except Exception as exc:
             raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
-        time_ranges = _build_time_ranges(pre_result)
-        resolution_status = _resolve_resolution_status(pre_result, db)
-
-        warnings: list[str] = []
-        if resolution_status.fallback:
-            warnings.append(
-                f"Used fallback naming for {len(resolution_status.fallback)} columns"
-            )
-
-        response = FileUploadResponse(
-            file_id=str(db_file.id),
-            run_id=str(db_run.id),
-            filename=safe_name,
-            status="completed",
-            rows_processed=pre_result["metadata"].get("total_rows", 0),
-            columns_detected=pre_result["metadata"].get("original_columns", []),
-            time_ranges=time_ranges,
-            resolution_status=resolution_status,
-            skipped_measurements=[],
-            warnings=warnings,
+        response_payload = _build_upload_response(
+            data_source=db_data_source,
+            run=db_run,
+            uploaded_file=db_file,
+            db=db,
+            fallback_filename=safe_name,
+            pre_result=pre_result,
             job_id=str(job.id),
         )
 
         db.commit()
-        return response
+        return response_payload
     except HTTPException:
         db.rollback()
         raise
