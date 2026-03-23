@@ -59,11 +59,11 @@ describe('toRunView', () => {
     expect(view.endTime).toBeUndefined();
   });
 
-  it('falls back to epoch when createdAt is an invalid date string', () => {
+  it('returns undefined for createdAt when date string is invalid', () => {
     const summary = RunSummarySchema.parse(BASE_SUMMARY);
     const view = toRunView({ ...summary, created_at: 'not-a-date' });
 
-    expect(view.createdAt).toEqual(new Date(0));
+    expect(view.createdAt).toBeUndefined();
   });
 
   it('rejects invalid status values at schema level', () => {

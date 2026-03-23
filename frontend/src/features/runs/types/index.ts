@@ -13,7 +13,7 @@ export interface RunView {
   timezone?: string;
   startTime?: Date;
   endTime?: Date;
-  createdAt: Date;
+  createdAt: Date | undefined;
   experimentId?: string;
 }
 

@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateTestRuns, mockFileDownload } from './test-utils';
+import { generateTestRun, generateTestRuns, mockFileDownload } from './test-utils';
 
 // Set up DOM for tests
 beforeEach(() => {
@@ -309,6 +309,43 @@ describe('Hooks and Utilities Tests', () => {
       const options: ExportOptions = { format: 'csv' };
 
       await expect(exportRuns([], options)).rejects.toThrow('No runs to export');
+    });
+
+    describe('CSV cell escaping', () => {
+      async function exportAndGetCSV(run: RunView): Promise<string> {
+        let capturedBlob: Blob | null = null;
+        vi.mocked(URL.createObjectURL).mockImplementationOnce((blob) => {
+          capturedBlob = blob as Blob;
+          return 'mock-url';
+        });
+        mockFileDownload();
+        await exportRuns([run], { format: 'csv' });
+        return capturedBlob ? await (capturedBlob as Blob).text() : '';
+      }
+
+      it('quotes cells containing commas', async () => {
+        const run = generateTestRun({ name: 'a,b' });
+        const csv = await exportAndGetCSV(run);
+        expect(csv).toContain('"a,b"');
+      });
+
+      it('escapes double quotes inside cells', async () => {
+        const run = generateTestRun({ name: 'a"b' });
+        const csv = await exportAndGetCSV(run);
+        expect(csv).toContain('"a""b"');
+      });
+
+      it('quotes cells containing newlines', async () => {
+        const run = generateTestRun({ name: 'a\nb' });
+        const csv = await exportAndGetCSV(run);
+        expect(csv).toContain('"a\nb"');
+      });
+
+      it('quotes cells with mixed special chars', async () => {
+        const run = generateTestRun({ name: 'a,"b"\nc' });
+        const csv = await exportAndGetCSV(run);
+        expect(csv).toContain('"a,""b""\nc"');
+      });
     });
   });
 

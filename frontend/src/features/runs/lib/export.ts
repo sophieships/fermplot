@@ -1,3 +1,4 @@
+import { logError } from '@/lib/error-utils';
 import type { ExportOptions, RunView } from '../types';
 
 function runsToCSV(runs: RunView[]): string {
@@ -8,12 +9,12 @@ function runsToCSV(runs: RunView[]): string {
     run.status,
     run.startTime?.toISOString() || '',
     run.endTime?.toISOString() || '',
-    run.createdAt.toISOString(),
+    run.createdAt?.toISOString() || '',
     run.experimentId || '',
   ]);
 
   const escapeCell = (cell: string): string => {
-    if (cell.includes(',') || cell.includes('"')) {
+    if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) {
       return `"${cell.replace(/"/g, '""')}"`;
     }
     return cell;
@@ -59,7 +60,7 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   } catch (err) {
-    console.error('Export failed:', err);
+    logError(err);
     throw err;
   }
 }

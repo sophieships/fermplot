@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { logError } from '@/lib/error-utils';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
@@ -13,11 +14,6 @@ import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
 import type { GroupingOption, RunView } from './types';
-
-function parseDateOrFallback(dateStr: string): Date {
-  const d = new Date(dateStr);
-  return isNaN(d.getTime()) ? new Date(0) : d;
-}
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
@@ -33,7 +29,7 @@ export function toRunView(summary: RunSummary): RunView {
     timezone: summary.timezone ?? undefined,
     startTime: parseDateOrUndefined(summary.run_start_ts_utc),
     endTime: parseDateOrUndefined(summary.run_end_ts_utc),
-    createdAt: parseDateOrFallback(summary.created_at),
+    createdAt: parseDateOrUndefined(summary.created_at),
     experimentId: summary.experiment_id ?? undefined,
   };
 }
@@ -41,8 +37,10 @@ export function toRunView(summary: RunSummary): RunView {
 function getDensityFromStorage(): 'comfortable' | 'compact' {
   if (typeof window === 'undefined') return 'comfortable';
   try {
-    return (localStorage.getItem('runs_density') as 'comfortable' | 'compact') ?? 'comfortable';
-  } catch {
+    const value = localStorage.getItem('runs_density');
+    return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
+  } catch (e) {
+    logError(e);
     return 'comfortable';
   }
 }
@@ -60,7 +58,7 @@ function RunsViewContent() {
       const response = await runsAPI.list();
       setRuns(response.runs.map(toRunView));
     } catch (err) {
-      console.error(err);
+      logError(err);
       const message = err instanceof Error ? err.message : 'Failed to load runs';
       setError(message);
     } finally {
@@ -87,7 +85,11 @@ function RunsViewContent() {
 
   const handleExport = async (format: 'csv' | 'json') => {
     const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
-    await exportRuns(runsToExport, { format });
+    try {
+      await exportRuns(runsToExport, { format });
+    } catch (err) {
+      logError(err);
+    }
   };
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
