@@ -15,6 +15,7 @@ from app.core.auth import (
     DEV_PRINCIPAL_ID,
     get_current_actor,
     require_auth,
+    _resolve_service_principal,
 )
 from app.db.database import get_db
 from app.main import app
@@ -146,11 +147,11 @@ async def test_require_auth_returns_synthetic_principal_without_record(
 
 
 @pytest.mark.asyncio
-async def test_require_auth_falls_back_to_legacy_principal_on_db_error(
+async def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
-    """Should fall back to legacy principal when DB lookup fails."""
+    """Should raise 503 when principal lookup fails."""
     api_key = "legacy-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     db = MagicMock()
@@ -162,16 +163,45 @@ async def test_require_auth_falls_back_to_legacy_principal_on_db_error(
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    with caplog.at_level("ERROR"):
-        principal = await require_auth(
+    with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
+        await require_auth(
             request=_make_request(),
             x_api_key=api_key,
             authorization=None,
             db=db,
         )
 
-    assert principal.display_name == f"api_key:{api_key_hash[:12]}"
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "Authentication service temporarily unavailable"
     assert "Failed to resolve service principal" in caplog.text
+
+
+def test_resolve_service_principal_returns_503_on_role_lookup_db_error(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should raise 503 when role lookup fails for a registered principal."""
+    api_key_hash = hashlib.sha256(b"service-key").hexdigest()
+    service_principal = ServicePrincipal(
+        id=uuid4(),
+        name="Automation Worker",
+        api_key_hash=api_key_hash,
+        is_active=True,
+    )
+    principal_query = MagicMock()
+    principal_query.filter.return_value.first.return_value = service_principal
+    role_query = MagicMock()
+    role_query.join.return_value.filter.return_value.order_by.return_value.all.side_effect = (
+        SQLAlchemyError("role query failed")
+    )
+    db = MagicMock()
+    db.query.side_effect = [principal_query, role_query]
+
+    with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
+        _resolve_service_principal(db, api_key_hash)
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "Authentication service temporarily unavailable"
+    assert "Failed to resolve roles for service principal" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -220,7 +250,7 @@ async def test_require_auth_rejects_inactive_service_principal(
         )
 
     assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == "Inactive service principal"
+    assert exc_info.value.detail == "Principal deactivated"
 
 
 @pytest.mark.asyncio
@@ -333,6 +363,61 @@ async def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
 
     assert principal.id == ANONYMOUS_PRINCIPAL_ID
     assert "Authentication downgraded to anonymous: invalid API key" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_rejects_inactive_service_principal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should reject inactive principals instead of downgrading to anonymous."""
+    api_key = "service-key"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    inactive_principal = ServicePrincipal(
+        id=uuid4(),
+        name="Disabled Worker",
+        api_key_hash=api_key_hash,
+        is_active=False,
+    )
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_actor(
+            request=_make_request(),
+            x_api_key=api_key,
+            authorization=None,
+            db=_make_db(service_principal=inactive_principal),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Principal deactivated"
+
+
+@pytest.mark.asyncio
+async def test_require_auth_logs_dev_api_key_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should warn when DEV_API_KEY is used for authentication."""
+    api_key = "dev-key"
+
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.delenv("API_KEY_HASH", raising=False)
+    monkeypatch.setenv("DEV_API_KEY", api_key)
+
+    with caplog.at_level("WARNING"):
+        principal = await require_auth(
+            request=_make_request(),
+            x_api_key=api_key,
+            authorization=None,
+            db=_make_db(),
+        )
+
+    assert principal.principal_type == "service"
+    assert "Using DEV_API_KEY for development" in caplog.text
 
 
 def test_get_auth_me_returns_resolved_principal(

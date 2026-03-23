@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 DEV_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000000")
 ANONYMOUS_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000001")
+AUTH_SERVICE_UNAVAILABLE_DETAIL = "Authentication service temporarily unavailable"
+PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 
 
 class AuthMode(str, Enum):
@@ -62,6 +64,9 @@ def _verify_api_key(api_key: str) -> bool:
     if not expected_hash:
         dev_key = os.getenv("DEV_API_KEY")
         if dev_key:
+            logger.warning(
+                "Using DEV_API_KEY for development — this should never be deployed to production"
+            )
             return hmac.compare_digest(api_key, dev_key)
         if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
             logger.error(
@@ -142,7 +147,10 @@ def _resolve_service_principal(
             "Failed to resolve service principal for API key hash prefix %s",
             api_key_hash[:12],
         )
-        return _build_legacy_api_key_principal(api_key_hash)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
 
     if service_principal is None:
         return _build_legacy_api_key_principal(api_key_hash)
@@ -164,10 +172,13 @@ def _resolve_service_principal(
         )
     except SQLAlchemyError:
         logger.exception(
-            "Failed to resolve roles for service principal %s; using legacy principal",
+            "Failed to resolve roles for service principal %s",
             service_principal.id,
         )
-        return _build_legacy_api_key_principal(api_key_hash)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
 
     roles = [role_name for (role_name,) in role_rows]
     return Principal.from_service_principal(service_principal, roles)
@@ -230,7 +241,7 @@ async def require_auth(
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Inactive service principal",
+                detail=PRINCIPAL_DEACTIVATED_DETAIL,
                 headers={"WWW-Authenticate": "X-API-Key"},
             ) from None
 
@@ -252,10 +263,7 @@ async def get_current_actor(
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ) -> Principal:
-    """Get current principal, returning anonymous when not authenticated.
-
-    Unlike require_auth, this does not raise exceptions for missing auth.
-    """
+    """Get current principal, returning anonymous for missing or invalid credentials."""
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
@@ -274,9 +282,13 @@ async def get_current_actor(
                 return _resolve_api_key_principal(db, api_key)
             except InactiveServicePrincipalError:
                 logger.warning(
-                    "Authentication downgraded to anonymous: inactive service principal from %s",
+                    "Authentication failed: inactive service principal from %s",
                     _request_client_host(request),
                 )
-                return _build_anonymous_principal()
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail=PRINCIPAL_DEACTIVATED_DETAIL,
+                    headers={"WWW-Authenticate": "X-API-Key"},
+                ) from None
 
     return _build_anonymous_principal()
