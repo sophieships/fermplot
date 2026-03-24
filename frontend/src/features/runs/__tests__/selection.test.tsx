@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import type { Run } from '../types';
+import type { RunView } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Selection Functionality', () => {
-  let mockRuns: Run[];
+  let mockRuns: RunView[];
   let mockOnSelectionChange: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -180,7 +180,7 @@ describe('Selection Functionality', () => {
   });
 
   describe('useRunsSelection Hook', () => {
-    function TestComponent({ runs }: { runs: Run[] }) {
+    function TestComponent({ runs }: { runs: RunView[] }) {
       const selection = useRunsSelection(runs);
 
       return (

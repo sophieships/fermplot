@@ -2,11 +2,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
-import type { Run } from '../types';
+import { RunStatus, type RunView } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Pagination Functionality', () => {
-  let mockRuns: Run[];
+  let mockRuns: RunView[];
   let mockOnSelectionChange: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -134,7 +134,7 @@ describe('Pagination Functionality', () => {
   describe('Pagination with Filtering', () => {
     it('should handle filtered datasets correctly', async () => {
       // Simulate filtering by using a subset of runs
-      const filteredRuns = mockRuns.filter((run) => run.status === 'completed');
+      const filteredRuns = mockRuns.filter((run) => run.status === RunStatus.COMPLETED);
 
       renderWithProviders(
         <RunsTable runs={filteredRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
@@ -168,7 +168,7 @@ describe('Pagination Functionality', () => {
       expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '30');
 
       // Simulate filter change with different data
-      const filteredData = mockRuns.filter((run) => run.cellLine === 'CHO-K1').slice(0, 15);
+      const filteredData = mockRuns.filter((run) => run.experimentId === 'test-exp-1').slice(0, 15);
       rerender(
         <RunsTable runs={filteredData} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );

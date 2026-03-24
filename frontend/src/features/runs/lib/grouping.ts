@@ -1,4 +1,4 @@
-import type { GroupingOption, Run } from '../types';
+import type { GroupingOption, RunView } from '../types';
 
 export interface GroupedRow {
   rowType: 'group' | 'data';
@@ -6,23 +6,23 @@ export interface GroupedRow {
   groupCount?: number;
   groupKey?: string;
   isExpanded?: boolean;
-  data?: Run;
+  data?: RunView;
   originalIndex?: number;
 }
 
 interface GroupConfig {
   keyPrefix: string;
-  getKey: (run: Run) => string;
+  getKey: (run: RunView) => string;
   formatName?: (key: string) => string;
   sortKeys?: (keys: string[]) => string[];
 }
 
 function buildGroupedRows(
-  runs: Run[],
+  runs: RunView[],
   expandedGroups: Set<string>,
   config: GroupConfig
 ): GroupedRow[] {
-  const groups = new Map<string, Run[]>();
+  const groups = new Map<string, RunView[]>();
 
   for (const run of runs) {
     const key = config.getKey(run);
@@ -64,23 +64,16 @@ function buildGroupedRows(
   return result;
 }
 
-export function groupByExperiment(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
+export function groupByExperiment(runs: RunView[], expandedGroups: Set<string>): GroupedRow[] {
   return buildGroupedRows(runs, expandedGroups, {
     keyPrefix: 'experiment',
-    getKey: (run) => run.experimentName,
-  });
-}
-
-export function groupByCellLine(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
-  return buildGroupedRows(runs, expandedGroups, {
-    keyPrefix: 'cellLine',
-    getKey: (run) => run.cellLine,
+    getKey: (run) => run.experimentId ?? 'no-experiment',
   });
 }
 
 const STATUS_ORDER = ['running', 'completed', 'failed', 'aborted', 'pending'];
 
-export function groupByStatus(runs: Run[], expandedGroups: Set<string>): GroupedRow[] {
+export function groupByStatus(runs: RunView[], expandedGroups: Set<string>): GroupedRow[] {
   return buildGroupedRows(runs, expandedGroups, {
     keyPrefix: 'status',
     getKey: (run) => run.status,
@@ -95,15 +88,13 @@ export function groupByStatus(runs: Run[], expandedGroups: Set<string>): Grouped
 }
 
 export function groupData(
-  runs: Run[],
+  runs: RunView[],
   groupBy: GroupingOption,
   expandedGroups: Set<string>
 ): GroupedRow[] {
   switch (groupBy) {
     case 'experiment':
       return groupByExperiment(runs, expandedGroups);
-    case 'cellLine':
-      return groupByCellLine(runs, expandedGroups);
     case 'status':
       return groupByStatus(runs, expandedGroups);
     default:

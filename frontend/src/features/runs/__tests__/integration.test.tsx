@@ -5,28 +5,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import { CellLineType, type Run, RunStatus, type RunsFilterState } from '../types';
+import { type RunView, RunStatus, type RunsFilterState } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Integration Tests', () => {
-  let mockRuns: Run[];
+  let mockRuns: RunView[];
 
   beforeEach(() => {
     mockRuns = generateTestRuns(100);
 
     const statuses = [RunStatus.COMPLETED, RunStatus.RUNNING, RunStatus.FAILED, RunStatus.PENDING];
-    const cellLines = [CellLineType.CHO_K1, CellLineType.CHO_DG44, CellLineType.CHO_S];
 
     mockRuns.forEach((run, index) => {
       run.status = statuses[index % 4];
-      run.cellLine = cellLines[index % 3];
 
       if (index < 33) {
-        run.experimentName = 'Experiment A';
+        run.experimentId = 'exp-a';
       } else if (index < 66) {
-        run.experimentName = 'Experiment B';
+        run.experimentId = 'exp-b';
       } else {
-        run.experimentName = 'Experiment C';
+        run.experimentId = 'exp-c';
       }
     });
   });
@@ -39,16 +37,13 @@ describe('Integration Tests', () => {
         // Mock filtering logic without router dependency
         const [filters, setFilters] = React.useState<RunsFilterState>({
           status: 'all',
-          cellLine: 'all',
-          processControl: 'all',
           searchQuery: '',
         });
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
             if (filters.status !== 'all' && run.status !== filters.status) return false;
-            if (filters.cellLine !== 'all' && run.cellLine !== filters.cellLine) return false;
-            if (filters.searchQuery && !run.runNumber.includes(filters.searchQuery)) return false;
+            if (filters.searchQuery && !run.name.includes(filters.searchQuery)) return false;
             return true;
           });
         }, [filters]);
@@ -60,11 +55,9 @@ describe('Integration Tests', () => {
         const { updateSelection, clearSelection, selectionCount, selectedRuns } =
           useRunsSelection(filteredRuns);
 
-        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'cellLine' | 'status'>(
-          'none'
-        );
+        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'status'>('none');
         const [exportCalls, setExportCalls] = React.useState<
-          Array<{ format: string; runs: Run[] }>
+          Array<{ format: string; runs: RunView[] }>
         >([]);
 
         const handleExport = (format: 'csv' | 'json') => {
@@ -85,19 +78,10 @@ describe('Integration Tests', () => {
               </button>
               <button
                 type="button"
-                data-testid="filter-cho-k1"
-                onClick={() => updateFilters({ cellLine: CellLineType.CHO_K1 })}
-              >
-                Filter CHO-K1
-              </button>
-              <button
-                type="button"
                 data-testid="clear-filters"
                 onClick={() =>
                   updateFilters({
                     status: 'all',
-                    cellLine: 'all',
-                    processControl: 'all',
                     searchQuery: '',
                   })
                 }
@@ -207,8 +191,6 @@ describe('Integration Tests', () => {
       function FilterTestComponent() {
         const [filters, setFilters] = React.useState<RunsFilterState>({
           status: 'all',
-          cellLine: 'all',
-          processControl: 'all',
           searchQuery: '',
         });
 
@@ -219,32 +201,26 @@ describe('Integration Tests', () => {
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
             if (filters.status !== 'all' && run.status !== filters.status) return false;
-            if (filters.cellLine !== 'all' && run.cellLine !== filters.cellLine) return false;
-            if (filters.searchQuery && !run.runNumber.includes(filters.searchQuery)) return false;
+            if (filters.searchQuery && !run.name.includes(filters.searchQuery)) return false;
             return true;
           });
         }, [filters]);
 
-        const hasActiveFilters =
-          filters.status !== 'all' ||
-          filters.cellLine !== 'all' ||
-          filters.processControl !== 'all' ||
-          filters.searchQuery !== '';
+        const hasActiveFilters = filters.status !== 'all' || filters.searchQuery !== '';
 
         return (
           <div>
             <div data-testid="filter-controls">
               <button
                 type="button"
-                data-testid="filter-completed-cho"
+                data-testid="filter-completed"
                 onClick={() =>
                   updateFilters({
                     status: RunStatus.COMPLETED,
-                    cellLine: CellLineType.CHO_K1,
                   })
                 }
               >
-                Completed + CHO-K1
+                Filter Completed
               </button>
               <button
                 type="button"
@@ -272,8 +248,8 @@ describe('Integration Tests', () => {
       expect(screen.getByTestId('has-filters')).toHaveTextContent('false');
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('100');
 
-      // Apply combined filter
-      await user.click(screen.getByTestId('filter-completed-cho'));
+      // Apply status filter
+      await user.click(screen.getByTestId('filter-completed'));
 
       await waitFor(() => {
         expect(screen.getByTestId('has-filters')).toHaveTextContent('true');
@@ -334,16 +310,12 @@ describe('Integration Tests', () => {
       function RapidFilterComponent() {
         const [filterState, setFilterState] = React.useState<RunsFilterState>({
           status: 'all',
-          cellLine: 'all',
-          processControl: 'all',
           searchQuery: '',
         });
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
             if (filterState.status !== 'all' && run.status !== filterState.status) return false;
-            if (filterState.cellLine !== 'all' && run.cellLine !== filterState.cellLine)
-              return false;
             return true;
           });
         }, [filterState]);
@@ -589,11 +561,11 @@ describe('Integration Tests', () => {
     });
 
     it('should handle invalid run data gracefully', async () => {
-      // Create runs with missing required fields
+      // Create runs with missing optional fields
       const invalidRuns = [
-        { id: 'invalid-1' },
-        { id: 'invalid-2', runNumber: 'BPR-2024-001' },
-      ] as Run[];
+        { id: 'invalid-1', name: 'Run 1', status: 'pending', createdAt: new Date() },
+        { id: 'invalid-2', name: 'Run 2', status: 'running', createdAt: new Date() },
+      ] as RunView[];
 
       renderWithProviders(
         <RunsTable runs={invalidRuns} onSelectionChange={vi.fn()} groupBy="none" />
@@ -603,7 +575,7 @@ describe('Integration Tests', () => {
         expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
       });
 
-      // Should handle invalid data without crashing
+      // Should handle data without crashing
       expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '2');
     });
   });

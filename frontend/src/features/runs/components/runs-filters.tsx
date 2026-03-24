@@ -11,13 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  CellLineType,
-  type GroupingOption,
-  ProcessControlType,
-  RunStatus,
-  type RunsFilterState,
-} from '../types';
+import { type GroupingOption, RunStatus, type RunsFilterState } from '../types';
 
 interface RunsFiltersProps {
   filters: RunsFilterState;
@@ -47,17 +41,11 @@ export function RunsFilters({
   const handleClearFilters = () => {
     onFiltersChange({
       status: 'all',
-      cellLine: 'all',
-      processControl: 'all',
       searchQuery: '',
     });
   };
 
-  const hasActiveFilters =
-    filters.status !== 'all' ||
-    filters.cellLine !== 'all' ||
-    filters.processControl !== 'all' ||
-    filters.searchQuery.length > 0;
+  const hasActiveFilters = filters.status !== 'all' || filters.searchQuery.length > 0;
 
   return (
     <div className="space-y-2">
@@ -91,43 +79,6 @@ export function RunsFilters({
           </Select>
 
           <Select
-            value={filters.cellLine}
-            onValueChange={(value) => onFiltersChange({ cellLine: value as CellLineType | 'all' })}
-          >
-            <SelectTrigger className="w-[140px] lg:w-[150px]">
-              <SelectValue placeholder="Cell Line" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Cell Lines</SelectItem>
-              <SelectItem value={CellLineType.CHO_K1}>CHO-K1</SelectItem>
-              <SelectItem value={CellLineType.CHO_DG44}>CHO-DG44</SelectItem>
-              <SelectItem value={CellLineType.CHO_S}>CHO-S</SelectItem>
-              <SelectItem value={CellLineType.HEK293}>HEK293</SelectItem>
-              <SelectItem value={CellLineType.NS0}>NS0</SelectItem>
-              <SelectItem value={CellLineType.SP20}>SP2/0</SelectItem>
-              <SelectItem value={CellLineType.VERO}>Vero</SelectItem>
-              <SelectItem value={CellLineType.OTHER}>Other</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={filters.processControl}
-            onValueChange={(value) =>
-              onFiltersChange({ processControl: value as ProcessControlType | 'all' })
-            }
-          >
-            <SelectTrigger className="w-[140px] lg:w-[160px]">
-              <SelectValue placeholder="Process Control" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value={ProcessControlType.AUTOMATED}>Automated</SelectItem>
-              <SelectItem value={ProcessControlType.SEMI_AUTOMATED}>Semi-automated</SelectItem>
-              <SelectItem value={ProcessControlType.MANUAL}>Manual</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
             value={groupBy}
             onValueChange={(value) => onGroupByChange(value as GroupingOption)}
           >
@@ -136,7 +87,6 @@ export function RunsFilters({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="experiment">Group by Experiment</SelectItem>
-              <SelectItem value="cellLine">Group by Cell Line</SelectItem>
               <SelectItem value="status">Group by Status</SelectItem>
               <SelectItem value="none">No Grouping</SelectItem>
             </SelectContent>
@@ -172,32 +122,6 @@ export function RunsFilters({
                   aria-label="Clear status filter"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ status: 'all' })}
-                >
-                  <IconX className="h-3 w-3" />
-                </button>
-              </Badge>
-            )}
-            {filters.cellLine !== 'all' && (
-              <Badge variant="outline" className="pl-2 pr-1">
-                <span>Cell line: {filters.cellLine}</span>
-                <button
-                  type="button"
-                  aria-label="Clear cell line filter"
-                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
-                  onClick={() => onFiltersChange({ cellLine: 'all' })}
-                >
-                  <IconX className="h-3 w-3" />
-                </button>
-              </Badge>
-            )}
-            {filters.processControl !== 'all' && (
-              <Badge variant="outline" className="pl-2 pr-1">
-                <span>Control: {filters.processControl}</span>
-                <button
-                  type="button"
-                  aria-label="Clear process control filter"
-                  className="ml-1 rounded hover:bg-accent/50 p-0.5"
-                  onClick={() => onFiltersChange({ processControl: 'all' })}
                 >
                   <IconX className="h-3 w-3" />
                 </button>

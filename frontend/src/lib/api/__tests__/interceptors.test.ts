@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authInterceptor,
-
   csrfInterceptor,
   InterceptorManager,
   metricsAdminInterceptor,
@@ -283,5 +282,4 @@ describe('Built-in Interceptors', () => {
       consoleSpy.mockRestore();
     });
   });
-
 });
