@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -81,8 +82,15 @@ function RunsViewContent() {
     filteredCount,
   } = useRunsFilters(runs);
 
+  const router = useRouter();
   const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
     useRunsSelection(filteredRuns);
+
+  const handleCompare = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('runs', [...selectedRunIds].join(','));
+    router.push(`/analytics/compare?${params.toString()}`);
+  }, [selectedRunIds, router]);
 
   const handleExport = async (format: 'csv' | 'json') => {
     const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
@@ -128,6 +136,7 @@ function RunsViewContent() {
           selectedCount={selectionCount}
           onClearSelection={clearSelection}
           onExport={handleExport}
+          onCompare={handleCompare}
         />
       )}
 
