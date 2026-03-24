@@ -5,6 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -60,6 +61,11 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A unit cannot use itself as its base unit",
         )
+    if base_unit.unit_type != unit.unit_type:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Cannot chain unit_type '{unit.unit_type}' to '{base_unit.unit_type}'",
+        )
 
     current = base_unit
     seen: set[UUID] = set()
@@ -75,6 +81,11 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
                 detail="base_unit_id would create a cycle",
             )
         seen.add(current.id)
+        if current.base_unit_id is not None and current.base_unit is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unit '{current.symbol}' has orphaned base_unit_id reference",
+            )
         current = current.base_unit
 
 
@@ -135,6 +146,20 @@ async def update_unit(
     if "conversion_offset" in payload:
         unit.conversion_offset = payload["conversion_offset"]
 
-    db.commit()
+    # Post-update invariant: if base_unit_id is set, conversion_factor must be non-null
+    if unit.base_unit_id is not None and unit.conversion_factor is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="conversion_factor is required when base_unit_id is set",
+        )
+
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to persist unit update",
+        )
     db.refresh(unit)
     return _serialize_unit_detail(unit)

@@ -49,9 +49,19 @@ class UnitUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
-        """Reject empty updates and invalid factors."""
+        """Reject empty updates, invalid factors, and inconsistent state."""
         if not self.model_fields_set:
             raise ValueError("At least one conversion field must be provided")
         if self.conversion_factor == 0:
             raise ValueError("conversion_factor must be non-zero")
+        if (
+            "conversion_factor" in self.model_fields_set
+            and self.conversion_factor is None
+            and "base_unit_id" not in self.model_fields_set
+        ):
+            # Clearing factor without also clearing base_unit_id creates invalid state
+            raise ValueError(
+                "Cannot clear conversion_factor while base_unit_id is set; "
+                "clear base_unit_id first or set both"
+            )
         return self

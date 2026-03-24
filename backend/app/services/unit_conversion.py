@@ -42,17 +42,17 @@ def _assert_step_configured(unit: Unit) -> tuple[float, float]:
         raise ValueError(f"Unit '{unit.symbol}' is missing a usable conversion_factor")
 
     offset = _as_float(getattr(unit, "conversion_offset", None))
-    return factor, offset or 0.0
+    return factor, offset if offset is not None else 0.0
 
 
 def _to_root(value: float, unit: Unit) -> float:
+    """Walk from a derived unit to the root, applying factor+offset at each step."""
     converted = float(value)
-    current = unit
+    lineage = _lineage_to_root(unit)
 
-    while getattr(current, "base_unit", None) is not None:
+    for current in lineage[:-1]:
         factor, offset = _assert_step_configured(current)
         converted = (converted * factor) + offset
-        current = current.base_unit
 
     return converted
 
@@ -99,15 +99,21 @@ def normalize_value(
 
 def denormalize_value(
     value: float | int | None,
-    from_unit: Unit | None,
-    to_unit: Unit | None,
+    normalized_unit: Unit | None,
+    original_unit: Unit | None,
 ) -> float | None:
-    """Convert a normalized value back into the original source unit."""
+    """Convert a normalized value back into the original source unit.
+
+    Args:
+        value: The normalized numeric value to convert back.
+        normalized_unit: The unit the value is currently expressed in.
+        original_unit: The unit to convert back to.
+    """
     numeric_value = _as_float(value)
     if numeric_value is None:
         return None
-    if from_unit is None or to_unit is None:
+    if normalized_unit is None or original_unit is None:
         return numeric_value
-    if _unit_key(from_unit) == _unit_key(to_unit):
+    if _unit_key(normalized_unit) == _unit_key(original_unit):
         return numeric_value
-    return _convert_value(numeric_value, to_unit, from_unit)
+    return _convert_value(numeric_value, normalized_unit, original_unit)

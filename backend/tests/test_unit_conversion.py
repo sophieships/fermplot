@@ -56,7 +56,8 @@ def test_denormalize_value_inverts_normalization():
         base_unit=celsius,
     )
 
-    assert denormalize_value(100.0, fahrenheit, celsius) == pytest.approx(212.0, abs=1e-5)
+    # 100°C normalized → should produce 212°F in the original unit
+    assert denormalize_value(100.0, celsius, fahrenheit) == pytest.approx(212.0, abs=1e-5)
 
 
 def test_conversion_edge_cases():

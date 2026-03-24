@@ -109,7 +109,14 @@ class IngestionPipeline:
     ) -> Unit | None:
         """Choose the canonical normalized unit for a measurement."""
         if measurement_type.default_unit_id is not None:
-            return units_by_id.get(measurement_type.default_unit_id)
+            resolved = units_by_id.get(measurement_type.default_unit_id)
+            if resolved is None:
+                logger.error(
+                    "Metric '%s' references default_unit_id=%s which is missing from DB",
+                    measurement_type.code,
+                    measurement_type.default_unit_id,
+                )
+            return resolved
         if source_unit is not None and source_unit.base_unit is not None:
             return source_unit.base_unit
         return source_unit
@@ -127,6 +134,12 @@ class IngestionPipeline:
         source_unit = None
         if raw.unit_raw:
             source_unit = units_by_symbol.get(raw.unit_raw)
+            if source_unit is None:
+                logger.warning(
+                    "Unrecognized unit symbol '%s' for raw measurement %s — normalization skipped",
+                    raw.unit_raw,
+                    raw.id,
+                )
         if source_unit is None and mapping.unit_id is not None:
             source_unit = units_by_id.get(mapping.unit_id)
 
