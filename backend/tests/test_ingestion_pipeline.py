@@ -14,8 +14,11 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
+    MetricMapping,
     Run,
+    Unit,
     UploadedFile,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -194,6 +197,79 @@ class TestStepValidate:
         assert norm.quality == "good"
         assert norm.validation_flags is None
         assert job.step_details["validate"]["rows_flagged"] == 0
+
+
+class TestNormalizationHelpers:
+    def test_normalize_raw_measurement_preserves_original_value_and_unit(self):
+        """Normalization should keep source provenance alongside converted values."""
+        celsius = Unit(
+            id=uuid4(),
+            symbol="°C",
+            name="Celsius",
+            unit_type="temperature",
+        )
+        fahrenheit = Unit(
+            id=uuid4(),
+            symbol="°F",
+            name="Fahrenheit",
+            unit_type="temperature",
+            conversion_factor=5 / 9,
+            conversion_offset=-17.777778,
+            base_unit_id=celsius.id,
+        )
+        fahrenheit.base_unit = celsius
+
+        measurement_type = MeasurementType(
+            id=uuid4(),
+            code="temperature",
+            name="Temperature",
+            default_unit_id=celsius.id,
+        )
+        mapping = MetricMapping(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            column_name="Temperature (°F)",
+            measurement_type_id=measurement_type.id,
+            unit_id=fahrenheit.id,
+        )
+        raw = MeasurementRaw(
+            id=uuid4(),
+            job_id=uuid4(),
+            data_source_id=uuid4(),
+            row_index=0,
+            column_name="Temperature (°F)",
+            time_raw="1",
+            time_hours=1.0,
+            value_raw="68",
+            value_numeric=68.0,
+            unit_raw="°F",
+        )
+
+        pipeline = IngestionPipeline(MagicMock())
+        normalized = pipeline._normalize_raw_measurement(
+            raw,
+            mapping,
+            measurement_type,
+            "UTC",
+            {
+                celsius.id: celsius,
+                fahrenheit.id: fahrenheit,
+            },
+            {
+                celsius.symbol: celsius,
+                fahrenheit.symbol: fahrenheit,
+            },
+        )
+
+        assert normalized.original_value == 68.0
+        assert normalized.original_unit_id == fahrenheit.id
+        assert normalized.unit_id == celsius.id
+        assert normalized.value_numeric == pytest.approx(20.0, abs=1e-5)
+        assert normalized.norm_metadata == {
+            "unit_normalized": True,
+            "source_unit_symbol": "°F",
+            "target_unit_symbol": "°C",
+        }
 
 
 class TestStepCurate:

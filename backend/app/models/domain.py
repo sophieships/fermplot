@@ -40,6 +40,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -63,8 +64,11 @@ class Unit(Base):
         symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
         name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
         unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
-        conversion_factor: Multiplier to convert to base unit (optional).
+        conversion_factor: Multiplier applied before converting to the base unit.
+        conversion_offset: Additive offset applied after the multiplier.
         base_unit_id: Reference to base unit for conversion (optional, self-referential).
+        base_unit: Parent unit used as the canonical conversion target.
+        derived_units: Child units that normalize through this unit.
         created_at: Timestamp of unit creation.
         updated_at: Timestamp of last unit modification.
 
@@ -83,7 +87,8 @@ class Unit(Base):
         ...     symbol='°F',
         ...     name='degrees Fahrenheit',
         ...     unit_type='temperature',
-        ...     conversion_factor=1.8,
+        ...     conversion_factor=0.555556,
+        ...     conversion_offset=-17.777778,
         ...     base_unit_id=celsius.id
         ... )
     """
@@ -94,7 +99,10 @@ class Unit(Base):
     name = Column(String(100), nullable=False)
     unit_type = Column(String(50), nullable=False)
     conversion_factor = Column(Numeric(15, 6), nullable=True)
+    conversion_offset = Column(Numeric(15, 6), nullable=True)
     base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    base_unit = relationship("Unit", remote_side=[id], back_populates="derived_units")
+    derived_units = relationship("Unit", back_populates="base_unit")
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
     updated_at = Column(
         "updated_at",
@@ -992,7 +1000,9 @@ class MeasurementNormalized(Base):
         time_source: Source of time data.
         timezone: IANA timezone.
         unit_id: Resolved unit.
+        original_unit_id: Source unit captured before normalization.
         value_numeric: Numeric value.
+        original_value: Numeric value captured before normalization.
         value_text: Text value for non-numeric data.
         quality: Locked quality indicator (`good`, `suspect`, `bad`) per
             ``docs/contracts/measurement-rw.md``.
@@ -1045,7 +1055,9 @@ class MeasurementNormalized(Base):
     time_source = Column(String(20), nullable=False, server_default="export")
     timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    original_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     value_numeric = Column(Float, nullable=True)
+    original_value = Column(Float, nullable=True)
     value_text = Column(Text, nullable=True)
     quality = Column(String(20), nullable=False, server_default="good")
     validation_flags = Column(JSONB, nullable=True)

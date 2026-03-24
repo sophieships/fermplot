@@ -1,0 +1,80 @@
+"""Tests for unit conversion helpers."""
+
+from uuid import uuid4
+
+import pytest
+
+from app.models.domain import Unit
+from app.services.unit_conversion import denormalize_value, normalize_value
+
+
+def _make_unit(
+    symbol: str,
+    *,
+    conversion_factor: float | None = None,
+    conversion_offset: float | None = None,
+    base_unit: Unit | None = None,
+) -> Unit:
+    unit = Unit(
+        id=uuid4(),
+        symbol=symbol,
+        name=symbol,
+        unit_type="test",
+        conversion_factor=conversion_factor,
+        conversion_offset=conversion_offset,
+        base_unit_id=base_unit.id if base_unit is not None else None,
+    )
+    unit.base_unit = base_unit
+    return unit
+
+
+def test_normalize_value_factor_only_conversion():
+    liters = _make_unit("L")
+    milliliters = _make_unit("mL", conversion_factor=0.001, base_unit=liters)
+
+    assert normalize_value(500.0, milliliters, liters) == pytest.approx(0.5)
+
+
+def test_normalize_value_factor_and_offset_conversion():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=5 / 9,
+        conversion_offset=-17.777778,
+        base_unit=celsius,
+    )
+
+    assert normalize_value(212.0, fahrenheit, celsius) == pytest.approx(100.0, abs=1e-5)
+
+
+def test_denormalize_value_inverts_normalization():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=5 / 9,
+        conversion_offset=-17.777778,
+        base_unit=celsius,
+    )
+
+    assert denormalize_value(100.0, fahrenheit, celsius) == pytest.approx(212.0, abs=1e-5)
+
+
+def test_conversion_edge_cases():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=5 / 9,
+        conversion_offset=-17.777778,
+        base_unit=celsius,
+    )
+    psi = _make_unit("psi")
+    broken = _make_unit("broken", base_unit=celsius)
+
+    assert normalize_value(None, fahrenheit, celsius) is None
+    assert normalize_value(12.5, celsius, celsius) == 12.5
+
+    with pytest.raises(ValueError, match="missing a usable conversion_factor"):
+        normalize_value(12.5, broken, celsius)
+
+    with pytest.raises(ValueError, match="not convertible"):
+        normalize_value(12.5, psi, celsius)

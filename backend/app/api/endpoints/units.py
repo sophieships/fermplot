@@ -1,0 +1,140 @@
+"""Endpoints for unit inspection and conversion metadata management."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.core.auth import require_auth
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.db.database import get_db
+from app.models.domain import Unit
+from app.schemas.auth import Principal
+from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
+
+router = APIRouter()
+
+
+def _build_base_unit_chain(unit: Unit) -> list[UnitChainItem]:
+    chain: list[UnitChainItem] = []
+    seen: set[UUID] = set()
+    current = unit.base_unit
+
+    while current is not None:
+        if current.id in seen:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unit base chain contains a cycle",
+            )
+        seen.add(current.id)
+        chain.append(UnitChainItem.model_validate(current))
+        current = current.base_unit
+
+    return chain
+
+
+def _serialize_unit_detail(unit: Unit) -> UnitDetailResponse:
+    return UnitDetailResponse(
+        **UnitResponse.model_validate(unit).model_dump(),
+        base_unit_chain=_build_base_unit_chain(unit),
+    )
+
+
+def _get_unit_or_404(unit_id: UUID, db: Session) -> Unit:
+    unit = db.get(Unit, unit_id)
+    if unit is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unit '{unit_id}' not found",
+        )
+    return unit
+
+
+def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
+    if base_unit is None:
+        return
+    if base_unit.id == unit.id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A unit cannot use itself as its base unit",
+        )
+
+    current = base_unit
+    seen: set[UUID] = set()
+    while current is not None:
+        if current.id in seen:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Unit base chain contains a cycle",
+            )
+        if current.id == unit.id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="base_unit_id would create a cycle",
+            )
+        seen.add(current.id)
+        current = current.base_unit
+
+
+@router.get("/units", response_model=list[UnitResponse])
+@limiter.limit(DATA_LIMIT)
+async def list_units(
+    request: Request,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """List all units and their conversion metadata."""
+    del actor
+    units = db.query(Unit).order_by(Unit.unit_type, Unit.symbol).all()
+    return [UnitResponse.model_validate(unit) for unit in units]
+
+
+@router.get("/units/{unit_id}", response_model=UnitDetailResponse)
+@limiter.limit(DATA_LIMIT)
+async def get_unit(
+    request: Request,
+    unit_id: UUID,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Return a unit plus its base-unit chain."""
+    del actor
+    return _serialize_unit_detail(_get_unit_or_404(unit_id, db))
+
+
+@router.put("/units/{unit_id}", response_model=UnitDetailResponse)
+@limiter.limit(WRITE_LIMIT)
+async def update_unit(
+    request: Request,
+    unit_id: UUID,
+    update: UnitUpdate,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Update the conversion metadata for a unit."""
+    del actor
+    unit = _get_unit_or_404(unit_id, db)
+    payload = update.model_dump(exclude_unset=True)
+
+    if "base_unit_id" in payload:
+        base_unit_id = payload["base_unit_id"]
+        base_unit = db.get(Unit, base_unit_id) if base_unit_id is not None else None
+        if base_unit_id is not None and base_unit is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unit '{base_unit_id}' not found",
+            )
+        _validate_new_base_unit(unit, base_unit)
+        unit.base_unit = base_unit
+        unit.base_unit_id = base_unit_id
+
+    if "conversion_factor" in payload:
+        unit.conversion_factor = payload["conversion_factor"]
+    if "conversion_offset" in payload:
+        unit.conversion_offset = payload["conversion_offset"]
+
+    db.commit()
+    db.refresh(unit)
+    return _serialize_unit_detail(unit)
