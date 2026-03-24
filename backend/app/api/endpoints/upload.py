@@ -414,7 +414,14 @@ def _get_uploaded_file_for_data_source(
     """Fetch the uploaded file associated with a data source when present."""
     if data_source.uploaded_file_id is None:
         return None
-    return db.get(UploadedFile, data_source.uploaded_file_id)
+    uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
+    if uploaded_file is None:
+        logger.warning(
+            "Data source %s references uploaded_file_id %s but no record found",
+            data_source.id,
+            data_source.uploaded_file_id,
+        )
+    return uploaded_file
 
 
 def _load_response_data(
@@ -610,7 +617,7 @@ async def upload_file(
             except IntegrityError as exc:
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
-                    f"Cannot reprocess existing data source due to an integrity conflict: {exc}",
+                    "Cannot reprocess existing data source due to an integrity conflict",
                 ) from exc
             except Exception as exc:
                 logger.exception(
@@ -619,7 +626,7 @@ async def upload_file(
                 )
                 raise HTTPException(
                     500,
-                    f"Unexpected ingestion pipeline error: {exc}",
+                    "Unexpected ingestion pipeline error",
                 ) from exc
 
             response_payload = _build_upload_response(
@@ -736,7 +743,7 @@ async def upload_file(
                 "Ingestion pipeline failed for data source %s",
                 db_data_source.id,
             )
-            raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
+            raise HTTPException(500, "Ingestion pipeline failed") from exc
 
         response_payload = _build_upload_response(
             data_source=db_data_source,
@@ -756,6 +763,7 @@ async def upload_file(
     except Exception as exc:
         db.rollback()
         logger.exception("Upload failed for %s", safe_name)
-        raise HTTPException(500, f"Upload failed: {exc}") from exc
+        logger.exception("Upload failed for file %s", file.filename)
+        raise HTTPException(500, "Upload failed") from exc
     finally:
         _cleanup_upload_file(temp_file_path)

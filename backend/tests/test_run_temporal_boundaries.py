@@ -49,6 +49,11 @@ def test_derive_run_temporal_boundaries_logs_empty_run_warning():
     messages: list[str] = []
 
     class _FakeLogger:
+        disabled = False
+
+        def isEnabledFor(self, level) -> bool:
+            return True
+
         def warning(self, message: str, *args) -> None:
             messages.append(message % args)
 
