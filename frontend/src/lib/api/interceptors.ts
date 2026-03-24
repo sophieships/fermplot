@@ -1,5 +1,3 @@
-import { getMetricsAdminToken } from '@/lib/metrics-admin';
-
 export type RequestInterceptor = (
   config: RequestInit & { url: string }
 ) => (RequestInit & { url: string }) | Promise<RequestInit & { url: string }>;
@@ -99,11 +97,6 @@ export const authInterceptor: RequestInterceptor = (config) => {
   return token ? withHeader(config, 'Authorization', `Bearer ${token}`) : config;
 };
 
-export const metricsAdminInterceptor: RequestInterceptor = (config) => {
-  const token = getMetricsAdminToken();
-  return token ? withHeader(config, 'X-Admin-Token', token) : config;
-};
-
 export const csrfInterceptor: RequestInterceptor = (config) => {
   const csrfToken =
     typeof window !== 'undefined'
@@ -155,7 +148,6 @@ export const analyticsInterceptor: ResponseInterceptor = async (response, reques
 
 export function setupDefaultInterceptors(): void {
   interceptors.addRequestInterceptor(authInterceptor);
-  interceptors.addRequestInterceptor(metricsAdminInterceptor);
   interceptors.addRequestInterceptor(csrfInterceptor);
   interceptors.addRequestInterceptor(requestIdInterceptor);
   interceptors.addResponseInterceptor(timingInterceptor);
