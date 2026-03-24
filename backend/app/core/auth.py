@@ -153,6 +153,10 @@ def _resolve_service_principal(
         ) from None
 
     if service_principal is None:
+        logger.info(
+            "No DB record for API key hash prefix %s; using legacy principal",
+            api_key_hash[:12],
+        )
         return _build_legacy_api_key_principal(api_key_hash)
     if not service_principal.is_active:
         raise InactiveServicePrincipalError(
