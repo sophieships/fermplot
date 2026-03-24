@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor, require_auth
-from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal
@@ -97,7 +97,9 @@ def get_ingestion_job(
     "/ingestions/{data_source_id}/reprocess",
     response_model=IngestionJobDetail,
 )
+@limiter.limit(WRITE_LIMIT)
 def reprocess_data_source(
+    request: Request,
     data_source_id: str,
     actor: Principal = Depends(get_current_actor),
     db: Session = Depends(get_db),

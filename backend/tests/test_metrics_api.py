@@ -472,7 +472,11 @@ class TestResolveMetricsEndpoint:
             MockResolver.return_value = mock_resolver
 
             request = MetricResolveRequest(column_names=["pH"])
-            result = await resolve_metrics(request=request, db=mock_db)
+            result = await resolve_metrics(
+                request=make_request(),
+                resolve_request=request,
+                db=mock_db,
+            )
 
             assert "pH" in result.resolved
             assert result.resolved["pH"].code == "ph_online"
@@ -496,7 +500,11 @@ class TestResolveMetricsEndpoint:
             MockResolver.return_value = mock_resolver
 
             request = MetricResolveRequest(column_names=["unknown_column"])
-            result = await resolve_metrics(request=request, db=mock_db)
+            result = await resolve_metrics(
+                request=make_request(),
+                resolve_request=request,
+                db=mock_db,
+            )
 
             assert "unknown_column" in result.unresolved
             assert len(result.resolved) == 0

@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import MeasurementType, MetricHierarchy
 from app.schemas.auth import Principal
@@ -353,8 +353,10 @@ async def review_metric(
 
 
 @router.post("/metrics/resolve", response_model=MetricResolveResponse)
+@limiter.limit(QUERY_LIMIT)
 async def resolve_metrics(
-    request: MetricResolveRequest,
+    request: Request,
+    resolve_request: MetricResolveRequest,
     db: Session = Depends(get_db),
 ):
     """Resolve CSV column names to canonical metric definitions.
@@ -370,7 +372,7 @@ async def resolve_metrics(
     unresolved = []
     ambiguous = {}
 
-    for column_name in request.column_names:
+    for column_name in resolve_request.column_names:
         result = resolver.resolve(column_name)
 
         if result.metric is not None:

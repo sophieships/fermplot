@@ -183,7 +183,26 @@ ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3101
 # Server Configuration
 HOST=0.0.0.0
 PORT=8000
+
+# Rate Limiting
+RATE_LIMIT_UPLOAD=5/minute
+RATE_LIMIT_DATA=100/minute
+RATE_LIMIT_WRITE=30/minute
+RATE_LIMIT_AUTH=60/minute
+RATE_LIMIT_QUERY=20/minute
 ```
+
+### Rate Limiting
+
+All API rate limits are configured in [`app/core/rate_limit.py`](./app/core/rate_limit.py) and can be overridden with environment variables.
+
+- `RATE_LIMIT_UPLOAD`: file upload endpoints such as `POST /api/upload`
+- `RATE_LIMIT_DATA`: standard read endpoints such as list/detail/data fetch routes
+- `RATE_LIMIT_WRITE`: mutating endpoints such as create, update, delete, and reprocess
+- `RATE_LIMIT_AUTH`: authentication identity endpoints such as `GET /api/auth/me`
+- `RATE_LIMIT_QUERY`: heavier compute/query endpoints such as `POST /api/analyze/{file_id}`
+
+Values use SlowAPI's rate string format, for example `5/minute`, `30/minute`, or `100/hour`. If an environment variable is unset, the backend falls back to the defaults shown above.
 
 ### pgAdmin Access (Development)
 
