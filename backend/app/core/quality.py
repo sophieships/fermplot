@@ -55,7 +55,11 @@ def validate_validation_flag(flag: Mapping[str, Any]) -> ValidationFlag:
             details.append(f"missing keys: {', '.join(missing)}")
         if extra:
             details.append(f"unexpected keys: {', '.join(extra)}")
-        raise ValueError("validation_flags entries must use {rule, severity, message, params}")
+        suffix = f" ({'; '.join(details)})" if details else ""
+        raise ValueError(
+            "validation_flags entries must use {rule, severity, message, params}"
+            f"{suffix}"
+        )
 
     rule = flag["rule"]
     severity = flag["severity"]

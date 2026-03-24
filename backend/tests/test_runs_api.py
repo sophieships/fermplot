@@ -278,6 +278,7 @@ class TestRunEndpointsWithMocks:
         measurement = MagicMock()
         measurement.time_hours = overrides.get("time_hours", 0.0)
         measurement.value_numeric = overrides.get("value_numeric", 1.0)
+        measurement.quality = overrides.get("quality", "good")
         measurement.measurement_metadata = overrides.get(
             "measurement_metadata",
             {
@@ -411,7 +412,7 @@ class TestRunEndpointsWithMocks:
 
         result = await get_run_data(
             request=make_mock_request(),
-            run_id=str(mock_run.id), max_points=1000, actor="test", db=mock_db
+            run_id=str(mock_run.id), max_points=1000, quality=None, actor="test", db=mock_db
         )
 
         assert result.run_id == str(mock_run.id)
@@ -453,7 +454,7 @@ class TestRunEndpointsWithMocks:
 
         result = await get_run_data(
             request=make_mock_request(),
-            run_id=str(mock_run.id), max_points=10, actor="test", db=mock_db
+            run_id=str(mock_run.id), max_points=10, quality=None, actor="test", db=mock_db
         )
 
         assert len(result.unified_time) == 10
@@ -462,6 +463,68 @@ class TestRunEndpointsWithMocks:
         assert len(od_var.values) == len(od_var.times)
         # All returned times should be in the unified_time set
         assert set(od_var.times) == set(result.unified_time)
+
+    @pytest.mark.asyncio
+    async def test_get_run_data_filters_by_quality(self):
+        """Should exclude non-matching quality rows from curated run data."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        measurements = [
+            self._create_mock_measurement(
+                time_hours=0.0,
+                value_numeric=0.8,
+                quality="good",
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            self._create_mock_measurement(
+                time_hours=1.0,
+                value_numeric=1.2,
+                quality="bad",
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            self._create_mock_measurement(
+                time_hours=2.0,
+                value_numeric=1.5,
+                quality=None,
+                measurement_metadata={
+                    "variable_name": "OD600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+        ]
+
+        measurement_query = MagicMock()
+        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
+            measurements
+        )
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await get_run_data(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            max_points=1000,
+            quality="good",
+            actor="test",
+            db=mock_db,
+        )
+
+        assert result.unified_time == [0.0]
+        assert result.variables[0].values == [0.8]
 
     @pytest.mark.asyncio
     async def test_get_run_events_returns_events(self):

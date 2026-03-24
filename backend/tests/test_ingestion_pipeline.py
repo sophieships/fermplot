@@ -157,7 +157,10 @@ class TestStepValidate:
 
         assert norm.quality == "suspect"
         assert norm.validation_flags is not None
-        assert "above_range" in norm.validation_flags
+        assert len(norm.validation_flags) == 1
+        assert norm.validation_flags[0]["rule"] == "above_range"
+        assert norm.validation_flags[0]["severity"] == "warn"
+        assert norm.validation_flags[0]["params"]["value"] == 150.0
         assert job.step_details["validate"]["rows_flagged"] == 1
 
     def test_validate_passes_good_values(self):
@@ -334,6 +337,71 @@ class TestStepCurate:
 
         refresh_boundaries.assert_called_once_with(db, run, log=ANY)
         assert job.step_details["curate"]["rows_curated"] == 1
+
+    def test_curate_propagates_summary_quality_from_normalized_row(self):
+        """Curated measurements should inherit summary quality from normalized rows."""
+        run_id = uuid4()
+        data_source_id = uuid4()
+        raw_id = uuid4()
+        normalized_id = uuid4()
+        measurement_type_id = uuid4()
+
+        norm = MeasurementNormalized(
+            id=normalized_id,
+            raw_measurement_id=raw_id,
+            job_id=uuid4(),
+            data_source_id=data_source_id,
+            measurement_type_id=measurement_type_id,
+            time_hours=1.0,
+            value_numeric=5.0,
+            quality="suspect",
+            validation_flags=[
+                {
+                    "rule": "above_range",
+                    "severity": "warn",
+                    "message": "Value exceeds the configured maximum",
+                    "params": {"value": 5.0, "max": 4.0},
+                }
+            ],
+        )
+        raw = MagicMock(id=raw_id, column_name="OD 600")
+        measurement_type = MagicMock(id=measurement_type_id, code="od_600")
+        data_source = DataSource(
+            id=data_source_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            checksum="abc123",
+        )
+        run = Run(name="Test Run")
+        run.id = run_id
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            [norm],
+            [raw],
+            [measurement_type],
+            [],
+        ]
+        db.get.side_effect = lambda model, id_: {
+            DataSource: data_source,
+            Run: run,
+        }.get(model)
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        with patch("app.services.ingestion_pipeline.refresh_run_temporal_boundaries"):
+            pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
+
+        curated_batch = db.add_all.call_args[0][0]
+        assert len(curated_batch) == 1
+        assert curated_batch[0].quality == "suspect"
+        assert curated_batch[0].normalized_measurement_id == normalized_id
 
 
 class TestStepDetails:
