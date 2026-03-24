@@ -1,0 +1,383 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
+import { Badge } from '@/components/ui/badge';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { RunStatus } from '@/features/runs/types';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { logError } from '@/lib/error-utils';
+import { cn } from '@/lib/utils';
+import type { RunDataResponse, RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
+
+function getStatusColor(status: RunStatus | string): string {
+  switch (status) {
+    case RunStatus.COMPLETED:
+      return 'text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-900';
+    case RunStatus.RUNNING:
+      return 'text-blue-600 bg-blue-100 dark:text-blue-400 dark:bg-blue-900';
+    case RunStatus.FAILED:
+      return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
+    case RunStatus.ABORTED:
+      return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
+    default:
+      return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
+  }
+}
+
+function formatTimestamp(dateStr: string | null | undefined): string {
+  if (!dateStr) return '--';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '--';
+  return d.toLocaleString();
+}
+
+function RunDetailSkeleton() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-4 w-48" />
+      <div className="grid grid-cols-2 gap-4">
+        <Skeleton className="h-24" />
+        <Skeleton className="h-24" />
+      </div>
+      <Skeleton className="h-96" />
+    </div>
+  );
+}
+
+function OverviewTab({ run }: { run: RunDetail }) {
+  const metadata = run.run_metadata;
+  const hasMetadata = metadata && Object.keys(metadata).length > 0;
+
+  return (
+    <div className="space-y-6">
+      {run.description && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Description</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">{run.description}</p>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Details</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+            <div>
+              <dt className="text-muted-foreground">Status</dt>
+              <dd className="mt-0.5">
+                <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Timezone</dt>
+              <dd className="mt-0.5 font-medium">{run.timezone ?? '--'}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Start Time</dt>
+              <dd className="mt-0.5 font-medium">{formatTimestamp(run.run_start_ts_utc)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">End Time</dt>
+              <dd className="mt-0.5 font-medium">{formatTimestamp(run.run_end_ts_utc)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Created</dt>
+              <dd className="mt-0.5 font-medium">{formatTimestamp(run.created_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Updated</dt>
+              <dd className="mt-0.5 font-medium">{formatTimestamp(run.updated_at)}</dd>
+            </div>
+            {run.experiment_id && (
+              <div>
+                <dt className="text-muted-foreground">Experiment</dt>
+                <dd className="mt-0.5 font-medium">{run.experiment_id}</dd>
+              </div>
+            )}
+          </dl>
+        </CardContent>
+      </Card>
+
+      {hasMetadata && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Metadata</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+              {Object.entries(metadata).map(([key, value]) => (
+                <div key={key}>
+                  <dt className="text-muted-foreground">{key}</dt>
+                  <dd className="mt-0.5 font-medium">{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function DataTab({ runId }: { runId: string }) {
+  const [data, setData] = useState<RunDataResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        setLoading(true);
+        setError(null);
+        const response = await runsAPI.getData(runId);
+        if (!cancelled) setData(response);
+      } catch (err) {
+        logError(err);
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load run data');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
+
+  if (loading) return <Skeleton className="h-[450px] w-full" />;
+  if (error) return <p className="text-destructive py-8 text-center">{error}</p>;
+  if (!data) return null;
+
+  return <RunTimeSeriesChart data={data} />;
+}
+
+function EventsTab({ runId }: { runId: string }) {
+  const [events, setEvents] = useState<RunEventsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        setLoading(true);
+        setError(null);
+        const response = await runsAPI.getEvents(runId);
+        if (!cancelled) setEvents(response);
+      } catch (err) {
+        logError(err);
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load events');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
+
+  if (loading) return <Skeleton className="h-48 w-full" />;
+  if (error) return <p className="text-destructive py-8 text-center">{error}</p>;
+  if (!events || events.events.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-16 text-muted-foreground">
+        No events recorded for this run.
+      </div>
+    );
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Type</TableHead>
+          <TableHead>Timestamp</TableHead>
+          <TableHead>Description</TableHead>
+          <TableHead>Created By</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {events.events.map((event) => (
+          <TableRow key={event.id}>
+            <TableCell className="font-medium">{event.event_type}</TableCell>
+            <TableCell>{formatTimestamp(event.event_ts_utc)}</TableCell>
+            <TableCell>{event.description ?? '--'}</TableCell>
+            <TableCell>{event.created_by ?? '--'}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+export default function RunDetailPage() {
+  const params = useParams<{ id: string }>();
+  const runId = params.id;
+
+  const [run, setRun] = useState<RunDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadRun = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setNotFound(false);
+      const response = await runsAPI.get(runId);
+      setRun(response);
+    } catch (err) {
+      logError(err);
+      if (
+        err instanceof Error &&
+        (err.message.includes('404') || err.message.includes('not found'))
+      ) {
+        setNotFound(true);
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to load run');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    loadRun();
+  }, [loadRun]);
+
+  if (loading) {
+    return (
+      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <RunDetailSkeleton />
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <Breadcrumb className="mb-4">
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link href="/runs">Runs</Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>Not Found</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <div className="flex flex-col items-center justify-center py-16 text-center">
+          <h2 className="text-xl font-semibold mb-2">Run not found</h2>
+          <p className="text-muted-foreground mb-4">
+            The run you&apos;re looking for doesn&apos;t exist or has been removed.
+          </p>
+          <Link
+            href="/runs"
+            className="text-primary underline underline-offset-4 hover:text-primary/80"
+          >
+            Back to Runs
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !run) {
+    return (
+      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <p className="text-destructive mb-4">{error ?? 'An unexpected error occurred'}</p>
+          <button
+            type="button"
+            onClick={loadRun}
+            className="text-primary underline underline-offset-4 hover:text-primary/80"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-4 lg:px-6 2xl:px-8 py-4 space-y-4">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link href="/runs">Runs</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>{run.name}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold">{run.name}</h1>
+        <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+      </div>
+
+      <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+        {run.run_start_ts_utc && <span>Started: {formatTimestamp(run.run_start_ts_utc)}</span>}
+        {run.run_end_ts_utc && <span>Ended: {formatTimestamp(run.run_end_ts_utc)}</span>}
+        {run.experiment_id && <span>Experiment: {run.experiment_id}</span>}
+      </div>
+
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="data">Data</TabsTrigger>
+          <TabsTrigger value="events">Events</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" className="mt-4">
+          <OverviewTab run={run} />
+        </TabsContent>
+        <TabsContent value="data" className="mt-4">
+          <DataTab runId={runId} />
+        </TabsContent>
+        <TabsContent value="events" className="mt-4">
+          <EventsTab runId={runId} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
