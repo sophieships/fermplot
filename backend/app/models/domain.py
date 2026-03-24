@@ -132,6 +132,10 @@ class MeasurementType(Base):
         updated_at: Timestamp of last modification.
         alternative_names: List of alternative names for fuzzy matching (optional).
         molar_mass: Molar mass for concentration conversions (optional).
+        method: Assay or analytical method qualifier (optional).
+        basis: Reporting basis qualifier such as wet_weight or dry_weight (optional).
+        wavelength: Wavelength qualifier for optics-based metrics (optional).
+        assay_type: Acquisition mode qualifier such as offline or inline (optional).
         is_timeseries: Whether this metric is time-series data (default True).
         measurement_category: Category classification (e.g., 'process_variable').
         is_active: Whether metric is active for resolution (default True).
@@ -169,6 +173,10 @@ class MeasurementType(Base):
     metadata_schema = Column(JSONB, nullable=True)
     alternative_names = Column(JSONB, nullable=True, default=list)
     molar_mass = Column(Float, nullable=True)
+    method = Column(String(100), nullable=True)
+    basis = Column(String(100), nullable=True)
+    wavelength = Column(Float, nullable=True)
+    assay_type = Column(String(50), nullable=True)
     is_timeseries = Column(Boolean, nullable=False, server_default='true')
     measurement_category = Column(String(50), nullable=True)
     is_active = Column(Boolean, nullable=False, server_default='true')

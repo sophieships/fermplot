@@ -195,6 +195,31 @@ def test_auto_create_adds_alternative_names():
     added_metric = processor.db.add.call_args[0][0]
     assert "Temperature (°C)" in added_metric.alternative_names
     assert "Temperature" in added_metric.alternative_names
+    assert added_metric.method is None
+    assert added_metric.basis is None
+    assert added_metric.wavelength is None
+    assert added_metric.assay_type is None
+
+
+def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
+    processor = CSVProcessor(db=MagicMock(), require_db=True)
+    processor.resolver = MagicMock()
+
+    candidate_a = MagicMock()
+    candidate_a.code = "glucose_method_hplc"
+    candidate_b = MagicMock()
+    candidate_b.code = "glucose_method_enzymatic"
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=100.0,
+        candidates=[(candidate_a, 100.0), (candidate_b, 100.0)],
+    )
+
+    code, status, candidates = processor._resolve_variable("Glucose")
+
+    assert status == "ambiguous"
+    assert code == "glucose"
+    assert candidates == ["glucose_method_hplc", "glucose_method_enzymatic"]
 
 
 def test_empty_standardized_name_returns_fallback():

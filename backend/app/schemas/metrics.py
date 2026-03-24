@@ -56,6 +56,10 @@ class MetricBase(BaseModel):
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     molar_mass: Optional[float] = None
+    method: Optional[str] = None
+    basis: Optional[str] = None
+    wavelength: Optional[float] = None
+    assay_type: Optional[str] = None
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
     validation_min: Optional[float] = Field(None, alias="valid_range_min")
@@ -103,6 +107,10 @@ class MetricUpdate(BaseModel):
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     molar_mass: Optional[float] = None
+    method: Optional[str] = None
+    basis: Optional[str] = None
+    wavelength: Optional[float] = None
+    assay_type: Optional[str] = None
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
     sub_metrics: Optional[list[SubMetricInput]] = None
@@ -159,6 +167,10 @@ class MetricListItem(BaseModel):
     display_name: str = Field(..., alias="name", min_length=1)
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
+    method: Optional[str] = None
+    basis: Optional[str] = None
+    wavelength: Optional[float] = None
+    assay_type: Optional[str] = None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True

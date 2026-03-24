@@ -33,10 +33,41 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _generate_code(display_name: str) -> str:
-    """Generate a normalized metric code from a display name."""
-    code = re.sub(r"[^a-z0-9_]+", "_", display_name.strip().lower())
+def _slugify_code_part(value: str) -> str:
+    """Normalize one code fragment."""
+    code = re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())
     return re.sub(r"_+", "_", code).strip("_")
+
+
+def _generate_code(
+    display_name: str,
+    *,
+    method: Optional[str] = None,
+    basis: Optional[str] = None,
+    wavelength: Optional[float] = None,
+    assay_type: Optional[str] = None,
+) -> str:
+    """Generate a stable metric code from display_name and qualifier fields."""
+    code_parts = [_slugify_code_part(display_name)]
+
+    if method:
+        method_slug = _slugify_code_part(method)
+        if method_slug:
+            code_parts.append(f"method_{method_slug}")
+    if basis:
+        basis_slug = _slugify_code_part(basis)
+        if basis_slug:
+            code_parts.append(f"basis_{basis_slug}")
+    if wavelength is not None:
+        wavelength_slug = _slugify_code_part(format(wavelength, "g"))
+        if wavelength_slug:
+            code_parts.append(f"wavelength_{wavelength_slug}")
+    if assay_type:
+        assay_type_slug = _slugify_code_part(assay_type)
+        if assay_type_slug:
+            code_parts.append(f"assay_type_{assay_type_slug}")
+
+    return "_".join(part for part in code_parts if part)
 
 
 def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
@@ -221,7 +252,13 @@ async def create_metric(
     db: Session = Depends(get_db),
 ):
     """Create a new metric with auto-generated code from display_name."""
-    code = _generate_code(metric_data.display_name)
+    code = _generate_code(
+        metric_data.display_name,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
+    )
 
     existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if existing:
@@ -237,6 +274,10 @@ async def create_metric(
         measurement_category=metric_data.measurement_category,
         default_unit_id=metric_data.default_unit_id,
         molar_mass=metric_data.molar_mass,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
         is_timeseries=metric_data.is_timeseries,
         alternative_names=metric_data.alternative_names,
         valid_range_min=metric_data.validation_min,
