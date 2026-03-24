@@ -210,6 +210,7 @@ def _build_metrics_db() -> FakeDB:
         valid_range_max=None,
         is_active=True,
         is_reviewed=True,
+        current_version=1,
         created_at=now,
         updated_at=now,
     )

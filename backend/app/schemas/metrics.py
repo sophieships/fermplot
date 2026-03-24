@@ -1,7 +1,7 @@
 """Pydantic schemas for metrics API requests and responses."""
 
 from datetime import datetime
-from typing import Literal, Optional, Self
+from typing import Any, Literal, Optional, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -150,11 +150,24 @@ class MetricResponse(MetricBase):
 
     id: UUID
     code: str
+    version: int = Field(..., alias="current_version", ge=1)
     sub_metrics: list[SubMetricResponse] = Field(default_factory=list)
     is_active: bool = True
     is_reviewed: bool = True
     created_at: datetime
     updated_at: datetime
+
+
+class MetricRevisionRead(BaseModel):
+    """Historical metric revision snapshot."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    version: int = Field(..., ge=1)
+    changed_at: datetime
+    changed_by: str = Field(..., min_length=1)
+    snapshot: dict[str, Any]
+    change_note: Optional[str] = None
 
 
 class MetricListItem(BaseModel):

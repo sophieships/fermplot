@@ -141,6 +141,7 @@ class MeasurementType(Base):
         is_active: Whether metric is active for resolution (default True).
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
+        current_version: Mutable definition version counter for revision history.
 
     Examples:
         Creating a dissolved oxygen measurement type:
@@ -182,6 +183,7 @@ class MeasurementType(Base):
     is_active = Column(Boolean, nullable=False, server_default='true')
     is_reviewed = Column(Boolean, nullable=False, server_default='true')
     analysis_role = Column(String(20), nullable=True)  # 'biomass', 'product', 'substrate', 'peak'
+    current_version = Column(Integer, nullable=False, default=1, server_default='1')
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
     updated_at = Column(
         "updated_at",
@@ -189,6 +191,45 @@ class MeasurementType(Base):
         server_default=text('CURRENT_TIMESTAMP'),
         onupdate=text('CURRENT_TIMESTAMP'),
     )
+
+
+class MetricRevision(Base):
+    """Historical snapshot of a metric definition before a mutable edit.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        measurement_type_id: Reference to the revised metric definition.
+        version: Version number captured before the change was applied.
+        changed_by: Human or service actor responsible for the edit.
+        changed_at: Timestamp when the revision snapshot was recorded.
+        snapshot: JSONB copy of the metric fields at that version.
+        change_note: Optional note describing why the change occurred.
+    """
+
+    __tablename__ = "metric_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "measurement_type_id",
+            "version",
+            name="uq_metric_revisions_measurement_type_version",
+        ),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    measurement_type_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("measurement_types.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version = Column(Integer, nullable=False)
+    changed_by = Column(String(255), nullable=False)
+    changed_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    snapshot = Column(JSONB, nullable=False)
+    change_note = Column(Text, nullable=True)
 
 
 class User(Base):
