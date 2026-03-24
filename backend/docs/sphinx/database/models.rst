@@ -31,7 +31,8 @@ The following diagram shows the relationships between models:
 
     Unit
     ├── symbol (unique)
-    ├── conversion_factor  
+    ├── conversion_factor
+    ├── conversion_offset
     └── base_unit_id → Unit.id (self-referential)
 
     MeasurementType  
@@ -56,6 +57,12 @@ The following diagram shows the relationships between models:
     ├── value_json (JSONB)
     ├── binary_data (LargeBinary)  
     └── measurement_metadata (JSONB)
+
+    MeasurementNormalized
+    ├── unit_id → Unit.id
+    ├── original_unit_id → Unit.id
+    ├── value_numeric (Float)
+    └── original_value (Float)
 
 Usage Examples
 --------------

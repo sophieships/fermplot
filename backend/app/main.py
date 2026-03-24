@@ -20,6 +20,7 @@ from app.api.endpoints import (
     metrics,
     runs,
     settings,
+    units,
     upload,
 )
 from app.core.rate_limit import limiter
@@ -83,6 +84,7 @@ app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
+app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 

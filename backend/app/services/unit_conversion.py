@@ -1,0 +1,119 @@
+"""Helpers for converting values through the existing Unit hierarchy."""
+
+from __future__ import annotations
+
+from typing import Optional
+from uuid import UUID
+
+from app.models.domain import Unit
+
+
+def _unit_key(unit: Unit) -> UUID | str:
+    unit_id = getattr(unit, "id", None)
+    return unit_id if unit_id is not None else getattr(unit, "symbol", id(unit))
+
+
+def _as_float(value: float | int | None) -> float | None:
+    return None if value is None else float(value)
+
+
+def _lineage_to_root(unit: Unit) -> list[Unit]:
+    lineage: list[Unit] = []
+    seen: set[UUID | str] = set()
+    current: Optional[Unit] = unit
+
+    while current is not None:
+        unit_key = _unit_key(current)
+        if unit_key in seen:
+            raise ValueError("Unit conversion cycle detected")
+        seen.add(unit_key)
+        lineage.append(current)
+        base_unit = getattr(current, "base_unit", None)
+        if getattr(current, "base_unit_id", None) is not None and base_unit is None:
+            raise ValueError(f"Unit '{current.symbol}' is missing its base_unit reference")
+        current = base_unit
+
+    return lineage
+
+
+def _assert_step_configured(unit: Unit) -> tuple[float, float]:
+    factor = _as_float(getattr(unit, "conversion_factor", None))
+    if factor is None or factor == 0:
+        raise ValueError(f"Unit '{unit.symbol}' is missing a usable conversion_factor")
+
+    offset = _as_float(getattr(unit, "conversion_offset", None))
+    return factor, offset if offset is not None else 0.0
+
+
+def _to_root(value: float, unit: Unit) -> float:
+    """Walk from a derived unit to the root, applying factor+offset at each step."""
+    converted = float(value)
+    lineage = _lineage_to_root(unit)
+
+    for current in lineage[:-1]:
+        factor, offset = _assert_step_configured(current)
+        converted = (converted * factor) + offset
+
+    return converted
+
+
+def _from_root(value: float, unit: Unit) -> float:
+    converted = float(value)
+    lineage = _lineage_to_root(unit)
+
+    for current in reversed(lineage[:-1]):
+        factor, offset = _assert_step_configured(current)
+        converted = (converted - offset) / factor
+
+    return converted
+
+
+def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
+    from_root = _lineage_to_root(from_unit)
+    to_root = _lineage_to_root(to_unit)
+
+    if _unit_key(from_root[-1]) != _unit_key(to_root[-1]):
+        raise ValueError(
+            f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'"
+        )
+
+    root_value = _to_root(value, from_unit)
+    return _from_root(root_value, to_unit)
+
+
+def normalize_value(
+    value: float | int | None,
+    from_unit: Unit | None,
+    to_unit: Unit | None,
+) -> float | None:
+    """Convert a value from the source unit into the target normalized unit."""
+    numeric_value = _as_float(value)
+    if numeric_value is None:
+        return None
+    if from_unit is None or to_unit is None:
+        return numeric_value
+    if _unit_key(from_unit) == _unit_key(to_unit):
+        return numeric_value
+    return _convert_value(numeric_value, from_unit, to_unit)
+
+
+def denormalize_value(
+    value: float | int | None,
+    normalized_unit: Unit | None,
+    original_unit: Unit | None,
+) -> float | None:
+    """Convert a normalized value back into the original source unit.
+
+    Args:
+        value: The normalized numeric value to convert back.
+        normalized_unit: The unit the value is currently expressed in.
+        original_unit: The unit to convert back to.
+    """
+    numeric_value = _as_float(value)
+    if numeric_value is None:
+        return None
+    if normalized_unit is None or original_unit is None:
+        return numeric_value
+    if _unit_key(normalized_unit) == _unit_key(original_unit):
+        return numeric_value
+    return _convert_value(numeric_value, normalized_unit, original_unit)

@@ -22,6 +22,7 @@ from app.models.domain import (
 )
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,121 @@ class IngestionPipeline:
     # ------------------------------------------------------------------
     # Pipeline steps
     # ------------------------------------------------------------------
+
+    def _resolve_target_unit(
+        self,
+        measurement_type: MeasurementType,
+        source_unit: Unit | None,
+        units_by_id: dict[object, Unit],
+    ) -> tuple[Unit | None, dict[str, Any] | None]:
+        """Choose the canonical normalized unit for a measurement.
+
+        Returns (target_unit, error_metadata). error_metadata is set when
+        resolution fails so the caller can record it on the normalized row.
+        """
+        if measurement_type.default_unit_id is not None:
+            resolved = units_by_id.get(measurement_type.default_unit_id)
+            if resolved is None:
+                logger.error(
+                    "Metric '%s' references default_unit_id=%s which is missing from DB",
+                    measurement_type.code,
+                    measurement_type.default_unit_id,
+                )
+                return source_unit, {
+                    "unit_normalized": False,
+                    "unit_normalization_error": (
+                        f"default_unit_id {measurement_type.default_unit_id} not found"
+                    ),
+                }
+            return resolved, None
+        # Single-hop intentional: conversion service handles full chain from source to target
+        if source_unit is not None and source_unit.base_unit is not None:
+            return source_unit.base_unit, None
+        return source_unit, None
+
+    def _normalize_raw_measurement(
+        self,
+        raw: MeasurementRaw,
+        mapping: MetricMapping,
+        measurement_type: MeasurementType,
+        timezone: str,
+        units_by_id: dict[object, Unit],
+        units_by_symbol: dict[str, Unit],
+    ) -> MeasurementNormalized:
+        """Build one normalized row while preserving source-unit provenance."""
+        source_unit = None
+        if raw.unit_raw:
+            source_unit = units_by_symbol.get(raw.unit_raw)
+            if source_unit is None:
+                logger.warning(
+                    "Unrecognized unit symbol '%s' for raw measurement %s — normalization skipped",
+                    raw.unit_raw,
+                    raw.id,
+                )
+        if source_unit is None and mapping.unit_id is not None:
+            source_unit = units_by_id.get(mapping.unit_id)
+
+        target_unit, resolve_error = self._resolve_target_unit(
+            measurement_type,
+            source_unit,
+            units_by_id,
+        )
+        normalized_value = raw.value_numeric
+        normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
+        norm_metadata: dict[str, Any] | None = resolve_error
+
+        if (
+            raw.value_numeric is not None
+            and source_unit is not None
+            and target_unit is not None
+            and source_unit.id != target_unit.id
+        ):
+            try:
+                normalized_value = normalize_value(raw.value_numeric, source_unit, target_unit)
+                normalized_unit_id = target_unit.id
+                norm_metadata = {
+                    "unit_normalized": True,
+                    "source_unit_symbol": source_unit.symbol,
+                    "target_unit_symbol": target_unit.symbol,
+                }
+            except ValueError as exc:
+                logger.warning(
+                    "Unable to normalize unit for raw measurement %s (%s -> %s): %s",
+                    raw.id,
+                    source_unit.symbol,
+                    target_unit.symbol,
+                    exc,
+                )
+                normalized_unit_id = source_unit.id
+                norm_metadata = {
+                    "unit_normalized": False,
+                    "unit_normalization_error": str(exc),
+                }
+
+        # Rows where normalization failed or was skipped get suspect quality
+        normalization_failed = norm_metadata is not None and not norm_metadata.get(
+            "unit_normalized", True
+        )
+        quality = "suspect" if normalization_failed else "good"
+
+        return MeasurementNormalized(
+            raw_measurement_id=raw.id,
+            job_id=raw.job_id,
+            data_source_id=raw.data_source_id,
+            measurement_type_id=mapping.measurement_type_id,
+            metric_mapping_id=mapping.id,
+            time_hours=raw.time_hours,
+            ts_utc=raw.ts_utc,
+            ts_raw=raw.time_raw,
+            time_source="export",
+            timezone=timezone,
+            unit_id=normalized_unit_id,
+            original_unit_id=source_unit.id if source_unit is not None else None,
+            value_numeric=normalized_value,
+            original_value=raw.value_numeric,
+            quality=quality,
+            norm_metadata=norm_metadata,
+        )
 
     def _step_intake(
         self,
@@ -186,6 +302,9 @@ class IngestionPipeline:
 
         resolver = MetricResolver(self._db)
         processor = CSVProcessor(db=self._db, require_db=True)
+        all_units = self._db.query(Unit).all()
+        units_by_id = {unit.id: unit for unit in all_units}
+        units_by_symbol = {unit.symbol: unit for unit in all_units}
 
         # Build metric mappings per unique column_name
         column_names = sorted({r.column_name for r in raw_rows})
@@ -232,7 +351,7 @@ class IngestionPipeline:
             unit_raw = processor._extract_unit(col_name)
             unit_id = None
             if unit_raw:
-                unit_row = self._db.query(Unit).filter(Unit.symbol == unit_raw).first()
+                unit_row = units_by_symbol.get(unit_raw)
                 unit_id = unit_row.id if unit_row else None
             if unit_id is None:
                 unit_id = mt.default_unit_id
@@ -260,29 +379,44 @@ class IngestionPipeline:
             mapping_cache[col_name] = mapping
 
         # Create normalized rows
+        measurement_type_ids = {mapping.measurement_type_id for mapping in mapping_cache.values()}
+        measurement_types = (
+            self._db.query(MeasurementType)
+            .filter(MeasurementType.id.in_(measurement_type_ids))
+            .all()
+        ) if measurement_type_ids else []
+        measurement_type_map = {
+            measurement_type.id: measurement_type for measurement_type in measurement_types
+        }
         normalized_batch = []
+        rows_skipped = 0
+        rows_normalization_failed = 0
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None:
+                rows_skipped += 1
+                continue
+            measurement_type = measurement_type_map.get(mapping.measurement_type_id)
+            if measurement_type is None:
+                logger.warning(
+                    "Skipping raw measurement %s because metric %s is missing",
+                    raw.id,
+                    mapping.measurement_type_id,
+                )
+                rows_skipped += 1
                 continue
 
-            normalized_batch.append(
-                MeasurementNormalized(
-                    raw_measurement_id=raw.id,
-                    job_id=job.id,
-                    data_source_id=data_source_id,
-                    measurement_type_id=mapping.measurement_type_id,
-                    metric_mapping_id=mapping.id,
-                    time_hours=raw.time_hours,
-                    ts_utc=raw.ts_utc,
-                    ts_raw=raw.time_raw,
-                    time_source="export",
-                    timezone=timezone,
-                    unit_id=mapping.unit_id,
-                    value_numeric=raw.value_numeric,
-                    quality="good",
-                )
+            norm_row = self._normalize_raw_measurement(
+                raw,
+                mapping,
+                measurement_type,
+                timezone,
+                units_by_id,
+                units_by_symbol,
             )
+            if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
+                rows_normalization_failed += 1
+            normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
         if normalized_batch:
@@ -291,6 +425,8 @@ class IngestionPipeline:
         self._record_step(job, step, t0, {
             "columns_resolved": len(mapping_cache),
             "rows_normalized": norm_count,
+            "rows_skipped": rows_skipped,
+            "rows_normalization_failed": rows_normalization_failed,
         })
 
     def _step_validate(self, job: IngestionJob) -> None:

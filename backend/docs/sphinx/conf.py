@@ -62,7 +62,8 @@ autodoc_default_options = {
                        'value_text, value_json, binary_data, code, name, '
                        'description, default_unit_id, data_type, valid_range_min, '
                        'valid_range_max, metadata_schema, created_at, updated_at, '
-                       'symbol, unit_type, conversion_factor, base_unit_id, '
+                       'symbol, unit_type, conversion_factor, conversion_offset, '
+                       'base_unit_id, original_unit_id, original_value, '
                        'filename, file_size, status, upload_metadata'
 }
 
