@@ -6,6 +6,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -13,13 +14,14 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import MeasurementType, MetricHierarchy
+from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
     AmbiguousMetricResolution,
     MetricCreate,
     MetricListItem,
     MetricListResponse,
+    MetricRevisionRead,
     MetricResolveRequest,
     MetricResolveResponse,
     MetricResponse,
@@ -31,6 +33,22 @@ from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+SNAPSHOT_FIELDS = (
+    "code",
+    "name",
+    "description",
+    "default_unit_id",
+    "data_type",
+    "valid_range_min",
+    "valid_range_max",
+    "molar_mass",
+    "is_timeseries",
+    "alternative_names",
+    "measurement_category",
+    "is_active",
+    "is_reviewed",
+    "analysis_role",
+)
 
 
 def _slugify_code_part(value: str) -> str:
@@ -82,6 +100,42 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
             detail=f"Metric with code '{code}' not found",
         )
     return metric
+
+
+def _get_actor_name(actor: object) -> str:
+    """Resolve an audit-friendly actor string from auth injection."""
+    display_name = getattr(actor, "display_name", None)
+    if isinstance(display_name, str) and display_name:
+        return display_name
+    if isinstance(actor, str) and actor:
+        return actor
+    return "unknown"
+
+
+def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
+    """Serialize the mutable metric fields captured for revision history."""
+    return jsonable_encoder(
+        {field: getattr(metric, field) for field in SNAPSHOT_FIELDS}
+    )
+
+
+def _create_revision_snapshot(
+    db: Session,
+    metric: MeasurementType,
+    actor: object,
+    change_note: str | None = None,
+) -> MetricRevision:
+    """Persist a pre-change metric snapshot and bump the mutable version counter."""
+    revision = MetricRevision(
+        measurement_type_id=metric.id,
+        version=metric.current_version,
+        changed_by=_get_actor_name(actor),
+        snapshot=_build_metric_snapshot(metric),
+        change_note=change_note,
+    )
+    db.add(revision)
+    metric.current_version += 1
+    return revision
 
 
 def _fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResponse]:
@@ -244,6 +298,29 @@ async def get_metric(
     return _build_metric_response(db, metric)
 
 
+@router.get("/metrics/{code}/history", response_model=list[MetricRevisionRead])
+@limiter.limit(DATA_LIMIT)
+async def get_metric_history(
+    request: Request,
+    code: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """List revision snapshots for a metric in descending version order."""
+    metric = _get_metric_or_404(code, db)
+    offset = (page - 1) * page_size
+    revisions = (
+        db.query(MetricRevision)
+        .filter(MetricRevision.measurement_type_id == metric.id)
+        .order_by(MetricRevision.version.desc())
+        .offset(offset)
+        .limit(page_size)
+        .all()
+    )
+    return [MetricRevisionRead.model_validate(revision) for revision in revisions]
+
+
 @router.post(
     "/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED
 )
@@ -290,6 +367,7 @@ async def create_metric(
         valid_range_max=metric_data.validation_max,
         is_active=True,
         is_reviewed=True,
+        current_version=1,
     )
 
     db.add(metric)
@@ -322,6 +400,7 @@ async def update_metric(
 ):
     """Update an existing metric."""
     metric = _get_metric_or_404(code, db)
+    _create_revision_snapshot(db, metric, actor)
 
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)

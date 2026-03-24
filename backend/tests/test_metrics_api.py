@@ -1,11 +1,12 @@
 """Tests for metrics API endpoints."""
 
-import pytest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
-from datetime import datetime, timezone
 
-from app.models.domain import MeasurementType
+import pytest
+
+from app.models.domain import MeasurementType, MetricRevision
 from app.schemas.metrics import MetricCreate, MetricUpdate
 from starlette.requests import Request
 
@@ -225,6 +226,8 @@ class TestMetricsEndpointsWithMocks:
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
         metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.analysis_role = kwargs.get("analysis_role")
+        metric.current_version = kwargs.get("current_version", 1)
         metric.is_active = kwargs.get("is_active", True)
         metric.is_reviewed = kwargs.get("is_reviewed", True)
         metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
@@ -591,6 +594,125 @@ class TestMetricsEndpointsWithMocks:
         assert mock_metric.is_reviewed is True
         mock_db.commit.assert_called_once()
 
+    @pytest.mark.asyncio
+    async def test_update_metric_creates_pre_change_revision_snapshot(self):
+        """Should capture a pre-change snapshot and bump the metric version."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.auth import Principal
+
+        metric = MeasurementType(
+            id=uuid4(),
+            code="glucose",
+            name="Glucose",
+            description="Original description",
+            default_unit_id=uuid4(),
+            data_type="numeric",
+            valid_range_min=0.0,
+            valid_range_max=10.0,
+            molar_mass=180.16,
+            is_timeseries=True,
+            alternative_names=["Dextrose"],
+            measurement_category="offline_assay",
+            is_active=True,
+            is_reviewed=True,
+            analysis_role="substrate",
+            current_version=1,
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        actor = Principal(
+            id=uuid4(),
+            display_name="Dr. Ada Scientist",
+            principal_type="user",
+            roles=["admin"],
+        )
+        mock_db = MagicMock()
+        metric_query = MagicMock()
+        metric_query.filter.return_value.first.return_value = metric
+        mock_db.query.return_value = metric_query
+        added_objects: list[object] = []
+
+        def capture_add(obj):
+            added_objects.append(obj)
+
+        mock_db.add.side_effect = capture_add
+
+        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+            response = await update_metric(
+                request=make_request(method="PUT"),
+                code="glucose",
+                metric_data=MetricUpdate(
+                    display_name="Glucose Feed",
+                    description="Updated description",
+                ),
+                actor=actor,
+                db=mock_db,
+            )
+
+        revision = next(obj for obj in added_objects if isinstance(obj, MetricRevision))
+        assert revision.version == 1
+        assert revision.changed_by == "Dr. Ada Scientist"
+        assert revision.snapshot["name"] == "Glucose"
+        assert revision.snapshot["description"] == "Original description"
+        assert revision.snapshot["analysis_role"] == "substrate"
+        assert metric.current_version == 2
+        assert metric.name == "Glucose Feed"
+        assert metric.description == "Updated description"
+        assert response.version == 2
+
+    @pytest.mark.asyncio
+    async def test_get_metric_history_returns_descending_versions(self):
+        """Should return paginated revisions ordered by version descending."""
+        from app.api.endpoints.metrics import get_metric_history
+
+        mock_db = MagicMock()
+        metric = self._create_mock_metric(code="glucose")
+        metric_query = MagicMock()
+        metric_query.filter.return_value.first.return_value = metric
+
+        revisions = [
+            MetricRevision(
+                measurement_type_id=metric.id,
+                version=3,
+                changed_by="actor-3",
+                snapshot={"name": "v3"},
+                changed_at=datetime.now(timezone.utc),
+            ),
+            MetricRevision(
+                measurement_type_id=metric.id,
+                version=2,
+                changed_by="actor-2",
+                snapshot={"name": "v2"},
+                changed_at=datetime.now(timezone.utc),
+            ),
+            MetricRevision(
+                measurement_type_id=metric.id,
+                version=1,
+                changed_by="actor-1",
+                snapshot={"name": "v1"},
+                changed_at=datetime.now(timezone.utc),
+            ),
+        ]
+        revision_query = MagicMock()
+        paged_revision_query = (
+            revision_query.filter.return_value.order_by.return_value.offset.return_value.limit.return_value
+        )
+        paged_revision_query.all.return_value = revisions
+        mock_db.query.side_effect = [metric_query, revision_query]
+
+        result = await get_metric_history(
+            request=make_request(method="GET"),
+            code="glucose",
+            page=1,
+            page_size=20,
+            db=mock_db,
+        )
+
+        assert [revision.version for revision in result] == [3, 2, 1]
+        assert "metric_revisions.version DESC" in str(
+            revision_query.filter.return_value.order_by.call_args.args[0]
+        )
+
 
 class TestResolveMetricsEndpoint:
     """Tests for the /metrics/resolve endpoint."""
@@ -614,6 +736,8 @@ class TestResolveMetricsEndpoint:
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
         metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.analysis_role = kwargs.get("analysis_role")
+        metric.current_version = kwargs.get("current_version", 1)
         metric.is_active = kwargs.get("is_active", True)
         metric.is_reviewed = kwargs.get("is_reviewed", True)
         metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
@@ -909,6 +1033,8 @@ class TestSubMetricsEndpoints:
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
         metric.valid_range_max = kwargs.get("valid_range_max")
+        metric.analysis_role = kwargs.get("analysis_role")
+        metric.current_version = kwargs.get("current_version", 1)
         metric.is_active = kwargs.get("is_active", True)
         metric.is_reviewed = kwargs.get("is_reviewed", True)
         metric.created_at = kwargs.get("created_at", datetime.now(timezone.utc))
