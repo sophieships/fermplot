@@ -748,6 +748,15 @@ class DataSource(Base):
     """
 
     __tablename__ = "data_sources"
+    __table_args__ = (
+        Index(
+            "ix_data_sources_run_id_checksum",
+            "run_id",
+            "checksum",
+            unique=True,
+            postgresql_where=text("checksum IS NOT NULL"),
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     run_id = Column(

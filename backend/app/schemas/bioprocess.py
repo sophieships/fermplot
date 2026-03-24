@@ -22,9 +22,10 @@ class ResolutionStatus(BaseModel):
 
 
 class FileUploadResponse(BaseModel):
-    """Response for successful CSV upload and ingestion."""
+    """Response for CSV upload outcomes, including duplicate short-circuits."""
 
-    file_id: str
+    file_id: Optional[str] = None
+    data_source_id: str
     run_id: str
     filename: str
     status: str
@@ -35,6 +36,7 @@ class FileUploadResponse(BaseModel):
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     job_id: Optional[str] = None
+    is_duplicate: bool = False
 
 
 class MeasurementPoint(BaseModel):

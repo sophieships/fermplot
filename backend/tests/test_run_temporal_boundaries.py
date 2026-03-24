@@ -1,6 +1,5 @@
 """Tests for run temporal boundary derivation."""
 
-import logging
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -45,16 +44,29 @@ def test_derive_run_temporal_boundaries_falls_back_to_relative_offsets():
     assert result.end_ts_utc == datetime(2025, 1, 1, 18, 0, tzinfo=timezone.utc)
 
 
-def test_derive_run_temporal_boundaries_logs_empty_run_warning(caplog):
+def test_derive_run_temporal_boundaries_logs_empty_run_warning():
     """Runs without usable measurements should stay NULL and warn."""
-    with caplog.at_level(
-        logging.WARNING,
-        logger="app.services.run_temporal_boundaries",
-    ):
-        result = derive_run_temporal_boundaries([], None, run_id="run-123")
+    messages: list[str] = []
+
+    class _FakeLogger:
+        disabled = False
+
+        def isEnabledFor(self, level) -> bool:
+            return True
+
+        def warning(self, message: str, *args) -> None:
+            messages.append(message % args)
+
+    result = derive_run_temporal_boundaries(
+        [],
+        None,
+        run_id="run-123",
+        log=_FakeLogger(),
+    )
 
     assert result.source is None
     assert result.start_ts_utc is None
     assert result.end_ts_utc is None
-    assert "run-123" in caplog.text
-    assert "leaving temporal boundaries NULL" in caplog.text
+    assert len(messages) == 1
+    assert "run-123" in messages[0]
+    assert "leaving temporal boundaries NULL" in messages[0]

@@ -1,12 +1,13 @@
 import hashlib
 import io
+from uuid import uuid4
 
 import pytest
 
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, Run, UploadedFile
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 
 
 def _post_upload(
@@ -15,51 +16,68 @@ def _post_upload(
     filename: str,
     csv_content: str,
     timezone: str = "UTC",
+    run_id: str | None = None,
+    force_reprocess: bool = False,
 ):
+    data = {"timezone": timezone}
+    if run_id is not None:
+        data["run_id"] = run_id
+    if force_reprocess:
+        data["force_reprocess"] = "true"
+
     files = {
         'file': (filename, io.BytesIO(csv_content.encode('utf-8')), 'text/csv')
     }
     return client.post(
         '/api/upload',
-        data={"timezone": timezone},
+        data=data,
         files=files,
         headers={"X-Api-Key": api_key},
     )
 
 
+def _create_run(name: str, timezone: str | None = "UTC") -> str:
+    with SessionLocal() as db:
+        run = Run(name=name, status="completed", timezone=timezone)
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+        return str(run.id)
 
-@pytest.mark.integration
-def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
-    # Use a fixed base time for deterministic timestamps
-    monkeypatch.setenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00Z")
 
-    # Set up API key auth
-    api_key = "test-integration-key"
+def _set_api_key(monkeypatch, api_key: str) -> None:
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    # Build a tiny CSV in-memory
+
+@pytest.mark.integration
+def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
+    monkeypatch.setenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00Z")
+
+    api_key = "test-integration-key"
+    _set_api_key(monkeypatch, api_key)
+
     csv_content = """Time (h),Glucose (g/L),OD 600
 0,13.0,0.10
 2,15.0,0.25
 """
 
-    r = _post_upload(client, api_key, 'test.csv', csv_content)
-    assert r.status_code == 200, r.text
-    payload = r.json()
+    response = _post_upload(client, api_key, 'test.csv', csv_content)
+    assert response.status_code == 201, response.text
+    payload = response.json()
     file_id = payload['file_id']
 
-    # Verify rows in combined measurements
+    assert payload["is_duplicate"] is False
+    assert payload["data_source_id"]
+    assert payload["run_id"]
+
     from app.models.domain import Measurement
 
     with SessionLocal() as db:
-        # Measurements should be linked to the uploaded file via foreign key
         rows = db.query(Measurement).filter(Measurement.file_id == file_id).all()
-        # Expect at least two variables x 2 timepoints = 4 rows
         assert len(rows) >= 4
 
-        # Sanity check times are within expected window (base + 0h to +2h)
-        times = sorted([r.time_hours for r in rows if r.time_hours is not None])
+        times = sorted([row.time_hours for row in rows if row.time_hours is not None])
         assert times, "No timestamps stored"
 
         uploaded_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
@@ -74,6 +92,8 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
             .first()
         )
         assert data_source is not None
+        assert str(data_source.run_id) == payload["run_id"]
+        assert str(data_source.id) == payload["data_source_id"]
         assert uploaded_file.file_path == f"{data_source.id}/test.csv"
 
 
@@ -82,8 +102,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = "test-validation-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
@@ -128,8 +147,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = "test-pipeline-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
@@ -175,4 +193,318 @@ def test_upload_pipeline_failure_preserves_durable_file(
             .filter(DataSource.source_name == "pipeline-failure.csv")
             .count()
             == 0
+        )
+
+
+@pytest.mark.integration
+def test_upload_with_valid_run_id_attaches_to_existing_run(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-existing-run-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("existing-run-attach")
+    csv_content = """Time (h),Glucose (g/L)
+0,13.0
+1,12.5
+"""
+
+    response = _post_upload(
+        client,
+        api_key,
+        "existing-run.csv",
+        csv_content,
+        run_id=run_id,
+    )
+
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert payload["run_id"] == run_id
+    assert payload["is_duplicate"] is False
+
+    with SessionLocal() as db:
+        run = db.query(Run).filter(Run.id == run_id).first()
+        assert run is not None
+        data_sources = (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run_id)
+            .all()
+        )
+        assert len(data_sources) == 1
+        assert str(data_sources[0].id) == payload["data_source_id"]
+
+
+@pytest.mark.integration
+def test_upload_with_invalid_run_id_returns_404(requires_postgres, client, monkeypatch):
+    api_key = "test-invalid-run-key"
+    _set_api_key(monkeypatch, api_key)
+
+    csv_content = """Time (h),Glucose (g/L)
+0,13.0
+"""
+
+    response = _post_upload(
+        client,
+        api_key,
+        "missing-run.csv",
+        csv_content,
+        run_id=str(uuid4()),
+    )
+
+    assert response.status_code == 404, response.text
+    assert "Run" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_duplicate_checksum_in_same_run_returns_existing_data_source(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-duplicate-run-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("duplicate-check-run")
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+
+    first = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
+    second = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 200, second.text
+
+    first_payload = first.json()
+    second_payload = second.json()
+
+    assert second_payload["is_duplicate"] is True
+    assert second_payload["run_id"] == run_id
+    assert second_payload["data_source_id"] == first_payload["data_source_id"]
+    assert second_payload["file_id"] == first_payload["file_id"]
+
+    with SessionLocal() as db:
+        assert (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run_id)
+            .count()
+            == 1
+        )
+        assert (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
+            .count()
+            == 1
+        )
+
+    stored_files = list(tmp_path.rglob("duplicate.csv"))
+    assert len(stored_files) == 1
+
+
+@pytest.mark.integration
+def test_duplicate_upload_persists_missing_run_timezone_backfill(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-duplicate-timezone-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+    checksum = hashlib.sha256(csv_content.encode("utf-8")).hexdigest()
+    run_id = _create_run("duplicate-timezone-backfill", timezone=None)
+
+    with SessionLocal() as db:
+        uploaded_file = UploadedFile(
+            filename="duplicate-timezone.csv",
+            file_size=len(csv_content.encode("utf-8")),
+            status="completed",
+            upload_metadata={
+                "total_rows": 2,
+                "original_columns": ["Time (h)", "OD 600"],
+                "time_ranges": {"OD 600": [0.0, 1.0]},
+                "resolution_status": {
+                    "resolved": ["OD 600"],
+                    "auto_created": [],
+                    "ambiguous": {},
+                    "fallback": [],
+                },
+                "timezone": "America/Chicago",
+            },
+        )
+        db.add(uploaded_file)
+        db.flush()
+
+        data_source = DataSource(
+            run_id=run_id,
+            uploaded_file_id=uploaded_file.id,
+            source_type="csv_upload",
+            source_name="duplicate-timezone.csv",
+            checksum=checksum,
+        )
+        db.add(data_source)
+        db.commit()
+
+    response = _post_upload(
+        client,
+        api_key,
+        "duplicate-timezone.csv",
+        csv_content,
+        timezone="America/Chicago",
+        run_id=run_id,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["is_duplicate"] is True
+
+    with SessionLocal() as db:
+        run = db.query(Run).filter(Run.id == run_id).first()
+        assert run is not None
+        assert run.timezone == "America/Chicago"
+
+
+@pytest.mark.integration
+def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-force-reprocess-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("force-reprocess-run")
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+
+    first = _post_upload(client, api_key, "reprocess.csv", csv_content, run_id=run_id)
+    second = _post_upload(
+        client,
+        api_key,
+        "reprocess.csv",
+        csv_content,
+        run_id=run_id,
+        force_reprocess=True,
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    first_payload = first.json()
+    second_payload = second.json()
+
+    assert second_payload["is_duplicate"] is False
+    assert second_payload["run_id"] == run_id
+    assert second_payload["data_source_id"] == first_payload["data_source_id"]
+    assert second_payload["file_id"] == first_payload["file_id"]
+
+    with SessionLocal() as db:
+        assert (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run_id)
+            .count()
+            == 1
+        )
+        jobs = (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
+            .all()
+        )
+        assert len(jobs) == 2
+        statuses = sorted(job.status for job in jobs)
+        assert statuses == ["completed", "superseded"]
+
+
+@pytest.mark.integration
+def test_duplicate_checksum_in_different_runs_creates_new_data_source(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-different-run-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_one_id = _create_run("duplicate-across-run-one")
+    run_two_id = _create_run("duplicate-across-run-two")
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+
+    first = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_one_id)
+    second = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_two_id)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    first_payload = first.json()
+    second_payload = second.json()
+
+    assert first_payload["data_source_id"] != second_payload["data_source_id"]
+    assert first_payload["run_id"] == run_one_id
+    assert second_payload["run_id"] == run_two_id
+
+    with SessionLocal() as db:
+        first_ds = db.query(DataSource).filter(
+            DataSource.id == first_payload["data_source_id"]
+        ).first()
+        second_ds = db.query(DataSource).filter(
+            DataSource.id == second_payload["data_source_id"]
+        ).first()
+        assert first_ds is not None
+        assert second_ds is not None
+        assert str(first_ds.run_id) == run_one_id
+        assert str(second_ds.run_id) == run_two_id
+        assert first_ds.checksum == second_ds.checksum
+
+
+@pytest.mark.integration
+def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-multi-file-run-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("existing-run-multi-file")
+
+    first = _post_upload(
+        client,
+        api_key,
+        "first.csv",
+        "Time (h),Glucose (g/L)\n0,13.0\n",
+        run_id=run_id,
+    )
+    second = _post_upload(
+        client,
+        api_key,
+        "second.csv",
+        "Time (h),OD 600\n0,0.10\n",
+        run_id=run_id,
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    first_payload = first.json()
+    second_payload = second.json()
+
+    assert first_payload["run_id"] == run_id
+    assert second_payload["run_id"] == run_id
+    assert first_payload["data_source_id"] != second_payload["data_source_id"]
+
+    with SessionLocal() as db:
+        assert (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run_id)
+            .count()
+            == 2
         )
