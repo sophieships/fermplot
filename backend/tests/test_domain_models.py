@@ -1,4 +1,4 @@
-"""Tests for Phase 1 domain models: Run, Experiment, RunEvent, DataSource, AuditLog."""
+"""Tests for domain models: Run, Experiment, RunEvent, DataSource, RunMetric, AuditLog."""
 
 from datetime import datetime, timezone
 from uuid import uuid4
