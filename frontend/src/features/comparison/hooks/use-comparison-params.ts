@@ -13,10 +13,7 @@ export interface ComparisonParams {
 
 function parseIds(value: string | null): string[] {
   if (!value) return [];
-  return value
-    .split(',')
-    .map((s) => decodeURIComponent(s.trim()))
-    .filter(Boolean);
+  return [...new Set(value.split(',').map((s) => s.trim()).filter(Boolean))];
 }
 
 function parseAlignmentMode(value: string | null): AlignmentMode {
@@ -25,12 +22,8 @@ function parseAlignmentMode(value: string | null): AlignmentMode {
 
 function serializeParams(params: ComparisonParams): URLSearchParams {
   const search = new URLSearchParams();
-  if (params.selectedRunIds.length > 0) {
-    search.set('runs', params.selectedRunIds.map(encodeURIComponent).join(','));
-  }
-  if (params.selectedMetrics.length > 0) {
-    search.set('metrics', params.selectedMetrics.map(encodeURIComponent).join(','));
-  }
+  if (params.selectedRunIds.length > 0) search.set('runs', params.selectedRunIds.join(','));
+  if (params.selectedMetrics.length > 0) search.set('metrics', params.selectedMetrics.join(','));
   if (params.alignmentMode !== 'absolute') search.set('align', params.alignmentMode);
   return search;
 }
