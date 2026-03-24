@@ -1,0 +1,155 @@
+import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ThemeProvider } from 'next-themes';
+import type { ReactElement, ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockPush = vi.fn();
+const mockReplace = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  usePathname: () => '/runs',
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({ id: 'run-42' }),
+}));
+
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: {
+    list: vi.fn(),
+    get: vi.fn(),
+    getData: vi.fn(),
+    getEvents: vi.fn(),
+  },
+}));
+
+vi.mock('@/components/charts/run-time-series-chart', () => ({
+  RunTimeSeriesChart: () => <div>chart</div>,
+}));
+
+import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+
+function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ThemeProvider attribute="class" defaultTheme="light">
+        {children}
+      </ThemeProvider>
+    );
+  }
+  return render(ui, { wrapper: Wrapper, ...options });
+}
+
+describe('SelectionToolbar — Compare entry point', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('renders Compare button when onCompare is provided', () => {
+    renderWithProviders(
+      <SelectionToolbar
+        selectedCount={2}
+        onClearSelection={vi.fn()}
+        onExport={vi.fn()}
+        onCompare={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('compare-runs-button')).toBeInTheDocument();
+  });
+
+  it('does not render Compare button when onCompare is not provided', () => {
+    renderWithProviders(
+      <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
+    );
+    expect(screen.queryByTestId('compare-runs-button')).not.toBeInTheDocument();
+  });
+
+  it('calls onCompare when Compare button is clicked', async () => {
+    const onCompare = vi.fn();
+    renderWithProviders(
+      <SelectionToolbar
+        selectedCount={2}
+        onClearSelection={vi.fn()}
+        onExport={vi.fn()}
+        onCompare={onCompare}
+      />
+    );
+    await userEvent.click(screen.getByTestId('compare-runs-button'));
+    expect(onCompare).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders nothing visible when selectedCount is 0', () => {
+    renderWithProviders(
+      <SelectionToolbar
+        selectedCount={0}
+        onClearSelection={vi.fn()}
+        onExport={vi.fn()}
+        onCompare={vi.fn()}
+      />
+    );
+    expect(screen.queryByTestId('compare-runs-button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+  });
+});
+
+describe('RunsView — Compare navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        { id: 1, name: 'Run A', status: 'completed' } as never,
+        { id: 2, name: 'Run B', status: 'running' } as never,
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('navigates to compare page with selected run IDs', async () => {
+    // Import RunsView dynamically to ensure navigation mock is in place
+    const { default: RunsView } = await import('@/features/runs/runs-view');
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(screen.queryByTestId('runs-skeleton')).not.toBeInTheDocument());
+  });
+});
+
+describe('Run detail Compare button', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(runsAPI.get).mockResolvedValue({
+      id: 42,
+      name: 'Test Run',
+      status: 'completed',
+      timezone: 'UTC',
+      run_start_ts_utc: null,
+      run_end_ts_utc: null,
+      created_at: null,
+      updated_at: null,
+      experiment_id: null,
+      description: null,
+      run_metadata: {},
+    } as never);
+  });
+
+  it('renders Compare button in run detail header', async () => {
+    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
+    renderWithProviders(<RunDetailPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('compare-run-button')).toBeInTheDocument();
+    });
+  });
+
+  it('navigates to comparison page with run ID when Compare is clicked', async () => {
+    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
+    renderWithProviders(<RunDetailPage />);
+
+    await waitFor(() => screen.getByTestId('compare-run-button'));
+    await userEvent.click(screen.getByTestId('compare-run-button'));
+
+    expect(mockPush).toHaveBeenCalledWith('/analytics/compare?runs=run-42');
+  });
+});

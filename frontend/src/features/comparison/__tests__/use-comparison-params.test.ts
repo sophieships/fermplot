@@ -1,0 +1,190 @@
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockReplace = vi.fn();
+const mockPush = vi.fn();
+let mockSearchParams = new URLSearchParams();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
+  useSearchParams: () => mockSearchParams,
+}));
+
+import { useComparisonParams } from '../hooks/use-comparison-params';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockSearchParams = new URLSearchParams();
+});
+
+describe('useComparisonParams', () => {
+  describe('parsing from URL', () => {
+    it('returns empty state when no params', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.selectedRunIds).toEqual([]);
+      expect(result.current.selectedMetrics).toEqual([]);
+      expect(result.current.alignmentMode).toBe('absolute');
+    });
+
+    it('parses run IDs from URL', () => {
+      mockSearchParams = new URLSearchParams('runs=1,2,3');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.selectedRunIds).toEqual(['1', '2', '3']);
+    });
+
+    it('parses metrics from URL', () => {
+      mockSearchParams = new URLSearchParams('metrics=pH,DO,Temperature');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.selectedMetrics).toEqual(['pH', 'DO', 'Temperature']);
+    });
+
+    it('parses alignment mode relative from URL', () => {
+      mockSearchParams = new URLSearchParams('align=relative');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.alignmentMode).toBe('relative');
+    });
+
+    it('defaults alignment mode to absolute for unknown value', () => {
+      mockSearchParams = new URLSearchParams('align=unknown');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.alignmentMode).toBe('absolute');
+    });
+
+    it('parses full state from URL', () => {
+      mockSearchParams = new URLSearchParams('runs=1,2&metrics=pH,DO&align=relative');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.selectedRunIds).toEqual(['1', '2']);
+      expect(result.current.selectedMetrics).toEqual(['pH', 'DO']);
+      expect(result.current.alignmentMode).toBe('relative');
+    });
+
+    it('handles empty runs param gracefully', () => {
+      mockSearchParams = new URLSearchParams('runs=');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.selectedRunIds).toEqual([]);
+    });
+  });
+
+  describe('updateParams', () => {
+    it('serializes run IDs to URL', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.updateParams({ selectedRunIds: ['1', '2'] });
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?runs=1%2C2');
+    });
+
+    it('omits default absolute alignment from URL', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.updateParams({ selectedRunIds: ['1'], alignmentMode: 'absolute' });
+      });
+      const call = mockReplace.mock.calls[0][0] as string;
+      expect(call).not.toContain('align=');
+    });
+
+    it('includes relative alignment in URL', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.updateParams({ alignmentMode: 'relative' });
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?align=relative');
+    });
+
+    it('navigates to bare path when all params are empty/default', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.updateParams({
+          selectedRunIds: [],
+          selectedMetrics: [],
+          alignmentMode: 'absolute',
+        });
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare');
+    });
+  });
+
+  describe('addRun', () => {
+    it('adds a run ID to the URL', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.addRun('42');
+      });
+      expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('runs=42'));
+    });
+
+    it('does not add duplicate run ID', () => {
+      mockSearchParams = new URLSearchParams('runs=42');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.addRun('42');
+      });
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('removeRun', () => {
+    it('removes a run ID from the URL', () => {
+      mockSearchParams = new URLSearchParams('runs=1,2,3');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.removeRun('2');
+      });
+      const call = mockReplace.mock.calls[0][0] as string;
+      // After removing '2', only '1' and '3' should remain
+      expect(call).toContain('runs=');
+      const params = new URLSearchParams(call.split('?')[1]);
+      expect(params.get('runs')?.split(',')).toEqual(['1', '3']);
+    });
+
+    it('removes last run and produces clean URL', () => {
+      mockSearchParams = new URLSearchParams('runs=5');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.removeRun('5');
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare');
+    });
+  });
+
+  describe('toggleMetric', () => {
+    it('adds a metric when not present', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.toggleMetric('pH');
+      });
+      expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('metrics=pH'));
+    });
+
+    it('removes a metric when already present', () => {
+      mockSearchParams = new URLSearchParams('metrics=pH,DO');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.toggleMetric('pH');
+      });
+      const call = mockReplace.mock.calls[0][0] as string;
+      expect(call).toContain('metrics=DO');
+      expect(call).not.toContain('pH');
+    });
+  });
+
+  describe('setAlignmentMode', () => {
+    it('sets relative alignment mode', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setAlignmentMode('relative');
+      });
+      expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('align=relative'));
+    });
+
+    it('sets absolute alignment mode (removes align param)', () => {
+      mockSearchParams = new URLSearchParams('align=relative');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setAlignmentMode('absolute');
+      });
+      const call = mockReplace.mock.calls[0][0] as string;
+      expect(call).not.toContain('align=');
+    });
+  });
+});

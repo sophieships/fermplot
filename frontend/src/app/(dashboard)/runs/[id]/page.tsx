@@ -1,7 +1,8 @@
 'use client';
 
+import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
@@ -27,8 +28,8 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RunStatus } from '@/features/runs/types';
-import { isAPIError } from '@/lib/api/errors';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDataResponse, RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
@@ -271,6 +272,7 @@ function EventsTab({ runId }: { runId: string }) {
 export default function RunDetailPage() {
   const params = useParams<{ id: string }>();
   const runId = params.id;
+  const router = useRouter();
 
   const [run, setRun] = useState<RunDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -373,9 +375,20 @@ export default function RunDetailPage() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{run.name}</h1>
-        <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-bold">{run.name}</h1>
+          <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => router.push(`/analytics/compare?runs=${runId}`)}
+          data-testid="compare-run-button"
+        >
+          <IconChartLine className="h-4 w-4 mr-2" />
+          Compare
+        </Button>
       </div>
 
       <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">

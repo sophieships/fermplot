@@ -1,6 +1,6 @@
 'use client';
 
-import { IconDownload, IconTrash, IconX } from '@tabler/icons-react';
+import { IconChartLine, IconDownload, IconTrash, IconX } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -8,6 +8,7 @@ interface SelectionToolbarProps {
   selectedCount: number;
   onClearSelection: () => void;
   onExport: (format: 'csv' | 'json') => void;
+  onCompare?: () => void;
   onDelete?: () => void;
   className?: string;
 }
@@ -16,6 +17,7 @@ export function SelectionToolbar({
   selectedCount,
   onClearSelection,
   onExport,
+  onCompare,
   onDelete,
   className,
 }: SelectionToolbarProps) {
@@ -48,6 +50,19 @@ export function SelectionToolbar({
       </div>
 
       <div className="flex items-center gap-2">
+        {onCompare && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onCompare}
+            className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+            data-testid="compare-runs-button"
+          >
+            <IconChartLine className="h-4 w-4 mr-2" />
+            Compare
+          </Button>
+        )}
+
         <Button
           variant="outline"
           size="sm"

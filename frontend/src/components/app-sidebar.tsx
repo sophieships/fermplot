@@ -161,6 +161,16 @@ const data = {
       title: 'Analytics',
       url: '/analytics',
       icon: IconChartBar,
+      items: [
+        {
+          title: 'Overview',
+          url: '/analytics',
+        },
+        {
+          title: 'Compare',
+          url: '/analytics/compare',
+        },
+      ],
     },
     {
       title: 'Team',
