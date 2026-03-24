@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.rate_limit import WRITE_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import MeasurementType, MetricHierarchy
 from app.schemas.auth import Principal
@@ -158,7 +158,9 @@ def _build_metric_response(db: Session, metric: MeasurementType) -> MetricRespon
 
 
 @router.get("/metrics", response_model=MetricListResponse)
+@limiter.limit(DATA_LIMIT)
 async def list_metrics(
+    request: Request,
     category: Optional[str] = Query(None, alias="measurement_category"),
     search: Optional[str] = Query(None),
     include_inactive: bool = Query(False),
@@ -197,7 +199,12 @@ async def list_metrics(
 
 
 @router.get("/metrics/{code}", response_model=MetricResponse)
-async def get_metric(code: str, db: Session = Depends(get_db)):
+@limiter.limit(DATA_LIMIT)
+async def get_metric(
+    request: Request,
+    code: str,
+    db: Session = Depends(get_db),
+):
     """Get a single metric by its code."""
     metric = _get_metric_or_404(code, db)
     return _build_metric_response(db, metric)

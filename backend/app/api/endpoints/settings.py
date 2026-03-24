@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.rate_limit import WRITE_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
@@ -28,7 +28,9 @@ class SettingUpdate(BaseModel):
 
 
 @router.get("/settings/{key}", response_model=SettingResponse)
+@limiter.limit(DATA_LIMIT)
 async def get_setting(
+    request: Request,
     key: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -45,7 +47,9 @@ async def get_setting(
 
 
 @router.get("/settings", response_model=list[SettingResponse])
+@limiter.limit(DATA_LIMIT)
 async def list_settings(
+    request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -87,7 +91,9 @@ async def update_setting(
 
 
 @router.get("/settings/timezone/default")
+@limiter.limit(DATA_LIMIT)
 async def get_default_timezone(
+    request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict:
