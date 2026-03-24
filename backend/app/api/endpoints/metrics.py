@@ -272,25 +272,16 @@ async def update_metric(
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)
 
-    allowed_fields = {
-        "display_name",
-        "measurement_category",
-        "description",
-        "unit",
-        "is_reviewed",
-        "field_mapping",
-    }
     schema_to_model_fields = {
         "display_name": "name",
+        "validation_min": "valid_range_min",
+        "validation_max": "valid_range_max",
     }
 
-    for field in allowed_fields:
-        if field not in update_data:
-            continue
-
+    for field, value in update_data.items():
         model_field = schema_to_model_fields.get(field, field)
         if hasattr(metric, model_field):
-            setattr(metric, model_field, update_data[field])
+            setattr(metric, model_field, value)
 
     if sub_metrics is not None:
         _apply_sub_metrics(db, metric, sub_metrics)

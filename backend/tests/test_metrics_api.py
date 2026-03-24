@@ -492,8 +492,8 @@ class TestResolveMetricsEndpoint:
             assert len(result.resolved) == 0
 
     @pytest.mark.asyncio
-    async def test_update_metric_allowlist_updates_display_name(self):
-        """Should map and update allowed fields only."""
+    async def test_update_metric_updates_display_name(self):
+        """Should map display_name to the model name field."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -517,20 +517,24 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.name == "Updated Name"
 
     @pytest.mark.asyncio
-    async def test_update_metric_ignores_disallowed_fields(self):
-        """Should not mutate fields outside the explicit allowlist."""
+    async def test_update_metric_applies_all_supported_fields(self):
+        """Should persist all update schema fields that map to model columns."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric()
-        mock_metric.valid_range_min = 1.0
-        mock_metric.valid_range_max = 2.0
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
+        default_unit_id = uuid4()
+        alternative_names = ["Glucose", "Dextrose"]
 
         update_data = MetricUpdate(
+            default_unit_id=default_unit_id,
+            molar_mass=180.16,
+            is_timeseries=False,
+            alternative_names=alternative_names,
             validation_min=0.0,
             validation_max=100.0,
         )
@@ -542,8 +546,12 @@ class TestResolveMetricsEndpoint:
             db=mock_db,
         )
 
-        assert mock_metric.valid_range_min == 1.0
-        assert mock_metric.valid_range_max == 2.0
+        assert mock_metric.default_unit_id == default_unit_id
+        assert mock_metric.molar_mass == 180.16
+        assert mock_metric.is_timeseries is False
+        assert mock_metric.alternative_names == alternative_names
+        assert mock_metric.valid_range_min == 0.0
+        assert mock_metric.valid_range_max == 100.0
 
     @pytest.mark.asyncio
     async def test_update_metric_partial_update(self):
