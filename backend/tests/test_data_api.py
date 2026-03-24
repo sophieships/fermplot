@@ -3,12 +3,28 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from starlette.requests import Request
 
 from app.api.endpoints.data import (
     _average_duplicate_time_points,
     get_interpolated_data,
 )
 from app.schemas.bioprocess import BioprocessDataResponse, TimeSeriesData
+
+
+def make_request(method: str = "GET", path: str = "/api/data/file-1/interpolated") -> Request:
+    """Build a minimal Starlette request for rate-limited endpoint tests."""
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "headers": [],
+        "query_string": b"",
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+        "scheme": "http",
+    }
+    return Request(scope)
 
 
 def test_average_duplicate_time_points_sorts_and_averages():
@@ -42,10 +58,15 @@ async def test_interpolated_data_averages_duplicate_timestamps():
     )
 
     with patch(
-        "app.api.endpoints.data.get_file_data",
+        "app.api.endpoints.data._get_file_data_impl",
         new=AsyncMock(return_value=raw_data),
     ):
-        result = await get_interpolated_data("file-1", max_points=10, db=MagicMock())
+        result = await get_interpolated_data(
+            request=make_request(),
+            file_id="file-1",
+            max_points=10,
+            db=MagicMock(),
+        )
 
     assert result["time_grid"] == [0.0, 1.0, 2.0, 3.0]
     assert result["data"]["Glucose"] == pytest.approx([0.0, 3.0, 4.5, 6.0])
@@ -71,10 +92,15 @@ async def test_single_point_data_snaps_to_nearest_output_time():
     )
 
     with patch(
-        "app.api.endpoints.data.get_file_data",
+        "app.api.endpoints.data._get_file_data_impl",
         new=AsyncMock(return_value=raw_data),
     ):
-        result = await get_interpolated_data("file-1", max_points=10, db=MagicMock())
+        result = await get_interpolated_data(
+            request=make_request(),
+            file_id="file-1",
+            max_points=10,
+            db=MagicMock(),
+        )
 
     values = result["data"]["pH"]
     non_null_indexes = [index for index, value in enumerate(values) if value is not None]

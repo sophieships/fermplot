@@ -185,7 +185,10 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
 
     monkeypatch.setattr(docs, "engine", engine)
 
-    result = await docs.get_table_summary(actor=make_principal("test"))
+    result = await docs.get_table_summary(
+        request=make_request(method="GET", path="/api/docs/schema/tables"),
+        actor=make_principal("test"),
+    )
 
     table_summaries = {table["name"]: table for table in result["tables"]}
     assert table_name in table_summaries

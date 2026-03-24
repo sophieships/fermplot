@@ -1,0 +1,428 @@
+"""Tests for data rate limits on backend GET endpoints."""
+
+import inspect
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi.routing import APIRoute
+from sqlalchemy import Column, Integer, MetaData, Table, create_engine
+
+from app.api.endpoints import data, docs, ingestion, metrics, runs, settings
+from app.core.auth import require_auth
+from app.core.rate_limit import DATA_LIMIT
+from app.db.database import get_db
+from app.main import app
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementType,
+    MetricHierarchy,
+    Run,
+    RunEvent,
+    UploadedFile,
+)
+from app.models.settings import SystemSetting
+from app.schemas.auth import Principal
+
+
+class FakeQuery:
+    """Minimal SQLAlchemy-like query object for endpoint tests."""
+
+    def __init__(self, *, result=None, items=None):
+        self._result = result
+        self._items = list(items or [])
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def join(self, *args, **kwargs):
+        return self
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def offset(self, *args, **kwargs):
+        return self
+
+    def limit(self, *args, **kwargs):
+        return self
+
+    def count(self):
+        return len(self._items)
+
+    def all(self):
+        return self._items
+
+    def first(self):
+        return self._result
+
+
+class FakeDB:
+    """Minimal database session with model-based query dispatch."""
+
+    def __init__(self, *, query_map=None, get_map=None):
+        self._query_map = query_map or {}
+        self._get_map = get_map or {}
+
+    def query(self, *models):
+        key = models[0] if len(models) == 1 else models
+        if key not in self._query_map:
+            raise AssertionError(f"Unexpected query for {key!r}")
+        return self._query_map[key]
+
+    def get(self, model, identifier):
+        key = (model, identifier)
+        if key in self._get_map:
+            return self._get_map[key]
+        if model in self._get_map:
+            return self._get_map[model]
+        raise AssertionError(f"Unexpected get for {model!r} / {identifier!r}")
+
+
+@dataclass(frozen=True)
+class RateLimitCase:
+    """Single GET route that should enforce the data rate limit."""
+
+    name: str
+    path: str
+    setup_name: str
+
+
+def _principal() -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="rate-limit-tester",
+        principal_type="service",
+        roles=["admin"],
+    )
+
+
+def _build_data_db() -> FakeDB:
+    file_id = "file-1"
+    file_record = SimpleNamespace(
+        id=file_id,
+        filename="example.csv",
+        upload_metadata={"source": "test"},
+    )
+    rows = [
+        SimpleNamespace(
+            time_hours=0.0,
+            value_numeric=1.0,
+            measurement_metadata={
+                "variable_name": "od600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        ),
+        SimpleNamespace(
+            time_hours=1.0,
+            value_numeric=1.5,
+            measurement_metadata={
+                "variable_name": "od600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        ),
+    ]
+    return FakeDB(
+        query_map={
+            UploadedFile: FakeQuery(result=file_record),
+            Measurement: FakeQuery(items=rows),
+        }
+    )
+
+
+def _build_runs_db() -> FakeDB:
+    now = datetime.now(timezone.utc)
+    run_id = "run-1"
+    run = SimpleNamespace(
+        id=run_id,
+        name="Run 1",
+        description="Test run",
+        status="completed",
+        timezone="UTC",
+        run_start_ts_utc=now,
+        run_end_ts_utc=now,
+        run_metadata={"source": "test"},
+        experiment_id=None,
+        created_at=now,
+        updated_at=now,
+    )
+    measurements = [
+        SimpleNamespace(
+            time_hours=0.0,
+            value_numeric=0.8,
+            measurement_metadata={
+                "variable_name": "od600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        ),
+        SimpleNamespace(
+            time_hours=1.0,
+            value_numeric=1.2,
+            measurement_metadata={
+                "variable_name": "od600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        ),
+    ]
+    events = [
+        SimpleNamespace(
+            id=uuid4(),
+            event_type="inoculation",
+            event_ts_utc=now,
+            time_source="manual",
+            description="Seeded",
+            created_at=now,
+            created_by="tester",
+        )
+    ]
+    return FakeDB(
+        query_map={
+            Run: FakeQuery(result=run, items=[run]),
+            Measurement: FakeQuery(items=measurements),
+            RunEvent: FakeQuery(items=events),
+        }
+    )
+
+
+def _build_metrics_db() -> FakeDB:
+    now = datetime.now(timezone.utc)
+    metric = SimpleNamespace(
+        id=uuid4(),
+        code="od600",
+        name="OD600",
+        description="Optical density",
+        measurement_category="process_variable",
+        default_unit_id=None,
+        molar_mass=None,
+        is_timeseries=True,
+        alternative_names=[],
+        valid_range_min=None,
+        valid_range_max=None,
+        is_active=True,
+        is_reviewed=True,
+        created_at=now,
+        updated_at=now,
+    )
+    return FakeDB(
+        query_map={
+            MeasurementType: FakeQuery(result=metric, items=[metric]),
+            (MetricHierarchy, MeasurementType): FakeQuery(items=[]),
+        }
+    )
+
+
+def _build_settings_db() -> FakeDB:
+    default_timezone = SimpleNamespace(
+        key="default_timezone",
+        value="UTC",
+        description="Default import timezone",
+    )
+    return FakeDB(
+        query_map={
+            SystemSetting: FakeQuery(
+                result=default_timezone,
+                items=[default_timezone],
+            )
+        }
+    )
+
+
+def _build_ingestion_db() -> FakeDB:
+    now = datetime.now(timezone.utc)
+    run_id = "run-1"
+    data_source = SimpleNamespace(id=uuid4(), run_id=run_id)
+    job = SimpleNamespace(
+        id=uuid4(),
+        data_source_id=data_source.id,
+        status="completed",
+        actor="tester",
+        current_step="done",
+        step_details={},
+        error_message=None,
+        error_detail=None,
+        started_at=now,
+        completed_at=now,
+        created_at=now,
+        updated_at=now,
+    )
+    return FakeDB(
+        query_map={
+            DataSource: FakeQuery(items=[data_source]),
+            IngestionJob: FakeQuery(items=[job]),
+        },
+        get_map={
+            (IngestionJob, "job-1"): job,
+        },
+    )
+
+
+def _setup_docs_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    metadata = MetaData()
+    Table("runs", metadata, Column("id", Integer, primary_key=True))
+    metadata.create_all(engine)
+    monkeypatch.setattr(docs, "engine", engine)
+
+
+def _setup_docs_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    build_dir = tmp_path / "html"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
+
+
+def _setup_docs_assets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    build_dir = tmp_path / "html"
+    asset_path = build_dir / "_static" / "app.css"
+    asset_path.parent.mkdir(parents=True, exist_ok=True)
+    asset_path.write_text("body { color: black; }", encoding="utf-8")
+    monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
+
+
+SETUPS = {
+    "data": lambda monkeypatch, tmp_path: _build_data_db(),
+    "runs": lambda monkeypatch, tmp_path: _build_runs_db(),
+    "metrics": lambda monkeypatch, tmp_path: _build_metrics_db(),
+    "settings": lambda monkeypatch, tmp_path: _build_settings_db(),
+    "ingestion": lambda monkeypatch, tmp_path: _build_ingestion_db(),
+    "docs_schema": lambda monkeypatch, tmp_path: _setup_docs_schema(monkeypatch, tmp_path),
+    "docs_database": lambda monkeypatch, tmp_path: _setup_docs_database(monkeypatch, tmp_path),
+    "docs_assets": lambda monkeypatch, tmp_path: _setup_docs_assets(monkeypatch, tmp_path),
+}
+
+
+RATE_LIMIT_CASES = [
+    RateLimitCase("data file", "/api/data/file-1", "data"),
+    RateLimitCase("data interpolated", "/api/data/file-1/interpolated", "data"),
+    RateLimitCase("runs list", "/api/runs", "runs"),
+    RateLimitCase("runs detail", "/api/runs/run-1", "runs"),
+    RateLimitCase("runs data", "/api/runs/run-1/data", "runs"),
+    RateLimitCase("runs events", "/api/runs/run-1/events", "runs"),
+    RateLimitCase("metrics list", "/api/metrics", "metrics"),
+    RateLimitCase("metrics detail", "/api/metrics/od600", "metrics"),
+    RateLimitCase("settings detail", "/api/settings/default_timezone", "settings"),
+    RateLimitCase("settings list", "/api/settings", "settings"),
+    RateLimitCase("settings timezone", "/api/settings/timezone/default", "settings"),
+    RateLimitCase("docs schema", "/api/docs/schema", "docs_schema"),
+    RateLimitCase("docs tables", "/api/docs/schema/tables", "docs_schema"),
+    RateLimitCase("docs database", "/api/docs/database", "docs_database"),
+    RateLimitCase("docs assets", "/api/docs/database/_static/app.css", "docs_assets"),
+    RateLimitCase("ingestion list", "/api/runs/run-1/ingestions", "ingestion"),
+    RateLimitCase("ingestion detail", "/api/ingestions/job-1", "ingestion"),
+]
+
+
+EXPECTED_GET_ROUTE_PATHS = {
+    "/api/data/{file_id}",
+    "/api/data/{file_id}/interpolated",
+    "/api/runs",
+    "/api/runs/{run_id}",
+    "/api/runs/{run_id}/data",
+    "/api/runs/{run_id}/events",
+    "/api/metrics",
+    "/api/metrics/{code}",
+    "/api/settings/{key}",
+    "/api/settings",
+    "/api/settings/timezone/default",
+    "/api/docs/schema",
+    "/api/docs/schema/tables",
+    "/api/docs/database",
+    "/api/docs/database/",
+    "/api/docs/database/{path:path}",
+    "/api/runs/{run_id}/ingestions",
+    "/api/ingestions/{job_id}",
+}
+
+
+TARGET_GET_HANDLERS = [
+    data.get_file_data,
+    data.get_interpolated_data,
+    runs.list_runs,
+    runs.get_run,
+    runs.get_run_data,
+    runs.get_run_events,
+    metrics.list_metrics,
+    metrics.get_metric,
+    settings.get_setting,
+    settings.list_settings,
+    settings.get_default_timezone,
+    docs.get_database_schema,
+    docs.get_table_summary,
+    docs.get_database_docs,
+    docs.get_database_docs_assets,
+    ingestion.list_run_ingestions,
+    ingestion.get_ingestion_job,
+]
+
+
+def _data_limit_burst() -> int:
+    match = re.match(r"\s*(\d+)", DATA_LIMIT)
+    assert match, f"Unable to parse DATA_LIMIT={DATA_LIMIT!r}"
+    return int(match.group(1))
+
+
+def _get_route(path: str) -> APIRoute:
+    for route in app.routes:
+        if isinstance(route, APIRoute) and route.path == path and "GET" in route.methods:
+            return route
+    raise AssertionError(f"GET route not found for {path}")
+
+
+@pytest.fixture(autouse=True)
+def clear_dependency_overrides():
+    app.dependency_overrides.clear()
+    yield
+    app.dependency_overrides.clear()
+
+
+def test_all_target_get_handlers_accept_request_parameter():
+    for handler in TARGET_GET_HANDLERS:
+        assert "request" in inspect.signature(handler).parameters
+
+
+def test_registered_get_routes_expose_request_to_fastapi():
+    registered_paths = {
+        route.path
+        for route in app.routes
+        if isinstance(route, APIRoute) and "GET" in route.methods
+    }
+    assert EXPECTED_GET_ROUTE_PATHS.issubset(registered_paths)
+
+    for path in EXPECTED_GET_ROUTE_PATHS:
+        route = _get_route(path)
+        assert route.dependant.request_param_name == "request"
+
+
+@pytest.mark.parametrize("case", RATE_LIMIT_CASES, ids=lambda case: case.name)
+def test_get_routes_return_429_after_exceeding_data_limit(
+    case: RateLimitCase,
+    client,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    app.dependency_overrides[require_auth] = _principal
+
+    setup_result = SETUPS[case.setup_name](monkeypatch, tmp_path)
+    if isinstance(setup_result, FakeDB):
+        app.dependency_overrides[get_db] = lambda db=setup_result: db
+
+    headers = {"X-Forwarded-For": f"198.51.100.{RATE_LIMIT_CASES.index(case) + 1}"}
+
+    success_response = None
+    for _ in range(_data_limit_burst()):
+        success_response = client.get(case.path, headers=headers)
+        assert success_response.status_code == 200
+
+    limited_response = client.get(case.path, headers=headers)
+
+    assert success_response is not None
+    assert limited_response.status_code == 429

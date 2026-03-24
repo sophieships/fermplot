@@ -1,10 +1,11 @@
 """Endpoints for retrieving raw and interpolated bioprocess data."""
 
 import numpy as np
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Measurement, UploadedFile
 from app.schemas.auth import Principal
@@ -104,13 +105,11 @@ def _interpolate_single_point(
     return interpolated_values
 
 
-@router.get("/data/{file_id}", response_model=BioprocessDataResponse)
-async def get_file_data(
+async def _get_file_data_impl(
     file_id: str,
-    actor: Principal = Depends(require_auth),
-    db: Session = Depends(get_db),
-):
-    """Return raw time-series data and metadata for a given upload."""
+    db: Session,
+) -> BioprocessDataResponse:
+    """Internal helper to fetch raw file data (no rate limit decorator)."""
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
         raise HTTPException(404, "File not found")
@@ -133,15 +132,29 @@ async def get_file_data(
     )
 
 
+@router.get("/data/{file_id}", response_model=BioprocessDataResponse)
+@limiter.limit(DATA_LIMIT)
+async def get_file_data(
+    request: Request,
+    file_id: str,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Return raw time-series data and metadata for a given upload."""
+    return await _get_file_data_impl(file_id=file_id, db=db)
+
+
 @router.get("/data/{file_id}/interpolated")
+@limiter.limit(DATA_LIMIT)
 async def get_interpolated_data(
+    request: Request,
     file_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""
-    raw_data = await get_file_data(file_id=file_id, actor=actor, db=db)
+    raw_data = await _get_file_data_impl(file_id=file_id, db=db)
 
     if not raw_data.unified_time:
         return {
