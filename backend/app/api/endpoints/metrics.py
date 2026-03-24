@@ -103,13 +103,18 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
 
 
 def _get_actor_name(actor: object) -> str:
-    """Resolve an audit-friendly actor string from auth injection."""
+    """Resolve an audit-friendly actor string from auth injection.
+
+    Raises ValueError if actor cannot be resolved — revision history must
+    never silently record 'unknown'.
+    """
     display_name = getattr(actor, "display_name", None)
     if isinstance(display_name, str) and display_name:
         return display_name
     if isinstance(actor, str) and actor:
         return actor
-    return "unknown"
+    logger.error("Cannot resolve actor name from %r for revision snapshot", actor)
+    raise ValueError("Cannot resolve actor identity for audit trail")
 
 
 def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
@@ -125,7 +130,11 @@ def _create_revision_snapshot(
     actor: object,
     change_note: str | None = None,
 ) -> MetricRevision:
-    """Persist a pre-change metric snapshot and bump the mutable version counter."""
+    """Stage a pre-change metric snapshot and bump the version counter.
+
+    Uses a flush to detect unique-constraint violations from concurrent
+    updates early, before the caller applies mutations.
+    """
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
@@ -135,6 +144,42 @@ def _create_revision_snapshot(
     )
     db.add(revision)
     metric.current_version += 1
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Concurrent metric update detected; please retry",
+        )
+    return revision
+
+
+def _create_revision_from_snapshot(
+    db: Session,
+    metric: MeasurementType,
+    actor: object,
+    snapshot: dict[str, object],
+    change_note: str | None = None,
+) -> MetricRevision:
+    """Persist a pre-captured snapshot as a revision and bump the version counter."""
+    revision = MetricRevision(
+        measurement_type_id=metric.id,
+        version=metric.current_version,
+        changed_by=_get_actor_name(actor),
+        snapshot=snapshot,
+        change_note=change_note,
+    )
+    db.add(revision)
+    metric.current_version += 1
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Concurrent metric update detected; please retry",
+        )
     return revision
 
 
@@ -400,7 +445,7 @@ async def update_metric(
 ):
     """Update an existing metric."""
     metric = _get_metric_or_404(code, db)
-    _create_revision_snapshot(db, metric, actor)
+    pre_change_snapshot = _build_metric_snapshot(metric)
 
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)
@@ -441,6 +486,9 @@ async def update_metric(
     if sub_metrics is not None:
         _apply_sub_metrics(db, metric, sub_metrics)
 
+    if db.is_modified(metric) or sub_metrics is not None:
+        _create_revision_from_snapshot(db, metric, actor, pre_change_snapshot)
+
     db.commit()
     db.refresh(metric)
 
@@ -457,6 +505,7 @@ async def delete_metric(
 ):
     """Soft delete a metric by setting is_active=False."""
     metric = _get_metric_or_404(code, db)
+    _create_revision_snapshot(db, metric, actor, change_note="Soft-deleted (is_active=False)")
     metric.is_active = False
     db.commit()
     return None
@@ -472,6 +521,7 @@ async def review_metric(
 ):
     """Mark an auto-created metric as reviewed."""
     metric = _get_metric_or_404(code, db)
+    _create_revision_snapshot(db, metric, actor, change_note="Marked as reviewed")
     metric.is_reviewed = True
     db.commit()
     db.refresh(metric)

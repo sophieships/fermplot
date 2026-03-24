@@ -26,6 +26,9 @@ def make_request(method: str = "POST", path: str = "/") -> Request:
     return Request(scope)
 
 
+TEST_ACTOR = "test_actor"
+
+
 class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
 
@@ -573,7 +576,12 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await delete_metric(request=make_request(method="DELETE"), code="test_metric", db=mock_db)
+        await delete_metric(
+            request=make_request(method="DELETE"),
+            code="test_metric",
+            actor=TEST_ACTOR,
+            db=mock_db,
+        )
 
         assert mock_metric.is_active is False
         mock_db.commit.assert_called_once()
@@ -589,7 +597,12 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await review_metric(request=make_request(), code="test_metric", db=mock_db)
+        await review_metric(
+            request=make_request(),
+            code="test_metric",
+            actor=TEST_ACTOR,
+            db=mock_db,
+        )
 
         assert mock_metric.is_reviewed is True
         mock_db.commit.assert_called_once()
@@ -818,6 +831,7 @@ class TestResolveMetricsEndpoint:
         )
 
         await update_metric(
+            actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
             metric_data=update_data,
@@ -854,6 +868,7 @@ class TestResolveMetricsEndpoint:
         )
 
         await update_metric(
+            actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
             metric_data=update_data,
@@ -922,6 +937,7 @@ class TestResolveMetricsEndpoint:
         update_data = MetricUpdate(display_name="New Name")
 
         await update_metric(
+            actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
             metric_data=update_data,
@@ -949,6 +965,7 @@ class TestResolveMetricsEndpoint:
         update_data = MetricUpdate(display_name="New Name")
 
         await update_metric(
+            actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="original_code",
             metric_data=update_data,

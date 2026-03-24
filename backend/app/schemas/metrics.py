@@ -1,8 +1,7 @@
 """Pydantic schemas for metrics API requests and responses."""
 
 from datetime import datetime
-from typing import Any
-from typing import Literal, Optional, Self
+from typing import Any, Literal, Optional, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
