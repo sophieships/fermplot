@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.rate_limit import WRITE_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditLog, Measurement, Run, RunEvent
 from app.schemas.auth import Principal
@@ -23,7 +23,9 @@ router = APIRouter()
 
 
 @router.get("/runs", response_model=RunListResponse)
+@limiter.limit(DATA_LIMIT)
 async def list_runs(
+    request: Request,
     status: str | None = Query(None),
     experiment_id: str | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
@@ -63,7 +65,9 @@ async def list_runs(
 
 
 @router.get("/runs/{run_id}", response_model=RunDetail)
+@limiter.limit(DATA_LIMIT)
 async def get_run(
+    request: Request,
     run_id: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -89,7 +93,9 @@ async def get_run(
 
 
 @router.get("/runs/{run_id}/data", response_model=RunDataResponse)
+@limiter.limit(DATA_LIMIT)
 async def get_run_data(
+    request: Request,
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
     actor: Principal = Depends(require_auth),
@@ -174,7 +180,9 @@ async def get_run_data(
 
 
 @router.get("/runs/{run_id}/events", response_model=RunEventsResponse)
+@limiter.limit(DATA_LIMIT)
 async def get_run_events(
+    request: Request,
     run_id: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),

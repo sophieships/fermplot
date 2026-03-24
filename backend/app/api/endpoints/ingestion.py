@@ -2,10 +2,11 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor, require_auth
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal
@@ -24,7 +25,9 @@ router = APIRouter(dependencies=[Depends(require_auth)])
     "/runs/{run_id}/ingestions",
     response_model=RunIngestionHistoryResponse,
 )
+@limiter.limit(DATA_LIMIT)
 def list_run_ingestions(
+    request: Request,
     run_id: str,
     db: Session = Depends(get_db),
 ):
@@ -63,7 +66,9 @@ def list_run_ingestions(
     "/ingestions/{job_id}",
     response_model=IngestionJobDetail,
 )
+@limiter.limit(DATA_LIMIT)
 def get_ingestion_job(
+    request: Request,
     job_id: str,
     db: Session = Depends(get_db),
 ):

@@ -210,6 +210,7 @@ class TestMetricsEndpointsWithMocks:
 
         # Pass explicit values to bypass FastAPI Query defaults
         result = await list_metrics(
+            request=make_request(),
             category=None,
             search=None,
             include_inactive=False,
@@ -241,6 +242,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         await list_metrics(
+            request=make_request(),
             category=None,
             search=None,
             include_inactive=False,
@@ -270,6 +272,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         result = await list_metrics(
+            request=make_request(),
             category=None,
             search=None,
             include_inactive=True,
@@ -294,7 +297,11 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc_info:
-            await get_metric(code="nonexistent", db=mock_db)
+            await get_metric(
+                request=make_request(),
+                code="nonexistent",
+                db=mock_db,
+            )
 
         assert exc_info.value.status_code == 404
 

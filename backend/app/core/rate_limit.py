@@ -8,10 +8,17 @@ from slowapi.util import get_remote_address
 
 
 def _get_client_ip(request: Request) -> str:
-    """Extract client IP, checking X-Forwarded-For for proxy setups."""
+    """Extract client IP, checking X-Forwarded-For for proxy setups.
+
+    Uses the FIRST IP in X-Forwarded-For (the original client),
+    not the last (which would be the most recent proxy).
+    """
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
-        return forwarded.split(",")[-1].strip()
+        # Get the first IP (original client), strip whitespace
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip
     return get_remote_address(request)
 
 

@@ -10,7 +10,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.auth import require_auth
-from app.core.rate_limit import WRITE_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import engine
 from app.schemas.auth import Principal
 
@@ -58,7 +58,11 @@ def _sanitize_build_output(output: str) -> str:
 
 
 @router.get("/schema", summary="Get live database schema information")
-async def get_database_schema(actor: Principal = Depends(require_auth)):
+@limiter.limit(DATA_LIMIT)
+async def get_database_schema(
+    request: Request,
+    actor: Principal = Depends(require_auth),
+):
     """Return live database schema including tables, columns, and relationships."""
     try:
         inspector = inspect(engine)
@@ -117,7 +121,11 @@ async def get_database_schema(actor: Principal = Depends(require_auth)):
 
 
 @router.get("/schema/tables", summary="Get table list with row counts")
-async def get_table_summary(actor: Principal = Depends(require_auth)):
+@limiter.limit(DATA_LIMIT)
+async def get_table_summary(
+    request: Request,
+    actor: Principal = Depends(require_auth),
+):
     """Return summary of all tables with row counts and column counts."""
     try:
         inspector = inspect(engine)
@@ -146,7 +154,11 @@ async def get_table_summary(actor: Principal = Depends(require_auth)):
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
-async def get_database_docs(actor: Principal = Depends(require_auth)):
+@limiter.limit(DATA_LIMIT)
+async def get_database_docs(
+    request: Request,
+    actor: Principal = Depends(require_auth),
+):
     """Serve generated Sphinx HTML documentation for the database schema."""
     index_file = SPHINX_BUILD_DIR / "index.html"
 
@@ -178,7 +190,9 @@ make html
 
 
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
+@limiter.limit(DATA_LIMIT)
 async def get_database_docs_assets(
+    request: Request,
     path: str,
     actor: Principal = Depends(require_auth),
 ):

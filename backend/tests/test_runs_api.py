@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from starlette.requests import Request
 
 from app.core.auth import (
     AuthMode,
@@ -21,6 +22,11 @@ from app.schemas.runs import (
     RunEventCreate,
 )
 
+
+
+def make_mock_request():
+    """Create a mock Request object for testing rate-limited endpoints."""
+    return MagicMock(spec=Request)
 
 class TestAuthMode:
     """Tests for AuthMode enum and get_auth_mode function."""
@@ -302,6 +308,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         result = await list_runs(
+            request=make_mock_request(),
             status=None,
             experiment_id=None,
             limit=50,
@@ -324,7 +331,9 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
-            await get_run(run_id=str(uuid4()), db=mock_db)
+            await get_run(
+            request=make_mock_request(),
+            run_id=str(uuid4()), db=mock_db)
 
         assert exc.value.status_code == 404
 
@@ -339,7 +348,9 @@ class TestRunEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
-        result = await get_run(run_id=str(mock_run.id), db=mock_db)
+        result = await get_run(
+            request=make_mock_request(),
+            run_id=str(mock_run.id), db=mock_db)
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
@@ -391,6 +402,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await get_run_data(
+            request=make_mock_request(),
             run_id=str(mock_run.id), max_points=1000, actor="test", db=mock_db
         )
 
@@ -432,6 +444,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await get_run_data(
+            request=make_mock_request(),
             run_id=str(mock_run.id), max_points=10, actor="test", db=mock_db
         )
 
@@ -463,7 +476,9 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, event_query]
 
-        result = await get_run_events(run_id=str(mock_run.id), db=mock_db)
+        result = await get_run_events(
+            request=make_mock_request(),
+            run_id=str(mock_run.id), db=mock_db)
 
         assert result.run_id == str(mock_run.id)
         assert result.total == 2
