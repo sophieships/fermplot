@@ -29,7 +29,31 @@ def upgrade() -> None:
     )
     op.create_index("idx_run_metrics_run", "run_metrics", ["run_id"])
 
-    # If a file was ingested multiple times, keep the newest data source mapping.
+    bind = op.get_bind()
+
+    # Check for ambiguous file_id -> run_id mappings before backfill.
+    # A file_id that appears in multiple data_sources with different run_ids
+    # would produce a non-deterministic result without DISTINCT ON tiebreaking.
+    ambiguous = bind.execute(
+        sa.text(
+            """
+            SELECT uploaded_file_id, COUNT(DISTINCT run_id) AS run_count
+            FROM data_sources
+            WHERE uploaded_file_id IS NOT NULL
+              AND uploaded_file_id IN (SELECT file_id FROM run_metrics)
+            GROUP BY uploaded_file_id
+            HAVING COUNT(DISTINCT run_id) > 1
+            """
+        )
+    ).fetchall()
+    if ambiguous:
+        ids = ", ".join(str(row[0]) for row in ambiguous[:5])
+        print(
+            f"WARNING: {len(ambiguous)} file(s) map to multiple runs. "
+            f"Using most recent data_source for each. IDs: {ids}"
+        )
+
+    # Backfill: pick the newest data_source per uploaded_file_id for determinism.
     op.execute(
         sa.text(
             """
@@ -48,12 +72,21 @@ def upgrade() -> None:
         )
     )
 
-    bind = op.get_bind()
-    unresolved = bind.execute(
-        sa.text("SELECT COUNT(*) FROM run_metrics WHERE run_id IS NULL")
-    ).scalar()
-    if unresolved:
-        raise RuntimeError(f"Unable to backfill run_metrics.run_id for {unresolved} rows")
+    unresolved_rows = bind.execute(
+        sa.text(
+            "SELECT id FROM run_metrics WHERE run_id IS NULL LIMIT 5"
+        )
+    ).fetchall()
+    if unresolved_rows:
+        ids = ", ".join(str(row[0]) for row in unresolved_rows)
+        total = bind.execute(
+            sa.text("SELECT COUNT(*) FROM run_metrics WHERE run_id IS NULL")
+        ).scalar()
+        raise RuntimeError(
+            f"Unable to backfill run_metrics.run_id for {total} rows. "
+            f"These rows have no matching data_source for their file_id. "
+            f"Sample IDs: {ids}"
+        )
 
     op.alter_column(
         "run_metrics",
@@ -66,7 +99,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Restore run_metrics.file_id and remove run_metrics.run_id."""
+    """Restore run_metrics.file_id and remove run_metrics.run_id.
+
+    WARNING: This downgrade is lossy. The original file_id is not stored
+    anywhere after upgrade, so we reconstruct it by reverse-joining through
+    data_sources. If a run has multiple uploaded_files, we pick the most
+    recent one. The restored file_id may differ from the original.
+    """
     op.add_column(
         "run_metrics",
         sa.Column(
