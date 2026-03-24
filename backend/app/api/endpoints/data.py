@@ -37,7 +37,7 @@ def _build_variables_from_rows(
     time_set = set()
 
     for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", None), allowed_qualities):
+        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
             continue
         if r.time_hours is None or r.value_numeric is None:
             continue

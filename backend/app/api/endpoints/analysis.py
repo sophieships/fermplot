@@ -42,7 +42,7 @@ def _group_measurements_by_variable(
     # Verify minimum data points, check for NaN/outliers, validate time ranges
     variables = {}
     for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", None), allowed_qualities):
+        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
             continue
         if r.time_hours is None or r.value_numeric is None:
             continue
