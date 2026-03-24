@@ -15,7 +15,7 @@ function parseIds(value: string | null): string[] {
   if (!value) return [];
   return value
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => decodeURIComponent(s.trim()))
     .filter(Boolean);
 }
 
@@ -25,8 +25,12 @@ function parseAlignmentMode(value: string | null): AlignmentMode {
 
 function serializeParams(params: ComparisonParams): URLSearchParams {
   const search = new URLSearchParams();
-  if (params.selectedRunIds.length > 0) search.set('runs', params.selectedRunIds.join(','));
-  if (params.selectedMetrics.length > 0) search.set('metrics', params.selectedMetrics.join(','));
+  if (params.selectedRunIds.length > 0) {
+    search.set('runs', params.selectedRunIds.map(encodeURIComponent).join(','));
+  }
+  if (params.selectedMetrics.length > 0) {
+    search.set('metrics', params.selectedMetrics.map(encodeURIComponent).join(','));
+  }
   if (params.alignmentMode !== 'absolute') search.set('align', params.alignmentMode);
   return search;
 }
@@ -46,7 +50,11 @@ export function useComparisonParams() {
 
   const updateParams = useCallback(
     (updates: Partial<ComparisonParams>) => {
-      const next = serializeParams({ ...params, ...updates });
+      const merged = { ...params, ...updates };
+      // Normalize: deduplicate and remove empty strings
+      merged.selectedRunIds = [...new Set(merged.selectedRunIds.filter(Boolean))];
+      merged.selectedMetrics = [...new Set(merged.selectedMetrics.filter(Boolean))];
+      const next = serializeParams(merged);
       const qs = next.toString();
       router.replace(qs ? `/analytics/compare?${qs}` : '/analytics/compare');
     },

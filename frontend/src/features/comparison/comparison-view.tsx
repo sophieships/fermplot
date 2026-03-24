@@ -56,7 +56,7 @@ export default function ComparisonView() {
     setLoading(true);
     try {
       const response = await runsAPI.list();
-      setAllRuns(response.runs);
+      setAllRuns(response.runs ?? []);
     } catch (err) {
       logError(err, { context: 'ComparisonView.loadRuns' });
       setLoadError(err instanceof Error ? err.message : 'Failed to load runs');
