@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -13,6 +14,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -25,12 +27,13 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RunStatus } from '@/features/runs/types';
+import { isAPIError } from '@/lib/api/errors';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDataResponse, RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 
-function getStatusColor(status: RunStatus | string): string {
+function getStatusColor(status: RunStatus): string {
   switch (status) {
     case RunStatus.COMPLETED:
       return 'text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-900';
@@ -40,8 +43,12 @@ function getStatusColor(status: RunStatus | string): string {
       return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
     case RunStatus.ABORTED:
       return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
-    default:
+    case RunStatus.PENDING:
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
+    default: {
+      const _exhaustive: never = status;
+      return _exhaustive;
+    }
   }
 }
 
@@ -151,34 +158,48 @@ function DataTab({ runId }: { runId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await runsAPI.getData(runId);
-        if (!cancelled) setData(response);
-      } catch (err) {
-        logError(err);
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load run data');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await runsAPI.getData(runId);
+      setData(response);
+    } catch (err) {
+      logError(err, { runId, operation: 'fetchData' });
+      setError(err instanceof Error ? err.message : 'Failed to load run data');
+    } finally {
+      setLoading(false);
     }
-    load();
-    return () => {
-      cancelled = true;
-    };
   }, [runId]);
 
-  if (loading) return <Skeleton className="h-[450px] w-full" />;
-  if (error) return <p className="text-destructive py-8 text-center">{error}</p>;
-  if (!data) return null;
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  return <RunTimeSeriesChart data={data} />;
+  if (loading) return <Skeleton className="h-[450px] w-full" />;
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-8 text-center">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button variant="outline" onClick={load}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="flex items-center justify-center py-16 text-muted-foreground">
+        No data available for this run.
+      </div>
+    );
+  }
+
+  return (
+    <FeatureErrorBoundary featureName="Chart">
+      <RunTimeSeriesChart data={data} />
+    </FeatureErrorBoundary>
+  );
 }
 
 function EventsTab({ runId }: { runId: string }) {
@@ -186,31 +207,35 @@ function EventsTab({ runId }: { runId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await runsAPI.getEvents(runId);
-        if (!cancelled) setEvents(response);
-      } catch (err) {
-        logError(err);
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load events');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await runsAPI.getEvents(runId);
+      setEvents(response);
+    } catch (err) {
+      logError(err, { runId, operation: 'fetchEvents' });
+      setError(err instanceof Error ? err.message : 'Failed to load events');
+    } finally {
+      setLoading(false);
     }
-    load();
-    return () => {
-      cancelled = true;
-    };
   }, [runId]);
 
+  useEffect(() => {
+    load();
+  }, [load]);
+
   if (loading) return <Skeleton className="h-48 w-full" />;
-  if (error) return <p className="text-destructive py-8 text-center">{error}</p>;
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-8 text-center">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button variant="outline" onClick={load}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!events || events.events.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -260,11 +285,8 @@ export default function RunDetailPage() {
       const response = await runsAPI.get(runId);
       setRun(response);
     } catch (err) {
-      logError(err);
-      if (
-        err instanceof Error &&
-        (err.message.includes('404') || err.message.includes('not found'))
-      ) {
+      logError(err, { runId, operation: 'fetchRun' });
+      if (isAPIError(err) && err.status === 404) {
         setNotFound(true);
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load run');

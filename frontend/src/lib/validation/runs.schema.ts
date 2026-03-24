@@ -41,13 +41,19 @@ export const RunDataVariableSchema = z.object({
   values: z.array(z.number().nullable()),
 });
 
-export const RunDataResponseSchema = z.object({
-  run_id: z.string(),
-  run_name: z.string(),
-  unified_time: z.array(z.number()),
-  variables: z.array(RunDataVariableSchema),
-  metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-});
+export const RunDataResponseSchema = z
+  .object({
+    run_id: z.string(),
+    run_name: z.string(),
+    unified_time: z.array(z.number()),
+    variables: z.array(RunDataVariableSchema),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.variables.every((v) => v.values.length === data.unified_time.length),
+    { message: 'Each variable values array must match unified_time length' }
+  );
 
 export const RunEventSummarySchema = z.object({
   id: z.string(),
