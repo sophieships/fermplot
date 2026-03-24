@@ -13,6 +13,7 @@ import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunView } from './types';
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
@@ -150,9 +151,11 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <div className="px-4 lg:px-6 2xl:px-8 py-4">
-      <Suspense fallback={<RunsSkeleton />}>
-        <RunsViewContent />
-      </Suspense>
+      <RunsViewErrorBoundary>
+        <Suspense fallback={<RunsSkeleton />}>
+          <RunsViewContent />
+        </Suspense>
+      </RunsViewErrorBoundary>
     </div>
   );
 }
