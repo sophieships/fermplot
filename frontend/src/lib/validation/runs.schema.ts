@@ -2,26 +2,26 @@ import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
 
 export const RunSummarySchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().min(1),
+  name: z.string().min(1),
   status: z.nativeEnum(RunStatus),
-  timezone: z.string().nullable().optional(),
+  timezone: z.string().min(1).nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),
   created_at: z.string(),
-  experiment_id: z.string().nullable().optional(),
+  experiment_id: z.string().min(1).nullable().optional(),
 });
 
 export const RunDetailSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  description: z.string().nullable().optional(),
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().min(1).nullable().optional(),
   status: z.nativeEnum(RunStatus),
-  timezone: z.string().nullable().optional(),
+  timezone: z.string().min(1).nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),
   run_metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-  experiment_id: z.string().nullable().optional(),
+  experiment_id: z.string().min(1).nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -34,39 +34,45 @@ export const RunListResponseSchema = z.object({
 });
 
 export const RunDataVariableSchema = z.object({
-  variable_name: z.string(),
-  variable_display_name: z.string(),
-  unit: z.string().nullable().optional(),
+  variable_name: z.string().min(1),
+  variable_display_name: z.string().min(1),
+  unit: z.string().min(1).nullable().optional(),
   times: z.array(z.number()),
   values: z.array(z.number().nullable()),
 });
 
 export const RunDataResponseSchema = z
   .object({
-    run_id: z.string(),
-    run_name: z.string(),
+    run_id: z.string().min(1),
+    run_name: z.string().min(1),
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
-  .refine(
-    (data) =>
-      data.variables.every((v) => v.values.length === data.unified_time.length),
-    { message: 'Each variable values array must match unified_time length' }
-  );
+  .superRefine((data, ctx) => {
+    data.variables.forEach((variable, idx) => {
+      if (variable.values.length !== data.unified_time.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['variables', idx, 'values'],
+          message: `Length (${variable.values.length}) must match unified_time length (${data.unified_time.length})`,
+        });
+      }
+    });
+  });
 
 export const RunEventSummarySchema = z.object({
-  id: z.string(),
-  event_type: z.string(),
+  id: z.string().min(1),
+  event_type: z.string().min(1),
   event_ts_utc: z.string().nullable().optional(),
-  time_source: z.string(),
+  time_source: z.string().min(1),
   description: z.string().nullable().optional(),
   created_at: z.string(),
-  created_by: z.string().nullable().optional(),
+  created_by: z.string().min(1).nullable().optional(),
 });
 
 export const RunEventsResponseSchema = z.object({
-  run_id: z.string(),
+  run_id: z.string().min(1),
   events: z.array(RunEventSummarySchema),
   total: z.number().int().nonnegative(),
 });

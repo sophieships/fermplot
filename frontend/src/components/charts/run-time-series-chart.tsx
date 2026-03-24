@@ -70,12 +70,7 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
-  // Filter out variables with mismatched lengths to prevent chart crashes
-  const validVariables = data.variables.filter(
-    (v) => Array.isArray(v.values) && v.values.length === data.unified_time.length
-  );
-
-  if (validVariables.length === 0) {
+  if (data.variables.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
         No data variables available for this run.
@@ -83,7 +78,7 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
     );
   }
 
-  const series = validVariables.map((variable, i) => ({
+  const series = data.variables.map((variable, i) => ({
     name: variable.unit
       ? `${variable.variable_display_name} (${variable.unit})`
       : variable.variable_display_name,
