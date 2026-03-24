@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 
+from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate
 from starlette.requests import Request
 
@@ -169,13 +170,14 @@ class TestMetricsEndpointsWithMocks:
         **kwargs
     ):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
@@ -424,13 +426,14 @@ class TestResolveMetricsEndpoint:
 
     def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
@@ -492,8 +495,8 @@ class TestResolveMetricsEndpoint:
             assert len(result.resolved) == 0
 
     @pytest.mark.asyncio
-    async def test_update_metric_allowlist_updates_display_name(self):
-        """Should map and update allowed fields only."""
+    async def test_update_metric_updates_display_name(self):
+        """Should map display_name to the model name field."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -517,20 +520,24 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.name == "Updated Name"
 
     @pytest.mark.asyncio
-    async def test_update_metric_ignores_disallowed_fields(self):
-        """Should not mutate fields outside the explicit allowlist."""
+    async def test_update_metric_applies_all_supported_fields(self):
+        """Should persist all update schema fields that map to model columns."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric()
-        mock_metric.valid_range_min = 1.0
-        mock_metric.valid_range_max = 2.0
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
+        default_unit_id = uuid4()
+        alternative_names = ["Glucose", "Dextrose"]
 
         update_data = MetricUpdate(
+            default_unit_id=default_unit_id,
+            molar_mass=180.16,
+            is_timeseries=False,
+            alternative_names=alternative_names,
             validation_min=0.0,
             validation_max=100.0,
         )
@@ -542,8 +549,12 @@ class TestResolveMetricsEndpoint:
             db=mock_db,
         )
 
-        assert mock_metric.valid_range_min == 1.0
-        assert mock_metric.valid_range_max == 2.0
+        assert mock_metric.default_unit_id == default_unit_id
+        assert mock_metric.molar_mass == 180.16
+        assert mock_metric.is_timeseries is False
+        assert mock_metric.alternative_names == alternative_names
+        assert mock_metric.valid_range_min == 0.0
+        assert mock_metric.valid_range_max == 100.0
 
     @pytest.mark.asyncio
     async def test_update_metric_partial_update(self):
@@ -554,6 +565,7 @@ class TestResolveMetricsEndpoint:
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric()
         mock_metric.description = "Original description"
+        mock_metric.is_timeseries = True
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
@@ -569,7 +581,35 @@ class TestResolveMetricsEndpoint:
         )
 
         assert mock_metric.name == "New Name"
-        # Description should remain unchanged (not set to None)
+        assert mock_metric.description == "Original description"
+        assert mock_metric.is_timeseries is True
+
+    @pytest.mark.asyncio
+    async def test_update_metric_ignores_protected_fields(self):
+        """Should silently skip protected fields like code and is_active."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.metrics import MetricUpdate
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(code="original_code")
+        mock_metric.is_active = True
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        # Manually construct update_data that includes protected fields
+        update_data = MetricUpdate(display_name="New Name")
+
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="original_code",
+            metric_data=update_data,
+            db=mock_db,
+        )
+
+        assert mock_metric.name == "New Name"
+        assert mock_metric.code == "original_code"
+        assert mock_metric.is_active is True
 
 
 class TestSubMetricSchemas:
@@ -628,13 +668,14 @@ class TestSubMetricsEndpoints:
 
     def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])

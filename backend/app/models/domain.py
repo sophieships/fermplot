@@ -536,7 +536,7 @@ class RunMetric(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        file_id: Reference to the uploaded file (run) this metric belongs to.
+        run_id: Reference to the parent run this metric belongs to.
         measurement_type_id: Reference to the metric type definition.
         value_numeric: Numeric value (most common for scalar metrics).
         value_text: Text value for non-numeric scalars.
@@ -548,7 +548,7 @@ class RunMetric(Base):
         Recording final product titer:
 
         >>> final_titer = RunMetric(
-        ...     file_id=run.id,
+        ...     run_id=run.id,
         ...     measurement_type_id=titer_type.id,
         ...     value_numeric=45.2,
         ...     run_metadata={
@@ -560,9 +560,9 @@ class RunMetric(Base):
     __tablename__ = "run_metrics"
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
-    file_id = Column(
+    run_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("uploaded_files.id", ondelete="CASCADE"),
+        ForeignKey("runs.id", ondelete="CASCADE"),
         nullable=False,
     )
     measurement_type_id = Column(
