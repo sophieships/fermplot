@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -155,11 +159,26 @@ async def update_unit(
 
     try:
         db.commit()
-    except SQLAlchemyError:
+    except IntegrityError as exc:
         db.rollback()
+        logger.warning("Integrity error updating unit %s: %s", unit_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Unit update conflicts with existing data",
+        ) from exc
+    except DataError as exc:
+        db.rollback()
+        logger.warning("Data error updating unit %s: %s", unit_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid data for unit update",
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Unexpected DB error updating unit %s", unit_id, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to persist unit update",
-        )
+        ) from exc
     db.refresh(unit)
     return _serialize_unit_detail(unit)

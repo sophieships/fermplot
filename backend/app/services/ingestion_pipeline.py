@@ -106,8 +106,12 @@ class IngestionPipeline:
         measurement_type: MeasurementType,
         source_unit: Unit | None,
         units_by_id: dict[object, Unit],
-    ) -> Unit | None:
-        """Choose the canonical normalized unit for a measurement."""
+    ) -> tuple[Unit | None, dict[str, Any] | None]:
+        """Choose the canonical normalized unit for a measurement.
+
+        Returns (target_unit, error_metadata). error_metadata is set when
+        resolution fails so the caller can record it on the normalized row.
+        """
         if measurement_type.default_unit_id is not None:
             resolved = units_by_id.get(measurement_type.default_unit_id)
             if resolved is None:
@@ -116,10 +120,17 @@ class IngestionPipeline:
                     measurement_type.code,
                     measurement_type.default_unit_id,
                 )
-            return resolved
+                return source_unit, {
+                    "unit_normalized": False,
+                    "unit_normalization_error": (
+                        f"default_unit_id {measurement_type.default_unit_id} not found"
+                    ),
+                }
+            return resolved, None
+        # Single-hop intentional: conversion service handles full chain from source to target
         if source_unit is not None and source_unit.base_unit is not None:
-            return source_unit.base_unit
-        return source_unit
+            return source_unit.base_unit, None
+        return source_unit, None
 
     def _normalize_raw_measurement(
         self,
@@ -143,14 +154,14 @@ class IngestionPipeline:
         if source_unit is None and mapping.unit_id is not None:
             source_unit = units_by_id.get(mapping.unit_id)
 
-        target_unit = self._resolve_target_unit(
+        target_unit, resolve_error = self._resolve_target_unit(
             measurement_type,
             source_unit,
             units_by_id,
         )
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
-        norm_metadata: dict[str, Any] | None = None
+        norm_metadata: dict[str, Any] | None = resolve_error
 
         if (
             raw.value_numeric is not None
@@ -372,9 +383,12 @@ class IngestionPipeline:
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
         normalized_batch = []
+        rows_skipped = 0
+        rows_normalization_failed = 0
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None:
+                rows_skipped += 1
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
             if measurement_type is None:
@@ -383,18 +397,20 @@ class IngestionPipeline:
                     raw.id,
                     mapping.measurement_type_id,
                 )
+                rows_skipped += 1
                 continue
 
-            normalized_batch.append(
-                self._normalize_raw_measurement(
-                    raw,
-                    mapping,
-                    measurement_type,
-                    timezone,
-                    units_by_id,
-                    units_by_symbol,
-                )
+            norm_row = self._normalize_raw_measurement(
+                raw,
+                mapping,
+                measurement_type,
+                timezone,
+                units_by_id,
+                units_by_symbol,
             )
+            if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
+                rows_normalization_failed += 1
+            normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
         if normalized_batch:
@@ -403,6 +419,8 @@ class IngestionPipeline:
         self._record_step(job, step, t0, {
             "columns_resolved": len(mapping_cache),
             "rows_normalized": norm_count,
+            "rows_skipped": rows_skipped,
+            "rows_normalization_failed": rows_normalization_failed,
         })
 
     def _step_validate(self, job: IngestionJob) -> None:
