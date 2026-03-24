@@ -372,7 +372,7 @@ class CSVProcessor:
         return aliases
 
     def _resolve_variable(
-        self, column_name: str
+        self, column_name: str | object
     ) -> tuple[str, str, list[str] | None]:
         """Resolve column to canonical metric.
 
@@ -380,6 +380,7 @@ class CSVProcessor:
             Tuple of (variable_name, status, candidates) where status is
             'resolved', 'auto_created', 'ambiguous', or 'fallback'.
         """
+        column_name = str(column_name)
         if self.resolver is None or self.db is None:
             if self.require_db:
                 raise RuntimeError(

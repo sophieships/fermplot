@@ -181,8 +181,6 @@ class TestGenerateCode:
             ("  Leading and Trailing  ", "leading_and_trailing"),
             ("Turbidité μg/mL", "turbidit_g_ml"),
             ("___Already__Slugged___", "already_slugged"),
-            ("", ""),
-            ("   ", ""),
         ],
     )
     def test_generate_code_normalizes_edge_cases(self, display_name, expected_code):
@@ -190,6 +188,14 @@ class TestGenerateCode:
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code(display_name) == expected_code
+
+    @pytest.mark.parametrize("display_name", ["", "   ", "-"])
+    def test_generate_code_raises_on_empty_slug(self, display_name):
+        """Should raise ValueError when display_name produces an empty code."""
+        from app.api.endpoints.metrics import _generate_code
+
+        with pytest.raises(ValueError, match="empty slug"):
+            _generate_code(display_name)
 
 
 class TestMetricsEndpointsWithMocks:

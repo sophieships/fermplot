@@ -17,7 +17,7 @@ class ResolveResult:
     Attributes:
         metric: Matched metric, or None if unresolved or ambiguous.
         confidence: Match confidence score (0-100).
-        candidates: All matches above threshold, sorted by score descending.
+        candidates: All matches above threshold, sorted by relevance.
     """
 
     metric: Optional[MeasurementType] = None

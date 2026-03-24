@@ -67,7 +67,10 @@ def _generate_code(
         if assay_type_slug:
             code_parts.append(f"assay_type_{assay_type_slug}")
 
-    return "_".join(part for part in code_parts if part)
+    code = "_".join(part for part in code_parts if part)
+    if not code:
+        raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+    return code
 
 
 def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
@@ -251,14 +254,17 @@ async def create_metric(
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
-    """Create a new metric with auto-generated code from display_name."""
-    code = _generate_code(
-        metric_data.display_name,
-        method=metric_data.method,
-        basis=metric_data.basis,
-        wavelength=metric_data.wavelength,
-        assay_type=metric_data.assay_type,
-    )
+    """Create a new metric with auto-generated code from display_name and qualifier fields."""
+    try:
+        code = _generate_code(
+            metric_data.display_name,
+            method=metric_data.method,
+            basis=metric_data.basis,
+            wavelength=metric_data.wavelength,
+            assay_type=metric_data.assay_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if existing:
@@ -417,9 +423,8 @@ async def resolve_metrics(
         if result.metric is not None:
             resolved[column_name] = MetricResponse.model_validate(result.metric)
         elif len(result.candidates) > 1:
-            best_match = result.candidates[0][0]
             ambiguous[column_name] = AmbiguousMetricResolution(
-                selected=MetricResponse.model_validate(best_match),
+                selected=None,
                 candidates=[
                     MetricResponse.model_validate(c[0]) for c in result.candidates
                 ],
