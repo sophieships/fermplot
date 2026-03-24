@@ -87,8 +87,9 @@ function RunsViewContent() {
     useRunsSelection(filteredRuns);
 
   const handleCompare = useCallback(() => {
-    const ids = [...selectedRunIds].join(',');
-    router.push(`/analytics/compare?runs=${ids}`);
+    const params = new URLSearchParams();
+    params.set('runs', [...selectedRunIds].join(','));
+    router.push(`/analytics/compare?${params.toString()}`);
   }, [selectedRunIds, router]);
 
   const handleExport = async (format: 'csv' | 'json') => {

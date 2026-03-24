@@ -383,7 +383,11 @@ export default function RunDetailPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => router.push(`/analytics/compare?runs=${runId}`)}
+          onClick={() => {
+            const params = new URLSearchParams();
+            params.set('runs', String(runId));
+            router.push(`/analytics/compare?${params.toString()}`);
+          }}
           data-testid="compare-run-button"
         >
           <IconChartLine className="h-4 w-4 mr-2" />

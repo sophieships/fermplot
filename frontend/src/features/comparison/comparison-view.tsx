@@ -48,15 +48,20 @@ export default function ComparisonView() {
 
   const [allRuns, setAllRuns] = useState<RunSummary[]>([]);
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadRuns = useCallback(async () => {
+    setLoadError(null);
+    setLoading(true);
     try {
       const response = await runsAPI.list();
       setAllRuns(response.runs);
     } catch (err) {
-      logError(err);
+      logError(err, { context: 'ComparisonView.loadRuns' });
       setLoadError(err instanceof Error ? err.message : 'Failed to load runs');
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -138,6 +143,10 @@ export default function ComparisonView() {
                 <Button variant="outline" size="sm" onClick={loadRuns}>
                   Retry
                 </Button>
+              </div>
+            ) : loading ? (
+              <div className="flex justify-center py-6">
+                <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
               </div>
             ) : (
               <fieldset
