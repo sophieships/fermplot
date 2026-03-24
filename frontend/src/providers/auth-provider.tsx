@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { logError } from '@/lib/error-utils';
 import type { Principal } from '@/lib/validation/auth.schema';
 
 interface CurrentUser {
@@ -13,13 +14,7 @@ interface CurrentUser {
   error: Error | null;
 }
 
-const AuthContext = createContext<CurrentUser>({
-  principal: null,
-  isLoading: false,
-  isAuthenticated: false,
-  hasRole: () => false,
-  error: null,
-});
+const AuthContext = createContext<CurrentUser | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const {
@@ -33,17 +28,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     staleTime: 5 * 60 * 1000,
   });
 
-  const value: CurrentUser = {
-    principal: principal ?? null,
-    isLoading,
-    isAuthenticated: Boolean(principal),
-    hasRole: (role: string) => principal?.roles.includes(role) ?? false,
-    error: error as Error | null,
-  };
+  // Log auth errors (but not 401s, which are expected for unauthenticated users)
+  useEffect(() => {
+    if (error && error.message !== 'Unauthorized') {
+      logError(error, { context: 'auth', operation: 'fetchCurrentUser' });
+    }
+  }, [error]);
+
+  const value: CurrentUser = useMemo(
+    () => ({
+      principal: principal ?? null,
+      isLoading,
+      isAuthenticated: Boolean(principal),
+      hasRole: (role: string) => principal?.roles.includes(role) ?? false,
+      error: error as Error | null,
+    }),
+    [principal, isLoading, error]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useCurrentUser(): CurrentUser {
-  return useContext(AuthContext);
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useCurrentUser must be used within AuthProvider');
+  }
+  return context;
 }

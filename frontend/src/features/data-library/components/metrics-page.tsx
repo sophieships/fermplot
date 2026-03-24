@@ -32,7 +32,7 @@ export function MetricsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
-  const isAdmin = useMetricsAdmin();
+  const { isAdmin } = useMetricsAdmin();
 
   const {
     sortedGroups,
