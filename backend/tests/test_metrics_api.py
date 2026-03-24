@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 
+from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate
 from starlette.requests import Request
 
@@ -169,13 +170,14 @@ class TestMetricsEndpointsWithMocks:
         **kwargs
     ):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
@@ -424,13 +426,14 @@ class TestResolveMetricsEndpoint:
 
     def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
@@ -562,6 +565,7 @@ class TestResolveMetricsEndpoint:
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric()
         mock_metric.description = "Original description"
+        mock_metric.is_timeseries = True
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
@@ -577,7 +581,8 @@ class TestResolveMetricsEndpoint:
         )
 
         assert mock_metric.name == "New Name"
-        # Description should remain unchanged (not set to None)
+        assert mock_metric.description == "Original description"
+        assert mock_metric.is_timeseries is True
 
 
 class TestSubMetricSchemas:
@@ -636,13 +641,14 @@ class TestSubMetricsEndpoints:
 
     def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
-        metric = MagicMock()
+        metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
         metric.code = code
         metric.name = name
         metric.description = kwargs.get("description")
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
+        metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])

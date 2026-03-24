@@ -272,16 +272,38 @@ async def update_metric(
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)
 
+    PROTECTED_FIELDS = frozenset(
+        {"code", "is_active", "data_type", "created_at", "updated_at"}
+    )
+    # is_reviewed is excluded from MetricUpdate — managed via the /review endpoint
     schema_to_model_fields = {
         "display_name": "name",
         "validation_min": "valid_range_min",
         "validation_max": "valid_range_max",
     }
+    skipped_fields: list[tuple[str, str]] = []
 
     for field, value in update_data.items():
+        if field in PROTECTED_FIELDS:
+            continue
+
         model_field = schema_to_model_fields.get(field, field)
         if hasattr(metric, model_field):
             setattr(metric, model_field, value)
+        else:
+            skipped_fields.append((field, model_field))
+
+    if skipped_fields:
+        logger.warning(
+            "Skipped metric update fields without matching model attributes for %s: %s",
+            metric.code,
+            ", ".join(field for field, _ in skipped_fields),
+        )
+        logger.debug(
+            "Metric update field mapping mismatches for %s: %s",
+            metric.code,
+            skipped_fields,
+        )
 
     if sub_metrics is not None:
         _apply_sub_metrics(db, metric, sub_metrics)
