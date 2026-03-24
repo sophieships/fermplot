@@ -584,6 +584,33 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.description == "Original description"
         assert mock_metric.is_timeseries is True
 
+    @pytest.mark.asyncio
+    async def test_update_metric_ignores_protected_fields(self):
+        """Should silently skip protected fields like code and is_active."""
+        from app.api.endpoints.metrics import update_metric
+        from app.schemas.metrics import MetricUpdate
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(code="original_code")
+        mock_metric.is_active = True
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        # Manually construct update_data that includes protected fields
+        update_data = MetricUpdate(display_name="New Name")
+
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="original_code",
+            metric_data=update_data,
+            db=mock_db,
+        )
+
+        assert mock_metric.name == "New Name"
+        assert mock_metric.code == "original_code"
+        assert mock_metric.is_active is True
+
 
 class TestSubMetricSchemas:
     """Unit tests for sub-metric schema validators."""

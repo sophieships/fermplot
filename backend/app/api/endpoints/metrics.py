@@ -294,15 +294,15 @@ async def update_metric(
             skipped_fields.append((field, model_field))
 
     if skipped_fields:
-        logger.warning(
-            "Skipped metric update fields without matching model attributes for %s: %s",
+        unmapped = ", ".join(f"{s}->{m}" for s, m in skipped_fields)
+        logger.error(
+            "Metric update schema/model drift for %s: unmapped fields %s",
             metric.code,
-            ", ".join(field for field, _ in skipped_fields),
+            unmapped,
         )
-        logger.debug(
-            "Metric update field mapping mismatches for %s: %s",
-            metric.code,
-            skipped_fields,
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Schema/model field mapping error: {unmapped}",
         )
 
     if sub_metrics is not None:
