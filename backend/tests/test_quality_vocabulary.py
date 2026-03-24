@@ -1,6 +1,7 @@
 """Integration coverage for the locked measurement quality vocabulary."""
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +17,8 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ADMIN_DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@localhost:5532/postgres"
 QUALITY_VOCAB_REVISION = "b48bfe970d86"
 QUALITY_VOCAB_DOWN_REVISION = "0010"
+VALIDATION_FLAGS_REVISION = "d4b7818e1f2a"
+VALIDATION_FLAGS_DOWN_REVISION = "a96d4ca3a8f1"
 
 
 def _alembic_config(database_url: str) -> Config:
@@ -162,7 +165,12 @@ def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
     }
 
 
-def _insert_normalized_measurement(conn: sa.Connection, deps: dict[str, str], quality: str) -> str:
+def _insert_normalized_measurement(
+    conn: sa.Connection,
+    deps: dict[str, str],
+    quality: str,
+    validation_flags=None,
+) -> str:
     normalized_measurement_id = str(uuid4())
     conn.execute(
         text(
@@ -175,7 +183,8 @@ def _insert_normalized_measurement(conn: sa.Connection, deps: dict[str, str], qu
                 measurement_type_id,
                 time_hours,
                 value_numeric,
-                quality
+                quality,
+                validation_flags
             )
             VALUES (
                 :id,
@@ -185,7 +194,8 @@ def _insert_normalized_measurement(conn: sa.Connection, deps: dict[str, str], qu
                 :measurement_type_id,
                 :time_hours,
                 :value_numeric,
-                :quality
+                :quality,
+                CAST(:validation_flags AS jsonb)
             )
             """
         ),
@@ -198,6 +208,9 @@ def _insert_normalized_measurement(conn: sa.Connection, deps: dict[str, str], qu
             "time_hours": 0.0,
             "value_numeric": 100.0,
             "quality": quality,
+            "validation_flags": (
+                json.dumps(validation_flags) if validation_flags is not None else None
+            ),
         },
     )
 
@@ -294,6 +307,58 @@ def test_quality_constraints_reject_invalid_values(requires_postgres):
         engine.dispose()
 
 
+def test_validation_flags_constraints_accept_null_and_empty_array(requires_postgres):
+    with _temporary_database() as database_url:
+        _upgrade(database_url, "head")
+        engine = sa.create_engine(database_url)
+
+        with engine.begin() as conn:
+            deps = _seed_measurement_dependencies(conn)
+            empty_flags_id = _insert_normalized_measurement(conn, deps, "good", [])
+            null_flags_id = _insert_normalized_measurement(conn, deps, "good", None)
+
+        with engine.connect() as conn:
+            empty_flags = conn.execute(
+                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
+                {"id": empty_flags_id},
+            ).scalar_one()
+            null_flags = conn.execute(
+                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
+                {"id": null_flags_id},
+            ).scalar_one()
+
+        assert empty_flags == []
+        assert null_flags is None
+        engine.dispose()
+
+
+def test_validation_flags_constraints_reject_invalid_shape(requires_postgres):
+    with _temporary_database() as database_url:
+        _upgrade(database_url, "head")
+        engine = sa.create_engine(database_url)
+
+        with engine.begin() as conn:
+            deps = _seed_measurement_dependencies(conn)
+
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                _insert_normalized_measurement(
+                    conn,
+                    deps,
+                    "suspect",
+                    [
+                        {
+                            "rule": "above_range",
+                            "severity": "warning",
+                            "message": "Bad severity",
+                            "params": {},
+                        }
+                    ],
+                )
+
+        engine.dispose()
+
+
 def test_quality_vocab_migration_backfills_existing_questionable_rows(requires_postgres):
     with _temporary_database() as database_url:
         _upgrade(database_url, QUALITY_VOCAB_DOWN_REVISION)
@@ -327,4 +392,37 @@ def test_quality_vocab_migration_backfills_existing_questionable_rows(requires_p
 
         assert measurement_quality == "suspect"
         assert normalized_quality == "suspect"
+        engine.dispose()
+
+
+def test_validation_flags_migration_backfills_legacy_rule_dicts(requires_postgres):
+    with _temporary_database() as database_url:
+        _upgrade(database_url, VALIDATION_FLAGS_DOWN_REVISION)
+        engine = sa.create_engine(database_url)
+
+        with engine.begin() as conn:
+            deps = _seed_measurement_dependencies(conn)
+            normalized_measurement_id = _insert_normalized_measurement(
+                conn,
+                deps,
+                "suspect",
+                {"above_range": {"value": 100.0, "max": 50.0}},
+            )
+
+        _upgrade(database_url, VALIDATION_FLAGS_REVISION)
+
+        with engine.connect() as conn:
+            validation_flags = conn.execute(
+                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
+                {"id": normalized_measurement_id},
+            ).scalar_one()
+
+        assert validation_flags == [
+            {
+                "rule": "above_range",
+                "severity": "warn",
+                "message": "Value exceeds the configured maximum",
+                "params": {"value": 100.0, "max": 50.0},
+            }
+        ]
         engine.dispose()

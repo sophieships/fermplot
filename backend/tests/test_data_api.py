@@ -166,6 +166,7 @@ async def test_get_file_data_filters_by_quality():
         request=make_request(path="/api/data/file-1?quality=good"),
         file_id="file-1",
         quality="good",
+        actor=MagicMock(),
         db=db,
     )
 

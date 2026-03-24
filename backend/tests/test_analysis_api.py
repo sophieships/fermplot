@@ -90,6 +90,7 @@ async def test_analyze_data_filters_measurements_by_quality():
             request=make_request(),
             file_id="file-1",
             quality="good",
+            actor=MagicMock(),
             db=db,
         )
 
