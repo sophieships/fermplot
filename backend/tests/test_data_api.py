@@ -59,7 +59,7 @@ async def test_interpolated_data_averages_duplicate_timestamps():
 
     with patch(
         "app.api.endpoints.data._get_file_data_impl",
-        new=AsyncMock(return_value=raw_data),
+        new=MagicMock(return_value=raw_data),
     ):
         result = await get_interpolated_data(
             request=make_request(),
@@ -93,7 +93,7 @@ async def test_single_point_data_snaps_to_nearest_output_time():
 
     with patch(
         "app.api.endpoints.data._get_file_data_impl",
-        new=AsyncMock(return_value=raw_data),
+        new=MagicMock(return_value=raw_data),
     ):
         result = await get_interpolated_data(
             request=make_request(),

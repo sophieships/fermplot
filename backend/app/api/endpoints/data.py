@@ -105,11 +105,11 @@ def _interpolate_single_point(
     return interpolated_values
 
 
-async def _get_file_data_impl(
+def _get_file_data_impl(
     file_id: str,
     db: Session,
 ) -> BioprocessDataResponse:
-    """Internal helper to fetch raw file data (no rate limit decorator)."""
+    """Fetch raw file data for a single upload, shared by the public endpoints."""
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
         raise HTTPException(404, "File not found")
@@ -141,7 +141,7 @@ async def get_file_data(
     db: Session = Depends(get_db),
 ):
     """Return raw time-series data and metadata for a given upload."""
-    return await _get_file_data_impl(file_id=file_id, db=db)
+    return _get_file_data_impl(file_id=file_id, db=db)
 
 
 @router.get("/data/{file_id}/interpolated")
@@ -154,7 +154,7 @@ async def get_interpolated_data(
     db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""
-    raw_data = await _get_file_data_impl(file_id=file_id, db=db)
+    raw_data = _get_file_data_impl(file_id=file_id, db=db)
 
     if not raw_data.unified_time:
         return {

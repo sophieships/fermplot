@@ -1,8 +1,9 @@
 """FastAPI application entrypoint configuring routers and CORS."""
 
+import logging
 import os
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
@@ -25,11 +26,34 @@ from app.api.endpoints import (
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="FermPlot API", version="0.1.0")
+
+
+def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """Handle rate limit exceeded with JSON response and logging."""
+    logger.warning(
+        "Rate limit exceeded",
+        extra={
+            "client_ip": getattr(request, "_client_ip", "unknown"),
+            "path": request.url.path,
+            "limit": exc.detail,
+        },
+    )
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": "Rate limit exceeded",
+            "limit": exc.detail,
+        },
+        headers={"Retry-After": "60"},  # Suggest retry after 60 seconds
+    )
+
 
 # Rate limiting
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 
 # CORS for frontend (configurable via env)
 raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3100")
