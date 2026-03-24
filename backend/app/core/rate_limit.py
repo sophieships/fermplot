@@ -1,10 +1,21 @@
 """Rate limiting configuration using slowapi."""
 
 import os
+import re
 
 from fastapi import Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+
+
+def _validate_rate_limit(value: str) -> None:
+    """Validate rate limit string format (e.g., '60/minute', '5/second')."""
+    if not re.match(r'^\d+/(second|minute|hour|day)$', value):
+        raise ValueError(
+            f"Invalid rate limit format: {value!r}. "
+            "Expected format: <number>/(second|minute|hour|day) "
+            "e.g., '60/minute', '5/second'"
+        )
 
 
 def _get_client_ip(request: Request) -> str:
@@ -24,7 +35,22 @@ def _get_client_ip(request: Request) -> str:
 
 limiter = Limiter(key_func=_get_client_ip)
 
-# Rate limit configurations
+# Rate limit configurations (validated at startup)
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
+AUTH_LIMIT = os.getenv("RATE_LIMIT_AUTH", "60/minute")
+QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
+
+# Validate all rate limit constants at module load time
+for name, value in [
+    ("RATE_LIMIT_UPLOAD", UPLOAD_LIMIT),
+    ("RATE_LIMIT_DATA", DATA_LIMIT),
+    ("RATE_LIMIT_WRITE", WRITE_LIMIT),
+    ("RATE_LIMIT_AUTH", AUTH_LIMIT),
+    ("RATE_LIMIT_QUERY", QUERY_LIMIT),
+]:
+    try:
+        _validate_rate_limit(value)
+    except ValueError as e:
+        raise ValueError(f"Invalid {name}={value!r}: {e}") from e

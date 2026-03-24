@@ -1,10 +1,11 @@
 """Endpoints for analysis routines on uploaded bioprocess data."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.calculations import BioprocessCalculator
+from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, UploadedFile
 from app.schemas.auth import Principal
@@ -64,7 +65,9 @@ def _find_first_match(variables: dict, candidates: list) -> dict | None:
 
 
 @router.post("/analyze/{file_id}")
+@limiter.limit(QUERY_LIMIT)
 async def analyze_data(
+    request: Request,
     file_id: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),

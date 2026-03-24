@@ -223,12 +223,20 @@ class TestRateLimiting:
 
     def test_rate_limit_env_parsing(self):
         """Should parse rate limit from environment."""
-        from app.core.rate_limit import UPLOAD_LIMIT, DATA_LIMIT, WRITE_LIMIT
+        from app.core.rate_limit import (
+            AUTH_LIMIT,
+            DATA_LIMIT,
+            QUERY_LIMIT,
+            UPLOAD_LIMIT,
+            WRITE_LIMIT,
+        )
 
         # Default values
         assert "minute" in UPLOAD_LIMIT or "second" in UPLOAD_LIMIT
         assert "minute" in DATA_LIMIT or "second" in DATA_LIMIT
         assert "minute" in WRITE_LIMIT or "second" in WRITE_LIMIT
+        assert "minute" in AUTH_LIMIT or "second" in AUTH_LIMIT
+        assert "minute" in QUERY_LIMIT or "second" in QUERY_LIMIT
 
 
 class TestMIMEValidation:
