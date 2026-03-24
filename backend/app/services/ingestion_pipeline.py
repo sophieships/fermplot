@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
+from app.core.quality import build_validation_flag
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -457,22 +458,36 @@ class IngestionPipeline:
             if mt is None or norm.value_numeric is None:
                 continue
 
-            flags: dict[str, Any] = {}
+            flags: list[dict[str, Any]] = []
             if mt.valid_range_min is not None and norm.value_numeric < float(mt.valid_range_min):
-                flags["below_range"] = {
-                    "value": norm.value_numeric,
-                    "min": float(mt.valid_range_min),
-                }
+                flags.append(
+                    build_validation_flag(
+                        rule="below_range",
+                        severity="warn",
+                        message="Value fell below the configured minimum",
+                        params={
+                            "value": norm.value_numeric,
+                            "min": float(mt.valid_range_min),
+                        },
+                    )
+                )
                 norm.quality = "suspect"
             if mt.valid_range_max is not None and norm.value_numeric > float(mt.valid_range_max):
-                flags["above_range"] = {
-                    "value": norm.value_numeric,
-                    "max": float(mt.valid_range_max),
-                }
+                flags.append(
+                    build_validation_flag(
+                        rule="above_range",
+                        severity="warn",
+                        message="Value exceeds the configured maximum",
+                        params={
+                            "value": norm.value_numeric,
+                            "max": float(mt.valid_range_max),
+                        },
+                    )
+                )
                 norm.quality = "suspect"
 
+            norm.validation_flags = flags or None
             if flags:
-                norm.validation_flags = flags
                 flagged += 1
 
         self._db.flush()

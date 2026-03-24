@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditLog, Measurement, Run, RunEvent
@@ -98,6 +99,7 @@ async def get_run_data(
     request: Request,
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
+    quality: str | None = Query(None, description="Comma-separated quality values."),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -106,9 +108,18 @@ async def get_run_data(
     if not run:
         raise HTTPException(404, "Run not found")
 
+    try:
+        allowed_qualities = parse_quality_filter(quality)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    filters = [Measurement.run_id == run_id]
+    if allowed_qualities is not None:
+        filters.append(Measurement.quality.in_(allowed_qualities))
+
     rows = (
         db.query(Measurement)
-        .filter(Measurement.run_id == run_id)
+        .filter(*filters)
         .order_by(
             Measurement.measurement_metadata["variable_name"].astext,
             Measurement.time_hours,
@@ -120,6 +131,8 @@ async def get_run_data(
     time_set: set[float] = set()
 
     for r in rows:
+        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
+            continue
         if r.time_hours is None or r.value_numeric is None:
             continue
         time_set.add(r.time_hours)

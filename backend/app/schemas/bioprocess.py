@@ -1,6 +1,7 @@
 """Pydantic schemas for bioprocess data responses and time series."""
 
-from typing import Any, Optional
+from datetime import datetime
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -57,6 +58,42 @@ class TimeSeriesData(BaseModel):
     unit: Optional[str]
     times: list[float]
     values: list[Optional[float]]
+
+
+class ValidationFlagResponse(BaseModel):
+    """Structured validation flag returned by normalized-data endpoints."""
+
+    rule: str
+    severity: Literal["info", "warn", "error"]
+    message: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class NormalizedMeasurementPoint(BaseModel):
+    """Normalized measurement row for quality review and diagnostics."""
+
+    id: str
+    run_id: str
+    data_source_id: str
+    raw_measurement_id: str
+    measurement_type_id: str
+    variable_name: str
+    variable_display_name: str
+    unit: Optional[str] = None
+    time_hours: float
+    ts_utc: Optional[datetime] = None
+    value_numeric: Optional[float] = None
+    value_text: Optional[str] = None
+    quality: Optional[Literal["good", "suspect", "bad"]] = None
+    validation_flags: Optional[list[ValidationFlagResponse]] = None
+
+
+class NormalizedMeasurementsResponse(BaseModel):
+    """Normalized measurement rows for a run."""
+
+    run_id: str
+    total: int
+    measurements: list[NormalizedMeasurementPoint]
 
 
 class BioprocessDataResponse(BaseModel):
