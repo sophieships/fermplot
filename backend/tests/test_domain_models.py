@@ -10,6 +10,7 @@ from app.models.domain import (
     Measurement,
     Run,
     RunEvent,
+    RunMetric,
 )
 
 
@@ -177,6 +178,21 @@ class TestAuditLogModel:
         assert log.request_id == "req-12345"
         assert log.ip_address == "192.168.1.100"
         assert log.user_agent == "Mozilla/5.0"
+
+
+class TestRunMetricModel:
+    """Tests for run-level scalar metrics."""
+
+    def test_run_metric_creation(self):
+        """Should create a scalar metric bound to a run."""
+        run_metric = RunMetric(
+            run_id=uuid4(),
+            measurement_type_id=uuid4(),
+            value_numeric=45.2,
+            run_metadata={"measurement_method": "HPLC"},
+        )
+        assert run_metric.value_numeric == 45.2
+        assert run_metric.run_metadata == {"measurement_method": "HPLC"}
 
 
 class TestMeasurementTimeFields:
