@@ -1,10 +1,11 @@
 """Endpoints for analysis routines on uploaded bioprocess data."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.calculations import BioprocessCalculator
+from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, UploadedFile
@@ -32,12 +33,17 @@ def _get_variable_codes_by_role(db: Session, role: str) -> list[str]:
     return [t.code for t in types]
 
 
-def _group_measurements_by_variable(rows: list) -> dict:
+def _group_measurements_by_variable(
+    rows: list,
+    allowed_qualities: tuple[str, ...] | None = None,
+) -> dict:
     """Group measurement rows by variable name into time/value series."""
     # TODO: Add data validation before analysis
     # Verify minimum data points, check for NaN/outliers, validate time ranges
     variables = {}
     for r in rows:
+        if not quality_matches_filter(getattr(r, "quality", None), allowed_qualities):
+            continue
         if r.time_hours is None or r.value_numeric is None:
             continue
         meta = r.measurement_metadata or {}
@@ -69,6 +75,7 @@ def _find_first_match(variables: dict, candidates: list) -> dict | None:
 async def analyze_data(
     request: Request,
     file_id: str,
+    quality: str | None = Query(None, description="Comma-separated quality values."),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -77,11 +84,20 @@ async def analyze_data(
     if not file_record:
         raise HTTPException(404, "File not found")
 
+    try:
+        allowed_qualities = parse_quality_filter(quality)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    filters = [Measurement.file_id == file_id]
+    if allowed_qualities is not None:
+        filters.append(Measurement.quality.in_(allowed_qualities))
+
     rows = db.query(Measurement).filter(
-        Measurement.file_id == file_id
+        *filters
     ).order_by(Measurement.time_hours).all()
 
-    variables = _group_measurements_by_variable(rows)
+    variables = _group_measurements_by_variable(rows, allowed_qualities)
     if not variables:
         raise HTTPException(404, "No measurement data found for file")
 

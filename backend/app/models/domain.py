@@ -40,10 +40,11 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import text
 
 from app.models.base import Base
+from app.core.quality import validate_quality_value, validate_validation_flags
 
 
 class Unit(Base):
@@ -580,6 +581,10 @@ class Measurement(Base):
         nullable=True,
     )
 
+    @validates("quality")
+    def _validate_quality(self, key, value):
+        return validate_quality_value(value)
+
 
 class RunMetric(Base):
     """Scalar (non-timeseries) metrics at the run level.
@@ -1017,6 +1022,10 @@ class MeasurementNormalized(Base):
             "quality IN ('good','suspect','bad')",
             name="chk_measurements_normalized_quality",
         ),
+        CheckConstraint(
+            "fermplot_validation_flags_are_valid(validation_flags)",
+            name="chk_measurements_normalized_validation_flags",
+        ),
         Index("idx_norm_job_id", "job_id"),
         Index("idx_norm_data_source_id", "data_source_id"),
         Index("idx_norm_raw_id", "raw_measurement_id"),
@@ -1065,3 +1074,11 @@ class MeasurementNormalized(Base):
     created_at = Column(
         "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
+    @validates("quality")
+    def _validate_quality(self, key, value):
+        return validate_quality_value(value)
+
+    @validates("validation_flags")
+    def _validate_validation_flags(self, key, value):
+        return validate_validation_flags(value)

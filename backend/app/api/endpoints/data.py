@@ -5,21 +5,40 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import Measurement, UploadedFile
+from app.models.domain import (
+    DataSource,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MeasurementType,
+    Run,
+    Unit,
+    UploadedFile,
+)
 from app.schemas.auth import Principal
-from app.schemas.bioprocess import BioprocessDataResponse
+from app.schemas.bioprocess import (
+    BioprocessDataResponse,
+    NormalizedMeasurementPoint,
+    NormalizedMeasurementsResponse,
+)
 
 router = APIRouter()
 
 
-def _build_variables_from_rows(rows: list) -> tuple[list[dict], list[float]]:
+def _build_variables_from_rows(
+    rows: list,
+    allowed_qualities: tuple[str, ...] | None = None,
+) -> tuple[list[dict], list[float]]:
     """Build variable dicts and unified time from measurement rows."""
     variables_dict = {}
     time_set = set()
 
     for r in rows:
+        if not quality_matches_filter(getattr(r, "quality", None), allowed_qualities):
+            continue
         if r.time_hours is None or r.value_numeric is None:
             continue
         time_set.add(r.time_hours)
@@ -41,6 +60,14 @@ def _build_variables_from_rows(rows: list) -> tuple[list[dict], list[float]]:
         variables_dict[var_name]['values'].append(r.value_numeric)
 
     return list(variables_dict.values()), sorted(time_set)
+
+
+def _parse_requested_qualities(quality: str | None) -> tuple[str, ...] | None:
+    """Parse a comma-separated quality filter into canonical values."""
+    try:
+        return parse_quality_filter(quality)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _average_duplicate_time_points(
@@ -108,20 +135,25 @@ def _interpolate_single_point(
 def _get_file_data_impl(
     file_id: str,
     db: Session,
+    allowed_qualities: tuple[str, ...] | None = None,
 ) -> BioprocessDataResponse:
     """Fetch raw file data for a single upload, shared by the public endpoints."""
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
         raise HTTPException(404, "File not found")
 
+    filters = [Measurement.file_id == file_id]
+    if allowed_qualities is not None:
+        filters.append(Measurement.quality.in_(allowed_qualities))
+
     rows = db.query(Measurement).filter(
-        Measurement.file_id == file_id
+        *filters
     ).order_by(
         Measurement.measurement_metadata['variable_name'].astext,
         Measurement.time_hours
     ).all()
 
-    variables, unified_time = _build_variables_from_rows(rows)
+    variables, unified_time = _build_variables_from_rows(rows, allowed_qualities)
 
     return BioprocessDataResponse(
         file_id=file_id,
@@ -132,16 +164,84 @@ def _get_file_data_impl(
     )
 
 
+@router.get("/data/normalized", response_model=NormalizedMeasurementsResponse)
+@limiter.limit(DATA_LIMIT)
+async def get_normalized_data(
+    request: Request,
+    run_id: str = Query(...),
+    quality: str | None = Query(None, description="Comma-separated quality values."),
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Return normalized rows for quality review and rule diagnostics."""
+    run = db.query(Run).filter(Run.id == run_id).first()
+    if not run:
+        raise HTTPException(404, "Run not found")
+
+    allowed_qualities = _parse_requested_qualities(quality)
+    filters = [DataSource.run_id == run_id]
+    if allowed_qualities is not None:
+        filters.append(MeasurementNormalized.quality.in_(allowed_qualities))
+
+    rows = (
+        db.query(
+            MeasurementNormalized,
+            DataSource,
+            MeasurementRaw,
+            MeasurementType,
+            Unit,
+        )
+        .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
+        .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+        .join(MeasurementType, MeasurementNormalized.measurement_type_id == MeasurementType.id)
+        .outerjoin(Unit, MeasurementNormalized.unit_id == Unit.id)
+        .filter(*filters)
+        .order_by(MeasurementType.code, MeasurementNormalized.time_hours)
+        .all()
+    )
+
+    measurements = []
+    for normalized, data_source, raw, measurement_type, unit in rows:
+        if not quality_matches_filter(normalized.quality, allowed_qualities):
+            continue
+        measurements.append(
+            NormalizedMeasurementPoint(
+                id=str(normalized.id),
+                run_id=str(data_source.run_id),
+                data_source_id=str(normalized.data_source_id),
+                raw_measurement_id=str(normalized.raw_measurement_id),
+                measurement_type_id=str(normalized.measurement_type_id),
+                variable_name=measurement_type.code,
+                variable_display_name=raw.column_name,
+                unit=unit.symbol if unit is not None else None,
+                time_hours=normalized.time_hours,
+                ts_utc=normalized.ts_utc,
+                value_numeric=normalized.value_numeric,
+                value_text=normalized.value_text,
+                quality=normalized.quality,
+                validation_flags=normalized.validation_flags,
+            )
+        )
+
+    return NormalizedMeasurementsResponse(
+        run_id=run_id,
+        total=len(measurements),
+        measurements=measurements,
+    )
+
+
 @router.get("/data/{file_id}", response_model=BioprocessDataResponse)
 @limiter.limit(DATA_LIMIT)
 async def get_file_data(
     request: Request,
     file_id: str,
+    quality: str | None = Query(None, description="Comma-separated quality values."),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Return raw time-series data and metadata for a given upload."""
-    return _get_file_data_impl(file_id=file_id, db=db)
+    allowed_qualities = _parse_requested_qualities(quality)
+    return _get_file_data_impl(file_id=file_id, db=db, allowed_qualities=allowed_qualities)
 
 
 @router.get("/data/{file_id}/interpolated")
@@ -150,11 +250,17 @@ async def get_interpolated_data(
     request: Request,
     file_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
+    quality: str | None = Query(None, description="Comma-separated quality values."),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""
-    raw_data = _get_file_data_impl(file_id=file_id, db=db)
+    allowed_qualities = _parse_requested_qualities(quality)
+    raw_data = _get_file_data_impl(
+        file_id=file_id,
+        db=db,
+        allowed_qualities=allowed_qualities,
+    )
 
     if not raw_data.unified_time:
         return {

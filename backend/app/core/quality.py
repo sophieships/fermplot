@@ -1,0 +1,123 @@
+"""Shared helpers for measurement quality and validation flags."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any, TypedDict
+
+
+QUALITY_VALUES = ("good", "suspect", "bad")
+VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
+
+
+class ValidationFlag(TypedDict):
+    """Structured validation flag payload persisted on normalized rows."""
+
+    rule: str
+    severity: str
+    message: str
+    params: dict[str, Any]
+
+
+def build_validation_flag(
+    *,
+    rule: str,
+    severity: str,
+    message: str,
+    params: Mapping[str, Any] | None = None,
+) -> ValidationFlag:
+    """Build a contract-shaped validation flag after validating its fields."""
+    return validate_validation_flag(
+        {
+            "rule": rule,
+            "severity": severity,
+            "message": message,
+            "params": dict(params or {}),
+        }
+    )
+
+
+def validate_quality_value(value: str) -> str:
+    """Validate a persisted measurement quality value."""
+    if value not in QUALITY_VALUES:
+        allowed = ", ".join(QUALITY_VALUES)
+        raise ValueError(f"quality must be one of: {allowed}")
+    return value
+
+
+def validate_validation_flag(flag: Mapping[str, Any]) -> ValidationFlag:
+    """Validate a single validation flag object."""
+    expected_keys = {"rule", "severity", "message", "params"}
+    actual_keys = set(flag.keys())
+    if actual_keys != expected_keys:
+        missing = sorted(expected_keys - actual_keys)
+        extra = sorted(actual_keys - expected_keys)
+        details = []
+        if missing:
+            details.append(f"missing keys: {', '.join(missing)}")
+        if extra:
+            details.append(f"unexpected keys: {', '.join(extra)}")
+        raise ValueError("validation_flags entries must use {rule, severity, message, params}")
+
+    rule = flag["rule"]
+    severity = flag["severity"]
+    message = flag["message"]
+    params = flag["params"]
+
+    if not isinstance(rule, str) or not rule.strip():
+        raise ValueError("validation_flags[].rule must be a non-empty string")
+    if severity not in VALIDATION_FLAG_SEVERITIES:
+        allowed = ", ".join(VALIDATION_FLAG_SEVERITIES)
+        raise ValueError(f"validation_flags[].severity must be one of: {allowed}")
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("validation_flags[].message must be a non-empty string")
+    if not isinstance(params, dict):
+        raise ValueError("validation_flags[].params must be an object")
+
+    return {
+        "rule": rule,
+        "severity": severity,
+        "message": message,
+        "params": params,
+    }
+
+
+def validate_validation_flags(
+    value: Sequence[Mapping[str, Any]] | None,
+) -> list[ValidationFlag] | None:
+    """Validate the normalized-row validation_flags payload."""
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise ValueError(
+            "validation_flags must be a list of {rule, severity, message, params} objects"
+        )
+
+    return [validate_validation_flag(flag) for flag in value]
+
+
+def parse_quality_filter(value: str | None) -> tuple[str, ...] | None:
+    """Parse a comma-separated quality filter string."""
+    if value is None:
+        return None
+
+    qualities = []
+    for raw_quality in value.split(","):
+        quality = raw_quality.strip()
+        if not quality:
+            continue
+        validate_quality_value(quality)
+        if quality not in qualities:
+            qualities.append(quality)
+
+    if not qualities:
+        raise ValueError("quality filter must include at least one of good, suspect, bad")
+    return tuple(qualities)
+
+
+def quality_matches_filter(
+    quality: str | None,
+    allowed_qualities: Sequence[str] | None,
+) -> bool:
+    """Return whether a row should be included for the requested quality filter."""
+    if allowed_qualities is None:
+        return True
+    return quality in allowed_qualities
