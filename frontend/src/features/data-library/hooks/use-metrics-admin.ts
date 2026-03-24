@@ -1,9 +1,16 @@
 'use client';
 
-import { useState } from 'react';
-import { isMetricsAdmin } from '@/lib/metrics-admin';
+import { useCurrentUser } from '@/providers/auth-provider';
 
-export function useMetricsAdmin() {
-  const [isAdmin] = useState(() => isMetricsAdmin());
-  return isAdmin;
+interface UseMetricsAdminResult {
+  isAdmin: boolean;
+  isLoading: boolean;
+}
+
+export function useMetricsAdmin(): UseMetricsAdminResult {
+  const { hasRole, isLoading } = useCurrentUser();
+  return {
+    isAdmin: hasRole('admin'),
+    isLoading,
+  };
 }
