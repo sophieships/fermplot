@@ -911,6 +911,7 @@ class TestResolveMetricsEndpoint:
                 wavelength=None,
                 assay_type=None,
             ),
+            actor=TEST_ACTOR,
             db=mock_db,
         )
 
