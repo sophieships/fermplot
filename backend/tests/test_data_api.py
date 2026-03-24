@@ -1,6 +1,6 @@
 """Regression tests for bioprocess data endpoints."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from starlette.requests import Request

@@ -51,6 +51,10 @@ class TestResolveWithMockedDB:
         metric.code = code
         metric.name = name
         metric.alternative_names = alt_names or []
+        metric.method = None
+        metric.basis = None
+        metric.wavelength = None
+        metric.assay_type = None
         metric.is_active = True
         return metric
 
@@ -134,6 +138,28 @@ class TestResolveWithMockedDB:
 
         # When multiple matches above threshold, metric is None but candidates populated
         assert len(result.candidates) >= 1
+
+    def test_exact_name_collision_returns_ambiguous_candidates(self):
+        """Should treat same-name qualifier variants as ambiguous."""
+        mock_db = MagicMock()
+        metric_hplc = self._create_mock_metric("glucose_method_hplc", "Glucose")
+        metric_hplc.method = "HPLC"
+        metric_enzymatic = self._create_mock_metric("glucose_method_enzymatic", "Glucose")
+        metric_enzymatic.method = "enzymatic"
+
+        mock_query = MagicMock()
+        mock_query.filter.return_value.all.return_value = [metric_hplc, metric_enzymatic]
+        mock_db.query.return_value = mock_query
+
+        resolver = MetricResolver(mock_db)
+        result = resolver.resolve("Glucose")
+
+        assert result.metric is None
+        assert result.confidence == 100.0
+        assert [candidate.code for candidate, _ in result.candidates] == [
+            "glucose_method_enzymatic",
+            "glucose_method_hplc",
+        ]
 
     def test_resolve_batch_processes_all_columns(self):
         """Should resolve all column names in batch."""

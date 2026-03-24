@@ -33,10 +33,44 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _generate_code(display_name: str) -> str:
-    """Generate a normalized metric code from a display name."""
-    code = re.sub(r"[^a-z0-9_]+", "_", display_name.strip().lower())
+def _slugify_code_part(value: str) -> str:
+    """Normalize one code fragment."""
+    code = re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())
     return re.sub(r"_+", "_", code).strip("_")
+
+
+def _generate_code(
+    display_name: str,
+    *,
+    method: Optional[str] = None,
+    basis: Optional[str] = None,
+    wavelength: Optional[float] = None,
+    assay_type: Optional[str] = None,
+) -> str:
+    """Generate a stable metric code from display_name and qualifier fields."""
+    code_parts = [_slugify_code_part(display_name)]
+
+    if method:
+        method_slug = _slugify_code_part(method)
+        if method_slug:
+            code_parts.append(f"method_{method_slug}")
+    if basis:
+        basis_slug = _slugify_code_part(basis)
+        if basis_slug:
+            code_parts.append(f"basis_{basis_slug}")
+    if wavelength is not None:
+        wavelength_slug = _slugify_code_part(format(wavelength, "g"))
+        if wavelength_slug:
+            code_parts.append(f"wavelength_{wavelength_slug}")
+    if assay_type:
+        assay_type_slug = _slugify_code_part(assay_type)
+        if assay_type_slug:
+            code_parts.append(f"assay_type_{assay_type_slug}")
+
+    code = "_".join(part for part in code_parts if part)
+    if not code:
+        raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+    return code
 
 
 def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
@@ -220,8 +254,17 @@ async def create_metric(
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
-    """Create a new metric with auto-generated code from display_name."""
-    code = _generate_code(metric_data.display_name)
+    """Create a new metric with auto-generated code from display_name and qualifier fields."""
+    try:
+        code = _generate_code(
+            metric_data.display_name,
+            method=metric_data.method,
+            basis=metric_data.basis,
+            wavelength=metric_data.wavelength,
+            assay_type=metric_data.assay_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if existing:
@@ -237,6 +280,10 @@ async def create_metric(
         measurement_category=metric_data.measurement_category,
         default_unit_id=metric_data.default_unit_id,
         molar_mass=metric_data.molar_mass,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
         is_timeseries=metric_data.is_timeseries,
         alternative_names=metric_data.alternative_names,
         valid_range_min=metric_data.validation_min,
@@ -378,9 +425,8 @@ async def resolve_metrics(
         if result.metric is not None:
             resolved[column_name] = MetricResponse.model_validate(result.metric)
         elif len(result.candidates) > 1:
-            best_match = result.candidates[0][0]
             ambiguous[column_name] = AmbiguousMetricResolution(
-                selected=MetricResponse.model_validate(best_match),
+                selected=None,
                 candidates=[
                     MetricResponse.model_validate(c[0]) for c in result.candidates
                 ],

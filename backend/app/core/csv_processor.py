@@ -372,7 +372,7 @@ class CSVProcessor:
         return aliases
 
     def _resolve_variable(
-        self, column_name: str
+        self, column_name: str | object
     ) -> tuple[str, str, list[str] | None]:
         """Resolve column to canonical metric.
 
@@ -380,6 +380,7 @@ class CSVProcessor:
             Tuple of (variable_name, status, candidates) where status is
             'resolved', 'auto_created', 'ambiguous', or 'fallback'.
         """
+        column_name = str(column_name)
         if self.resolver is None or self.db is None:
             if self.require_db:
                 raise RuntimeError(
@@ -393,10 +394,12 @@ class CSVProcessor:
         if result.metric is not None:
             return (result.metric.code, 'resolved', None)
         elif len(result.candidates) > 1:
-            # Ambiguous: multiple matches, use highest-confidence
-            best_match = result.candidates[0][0]
+            review_code = self._standardize_name(column_name)
+            if not review_code:
+                digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
+                review_code = f"unknown_{digest}"
             return (
-                best_match.code,
+                review_code,
                 'ambiguous',
                 [c[0].code for c in result.candidates]
             )
@@ -417,6 +420,10 @@ class CSVProcessor:
                 is_timeseries=True,
                 is_reviewed=False,
                 is_active=True,
+                method=None,
+                basis=None,
+                wavelength=None,
+                assay_type=None,
                 alternative_names=self._build_alternative_names(column_name),
             )
             try:

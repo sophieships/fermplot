@@ -17,7 +17,7 @@ class ResolveResult:
     Attributes:
         metric: Matched metric, or None if unresolved or ambiguous.
         confidence: Match confidence score (0-100).
-        candidates: All matches above threshold, sorted by score descending.
+        candidates: All matches above threshold, sorted by relevance.
     """
 
     metric: Optional[MeasurementType] = None
@@ -37,7 +37,7 @@ class MetricResolver:
     def __init__(self, db: Session):
         self._db = db
         self._metrics: list[MeasurementType] = []
-        self._exact_cache: dict[str, MeasurementType] = {}
+        self._exact_cache: dict[str, list[MeasurementType]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -50,10 +50,21 @@ class MetricResolver:
 
         self._exact_cache = {}
         for metric in self._metrics:
-            self._exact_cache[metric.code.lower()] = metric
-            self._exact_cache[metric.name.lower()] = metric
+            self._cache_exact_term(metric.code, metric)
+            self._cache_exact_term(metric.name, metric)
             for alt_name in metric.alternative_names or []:
-                self._exact_cache[alt_name.lower()] = metric
+                self._cache_exact_term(alt_name, metric)
+
+    def _cache_exact_term(self, term: str, metric: MeasurementType) -> None:
+        """Store normalized exact-match terms without discarding collisions."""
+        normalized = self._normalize(term)
+        if not normalized:
+            return
+
+        matches = self._exact_cache.setdefault(normalized, [])
+        if any(existing.code == metric.code for existing in matches):
+            return
+        matches.append(metric)
 
     def _normalize(self, column_name: str) -> str:
         """Remove unit suffix in parentheses and normalize for matching."""
@@ -77,11 +88,20 @@ class MetricResolver:
         normalized = self._normalize(column_name)
 
         if normalized in self._exact_cache:
-            metric = self._exact_cache[normalized]
+            exact_matches = sorted(
+                self._exact_cache[normalized],
+                key=lambda metric: metric.code,
+            )
+            candidates = [(metric, 100.0) for metric in exact_matches]
+            if len(exact_matches) == 1:
+                return ResolveResult(
+                    metric=exact_matches[0],
+                    confidence=100.0,
+                    candidates=candidates,
+                )
             return ResolveResult(
-                metric=metric,
                 confidence=100.0,
-                candidates=[(metric, 100.0)],
+                candidates=candidates,
             )
 
         candidates = [
@@ -90,7 +110,7 @@ class MetricResolver:
             if (score := self._get_best_fuzzy_score(normalized, metric))
             >= self.FUZZY_THRESHOLD
         ]
-        candidates.sort(key=lambda x: x[1], reverse=True)
+        candidates.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
 
         if not candidates:
             return ResolveResult()

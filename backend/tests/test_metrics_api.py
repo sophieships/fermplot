@@ -101,6 +101,21 @@ class TestMetricSchemas:
         assert metric_max_only.validation_max == 100.0
         assert metric_max_only.validation_min is None
 
+    def test_metric_create_accepts_qualifiers(self):
+        """Should accept optional qualifier fields on create."""
+        metric = MetricCreate(
+            display_name="Glucose",
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
+        )
+
+        assert metric.method == "HPLC"
+        assert metric.basis == "dry_weight"
+        assert metric.wavelength == 600.0
+        assert metric.assay_type == "offline"
+
 
 class TestMetricUpdateSchema:
     """Unit tests for MetricUpdate validators."""
@@ -141,6 +156,23 @@ class TestGenerateCode:
 
         assert _generate_code("Viable Cell Density") == "viable_cell_density"
 
+    def test_generate_code_includes_qualifiers(self):
+        """Should include qualifier labels so same-name metrics stay distinct."""
+        from app.api.endpoints.metrics import _generate_code
+
+        assert _generate_code(
+            "Glucose",
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
+        ) == (
+            "glucose_method_hplc_basis_dry_weight_wavelength_600_assay_type_offline"
+        )
+        assert _generate_code("Glucose", method="HPLC") != _generate_code(
+            "Glucose", method="enzymatic"
+        )
+
     @pytest.mark.parametrize(
         ("display_name", "expected_code"),
         [
@@ -149,8 +181,6 @@ class TestGenerateCode:
             ("  Leading and Trailing  ", "leading_and_trailing"),
             ("Turbidité μg/mL", "turbidit_g_ml"),
             ("___Already__Slugged___", "already_slugged"),
-            ("", ""),
-            ("   ", ""),
         ],
     )
     def test_generate_code_normalizes_edge_cases(self, display_name, expected_code):
@@ -158,6 +188,14 @@ class TestGenerateCode:
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code(display_name) == expected_code
+
+    @pytest.mark.parametrize("display_name", ["", "   ", "-"])
+    def test_generate_code_raises_on_empty_slug(self, display_name):
+        """Should raise ValueError when display_name produces an empty code."""
+        from app.api.endpoints.metrics import _generate_code
+
+        with pytest.raises(ValueError, match="empty slug"):
+            _generate_code(display_name)
 
 
 class TestMetricsEndpointsWithMocks:
@@ -179,6 +217,10 @@ class TestMetricsEndpointsWithMocks:
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
+        metric.method = kwargs.get("method")
+        metric.basis = kwargs.get("basis")
+        metric.wavelength = kwargs.get("wavelength")
+        metric.assay_type = kwargs.get("assay_type")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
@@ -373,6 +415,98 @@ class TestMetricsEndpointsWithMocks:
         assert added_metric.code == "new_metric_type"
 
     @pytest.mark.asyncio
+    async def test_create_metric_persists_qualifiers(self):
+        """Should persist qualifier fields and expose them in the response."""
+        from app.api.endpoints.metrics import create_metric
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+        mock_db.add = MagicMock()
+        mock_db.flush = MagicMock()
+        mock_db.commit = MagicMock()
+        mock_db.refresh = MagicMock()
+
+        added_metric = None
+
+        def capture_add(obj):
+            nonlocal added_metric
+            added_metric = obj
+            obj.id = uuid4()
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+            result = await create_metric(
+                request=make_request(),
+                metric_data=MetricCreate(
+                    display_name="Glucose",
+                    method="HPLC",
+                    basis="dry_weight",
+                    wavelength=600.0,
+                    assay_type="offline",
+                ),
+                db=mock_db,
+            )
+
+        assert added_metric is not None
+        assert added_metric.code == (
+            "glucose_method_hplc_basis_dry_weight_wavelength_600_assay_type_offline"
+        )
+        assert added_metric.method == "HPLC"
+        assert added_metric.basis == "dry_weight"
+        assert added_metric.wavelength == 600.0
+        assert added_metric.assay_type == "offline"
+        assert result.method == "HPLC"
+        assert result.basis == "dry_weight"
+        assert result.wavelength == 600.0
+        assert result.assay_type == "offline"
+
+    @pytest.mark.asyncio
+    async def test_create_metric_same_name_different_qualifiers_stay_distinct(self):
+        """Should generate distinct codes for same-name qualifier variants."""
+        from app.api.endpoints.metrics import create_metric
+
+        mock_db = MagicMock()
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = None
+        mock_db.query.return_value = mock_query
+        mock_db.add = MagicMock()
+        mock_db.flush = MagicMock()
+        mock_db.commit = MagicMock()
+        mock_db.refresh = MagicMock()
+
+        added_metrics = []
+
+        def capture_add(obj):
+            added_metrics.append(obj)
+            obj.id = uuid4()
+            obj.created_at = datetime.now(timezone.utc)
+            obj.updated_at = datetime.now(timezone.utc)
+
+        mock_db.add.side_effect = capture_add
+
+        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+            await create_metric(
+                request=make_request(),
+                metric_data=MetricCreate(display_name="Glucose", method="HPLC"),
+                db=mock_db,
+            )
+            await create_metric(
+                request=make_request(),
+                metric_data=MetricCreate(display_name="Glucose", method="enzymatic"),
+                db=mock_db,
+            )
+
+        assert [metric.code for metric in added_metrics] == [
+            "glucose_method_hplc",
+            "glucose_method_enzymatic",
+        ]
+
+    @pytest.mark.asyncio
     async def test_create_metric_duplicate_returns_409(self):
         """Should return 409 when metric code already exists."""
         from app.api.endpoints.metrics import create_metric
@@ -394,6 +528,36 @@ class TestMetricsEndpointsWithMocks:
             )
 
         assert exc_info.value.status_code == 409
+
+    @pytest.mark.asyncio
+    async def test_get_metric_response_includes_qualifiers(self):
+        """Should include qualifier fields when reading a metric."""
+        from app.api.endpoints.metrics import get_metric
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(
+            code="glucose_method_hplc",
+            name="Glucose",
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
+        )
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+            result = await get_metric(
+                request=make_request(method="GET"),
+                code="glucose_method_hplc",
+                db=mock_db,
+            )
+
+        assert result.method == "HPLC"
+        assert result.basis == "dry_weight"
+        assert result.wavelength == 600.0
+        assert result.assay_type == "offline"
 
     @pytest.mark.asyncio
     async def test_delete_metric_soft_deletes(self):
@@ -442,6 +606,10 @@ class TestResolveMetricsEndpoint:
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
+        metric.method = kwargs.get("method")
+        metric.basis = kwargs.get("basis")
+        metric.wavelength = kwargs.get("wavelength")
+        metric.assay_type = kwargs.get("assay_type")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
@@ -551,6 +719,10 @@ class TestResolveMetricsEndpoint:
         update_data = MetricUpdate(
             default_unit_id=default_unit_id,
             molar_mass=180.16,
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
             is_timeseries=False,
             alternative_names=alternative_names,
             validation_min=0.0,
@@ -566,10 +738,47 @@ class TestResolveMetricsEndpoint:
 
         assert mock_metric.default_unit_id == default_unit_id
         assert mock_metric.molar_mass == 180.16
+        assert mock_metric.method == "HPLC"
+        assert mock_metric.basis == "dry_weight"
+        assert mock_metric.wavelength == 600.0
+        assert mock_metric.assay_type == "offline"
         assert mock_metric.is_timeseries is False
         assert mock_metric.alternative_names == alternative_names
         assert mock_metric.valid_range_min == 0.0
         assert mock_metric.valid_range_max == 100.0
+
+    @pytest.mark.asyncio
+    async def test_update_metric_can_clear_qualifiers(self):
+        """Should allow qualifier fields to be explicitly cleared."""
+        from app.api.endpoints.metrics import update_metric
+
+        mock_db = MagicMock()
+        mock_metric = self._create_mock_metric(
+            method="HPLC",
+            basis="dry_weight",
+            wavelength=600.0,
+            assay_type="offline",
+        )
+        mock_query = MagicMock()
+        mock_query.filter.return_value.first.return_value = mock_metric
+        mock_db.query.return_value = mock_query
+
+        await update_metric(
+            request=make_request(method="PUT"),
+            code="test_metric",
+            metric_data=MetricUpdate(
+                method=None,
+                basis=None,
+                wavelength=None,
+                assay_type=None,
+            ),
+            db=mock_db,
+        )
+
+        assert mock_metric.method is None
+        assert mock_metric.basis is None
+        assert mock_metric.wavelength is None
+        assert mock_metric.assay_type is None
 
     @pytest.mark.asyncio
     async def test_update_metric_partial_update(self):
@@ -692,6 +901,10 @@ class TestSubMetricsEndpoints:
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
         metric.molar_mass = kwargs.get("molar_mass")
+        metric.method = kwargs.get("method")
+        metric.basis = kwargs.get("basis")
+        metric.wavelength = kwargs.get("wavelength")
+        metric.assay_type = kwargs.get("assay_type")
         metric.is_timeseries = kwargs.get("is_timeseries", True)
         metric.alternative_names = kwargs.get("alternative_names", [])
         metric.valid_range_min = kwargs.get("valid_range_min")
