@@ -32,7 +32,7 @@ export function MetricsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
-  const { isAdmin } = useMetricsAdmin();
+  const { isAdmin, isLoading: authLoading } = useMetricsAdmin();
 
   const {
     sortedGroups,
@@ -95,7 +95,7 @@ export function MetricsPage() {
     );
   }
 
-  if (isLoading) {
+  if (isLoading || authLoading) {
     return (
       <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
         <div className="w-80 flex-shrink-0">
