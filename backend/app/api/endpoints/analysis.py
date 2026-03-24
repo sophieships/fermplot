@@ -7,6 +7,7 @@ from app.core.auth import require_auth
 from app.core.calculations import BioprocessCalculator
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, UploadedFile
+from app.schemas.auth import Principal
 
 router = APIRouter()
 
@@ -65,7 +66,7 @@ def _find_first_match(variables: dict, candidates: list) -> dict | None:
 @router.post("/analyze/{file_id}")
 async def analyze_data(
     file_id: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Run growth, yield, and peak analyses for an uploaded file."""

@@ -21,6 +21,7 @@ from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.models.domain import DataSource, Run, UploadedFile
 from app.models.settings import SystemSetting
+from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadResponse,
@@ -224,7 +225,7 @@ async def upload_file(
     request: Request,
     file: UploadFile = File(...),
     timezone: str | None = Form(None),
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Ingest a CSV file, parse measurements, and persist records.
@@ -234,7 +235,7 @@ async def upload_file(
         file: CSV file to upload.
         timezone: Optional IANA timezone (e.g., 'America/New_York') for data
             without timezone info. If not provided, uses system default.
-        actor: Authenticated user/API key identifier.
+        actor: Authenticated principal.
         db: Database session.
     """
     if not file.filename.lower().endswith('.csv'):
@@ -346,7 +347,7 @@ async def upload_file(
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
-                actor=actor,
+                actor=actor.display_name,
             )
         except Exception as exc:
             raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc

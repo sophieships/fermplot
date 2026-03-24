@@ -10,6 +10,7 @@ from starlette.datastructures import Headers, UploadFile
 
 from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import DataSource, UploadedFile as UploadedFileModel
+from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 
 
@@ -46,6 +47,16 @@ class _FakeDB:
 
     def rollback(self):
         self.rolled_back = True
+
+
+def make_principal(display_name: str = "test-actor") -> Principal:
+    """Build a principal for endpoint unit tests."""
+    return Principal(
+        id=uuid4(),
+        display_name=display_name,
+        principal_type="service",
+        roles=["admin"],
+    )
 
 
 def test_stream_upload_to_disk_writes_checksum():
@@ -213,6 +224,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(
 
         def run(self, **kwargs):
             assert Path(kwargs["file_path"]).exists()
+            assert kwargs["actor"] == "test-actor"
             return SimpleNamespace(id=uuid4())
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FakePipeline)
@@ -232,7 +244,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(
         request=SimpleNamespace(),
         file=upload,
         timezone="UTC",
-        actor="test-actor",
+        actor=make_principal(),
         db=db,
     )
 

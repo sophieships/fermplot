@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from app.core.auth import require_auth
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import engine
+from app.schemas.auth import Principal
 
 router = APIRouter()
 
@@ -57,7 +58,7 @@ def _sanitize_build_output(output: str) -> str:
 
 
 @router.get("/schema", summary="Get live database schema information")
-async def get_database_schema(actor: str = Depends(require_auth)):
+async def get_database_schema(actor: Principal = Depends(require_auth)):
     """Return live database schema including tables, columns, and relationships."""
     try:
         inspector = inspect(engine)
@@ -116,7 +117,7 @@ async def get_database_schema(actor: str = Depends(require_auth)):
 
 
 @router.get("/schema/tables", summary="Get table list with row counts")
-async def get_table_summary(actor: str = Depends(require_auth)):
+async def get_table_summary(actor: Principal = Depends(require_auth)):
     """Return summary of all tables with row counts and column counts."""
     try:
         inspector = inspect(engine)
@@ -145,7 +146,7 @@ async def get_table_summary(actor: str = Depends(require_auth)):
 
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
-async def get_database_docs(actor: str = Depends(require_auth)):
+async def get_database_docs(actor: Principal = Depends(require_auth)):
     """Serve generated Sphinx HTML documentation for the database schema."""
     index_file = SPHINX_BUILD_DIR / "index.html"
 
@@ -179,7 +180,7 @@ make html
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
 async def get_database_docs_assets(
     path: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
 ):
     """Serve static assets for database documentation."""
     build_dir = SPHINX_BUILD_DIR.resolve()
@@ -198,7 +199,7 @@ async def get_database_docs_assets(
 @limiter.limit(WRITE_LIMIT)
 async def build_documentation(
     request: Request,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
 ):
     """Trigger a rebuild of the Sphinx documentation."""
     SPHINX_BUILD_DIR.mkdir(parents=True, exist_ok=True)

@@ -47,7 +47,10 @@ def test_derive_run_temporal_boundaries_falls_back_to_relative_offsets():
 
 def test_derive_run_temporal_boundaries_logs_empty_run_warning(caplog):
     """Runs without usable measurements should stay NULL and warn."""
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(
+        logging.WARNING,
+        logger="app.services.run_temporal_boundaries",
+    ):
         result = derive_run_temporal_boundaries([], None, run_id="run-123")
 
     assert result.source is None

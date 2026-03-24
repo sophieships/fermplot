@@ -8,6 +8,7 @@ from app.core.auth import require_auth
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.settings import SystemSetting
+from app.schemas.auth import Principal
 
 router = APIRouter()
 
@@ -29,7 +30,7 @@ class SettingUpdate(BaseModel):
 @router.get("/settings/{key}", response_model=SettingResponse)
 async def get_setting(
     key: str,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Get a single setting by key."""
@@ -45,7 +46,7 @@ async def get_setting(
 
 @router.get("/settings", response_model=list[SettingResponse])
 async def list_settings(
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """List all system settings."""
@@ -66,7 +67,7 @@ async def update_setting(
     request: Request,
     key: str,
     update: SettingUpdate,
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
     """Update a setting value."""
@@ -87,7 +88,7 @@ async def update_setting(
 
 @router.get("/settings/timezone/default")
 async def get_default_timezone(
-    actor: str = Depends(require_auth),
+    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict:
     """Get the default timezone for data imports.

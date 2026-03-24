@@ -49,6 +49,15 @@ class TestAuthMode:
         with pytest.raises(RuntimeError, match="AUTH_MODE=disabled only allowed"):
             get_auth_mode()
 
+    @patch.dict(os.environ, {"AUTH_MODE": "not-a-mode", "ENV": "production"})
+    def test_get_auth_mode_invalid_value(self):
+        """Should raise a clear error for invalid auth mode configuration."""
+        with pytest.raises(
+            RuntimeError,
+            match="Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
+        ):
+            get_auth_mode()
+
     @patch.dict(os.environ, {}, clear=True)
     def test_get_auth_mode_defaults(self):
         """Should default to api_key mode and production env."""
@@ -89,6 +98,20 @@ class TestApiKeyVerification:
             os.environ.pop("API_KEY_HASH", None)
             os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
             assert _verify_api_key("any-key") is False
+
+    def test_verify_api_key_no_hash_configured_logs_error(self):
+        """Should log configuration errors when API-key auth cannot verify keys."""
+        with (
+            patch.dict(os.environ, {"AUTH_MODE": "api_key"}, clear=True),
+            patch("app.core.auth.logger.error") as mock_log_error,
+        ):
+            os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
+            assert _verify_api_key("any-key") is False
+
+        mock_log_error.assert_called_once_with(
+            "API_KEY_HASH is not configured while AUTH_MODE=api_key; "
+            "rejecting API key authentication"
+        )
 
 
 class TestRunSchemas:

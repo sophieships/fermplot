@@ -3,16 +3,27 @@
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from starlette.requests import Request
-
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
+from starlette.requests import Request
 
 from app.api.endpoints import docs
 from app.core.auth import require_auth
 from app.main import app
+from app.schemas.auth import Principal
+
+
+def make_principal(display_name: str = "test-actor") -> Principal:
+    """Build a principal for endpoint unit tests."""
+    return Principal(
+        id=uuid4(),
+        display_name=display_name,
+        principal_type="service",
+        roles=["admin"],
+    )
 
 
 def make_request(method: str = "POST", path: str = "/api/docs/build") -> Request:
@@ -68,7 +79,10 @@ class TestBuildDocumentation:
                 stderr="",
             ),
         ) as mock_run:
-            response = await docs.build_documentation(request=request, actor="test")
+            response = await docs.build_documentation(
+                request=request,
+                actor=make_principal("test"),
+            )
 
         assert response == {
             "status": "success",
@@ -112,7 +126,10 @@ class TestBuildDocumentation:
                 stderr=noisy_output,
             ),
         ):
-            response = await docs.build_documentation(request=request, actor="test")
+            response = await docs.build_documentation(
+                request=request,
+                actor=make_principal("test"),
+            )
 
         assert response["status"] == "error"
         assert response["message"] == "Documentation build failed"
@@ -138,7 +155,10 @@ class TestBuildDocumentation:
             side_effect=subprocess.TimeoutExpired(cmd="sphinx-build", timeout=60),
         ):
             with pytest.raises(HTTPException) as exc_info:
-                await docs.build_documentation(request=request, actor="test")
+                await docs.build_documentation(
+                    request=request,
+                    actor=make_principal("test"),
+                )
 
         assert exc_info.value.status_code == 408
         assert exc_info.value.detail == "Documentation build timed out"
@@ -147,7 +167,7 @@ class TestBuildDocumentation:
 @pytest.fixture
 def authenticated_client(client):
     """Override auth so endpoint tests exercise docs behavior after auth passes."""
-    app.dependency_overrides[require_auth] = lambda: "test-actor"
+    app.dependency_overrides[require_auth] = lambda: make_principal()
     try:
         yield client
     finally:
@@ -165,7 +185,7 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
 
     monkeypatch.setattr(docs, "engine", engine)
 
-    result = await docs.get_table_summary(actor="test")
+    result = await docs.get_table_summary(actor=make_principal("test"))
 
     table_summaries = {table["name"]: table for table in result["tables"]}
     assert table_name in table_summaries

@@ -11,7 +11,17 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import analysis, data, docs, ingestion, metrics, runs, settings, upload
+from app.api.endpoints import (
+    analysis,
+    auth,
+    data,
+    docs,
+    ingestion,
+    metrics,
+    runs,
+    settings,
+    upload,
+)
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 
@@ -44,6 +54,7 @@ else:
 app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
+app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
