@@ -108,6 +108,7 @@ async def test_analyze_data_rejects_legacy_quality_filter():
             request=make_request(),
             file_id="file-1",
             quality="questionable",
+            actor=MagicMock(),
             db=db,
         )
 

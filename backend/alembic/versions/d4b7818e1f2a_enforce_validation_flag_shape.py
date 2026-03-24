@@ -76,6 +76,28 @@ def upgrade() -> None:
         """
     )
 
+    # Pre-flight: detect rows that weren't backfilled (non-object, non-null, non-array)
+    op.execute(
+        """
+        DO $$
+        DECLARE
+            bad_count integer;
+        BEGIN
+            SELECT count(*) INTO bad_count
+            FROM measurements_normalized
+            WHERE validation_flags IS NOT NULL
+                AND NOT fermplot_validation_flags_are_valid(validation_flags);
+            IF bad_count > 0 THEN
+                RAISE EXCEPTION
+                    '% rows have non-conforming validation_flags — inspect with: '
+                    'SELECT id, jsonb_typeof(validation_flags) FROM measurements_normalized '
+                    'WHERE NOT fermplot_validation_flags_are_valid(validation_flags)',
+                    bad_count;
+            END IF;
+        END $$;
+        """
+    )
+
     op.execute(
         """
         ALTER TABLE measurements_normalized

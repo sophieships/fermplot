@@ -235,6 +235,7 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
         request=make_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
         run_id="run-1",
         quality="suspect",
+        actor=MagicMock(),
         db=db,
     )
 
@@ -258,6 +259,7 @@ async def test_get_normalized_data_rejects_invalid_quality_filter():
             request=make_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="run-1",
             quality="questionable",
+            actor=MagicMock(),
             db=db,
         )
 
