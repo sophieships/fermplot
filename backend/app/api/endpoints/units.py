@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
 import logging
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
-
-logger = logging.getLogger(__name__)
 
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -18,6 +15,8 @@ from app.db.database import get_db
 from app.models.domain import Unit
 from app.schemas.auth import Principal
 from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 

@@ -191,6 +191,12 @@ class IngestionPipeline:
                     "unit_normalization_error": str(exc),
                 }
 
+        # Rows where normalization failed or was skipped get suspect quality
+        normalization_failed = norm_metadata is not None and not norm_metadata.get(
+            "unit_normalized", True
+        )
+        quality = "suspect" if normalization_failed else "good"
+
         return MeasurementNormalized(
             raw_measurement_id=raw.id,
             job_id=raw.job_id,
@@ -206,7 +212,7 @@ class IngestionPipeline:
             original_unit_id=source_unit.id if source_unit is not None else None,
             value_numeric=normalized_value,
             original_value=raw.value_numeric,
-            quality="good",
+            quality=quality,
             norm_metadata=norm_metadata,
         )
 
