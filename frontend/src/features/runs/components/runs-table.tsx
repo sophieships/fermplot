@@ -22,6 +22,7 @@ import {
 } from 'ag-grid-community';
 import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
 import { AgGridReact } from 'ag-grid-react';
+import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -66,7 +67,7 @@ function getRunField<T>(params: ValueGetterParams, field: keyof RunView): T | nu
 }
 
 export function formatDate(date: Date | undefined): string {
-  if (!date || isNaN(date.getTime())) return '--';
+  if (!date || Number.isNaN(date.getTime())) return '--';
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
@@ -127,7 +128,17 @@ export function RunsTable({
           if (params.data?.rowType === 'group') {
             return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
           }
-          return params.data?.data?.name || '';
+          const run = params.data?.data;
+          if (!run?.id) return run?.name || '';
+          return (
+            <Link
+              href={`/runs/${run.id}`}
+              className="text-primary underline-offset-4 hover:underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {run.name}
+            </Link>
+          );
         },
       },
       {
