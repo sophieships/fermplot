@@ -7,7 +7,7 @@ from app.core.auth import require_auth
 from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditLog, Measurement, Run, RunEvent
+from app.models.domain import Measurement, Run, RunEvent
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunDataResponse,
@@ -19,6 +19,7 @@ from app.schemas.runs import (
     RunListResponse,
     RunSummary,
 )
+from app.services.audit import log_event
 
 router = APIRouter()
 
@@ -258,18 +259,19 @@ async def create_run_event(
     db.add(db_event)
     db.flush()
 
-    audit_log = AuditLog(
+    log_event(
+        db,
         actor=actor.display_name,
         action="create",
         target_type="run_event",
         target_id=str(db_event.id),
-        after_json={
+        after={
             "run_id": str(run_id),
             "event_type": event.event_type,
             "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
         },
+        request=request,
     )
-    db.add(audit_log)
     db.commit()
 
     return RunEventSummary(

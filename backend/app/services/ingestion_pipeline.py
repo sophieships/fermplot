@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timezone as tz
 from typing import Any
 
+from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
@@ -21,6 +22,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
+from app.services.audit import log_event
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -34,6 +36,17 @@ class IngestionPipeline:
     def __init__(self, db: Session):
         self._db = db
 
+    def _job_audit_snapshot(self, job: IngestionJob) -> dict[str, Any]:
+        """Build the audit payload for one ingestion job state."""
+        return {
+            "data_source_id": str(job.data_source_id),
+            "status": job.status,
+            "current_step": job.current_step,
+            "started_at": job.started_at.isoformat() if job.started_at else None,
+            "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+            "error_message": job.error_message,
+        }
+
     def run(
         self,
         file_path: str,
@@ -41,6 +54,7 @@ class IngestionPipeline:
         run_id: str,
         timezone: str,
         actor: str,
+        request: Request | None = None,
     ) -> IngestionJob:
         """Execute the full pipeline for a data source.
 
@@ -50,6 +64,7 @@ class IngestionPipeline:
             run_id: UUID of the parent Run record.
             timezone: IANA timezone for time interpretation.
             actor: Authenticated user/key identifier.
+            request: Optional HTTP request carrying audit context metadata.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -79,6 +94,16 @@ class IngestionPipeline:
         )
         self._db.add(job)
         self._db.flush()
+        running_snapshot = self._job_audit_snapshot(job)
+        log_event(
+            self._db,
+            actor=actor,
+            action="create",
+            target_type="ingestion_job",
+            target_id=str(job.id),
+            after=running_snapshot,
+            request=request,
+        )
 
         try:
             self._step_intake(job, file_path, data_source)
@@ -90,10 +115,30 @@ class IngestionPipeline:
             job.status = "completed"
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
+            log_event(
+                self._db,
+                actor=actor,
+                action="update",
+                target_type="ingestion_job",
+                target_id=str(job.id),
+                before=running_snapshot,
+                after=self._job_audit_snapshot(job),
+                request=request,
+            )
         except Exception:
             job.status = "failed"
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
+            log_event(
+                self._db,
+                actor=actor,
+                action="update",
+                target_type="ingestion_job",
+                target_id=str(job.id),
+                before=running_snapshot,
+                after=self._job_audit_snapshot(job),
+                request=request,
+            )
             raise
 
         return job
@@ -618,7 +663,12 @@ class IngestionPipeline:
 
         raise ValueError(f"Cannot determine file path for DataSource {data_source.id}")
 
-    def reprocess(self, data_source_id: str, actor: str) -> IngestionJob:
+    def reprocess(
+        self,
+        data_source_id: str,
+        actor: str,
+        request: Request | None = None,
+    ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
         Deletes existing raw, normalized, and curated measurement rows for this
@@ -629,6 +679,7 @@ class IngestionPipeline:
         Args:
             data_source_id: UUID of the DataSource to reprocess.
             actor: Authenticated user/key identifier.
+            request: Optional HTTP request carrying audit context metadata.
 
         Returns:
             The new IngestionJob record.
@@ -690,6 +741,16 @@ class IngestionPipeline:
         )
         self._db.add(job)
         self._db.flush()
+        running_snapshot = self._job_audit_snapshot(job)
+        log_event(
+            self._db,
+            actor=actor,
+            action="create",
+            target_type="ingestion_job",
+            target_id=str(job.id),
+            after=running_snapshot,
+            request=request,
+        )
 
         try:
             self._step_intake(job, file_path, data_source)
@@ -701,10 +762,30 @@ class IngestionPipeline:
             job.status = "completed"
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
+            log_event(
+                self._db,
+                actor=actor,
+                action="update",
+                target_type="ingestion_job",
+                target_id=str(job.id),
+                before=running_snapshot,
+                after=self._job_audit_snapshot(job),
+                request=request,
+            )
         except Exception:
             job.status = "failed"
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
+            log_event(
+                self._db,
+                actor=actor,
+                action="update",
+                target_type="ingestion_job",
+                target_id=str(job.id),
+                before=running_snapshot,
+                after=self._job_audit_snapshot(job),
+                request=request,
+            )
             raise
 
         return job

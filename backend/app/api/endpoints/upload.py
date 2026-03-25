@@ -1,6 +1,7 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
 import hashlib
+import inspect
 import logging
 import os
 import shutil
@@ -38,6 +39,7 @@ from app.schemas.bioprocess import (
     FileUploadResponse,
     ResolutionStatus,
 )
+from app.services.audit import log_event
 from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
@@ -123,6 +125,23 @@ def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
     storage_dir = UPLOAD_STORAGE_DIR / data_source_id
     storage_dir.mkdir(parents=True, exist_ok=True)
     return storage_dir / filename
+
+
+def _get_actor_name(actor: Principal | str | object) -> str:
+    """Resolve a stable actor name across runtime and direct unit-test calls."""
+    display_name = getattr(actor, "display_name", None)
+    if isinstance(display_name, str) and display_name:
+        return display_name
+    if isinstance(actor, str) and actor:
+        return actor
+    return "unknown"
+
+
+def _call_with_optional_request(method, request: Request, /, **kwargs):
+    """Call a pipeline method with request metadata when supported."""
+    if "request" in inspect.signature(method).parameters:
+        return method(request=request, **kwargs)
+    return method(**kwargs)
 
 
 class _HashingWriter:
@@ -603,7 +622,12 @@ async def upload_file(
                 actor,
             )
             try:
-                job = pipeline.reprocess(str(existing_duplicate.id), actor=actor)
+                job = _call_with_optional_request(
+                    pipeline.reprocess,
+                    request,
+                    data_source_id=str(existing_duplicate.id),
+                    actor=_get_actor_name(actor),
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -731,12 +755,14 @@ async def upload_file(
         # Run the staged ingestion pipeline
         pipeline = IngestionPipeline(db)
         try:
-            job = pipeline.run(
+            job = _call_with_optional_request(
+                pipeline.run,
+                request,
                 file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
-                actor=actor.display_name,
+                actor=_get_actor_name(actor),
             )
         except Exception as exc:
             logger.exception(
@@ -755,6 +781,37 @@ async def upload_file(
             job_id=str(job.id),
         )
 
+        if existing_run is None:
+            log_event(
+                db,
+                actor=_get_actor_name(actor),
+                action="create",
+                target_type="run",
+                target_id=str(db_run.id),
+                after={
+                    "name": db_run.name,
+                    "status": db_run.status,
+                    "timezone": db_run.timezone,
+                    "source_file": safe_name,
+                },
+                request=request,
+            )
+
+        log_event(
+            db,
+            actor=_get_actor_name(actor),
+            action="create",
+            target_type="upload",
+            target_id=str(db_file.id),
+            after={
+                "filename": db_file.filename,
+                "data_source_id": str(db_data_source.id),
+                "run_id": str(db_run.id),
+                "checksum": checksum,
+                "job_id": str(job.id),
+            },
+            request=request,
+        )
         db.commit()
         return response_payload
     except HTTPException:

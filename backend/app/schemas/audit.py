@@ -1,0 +1,48 @@
+"""Pydantic schemas for audit log APIs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AuditLogEntry(BaseModel):
+    """One audit log row returned by the API."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_time: datetime
+    actor: str
+    action: str
+    target_type: str
+    target_id: str | None = None
+    before_json: dict[str, Any] | None = None
+    after_json: dict[str, Any] | None = None
+    request_id: str | None = None
+    ip_address: str | None = None
+    user_agent: str | None = None
+    row_hash: str
+    prev_hash: str | None = None
+
+
+class AuditLogListResponse(BaseModel):
+    """Paginated audit log response."""
+
+    total: int = Field(..., ge=0)
+    logs: list[AuditLogEntry]
+    has_more: bool
+
+
+class AuditLogVerifyResponse(BaseModel):
+    """Audit hash-chain verification result."""
+
+    valid: bool
+    checked: int | None = Field(default=None, ge=0)
+    first_id: int | None = Field(default=None, ge=0)
+    last_id: int | None = Field(default=None, ge=0)
+    broken_at_id: int | None = Field(default=None, ge=0)
+    expected_hash: str | None = None
+    actual_hash: str | None = None

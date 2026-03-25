@@ -1,5 +1,6 @@
 """Ingestion pipeline status and reprocessing endpoints."""
 
+import inspect
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,6 +20,13 @@ from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+def _call_with_optional_request(method, request: Request, /, **kwargs):
+    """Call a pipeline method with request metadata when supported."""
+    if "request" in inspect.signature(method).parameters:
+        return method(request=request, **kwargs)
+    return method(**kwargs)
 
 
 @router.get(
@@ -111,7 +119,12 @@ def reprocess_data_source(
 
     pipeline = IngestionPipeline(db)
     try:
-        job = pipeline.reprocess(data_source_id, actor.display_name)
+        job = _call_with_optional_request(
+            pipeline.reprocess,
+            request,
+            data_source_id=data_source_id,
+            actor=actor.display_name,
+        )
         db.commit()
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

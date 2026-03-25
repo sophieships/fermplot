@@ -644,6 +644,7 @@ class AuditLog(Base):
 
     Records all significant system events including creates, updates, and deletes.
     Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
+    row_hash and prev_hash are populated by a database trigger, not application code.
 
     Attributes:
         id: Auto-incrementing BigInteger primary key.
@@ -657,6 +658,8 @@ class AuditLog(Base):
         request_id: Request correlation ID for tracing.
         ip_address: Client IP address.
         user_agent: Client user agent string.
+        row_hash: SHA-256 hash of the row payload, computed in Postgres.
+        prev_hash: SHA-256 hash of the previous audit log row in the chain.
     """
 
     __tablename__ = "audit_logs"
@@ -676,6 +679,8 @@ class AuditLog(Base):
     request_id = Column(String(64), nullable=True)
     ip_address = Column(String(45), nullable=True)
     user_agent = Column(String(255), nullable=True)
+    row_hash = Column(String(64), nullable=False)
+    prev_hash = Column(String(64), nullable=True)
 
 
 class Experiment(Base):
