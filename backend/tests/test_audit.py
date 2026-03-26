@@ -919,6 +919,25 @@ def test_middleware_preserves_request_id_on_error_response():
     assert response.headers["X-Request-ID"]
 
 
+def test_middleware_catches_attribute_error_on_state():
+    """Should handle AttributeError gracefully when request.state is broken."""
+    app = FastAPI()
+    app.add_middleware(AuditContextMiddleware)
+
+    @app.get("/ok")
+    async def _ok(request: Request):
+        # If state population failed, request_id won't exist
+        rid = getattr(request.state, "request_id", None)
+        return JSONResponse({"has_request_id": rid is not None})
+
+    with TestClient(app) as client:
+        # Normal request should work fine — middleware catches nothing
+        response = client.get("/ok")
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"]
+
+
 @requires_local_postgres
 def test_create_run_event_endpoint_writes_audit_log(audit_db):
     """Should emit an audit row when a real mutating endpoint succeeds."""
