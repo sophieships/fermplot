@@ -752,7 +752,7 @@ async def upload_file(
                 "Ingestion pipeline failed for data source %s",
                 db_data_source.id,
             )
-            raise HTTPException(500, "Ingestion pipeline failed") from exc
+            raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
         response_payload = _build_upload_response(
             data_source=db_data_source,

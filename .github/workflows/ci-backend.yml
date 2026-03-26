@@ -85,6 +85,8 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot
+      RATE_LIMIT_UPLOAD: "100/minute"
+      RATE_LIMIT_VERIFY: "100/minute"
 
     steps:
       - name: Checkout
