@@ -130,16 +130,23 @@ class IngestionPipeline:
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
-            log_event(
-                self._db,
-                actor=actor,
-                action="update",
-                target_type="ingestion_job",
-                target_id=str(job.id),
-                before=running_snapshot,
-                after=self._job_audit_snapshot(job),
-                request=request,
-            )
+            try:
+                log_event(
+                    self._db,
+                    actor=actor,
+                    action="update",
+                    target_type="ingestion_job",
+                    target_id=str(job.id),
+                    before=running_snapshot,
+                    after=self._job_audit_snapshot(job),
+                    request=request,
+                )
+            except Exception:
+                logger.error(
+                    "Failed to audit ingestion failure for job %s",
+                    job.id,
+                    exc_info=True,
+                )
             raise
 
         return job
@@ -778,16 +785,23 @@ class IngestionPipeline:
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
-            log_event(
-                self._db,
-                actor=actor,
-                action="update",
-                target_type="ingestion_job",
-                target_id=str(job.id),
-                before=running_snapshot,
-                after=self._job_audit_snapshot(job),
-                request=request,
-            )
+            try:
+                log_event(
+                    self._db,
+                    actor=actor,
+                    action="update",
+                    target_type="ingestion_job",
+                    target_id=str(job.id),
+                    before=running_snapshot,
+                    after=self._job_audit_snapshot(job),
+                    request=request,
+                )
+            except Exception:
+                logger.error(
+                    "Failed to audit ingestion failure for job %s",
+                    job.id,
+                    exc_info=True,
+                )
             raise
 
         return job
