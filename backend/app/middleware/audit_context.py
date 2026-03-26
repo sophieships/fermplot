@@ -19,11 +19,6 @@ class AuditContextMiddleware(BaseHTTPMiddleware):
         request.state.client_ip = request.client.host if request.client else ""
         request.state.user_agent = request.headers.get("user-agent", "")
 
-        response: Response | None = None
-        try:
-            response = await call_next(request)
-        finally:
-            if response is not None:
-                response.headers["X-Request-ID"] = request_id
-
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
         return response

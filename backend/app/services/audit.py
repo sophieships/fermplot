@@ -118,7 +118,7 @@ def log_event(
 
             if hasattr(db, "flush"):
                 db.flush()
-    except SQLAlchemyError:
+    except Exception:
         logger.error(
             "Failed to write audit log for %s %s (%s)",
             action,

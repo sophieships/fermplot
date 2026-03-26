@@ -150,7 +150,7 @@ def upgrade() -> None:
         )
         RETURNS VARCHAR(64)
         LANGUAGE sql
-        IMMUTABLE
+        STABLE
         AS $$
             SELECT encode(
                 digest(
