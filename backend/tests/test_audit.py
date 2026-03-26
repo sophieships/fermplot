@@ -321,12 +321,12 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(audit_module, "AUDIT_STRICT", False)
-        warnings: list[str] = []
+        errors: list[str] = []
 
         def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
+            errors.append(message % args)
 
-        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        monkeypatch.setattr("app.services.audit.logger.error", _capture)
         log_event(
             session,
             actor="svc-audit",
@@ -335,8 +335,8 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
             target_id="upload-1",
         )
 
-    assert warnings
-    assert warnings[0].startswith("Failed to write audit log")
+    assert errors
+    assert errors[0].startswith("Failed to write audit log")
 
 
 def test_log_event_raises_on_db_error_when_strict():
