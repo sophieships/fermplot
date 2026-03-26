@@ -41,6 +41,7 @@ DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
 AUTH_LIMIT = os.getenv("RATE_LIMIT_AUTH", "60/minute")
 QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
+VERIFY_LIMIT = os.getenv("RATE_LIMIT_VERIFY", "2/minute")
 
 # Validate all rate limit constants at module load time
 for name, value in [
@@ -49,6 +50,7 @@ for name, value in [
     ("RATE_LIMIT_WRITE", WRITE_LIMIT),
     ("RATE_LIMIT_AUTH", AUTH_LIMIT),
     ("RATE_LIMIT_QUERY", QUERY_LIMIT),
+    ("RATE_LIMIT_VERIFY", VERIFY_LIMIT),
 ]:
     try:
         _validate_rate_limit(value)

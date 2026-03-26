@@ -24,6 +24,8 @@ Examples:
     ... )
 """
 
+from enum import StrEnum
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -45,6 +47,18 @@ from sqlalchemy.sql import text
 
 from app.models.base import Base
 from app.core.quality import validate_quality_value, validate_validation_flags
+
+
+class AuditAction(StrEnum):
+    """Allowed audit action identifiers enforced by log_event and API schemas."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+    REVIEW = "review"
+    UPLOAD = "upload"
+    INGEST = "ingest"
+    VERIFY = "verify"
 
 
 class Unit(Base):
@@ -644,12 +658,13 @@ class AuditLog(Base):
 
     Records all significant system events including creates, updates, and deletes.
     Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
+    row_hash and prev_hash are populated by a database trigger, not application code.
 
     Attributes:
         id: Auto-incrementing BigInteger primary key.
         event_time: Timestamp of the event (server default).
         actor: Identifier of who performed the action.
-        action: Type of action (create, update, delete).
+        action: Type of action, documented by the AuditAction string enum.
         target_type: Type of entity affected (e.g., 'measurement', 'run').
         target_id: ID of the affected entity.
         before_json: State before the change (for updates/deletes).
@@ -657,6 +672,8 @@ class AuditLog(Base):
         request_id: Request correlation ID for tracing.
         ip_address: Client IP address.
         user_agent: Client user agent string.
+        row_hash: SHA-256 hash of the row payload, computed in Postgres.
+        prev_hash: Previous row's row_hash carried forward to link the chain.
     """
 
     __tablename__ = "audit_logs"
@@ -667,7 +684,7 @@ class AuditLog(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    actor = Column(String(255), nullable=False, server_default="system")
+    actor = Column(String(255), nullable=False)
     action = Column(String(50), nullable=False)
     target_type = Column(String(50), nullable=False)
     target_id = Column(String(64), nullable=True)
@@ -676,6 +693,8 @@ class AuditLog(Base):
     request_id = Column(String(64), nullable=True)
     ip_address = Column(String(45), nullable=True)
     user_agent = Column(String(255), nullable=True)
+    row_hash = Column(String(64), nullable=False)
+    prev_hash = Column(String(64), nullable=True)
 
 
 class Experiment(Base):

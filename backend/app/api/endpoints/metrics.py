@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
+from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, MetricRevision
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
     AmbiguousMetricResolution,
@@ -29,6 +29,7 @@ from app.schemas.metrics import (
     SubMetricInput,
     SubMetricResponse,
 )
+from app.services.audit import log_event, resolve_audit_actor_name
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
@@ -102,20 +103,6 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
     return metric
 
 
-def _get_actor_name(actor: object) -> str:
-    """Resolve an audit-friendly actor string from auth injection.
-
-    Raises ValueError if actor cannot be resolved — revision history must
-    never silently record 'unknown'.
-    """
-    display_name = getattr(actor, "display_name", None)
-    if isinstance(display_name, str) and display_name:
-        return display_name
-    if isinstance(actor, str) and actor:
-        return actor
-    logger.error("Cannot resolve actor name from %r for revision snapshot", actor)
-    raise ValueError("Cannot resolve actor identity for audit trail")
-
 
 def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
     """Serialize the mutable metric fields captured for revision history."""
@@ -138,7 +125,7 @@ def _create_revision_snapshot(
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
-        changed_by=_get_actor_name(actor),
+        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
         snapshot=_build_metric_snapshot(metric),
         change_note=change_note,
     )
@@ -166,7 +153,7 @@ def _create_revision_from_snapshot(
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
-        changed_by=_get_actor_name(actor),
+        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
         snapshot=snapshot,
         change_note=change_note,
     )
@@ -428,6 +415,15 @@ async def create_metric(
     if metric_data.sub_metrics:
         _apply_sub_metrics(db, metric, metric_data.sub_metrics)
 
+    log_event(
+        db,
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        action=AuditAction.CREATE,
+        target_type="metric",
+        target_id=str(metric.id),
+        after=_build_metric_snapshot(metric),
+        request=request,
+    )
     db.commit()
     db.refresh(metric)
 
@@ -486,8 +482,19 @@ async def update_metric(
     if sub_metrics is not None:
         _apply_sub_metrics(db, metric, sub_metrics)
 
-    if db.is_modified(metric) or sub_metrics is not None:
+    has_changes = db.is_modified(metric) or sub_metrics is not None
+    if has_changes:
         _create_revision_from_snapshot(db, metric, actor, pre_change_snapshot)
+        log_event(
+            db,
+            actor=resolve_audit_actor_name(actor, context="metric audit"),
+            action=AuditAction.UPDATE,
+            target_type="metric",
+            target_id=str(metric.id),
+            before=pre_change_snapshot,
+            after=_build_metric_snapshot(metric),
+            request=request,
+        )
 
     db.commit()
     db.refresh(metric)
@@ -505,8 +512,19 @@ async def delete_metric(
 ):
     """Soft delete a metric by setting is_active=False."""
     metric = _get_metric_or_404(code, db)
+    pre_change_snapshot = _build_metric_snapshot(metric)
     _create_revision_snapshot(db, metric, actor, change_note="Soft-deleted (is_active=False)")
     metric.is_active = False
+    log_event(
+        db,
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        action=AuditAction.DELETE,
+        target_type="metric",
+        target_id=str(metric.id),
+        before=pre_change_snapshot,
+        after=_build_metric_snapshot(metric),
+        request=request,
+    )
     db.commit()
     return None
 
@@ -521,8 +539,19 @@ async def review_metric(
 ):
     """Mark an auto-created metric as reviewed."""
     metric = _get_metric_or_404(code, db)
+    pre_change_snapshot = _build_metric_snapshot(metric)
     _create_revision_snapshot(db, metric, actor, change_note="Marked as reviewed")
     metric.is_reviewed = True
+    log_event(
+        db,
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        action=AuditAction.REVIEW,
+        target_type="metric",
+        target_id=str(metric.id),
+        before=pre_change_snapshot,
+        after=_build_metric_snapshot(metric),
+        request=request,
+    )
     db.commit()
     db.refresh(metric)
     return _build_metric_response(db, metric)

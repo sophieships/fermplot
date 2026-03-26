@@ -688,7 +688,7 @@ async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
 
     data_source = next(obj for obj in db._added if isinstance(obj, DataSource))
     assert caught.value.status_code == 500
-    assert "Ingestion pipeline failed" == caught.value.detail
+    assert caught.value.detail == "Ingestion pipeline failed: pipeline exploded"
     assert logged_messages == [
         ("Ingestion pipeline failed for data source %s", data_source.id)
     ]

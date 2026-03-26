@@ -30,7 +30,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.models.domain import DataSource, Run, UploadedFile
+from app.models.domain import AuditAction, DataSource, Run, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
@@ -38,7 +38,9 @@ from app.schemas.bioprocess import (
     FileUploadResponse,
     ResolutionStatus,
 )
+from app.services.audit import log_event, resolve_audit_actor_name
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -603,7 +605,12 @@ async def upload_file(
                 actor,
             )
             try:
-                job = pipeline.reprocess(str(existing_duplicate.id), actor=actor)
+                job = call_with_optional_request(
+                    pipeline.reprocess,
+                    request,
+                    data_source_id=str(existing_duplicate.id),
+                    actor=resolve_audit_actor_name(actor, context="upload"),
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -731,19 +738,21 @@ async def upload_file(
         # Run the staged ingestion pipeline
         pipeline = IngestionPipeline(db)
         try:
-            job = pipeline.run(
+            job = call_with_optional_request(
+                pipeline.run,
+                request,
                 file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
-                actor=actor.display_name,
+                actor=resolve_audit_actor_name(actor, context="upload"),
             )
         except Exception as exc:
             logger.exception(
                 "Ingestion pipeline failed for data source %s",
                 db_data_source.id,
             )
-            raise HTTPException(500, "Ingestion pipeline failed") from exc
+            raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
         response_payload = _build_upload_response(
             data_source=db_data_source,
@@ -755,6 +764,37 @@ async def upload_file(
             job_id=str(job.id),
         )
 
+        if existing_run is None:
+            log_event(
+                db,
+                actor=resolve_audit_actor_name(actor, context="upload"),
+                action=AuditAction.CREATE,
+                target_type="run",
+                target_id=str(db_run.id),
+                after={
+                    "name": db_run.name,
+                    "status": db_run.status,
+                    "timezone": db_run.timezone,
+                    "source_file": safe_name,
+                },
+                request=request,
+            )
+
+        log_event(
+            db,
+            actor=resolve_audit_actor_name(actor, context="upload"),
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id=str(db_file.id),
+            after={
+                "filename": db_file.filename,
+                "data_source_id": str(db_data_source.id),
+                "run_id": str(db_run.id),
+                "checksum": checksum,
+                "job_id": str(job.id),
+            },
+            request=request,
+        )
         db.commit()
         return response_payload
     except HTTPException:

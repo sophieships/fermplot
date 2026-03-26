@@ -16,6 +16,7 @@ from app.schemas.ingestion import (
     RunIngestionHistoryResponse,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -111,7 +112,12 @@ def reprocess_data_source(
 
     pipeline = IngestionPipeline(db)
     try:
-        job = pipeline.reprocess(data_source_id, actor.display_name)
+        job = call_with_optional_request(
+            pipeline.reprocess,
+            request,
+            data_source_id=data_source_id,
+            actor=actor.display_name,
+        )
         db.commit()
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

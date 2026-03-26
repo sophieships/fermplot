@@ -85,6 +85,8 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot
+      RATE_LIMIT_UPLOAD: "100/minute"
+      RATE_LIMIT_VERIFY: "100/minute"
 
     steps:
       - name: Checkout
@@ -123,10 +125,14 @@ jobs:
           .venv/bin/python - <<'PY'
           import os, time, sys
           import psycopg
+          # DATABASE_URL uses SQLAlchemy dialect (postgresql+psycopg://);
+          # strip the dialect suffix for raw psycopg.connect().
+          url = os.environ.get("DATABASE_URL", "postgresql://fermplot:fermplot@localhost:5432/fermplot")
+          url = url.replace("+psycopg", "")
           last_err = None
           for i in range(60):
               try:
-                  with psycopg.connect(os.environ.get("DATABASE_URL", "postgresql://fermplot:fermplot@localhost:5432/fermplot"), connect_timeout=2):
+                  with psycopg.connect(url, connect_timeout=2):
                       sys.exit(0)
               except Exception as e:
                   last_err = e

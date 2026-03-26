@@ -190,6 +190,7 @@ RATE_LIMIT_DATA=100/minute
 RATE_LIMIT_WRITE=30/minute
 RATE_LIMIT_AUTH=60/minute
 RATE_LIMIT_QUERY=20/minute
+RATE_LIMIT_VERIFY=2/minute
 ```
 
 ### Rate Limiting
@@ -201,6 +202,7 @@ All API rate limits are configured in [`app/core/rate_limit.py`](./app/core/rate
 - `RATE_LIMIT_WRITE`: mutating endpoints such as create, update, delete, and reprocess
 - `RATE_LIMIT_AUTH`: authentication identity endpoints such as `GET /api/auth/me`
 - `RATE_LIMIT_QUERY`: heavier compute/query endpoints such as `POST /api/analyze/{file_id}`
+- `RATE_LIMIT_VERIFY`: audit hash-chain verification endpoint
 
 Values use SlowAPI's rate string format, for example `5/minute`, `30/minute`, or `100/hour`. If an environment variable is unset, the backend falls back to the defaults shown above.
 

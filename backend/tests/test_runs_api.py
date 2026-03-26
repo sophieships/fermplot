@@ -475,7 +475,9 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.first.return_value = mock_run
 
-        measurements = [
+        # Mock returns only rows that match the SQL quality filter.
+        # In production, the DB handles this via Measurement.quality.in_().
+        filtered_measurements = [
             self._create_mock_measurement(
                 time_hours=0.0,
                 value_numeric=0.8,
@@ -486,31 +488,11 @@ class TestRunEndpointsWithMocks:
                     "unit_symbol": "AU",
                 },
             ),
-            self._create_mock_measurement(
-                time_hours=1.0,
-                value_numeric=1.2,
-                quality="bad",
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            ),
-            self._create_mock_measurement(
-                time_hours=2.0,
-                value_numeric=1.5,
-                quality=None,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            ),
         ]
 
         measurement_query = MagicMock()
         measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
+            filtered_measurements
         )
         mock_db.query.side_effect = [run_query, measurement_query]
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints import (
     analysis,
+    audit,
     auth,
     data,
     docs,
@@ -25,6 +26,7 @@ from app.api.endpoints import (
 )
 from app.core.rate_limit import limiter
 from app.db.database import get_db
+from app.middleware import AuditContextMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,7 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
 # Rate limiting
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
+app.add_middleware(AuditContextMiddleware)
 
 # CORS for frontend (configurable via env)
 raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3100")
@@ -79,6 +82,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(audit.router, prefix="/api", tags=["audit"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])

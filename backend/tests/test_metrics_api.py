@@ -205,6 +205,11 @@ class TestGenerateCode:
 class TestMetricsEndpointsWithMocks:
     """Tests for metrics endpoints using mocked database."""
 
+    @pytest.fixture(autouse=True)
+    def _disable_audit_strict(self, monkeypatch):
+        """Mock DB tests don't resolve FastAPI Depends; disable strict audit."""
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+
     def _create_mock_metric(
         self,
         code: str = "test_metric",
@@ -403,8 +408,8 @@ class TestMetricsEndpointsWithMocks:
 
         def capture_add(obj):
             nonlocal added_metric
-            added_metric = obj
-            # Simulate DB generating values
+            if isinstance(obj, MeasurementType):
+                added_metric = obj
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
@@ -414,6 +419,7 @@ class TestMetricsEndpointsWithMocks:
         await create_metric(
             request=make_request(),
             metric_data=metric_data,
+            actor=TEST_ACTOR,
             db=mock_db,
         )
 
@@ -438,7 +444,8 @@ class TestMetricsEndpointsWithMocks:
 
         def capture_add(obj):
             nonlocal added_metric
-            added_metric = obj
+            if isinstance(obj, MeasurementType):
+                added_metric = obj
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
@@ -455,6 +462,7 @@ class TestMetricsEndpointsWithMocks:
                     wavelength=600.0,
                     assay_type="offline",
                 ),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -488,7 +496,8 @@ class TestMetricsEndpointsWithMocks:
         added_metrics = []
 
         def capture_add(obj):
-            added_metrics.append(obj)
+            if isinstance(obj, MeasurementType):
+                added_metrics.append(obj)
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
@@ -499,11 +508,13 @@ class TestMetricsEndpointsWithMocks:
             await create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="HPLC"),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
             await create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="enzymatic"),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -530,6 +541,7 @@ class TestMetricsEndpointsWithMocks:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1124,6 +1136,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1168,6 +1181,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1215,6 +1229,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 

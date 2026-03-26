@@ -227,7 +227,12 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     run_query = MagicMock()
     run_query.filter.return_value.first.return_value = run
     normalized_query = MagicMock()
-    normalized_query.join.return_value.join.return_value.join.return_value.outerjoin.return_value.filter.return_value.order_by.return_value.all.return_value = normalized_rows
+    normalized_rows_query = (
+        normalized_query.join.return_value.join.return_value.join.return_value.outerjoin.return_value
+    )
+    normalized_rows_query.filter.return_value.order_by.return_value.all.return_value = (
+        normalized_rows
+    )
     db = MagicMock()
     db.query.side_effect = [run_query, normalized_query]
 
