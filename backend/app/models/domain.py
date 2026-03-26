@@ -24,6 +24,8 @@ Examples:
     ... )
 """
 
+from enum import StrEnum
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -45,6 +47,18 @@ from sqlalchemy.sql import text
 
 from app.models.base import Base
 from app.core.quality import validate_quality_value, validate_validation_flags
+
+
+class AuditAction(StrEnum):
+    """Allowed audit action identifiers used by API schemas and services."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+    REVIEW = "review"
+    UPLOAD = "upload"
+    INGEST = "ingest"
+    VERIFY = "verify"
 
 
 class Unit(Base):
@@ -650,7 +664,7 @@ class AuditLog(Base):
         id: Auto-incrementing BigInteger primary key.
         event_time: Timestamp of the event (server default).
         actor: Identifier of who performed the action.
-        action: Type of action (create, update, delete).
+        action: Type of action, documented by the AuditAction string enum.
         target_type: Type of entity affected (e.g., 'measurement', 'run').
         target_id: ID of the affected entity.
         before_json: State before the change (for updates/deletes).
@@ -659,7 +673,7 @@ class AuditLog(Base):
         ip_address: Client IP address.
         user_agent: Client user agent string.
         row_hash: SHA-256 hash of the row payload, computed in Postgres.
-        prev_hash: SHA-256 hash of the previous audit log row in the chain.
+        prev_hash: Previous row's row_hash carried forward to link the chain.
     """
 
     __tablename__ = "audit_logs"

@@ -29,7 +29,7 @@ from app.schemas.metrics import (
     SubMetricInput,
     SubMetricResponse,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, resolve_audit_actor_name
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
@@ -116,17 +116,6 @@ def _get_actor_name(actor: object) -> str:
         return actor
     logger.error("Cannot resolve actor name from %r for revision snapshot", actor)
     raise ValueError("Cannot resolve actor identity for audit trail")
-
-
-def _get_audit_actor_name(actor: object) -> str:
-    """Resolve an audit actor string without disabling audit trail writes."""
-    display_name = getattr(actor, "display_name", None)
-    if isinstance(display_name, str) and display_name:
-        return display_name
-    if isinstance(actor, str) and actor:
-        return actor
-    logger.warning("Falling back to unknown metric audit actor for %r", actor)
-    return "unknown"
 
 
 def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
@@ -442,7 +431,7 @@ async def create_metric(
 
     log_event(
         db,
-        actor=_get_audit_actor_name(actor),
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
         action="create",
         target_type="metric",
         target_id=str(metric.id),
@@ -512,7 +501,7 @@ async def update_metric(
         _create_revision_from_snapshot(db, metric, actor, pre_change_snapshot)
         log_event(
             db,
-            actor=_get_audit_actor_name(actor),
+            actor=resolve_audit_actor_name(actor, context="metric audit"),
             action="update",
             target_type="metric",
             target_id=str(metric.id),
@@ -542,7 +531,7 @@ async def delete_metric(
     metric.is_active = False
     log_event(
         db,
-        actor=_get_audit_actor_name(actor),
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
         action="delete",
         target_type="metric",
         target_id=str(metric.id),
@@ -569,7 +558,7 @@ async def review_metric(
     metric.is_reviewed = True
     log_event(
         db,
-        actor=_get_audit_actor_name(actor),
+        actor=resolve_audit_actor_name(actor, context="metric audit"),
         action="review",
         target_type="metric",
         target_id=str(metric.id),

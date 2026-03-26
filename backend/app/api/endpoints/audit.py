@@ -10,6 +10,7 @@ from io import StringIO
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,17 @@ from app.schemas.audit import (
 from app.schemas.auth import Principal
 
 router = APIRouter()
+
+
+def _verification_error_detail(exc: SQLAlchemyError) -> str:
+    """Translate verification query failures into operator-facing API errors."""
+    error_text = str(exc).lower()
+    if "audit_log_compute_hash" in error_text and "does not exist" in error_text:
+        return (
+            "Audit verification infrastructure unavailable: database function "
+            "'audit_log_compute_hash' is missing. Apply the audit-log migration."
+        )
+    return "Audit verification infrastructure unavailable: verification query failed."
 
 
 def _require_admin(actor: Principal) -> None:
@@ -171,47 +183,53 @@ async def verify_audit_logs(
     _require_admin(actor)
 
     start_id = from_id or 1
-    previous_row_hash = db.execute(
-        text(
-            """
-            SELECT row_hash
-            FROM audit_logs
-            WHERE id < :start_id
-            ORDER BY id DESC
-            LIMIT 1
-            """
-        ),
-        {"start_id": start_id},
-    ).scalar_one_or_none()
+    try:
+        previous_row_hash = db.execute(
+            text(
+                """
+                SELECT row_hash
+                FROM audit_logs
+                WHERE id < :start_id
+                ORDER BY id DESC
+                LIMIT 1
+                """
+            ),
+            {"start_id": start_id},
+        ).scalar_one_or_none()
 
-    rows = db.execute(
-        text(
-            """
-            SELECT
-                id,
-                row_hash,
-                prev_hash,
-                audit_log_compute_hash(
-                    event_time,
-                    actor,
-                    action,
-                    target_type,
-                    target_id,
-                    before_json,
-                    after_json,
-                    request_id,
-                    ip_address,
-                    user_agent,
-                    prev_hash
-                ) AS expected_hash
-            FROM audit_logs
-            WHERE id >= :start_id
-            ORDER BY id ASC
-            LIMIT :limit
-            """
-        ),
-        {"start_id": start_id, "limit": limit},
-    ).mappings().all()
+        rows = db.execute(
+            text(
+                """
+                SELECT
+                    id,
+                    row_hash,
+                    prev_hash,
+                    audit_log_compute_hash(
+                        event_time,
+                        actor,
+                        action,
+                        target_type,
+                        target_id,
+                        before_json,
+                        after_json,
+                        request_id,
+                        ip_address,
+                        user_agent,
+                        prev_hash
+                    ) AS expected_hash
+                FROM audit_logs
+                WHERE id >= :start_id
+                ORDER BY id ASC
+                LIMIT :limit
+                """
+            ),
+            {"start_id": start_id, "limit": limit},
+        ).mappings().all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=_verification_error_detail(exc),
+        ) from exc
 
     if not rows:
         return AuditLogVerifyResponse(valid=True, checked=0, first_id=None, last_id=None)

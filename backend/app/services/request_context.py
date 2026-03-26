@@ -24,7 +24,7 @@ def call_with_optional_request(
     if "request" in inspect.signature(method).parameters:
         return method(request=request, **kwargs)
 
-    logger.warning(
+    logger.debug(
         "Skipping request context for %s because its signature has no request parameter",
         getattr(method, "__qualname__", repr(method)),
     )

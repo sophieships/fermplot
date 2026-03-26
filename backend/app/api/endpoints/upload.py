@@ -38,7 +38,7 @@ from app.schemas.bioprocess import (
     FileUploadResponse,
     ResolutionStatus,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, resolve_audit_actor_name
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.request_context import call_with_optional_request
 
@@ -125,17 +125,6 @@ def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
     storage_dir = UPLOAD_STORAGE_DIR / data_source_id
     storage_dir.mkdir(parents=True, exist_ok=True)
     return storage_dir / filename
-
-
-def _get_actor_name(actor: Principal | str | object) -> str:
-    """Resolve a stable actor name across runtime and direct unit-test calls."""
-    display_name = getattr(actor, "display_name", None)
-    if isinstance(display_name, str) and display_name:
-        return display_name
-    if isinstance(actor, str) and actor:
-        return actor
-    logger.warning("Falling back to unknown upload actor for %r", actor)
-    return "unknown"
 
 
 class _HashingWriter:
@@ -620,7 +609,7 @@ async def upload_file(
                     pipeline.reprocess,
                     request,
                     data_source_id=str(existing_duplicate.id),
-                    actor=_get_actor_name(actor),
+                    actor=resolve_audit_actor_name(actor, context="upload"),
                 )
             except ValueError as exc:
                 raise HTTPException(
@@ -756,7 +745,7 @@ async def upload_file(
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
-                actor=_get_actor_name(actor),
+                actor=resolve_audit_actor_name(actor, context="upload"),
             )
         except Exception as exc:
             logger.exception(
@@ -778,7 +767,7 @@ async def upload_file(
         if existing_run is None:
             log_event(
                 db,
-                actor=_get_actor_name(actor),
+                actor=resolve_audit_actor_name(actor, context="upload"),
                 action="create",
                 target_type="run",
                 target_id=str(db_run.id),
@@ -793,7 +782,7 @@ async def upload_file(
 
         log_event(
             db,
-            actor=_get_actor_name(actor),
+            actor=resolve_audit_actor_name(actor, context="upload"),
             action="create",
             target_type="upload",
             target_id=str(db_file.id),

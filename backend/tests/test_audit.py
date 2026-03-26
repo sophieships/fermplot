@@ -31,7 +31,8 @@ from app.models.domain import AuditLog
 from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
-from app.services.audit import MAX_JSON_CHARS, log_event
+import app.services.audit as audit_module
+from app.services.audit import MAX_JSON_CHARS, log_event, resolve_audit_actor_name
 from app.services.request_context import call_with_optional_request
 
 try:
@@ -299,8 +300,8 @@ def test_log_event_truncates_large_payloads(audit_db):
         assert len(json.dumps(row.after_json, sort_keys=True)) <= MAX_JSON_CHARS
 
 
-def test_log_event_handles_db_error_gracefully():
-    """Should swallow audit flush failures and log an error."""
+def test_log_event_handles_db_error_gracefully_when_not_strict():
+    """Should swallow audit flush failures when AUDIT_STRICT is disabled."""
 
     @contextmanager
     def _nested():
@@ -319,12 +320,13 @@ def test_log_event_handles_db_error_gracefully():
     session = FailingSession()
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        errors: list[str] = []
+        monkeypatch.setattr(audit_module, "AUDIT_STRICT", False)
+        warnings: list[str] = []
 
         def _capture(message, *args, **kwargs):
-            errors.append(message % args)
+            warnings.append(message % args)
 
-        monkeypatch.setattr("app.services.audit.logger.error", _capture)
+        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
         log_event(
             session,
             actor="svc-audit",
@@ -333,8 +335,83 @@ def test_log_event_handles_db_error_gracefully():
             target_id="upload-1",
         )
 
-    assert errors
-    assert errors[0].startswith("Failed to write audit log")
+    assert warnings
+    assert warnings[0].startswith("Failed to write audit log")
+
+
+def test_log_event_raises_on_db_error_when_strict():
+    """Should propagate SQLAlchemyError when AUDIT_STRICT is enabled."""
+
+    @contextmanager
+    def _nested():
+        yield
+
+    class FailingSession:
+        def begin_nested(self):
+            return _nested()
+
+        def add(self, obj):
+            self.obj = obj
+
+        def flush(self):
+            raise SQLAlchemyError("flush failed")
+
+    session = FailingSession()
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(audit_module, "AUDIT_STRICT", True)
+        with pytest.raises(SQLAlchemyError, match="flush failed"):
+            log_event(
+                session,
+                actor="svc-audit",
+                action="create",
+                target_type="upload",
+                target_id="upload-1",
+            )
+
+
+def test_log_event_warns_for_unsupported_db_object_when_not_strict():
+    """Should skip audit writes when the db object cannot stage inserts."""
+
+    class UnsupportedDb:
+        pass
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(audit_module, "AUDIT_STRICT", False)
+        warnings: list[str] = []
+
+        def _capture(message, *args, **kwargs):
+            warnings.append(message % args)
+
+        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        log_event(
+            UnsupportedDb(),
+            actor="svc-audit",
+            action="create",
+            target_type="upload",
+            target_id="upload-1",
+        )
+
+    assert warnings
+    assert warnings[0].startswith("Skipping audit log write because db object")
+
+
+def test_log_event_raises_for_unsupported_db_object_when_strict():
+    """Should raise RuntimeError for unsupported db when AUDIT_STRICT is enabled."""
+
+    class UnsupportedDb:
+        pass
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(audit_module, "AUDIT_STRICT", True)
+        with pytest.raises(RuntimeError, match="unsupported db object"):
+            log_event(
+                UnsupportedDb(),
+                actor="svc-audit",
+                action="create",
+                target_type="upload",
+                target_id="upload-1",
+            )
 
 
 @requires_local_postgres
@@ -571,6 +648,49 @@ async def test_verify_returns_valid_for_untampered_chain(audit_db):
 
 @requires_local_postgres
 @pytest.mark.asyncio
+async def test_verify_returns_valid_for_empty_table(audit_db):
+    """Should treat an empty audit table as a valid chain."""
+    with audit_db() as db:
+        result = await verify_audit_logs(
+            request=_make_request("/api/audit-logs/verify"),
+            from_id=None,
+            limit=1000,
+            actor=_make_principal(admin=True),
+            db=db,
+        )
+
+    assert result.valid is True
+    assert result.checked == 0
+    assert result.first_id is None
+    assert result.last_id is None
+
+
+@pytest.mark.asyncio
+async def test_verify_returns_500_when_verification_query_fails():
+    """Should surface verification infrastructure failures as HTTP 500 errors."""
+
+    class BrokenSession:
+        def execute(self, *args, **kwargs):
+            raise SQLAlchemyError(
+                "function audit_log_compute_hash(timestamp with time zone) does not exist"
+            )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await verify_audit_logs(
+            request=_make_request("/api/audit-logs/verify"),
+            from_id=None,
+            limit=1000,
+            actor=_make_principal(admin=True),
+            db=BrokenSession(),
+        )
+
+    assert exc_info.value.status_code == 500
+    assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
+    assert "audit_log_compute_hash" in exc_info.value.detail
+
+
+@requires_local_postgres
+@pytest.mark.asyncio
 async def test_verify_detects_tampered_payload(audit_db):
     """Should detect row payload updates that invalidate the stored hash."""
     with audit_db() as db:
@@ -729,19 +849,25 @@ def test_verify_response_rejects_impossible_valid_state():
         AuditLogVerifyResponse(valid=True, broken_at_id=5)
 
 
-def test_call_with_optional_request_logs_when_context_is_dropped():
-    """Should warn when a service method no longer accepts request metadata."""
+def test_verify_response_requires_break_location_for_invalid_rows():
+    """Should reject invalid responses that omit the broken row id."""
+    with pytest.raises(ValidationError, match="broken_at_id must be set"):
+        AuditLogVerifyResponse(valid=False, checked=1, broken_at_id=None)
+
+
+def test_call_with_optional_request_logs_debug_when_context_is_dropped():
+    """Should log at debug level when a service skips request metadata."""
 
     def _without_request(*, actor: str) -> str:
         return actor
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        warnings: list[str] = []
+        debug_messages: list[str] = []
 
         def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
+            debug_messages.append(message % args)
 
-        monkeypatch.setattr("app.services.request_context.logger.warning", _capture)
+        monkeypatch.setattr("app.services.request_context.logger.debug", _capture)
         result = call_with_optional_request(
             _without_request,
             _make_request("/api/upload"),
@@ -749,8 +875,8 @@ def test_call_with_optional_request_logs_when_context_is_dropped():
         )
 
     assert result == "svc-audit"
-    assert warnings
-    assert warnings[0].startswith("Skipping request context")
+    assert debug_messages
+    assert debug_messages[0].startswith("Skipping request context")
 
 
 def test_middleware_sets_request_context_and_header():
@@ -864,36 +990,46 @@ def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
     assert body["broken_at_id"] == tampered.id
 
 
-def test_upload_actor_name_warns_on_unknown():
-    """Should log when upload actor resolution falls back to unknown."""
-    from app.api.endpoints.upload import _get_actor_name
+@requires_local_postgres
+def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
+    """Should return a successful verification payload for an empty table."""
+    with _audit_api_client(audit_db) as client:
+        response = client.get("/api/audit-logs/verify")
 
+    assert response.status_code == 200
+    body = response.json()
+    assert body["valid"] is True
+    assert body["checked"] == 0
+    assert body["first_id"] is None
+    assert body["last_id"] is None
+
+
+def test_resolve_audit_actor_name_warns_on_unknown_upload_actor():
+    """Should log when upload actor resolution falls back to unknown."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         warnings: list[str] = []
 
         def _capture(message, *args, **kwargs):
             warnings.append(message % args)
 
-        monkeypatch.setattr("app.api.endpoints.upload.logger.warning", _capture)
-        actor = _get_actor_name(object())
+        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        actor = resolve_audit_actor_name(object(), context="upload")
 
     assert actor == "unknown"
     assert warnings
     assert warnings[0].startswith("Falling back to unknown upload actor")
 
 
-def test_metric_audit_actor_name_warns_on_unknown():
+def test_resolve_audit_actor_name_warns_on_unknown_metric_actor():
     """Should log when metric audit actor resolution falls back to unknown."""
-    from app.api.endpoints.metrics import _get_audit_actor_name
-
     with pytest.MonkeyPatch.context() as monkeypatch:
         warnings: list[str] = []
 
         def _capture(message, *args, **kwargs):
             warnings.append(message % args)
 
-        monkeypatch.setattr("app.api.endpoints.metrics.logger.warning", _capture)
-        actor = _get_audit_actor_name(object())
+        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        actor = resolve_audit_actor_name(object(), context="metric audit")
 
     assert actor == "unknown"
     assert warnings

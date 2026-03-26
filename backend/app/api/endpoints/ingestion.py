@@ -20,6 +20,8 @@ from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+
 @router.get(
     "/runs/{run_id}/ingestions",
     response_model=RunIngestionHistoryResponse,

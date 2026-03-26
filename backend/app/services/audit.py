@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
@@ -17,7 +18,15 @@ from app.models.domain import AuditLog
 
 logger = logging.getLogger(__name__)
 
-MAX_JSON_CHARS = 10 * 1024
+MAX_PAYLOAD_BYTES = 10 * 1024
+MAX_JSON_CHARS = MAX_PAYLOAD_BYTES
+
+AUDIT_STRICT = os.getenv("AUDIT_STRICT", "true").lower() in ("true", "1", "yes")
+
+
+def _json_size_bytes(value: Any) -> int:
+    """Return the UTF-8 encoded size of a JSON-serializable value."""
+    return len(json.dumps(value, sort_keys=True).encode("utf-8"))
 
 
 def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -26,22 +35,48 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
         return None
 
     serialized = json.dumps(payload, default=str, sort_keys=True)
-    if len(serialized) <= MAX_JSON_CHARS:
+    serialized_size = len(serialized.encode("utf-8"))
+    if serialized_size <= MAX_PAYLOAD_BYTES:
         return json.loads(serialized)
 
     truncated: dict[str, Any] = {
         "_truncated": True,
-        "original_length": len(serialized),
-        "preview": serialized,
+        "original_length": serialized_size,
     }
+    preview_budget = MAX_PAYLOAD_BYTES - _json_size_bytes({**truncated, "preview": ""})
+    if preview_budget <= 0:
+        return truncated
 
-    while len(json.dumps(truncated, sort_keys=True)) > MAX_JSON_CHARS and truncated["preview"]:
-        truncated["preview"] = truncated["preview"][:-256]
+    escaped_preview_size = max(_json_size_bytes(serialized) - _json_size_bytes(""), 1)
+    preview_ratio = min(preview_budget / escaped_preview_size, 1.0)
+    preview_length = max(int(len(serialized) * preview_ratio), 0)
+    preview = serialized[:preview_length]
+    truncated["preview"] = preview
 
-    if len(json.dumps(truncated, sort_keys=True)) > MAX_JSON_CHARS:
+    final_size = _json_size_bytes(truncated)
+    if final_size > MAX_PAYLOAD_BYTES and preview:
+        overflow_ratio = (final_size - MAX_PAYLOAD_BYTES) / max(final_size, 1)
+        adjusted_length = max(int(len(preview) * (1 - overflow_ratio)) - 1, 0)
+        if adjusted_length > 0:
+            truncated["preview"] = preview[:adjusted_length]
+        else:
+            truncated.pop("preview", None)
+
+    if _json_size_bytes(truncated) > MAX_PAYLOAD_BYTES:
         truncated.pop("preview", None)
 
     return truncated
+
+
+def resolve_audit_actor_name(actor: object, *, context: str = "audit") -> str:
+    """Resolve an audit actor string without blocking best-effort writes."""
+    display_name = getattr(actor, "display_name", None)
+    if isinstance(display_name, str) and display_name:
+        return display_name
+    if isinstance(actor, str) and actor:
+        return actor
+    logger.warning("Falling back to unknown %s actor for %r", context, actor)
+    return "unknown"
 
 
 def _request_value(request: Request | None, attribute: str, fallback: Any = None) -> Any:
@@ -72,6 +107,23 @@ def _request_user_agent(request: Request | None) -> str:
     return headers.get("user-agent", "")
 
 
+def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
+    """Stage an audit insert for real sessions and supported lightweight test doubles."""
+    if isinstance(db, Session):
+        db.execute(insert(AuditLog).values(**values))
+        return True
+
+    if hasattr(db, "add"):
+        db.add(AuditLog(**values))
+        return True
+
+    logger.warning(
+        "Skipping audit log write because db object %s cannot stage inserts",
+        type(db).__name__,
+    )
+    return False
+
+
 def log_event(
     db: Session,
     *,
@@ -83,7 +135,12 @@ def log_event(
     after: dict[str, Any] | None = None,
     request: Request | None = None,
 ) -> None:
-    """Best-effort audit write that never interrupts the caller.
+    """Write an audit log row, raising on failure when strict mode is enabled.
+
+    When ``AUDIT_STRICT`` is true (the default), audit failures propagate to the
+    caller so that unauditable mutations are rejected.  Set the ``AUDIT_STRICT``
+    environment variable to ``false`` as an emergency escape hatch when the audit
+    infrastructure is degraded and business operations must continue.
 
     The database trigger on ``audit_logs`` computes both ``prev_hash`` and
     ``row_hash`` during INSERT. This helper only stages the payload columns.
@@ -111,18 +168,22 @@ def log_event(
     try:
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
         with nested:
-            if hasattr(db, "execute"):
-                db.execute(insert(AuditLog).values(**values))
-            else:
-                db.add(AuditLog(**values))
+            if not _add_audit_log_row(db, values):
+                if AUDIT_STRICT:
+                    raise RuntimeError(
+                        f"Audit log write rejected: unsupported db object {type(db).__name__}"
+                    )
+                return
 
             if hasattr(db, "flush"):
                 db.flush()
-    except Exception:
-        logger.error(
+    except SQLAlchemyError:
+        logger.warning(
             "Failed to write audit log for %s %s (%s)",
             action,
             target_type,
             target_id or "no-target-id",
             exc_info=True,
         )
+        if AUDIT_STRICT:
+            raise
