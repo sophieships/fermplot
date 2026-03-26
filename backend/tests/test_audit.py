@@ -32,7 +32,7 @@ from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
-from app.services.audit import MAX_JSON_CHARS, log_event, resolve_audit_actor_name
+from app.services.audit import MAX_PAYLOAD_BYTES, log_event, resolve_audit_actor_name
 from app.services.request_context import call_with_optional_request
 
 try:
@@ -296,8 +296,8 @@ def test_log_event_truncates_large_payloads(audit_db):
         row = db.query(AuditLog).one()
         assert row.before_json["_truncated"] is True
         assert row.after_json["_truncated"] is True
-        assert len(json.dumps(row.before_json, sort_keys=True)) <= MAX_JSON_CHARS
-        assert len(json.dumps(row.after_json, sort_keys=True)) <= MAX_JSON_CHARS
+        assert len(json.dumps(row.before_json, sort_keys=True)) <= MAX_PAYLOAD_BYTES
+        assert len(json.dumps(row.after_json, sort_keys=True)) <= MAX_PAYLOAD_BYTES
 
 
 def test_log_event_handles_db_error_gracefully_when_not_strict():

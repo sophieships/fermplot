@@ -19,7 +19,6 @@ from app.models.domain import AuditLog
 logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 10 * 1024
-MAX_JSON_CHARS = MAX_PAYLOAD_BYTES
 
 AUDIT_STRICT = os.getenv("AUDIT_STRICT", "true").lower() in ("true", "1", "yes")
 
