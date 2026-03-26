@@ -202,3 +202,13 @@ def log_event(
         )
         if _is_strict():
             raise
+    except Exception:
+        logger.error(
+            "Unexpected error writing audit log for %s %s (%s)",
+            action,
+            target_type,
+            target_id or "no-target-id",
+            exc_info=True,
+        )
+        if _is_strict():
+            raise

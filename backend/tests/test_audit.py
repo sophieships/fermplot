@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -461,6 +461,48 @@ def test_log_event_raises_on_payload_serialization_error_when_strict():
                 target_type="test",
                 target_id="t-1",
                 before={"bad": UnserializableStr()},
+            )
+
+
+def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
+    """Should log and return when db.add raises a non-SQLAlchemy error."""
+    db = MagicMock()
+    db.add.side_effect = TypeError("unexpected column type")
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        with patch.object(audit_module.logger, "error") as mock_log:
+            log_event(
+                db,
+                actor="svc-test",
+                action=AuditAction.CREATE,
+                target_type="test",
+                target_id="t-1",
+            )
+            assert any(
+                "Unexpected error writing audit log" in str(call)
+                for call in mock_log.call_args_list
+            )
+
+
+def test_log_event_raises_unexpected_error_in_write_path_when_strict():
+    """Should re-raise non-SQLAlchemy errors from write path in strict mode."""
+    db = MagicMock()
+    db.add.side_effect = TypeError("unexpected column type")
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "true")
+        with pytest.raises(TypeError, match="unexpected column type"):
+            log_event(
+                db,
+                actor="svc-test",
+                action=AuditAction.CREATE,
+                target_type="test",
+                target_id="t-1",
             )
 
 
