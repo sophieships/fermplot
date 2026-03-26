@@ -103,20 +103,6 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
     return metric
 
 
-def _get_actor_name(actor: object) -> str:
-    """Resolve an audit-friendly actor string from auth injection.
-
-    Raises ValueError if actor cannot be resolved — revision history must
-    never silently record 'unknown'.
-    """
-    display_name = getattr(actor, "display_name", None)
-    if isinstance(display_name, str) and display_name:
-        return display_name
-    if isinstance(actor, str) and actor:
-        return actor
-    logger.error("Cannot resolve actor name from %r for revision snapshot", actor)
-    raise ValueError("Cannot resolve actor identity for audit trail")
-
 
 def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
     """Serialize the mutable metric fields captured for revision history."""
@@ -139,7 +125,7 @@ def _create_revision_snapshot(
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
-        changed_by=_get_actor_name(actor),
+        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
         snapshot=_build_metric_snapshot(metric),
         change_note=change_note,
     )
@@ -167,7 +153,7 @@ def _create_revision_from_snapshot(
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
-        changed_by=_get_actor_name(actor),
+        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
         snapshot=snapshot,
         change_note=change_note,
     )

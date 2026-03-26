@@ -1213,3 +1213,19 @@ def test_resolve_audit_actor_name_raises_when_strict():
         monkeypatch.setenv("AUDIT_STRICT", "true")
         with pytest.raises(ValueError, match="Cannot resolve"):
             resolve_audit_actor_name(object(), context="metric audit")
+
+
+def test_resolve_audit_actor_name_strict_override_true():
+    """Should raise even when AUDIT_STRICT=false if strict=True is passed."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        with pytest.raises(ValueError, match="Cannot resolve"):
+            resolve_audit_actor_name(None, context="revision", strict=True)
+
+
+def test_resolve_audit_actor_name_strict_override_false():
+    """Should return 'unknown' even when AUDIT_STRICT=true if strict=False."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "true")
+        result = resolve_audit_actor_name(None, context="revision", strict=False)
+        assert result == "unknown"

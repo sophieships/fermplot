@@ -69,15 +69,22 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
     return truncated
 
 
-def resolve_audit_actor_name(actor: object, *, context: str = "audit") -> str:
-    """Resolve an audit actor string; raises in strict mode when unresolvable."""
+def resolve_audit_actor_name(
+    actor: object, *, context: str = "audit", strict: bool | None = None
+) -> str:
+    """Resolve an audit actor string; raises in strict mode when unresolvable.
+
+    When *strict* is ``None`` (default), the ``AUDIT_STRICT`` env var governs
+    behaviour.  Pass ``strict=True`` to always raise (e.g. for revision
+    snapshots that must never record ``"unknown"``).
+    """
     display_name = getattr(actor, "display_name", None)
     if isinstance(display_name, str) and display_name:
         return display_name
     if isinstance(actor, str) and actor:
         return actor
     logger.error("Falling back to unknown %s actor for %r", context, actor)
-    if _is_strict():
+    if strict if strict is not None else _is_strict():
         raise ValueError(f"Cannot resolve {context} actor from {actor!r}")
     return "unknown"
 
