@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 10 * 1024
 
-AUDIT_STRICT = os.getenv("AUDIT_STRICT", "true").lower() in ("true", "1", "yes")
+def _is_strict() -> bool:
+    """Read AUDIT_STRICT on each call so the escape hatch works without restart."""
+    return os.getenv("AUDIT_STRICT", "true").lower() in ("true", "1", "yes")
 
 
 def _json_size_bytes(value: Any) -> int:
@@ -168,7 +170,7 @@ def log_event(
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
         with nested:
             if not _add_audit_log_row(db, values):
-                if AUDIT_STRICT:
+                if _is_strict():
                     raise RuntimeError(
                         f"Audit log write rejected: unsupported db object {type(db).__name__}"
                     )
@@ -184,5 +186,5 @@ def log_event(
             target_id or "no-target-id",
             exc_info=True,
         )
-        if AUDIT_STRICT:
+        if _is_strict():
             raise

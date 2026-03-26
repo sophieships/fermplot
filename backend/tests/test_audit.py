@@ -320,7 +320,7 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
     session = FailingSession()
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(audit_module, "AUDIT_STRICT", False)
+        monkeypatch.setenv("AUDIT_STRICT", "false")
         errors: list[str] = []
 
         def _capture(message, *args, **kwargs):
@@ -359,7 +359,7 @@ def test_log_event_raises_on_db_error_when_strict():
     session = FailingSession()
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(audit_module, "AUDIT_STRICT", True)
+        monkeypatch.setenv("AUDIT_STRICT", "true")
         with pytest.raises(SQLAlchemyError, match="flush failed"):
             log_event(
                 session,
@@ -377,7 +377,7 @@ def test_log_event_warns_for_unsupported_db_object_when_not_strict():
         pass
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(audit_module, "AUDIT_STRICT", False)
+        monkeypatch.setenv("AUDIT_STRICT", "false")
         warnings: list[str] = []
 
         def _capture(message, *args, **kwargs):
@@ -403,7 +403,7 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
         pass
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(audit_module, "AUDIT_STRICT", True)
+        monkeypatch.setenv("AUDIT_STRICT", "true")
         with pytest.raises(RuntimeError, match="unsupported db object"):
             log_event(
                 UnsupportedDb(),
