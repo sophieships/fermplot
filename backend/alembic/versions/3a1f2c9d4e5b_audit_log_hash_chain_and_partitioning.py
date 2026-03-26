@@ -156,16 +156,16 @@ def upgrade() -> None:
         AS $$
             SELECT encode(
                 digest(
-                    COALESCE(p_event_time::text, '') || E'\x00'
-                    || COALESCE(p_actor, '') || E'\x00'
-                    || COALESCE(p_action, '') || E'\x00'
-                    || COALESCE(p_target_type, '') || E'\x00'
-                    || COALESCE(p_target_id, '') || E'\x00'
-                    || COALESCE(p_before_json::text, '') || E'\x00'
-                    || COALESCE(p_after_json::text, '') || E'\x00'
-                    || COALESCE(p_request_id, '') || E'\x00'
-                    || COALESCE(p_ip_address, '') || E'\x00'
-                    || COALESCE(p_user_agent, '') || E'\x00'
+                    COALESCE(p_event_time::text, '') || chr(31)
+                    || COALESCE(p_actor, '') || chr(31)
+                    || COALESCE(p_action, '') || chr(31)
+                    || COALESCE(p_target_type, '') || chr(31)
+                    || COALESCE(p_target_id, '') || chr(31)
+                    || COALESCE(p_before_json::text, '') || chr(31)
+                    || COALESCE(p_after_json::text, '') || chr(31)
+                    || COALESCE(p_request_id, '') || chr(31)
+                    || COALESCE(p_ip_address, '') || chr(31)
+                    || COALESCE(p_user_agent, '') || chr(31)
                     || COALESCE(p_prev_hash, ''),
                     'sha256'
                 ),
