@@ -20,10 +20,18 @@ class AuditContextMiddleware(BaseHTTPMiddleware):
         request_id = str(uuid4())
         try:
             request.state.request_id = request_id
+        except AttributeError:
+            logger.error("Cannot attach request_id to request.state", exc_info=True)
+
+        try:
             request.state.client_ip = request.client.host if request.client else ""
             request.state.user_agent = request.headers.get("user-agent", "")
         except AttributeError:
-            logger.error("Failed to populate audit request context", exc_info=True)
+            logger.error(
+                "Failed to populate audit context for request %s",
+                request_id,
+                exc_info=True,
+            )
 
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
