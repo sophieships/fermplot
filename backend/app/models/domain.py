@@ -684,7 +684,7 @@ class AuditLog(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    actor = Column(String(255), nullable=False, server_default="system")
+    actor = Column(String(255), nullable=False)
     action = Column(String(50), nullable=False)
     target_type = Column(String(50), nullable=False)
     target_id = Column(String(64), nullable=True)

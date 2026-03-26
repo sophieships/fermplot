@@ -75,8 +75,10 @@ def upgrade() -> None:
         CREATE TABLE audit_logs (
             id BIGINT NOT NULL DEFAULT nextval('audit_logs_id_seq'),
             event_time TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            actor VARCHAR(255) NOT NULL DEFAULT 'system',
-            action VARCHAR(50) NOT NULL,
+            actor VARCHAR(255) NOT NULL,
+            action VARCHAR(50) NOT NULL CHECK (
+                action IN ('create','update','delete','review','upload','ingest','verify')
+            ),
             target_type VARCHAR(50) NOT NULL,
             target_id VARCHAR(64),
             before_json JSONB,
@@ -154,16 +156,16 @@ def upgrade() -> None:
         AS $$
             SELECT encode(
                 digest(
-                    COALESCE(p_event_time::text, '')
-                    || COALESCE(p_actor, '')
-                    || COALESCE(p_action, '')
-                    || COALESCE(p_target_type, '')
-                    || COALESCE(p_target_id, '')
-                    || COALESCE(p_before_json::text, '')
-                    || COALESCE(p_after_json::text, '')
-                    || COALESCE(p_request_id, '')
-                    || COALESCE(p_ip_address, '')
-                    || COALESCE(p_user_agent, '')
+                    COALESCE(p_event_time::text, '') || E'\x00'
+                    || COALESCE(p_actor, '') || E'\x00'
+                    || COALESCE(p_action, '') || E'\x00'
+                    || COALESCE(p_target_type, '') || E'\x00'
+                    || COALESCE(p_target_id, '') || E'\x00'
+                    || COALESCE(p_before_json::text, '') || E'\x00'
+                    || COALESCE(p_after_json::text, '') || E'\x00'
+                    || COALESCE(p_request_id, '') || E'\x00'
+                    || COALESCE(p_ip_address, '') || E'\x00'
+                    || COALESCE(p_user_agent, '') || E'\x00'
                     || COALESCE(p_prev_hash, ''),
                     'sha256'
                 ),
