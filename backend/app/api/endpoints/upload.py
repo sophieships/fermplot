@@ -30,7 +30,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.models.domain import DataSource, Run, UploadedFile
+from app.models.domain import AuditAction, DataSource, Run, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
@@ -768,7 +768,7 @@ async def upload_file(
             log_event(
                 db,
                 actor=resolve_audit_actor_name(actor, context="upload"),
-                action="create",
+                action=AuditAction.CREATE,
                 target_type="run",
                 target_id=str(db_run.id),
                 after={
@@ -783,7 +783,7 @@ async def upload_file(
         log_event(
             db,
             actor=resolve_audit_actor_name(actor, context="upload"),
-            action="create",
+            action=AuditAction.CREATE,
             target_type="upload",
             target_id=str(db_file.id),
             after={

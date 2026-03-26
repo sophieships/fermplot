@@ -14,7 +14,7 @@ from sqlalchemy import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditLog
+from app.models.domain import AuditAction, AuditLog
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def log_event(
     db: Session,
     *,
     actor: str,
-    action: str,
+    action: AuditAction,
     target_type: str,
     target_id: str | None = None,
     before: dict[str, Any] | None = None,

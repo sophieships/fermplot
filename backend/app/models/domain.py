@@ -50,7 +50,7 @@ from app.core.quality import validate_quality_value, validate_validation_flags
 
 
 class AuditAction(StrEnum):
-    """Allowed audit action identifiers used by API schemas and services."""
+    """Allowed audit action identifiers enforced by log_event and API schemas."""
 
     CREATE = "create"
     UPDATE = "update"

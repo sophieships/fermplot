@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.csv_processor import CSVProcessor
 from app.core.quality import build_validation_flag
 from app.models.domain import (
+    AuditAction,
     DataSource,
     IngestionJob,
     Measurement,
@@ -98,7 +99,7 @@ class IngestionPipeline:
         log_event(
             self._db,
             actor=actor,
-            action="create",
+            action=AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
             after=running_snapshot,
@@ -118,7 +119,7 @@ class IngestionPipeline:
             log_event(
                 self._db,
                 actor=actor,
-                action="update",
+                action=AuditAction.UPDATE,
                 target_type="ingestion_job",
                 target_id=str(job.id),
                 before=running_snapshot,
@@ -134,7 +135,7 @@ class IngestionPipeline:
                 log_event(
                     self._db,
                     actor=actor,
-                    action="update",
+                    action=AuditAction.UPDATE,
                     target_type="ingestion_job",
                     target_id=str(job.id),
                     before=running_snapshot,
@@ -753,7 +754,7 @@ class IngestionPipeline:
         log_event(
             self._db,
             actor=actor,
-            action="create",
+            action=AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
             after=running_snapshot,
@@ -773,7 +774,7 @@ class IngestionPipeline:
             log_event(
                 self._db,
                 actor=actor,
-                action="update",
+                action=AuditAction.UPDATE,
                 target_type="ingestion_job",
                 target_id=str(job.id),
                 before=running_snapshot,
@@ -789,7 +790,7 @@ class IngestionPipeline:
                 log_event(
                     self._db,
                     actor=actor,
-                    action="update",
+                    action=AuditAction.UPDATE,
                     target_type="ingestion_job",
                     target_id=str(job.id),
                     before=running_snapshot,

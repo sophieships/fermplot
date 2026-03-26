@@ -27,7 +27,7 @@ from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditLog
+from app.models.domain import AuditAction, AuditLog
 from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
@@ -256,7 +256,7 @@ def test_log_event_creates_audit_log_row(audit_db):
         log_event(
             db,
             actor="svc-audit",
-            action="create",
+            action=AuditAction.CREATE,
             target_type="run_event",
             target_id="evt-1",
             after={"status": "created"},
@@ -284,7 +284,7 @@ def test_log_event_truncates_large_payloads(audit_db):
         log_event(
             db,
             actor="svc-audit",
-            action="update",
+            action=AuditAction.UPDATE,
             target_type="metric",
             target_id="metric-1",
             before=oversized,
@@ -330,7 +330,7 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
         log_event(
             session,
             actor="svc-audit",
-            action="create",
+            action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
         )
@@ -364,7 +364,7 @@ def test_log_event_raises_on_db_error_when_strict():
             log_event(
                 session,
                 actor="svc-audit",
-                action="create",
+                action=AuditAction.CREATE,
                 target_type="upload",
                 target_id="upload-1",
             )
@@ -387,7 +387,7 @@ def test_log_event_warns_for_unsupported_db_object_when_not_strict():
         log_event(
             UnsupportedDb(),
             actor="svc-audit",
-            action="create",
+            action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
         )
@@ -408,7 +408,7 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
             log_event(
                 UnsupportedDb(),
                 actor="svc-audit",
-                action="create",
+                action=AuditAction.CREATE,
                 target_type="upload",
                 target_id="upload-1",
             )

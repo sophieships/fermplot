@@ -7,7 +7,7 @@ from app.core.auth import require_auth
 from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import Measurement, Run, RunEvent
+from app.models.domain import AuditAction, Measurement, Run, RunEvent
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunDataResponse,
@@ -262,7 +262,7 @@ async def create_run_event(
     log_event(
         db,
         actor=actor.display_name,
-        action="create",
+        action=AuditAction.CREATE,
         target_type="run_event",
         target_id=str(db_event.id),
         after={
