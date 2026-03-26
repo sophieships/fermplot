@@ -403,8 +403,8 @@ class TestMetricsEndpointsWithMocks:
 
         def capture_add(obj):
             nonlocal added_metric
-            added_metric = obj
-            # Simulate DB generating values
+            if isinstance(obj, MeasurementType):
+                added_metric = obj
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
@@ -438,7 +438,8 @@ class TestMetricsEndpointsWithMocks:
 
         def capture_add(obj):
             nonlocal added_metric
-            added_metric = obj
+            if isinstance(obj, MeasurementType):
+                added_metric = obj
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
@@ -488,7 +489,8 @@ class TestMetricsEndpointsWithMocks:
         added_metrics = []
 
         def capture_add(obj):
-            added_metrics.append(obj)
+            if isinstance(obj, MeasurementType):
+                added_metrics.append(obj)
             obj.id = uuid4()
             obj.created_at = datetime.now(timezone.utc)
             obj.updated_at = datetime.now(timezone.utc)
