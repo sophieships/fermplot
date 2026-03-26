@@ -11,21 +11,33 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
-from fastapi import HTTPException
-from sqlalchemy import create_engine
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 
+from app.api.endpoints import audit as audit_endpoints
+from app.api.endpoints import runs as runs_endpoints
 from app.api.endpoints.audit import get_audit_logs, verify_audit_logs
+from app.core.auth import require_auth
+from app.core.rate_limit import limiter
+from app.db.database import get_db
+from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditLog
+from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
+from app.schemas.runs import RunEventCreate
 from app.services.audit import MAX_JSON_CHARS, log_event
+from app.services.request_context import call_with_optional_request
 
 try:
     import psycopg
     import psycopg.sql
-except Exception:  # pragma: no cover - optional local dependency
+except ImportError:  # pragma: no cover - optional local dependency
     psycopg = None
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +56,18 @@ requires_local_postgres = pytest.mark.skipif(
     not POSTGRES_AVAILABLE,
     reason="Local Postgres not available for audit tests",
 )
+
+
+class AuditDbHarness:
+    """Session factory plus metadata for temp audit databases."""
+
+    def __init__(self, session_factory, db_name: str, db_url: str):
+        self.session_factory = session_factory
+        self.db_name = db_name
+        self.db_url = db_url
+
+    def __call__(self):
+        return self.session_factory()
 
 
 def _alembic_config(db_url: str) -> Config:
@@ -101,26 +125,30 @@ def audit_db(monkeypatch: pytest.MonkeyPatch):
 
     try:
         command.upgrade(_alembic_config(db_url), "head")
-        yield session_factory
+        yield AuditDbHarness(session_factory, db_name, db_url)
     finally:
         engine.dispose()
         _drop_temp_database(db_name)
 
 
-def _make_request(path: str = "/api/audit-logs") -> Request:
+def _make_request(
+    path: str = "/api/audit-logs",
+    *,
+    client_ip: str = "127.0.0.1",
+) -> Request:
     scope = {
         "type": "http",
         "method": "GET",
         "path": path,
         "headers": [(b"user-agent", b"pytest-agent")],
         "query_string": b"",
-        "client": ("127.0.0.1", 12345),
+        "client": (client_ip, 12345),
         "server": ("testserver", 80),
         "scheme": "http",
     }
     request = Request(scope)
     request.state.request_id = str(uuid4())
-    request.state.client_ip = "127.0.0.1"
+    request.state.client_ip = client_ip
     request.state.user_agent = "pytest-agent"
     return request
 
@@ -165,6 +193,58 @@ async def _streaming_body(response) -> str:
     async for chunk in response.body_iterator:
         chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode())
     return b"".join(chunks).decode()
+
+
+def _audit_api_client(audit_db: AuditDbHarness) -> TestClient:
+    app = FastAPI()
+    app.state.limiter = limiter
+    app.include_router(audit_endpoints.router, prefix="/api", tags=["audit"])
+    app.add_middleware(AuditContextMiddleware)
+
+    def _override_get_db():
+        db = audit_db.session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    async def _override_require_auth() -> Principal:
+        return _make_principal(admin=True)
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[require_auth] = _override_require_auth
+    return TestClient(app)
+
+
+def _runs_api_client(audit_db: AuditDbHarness) -> TestClient:
+    app = FastAPI()
+    app.state.limiter = limiter
+    app.include_router(runs_endpoints.router, prefix="/api", tags=["runs"])
+    app.add_middleware(AuditContextMiddleware)
+
+    def _override_get_db():
+        db = audit_db.session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    async def _override_require_auth() -> Principal:
+        return _make_principal(admin=True)
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[require_auth] = _override_require_auth
+    return TestClient(app)
+
+
+def _set_app_role_password(password: str) -> None:
+    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                psycopg.sql.SQL("ALTER ROLE fermplot_app WITH PASSWORD {}").format(
+                    psycopg.sql.Literal(password)
+                )
+            )
 
 
 @requires_local_postgres
@@ -220,7 +300,7 @@ def test_log_event_truncates_large_payloads(audit_db):
 
 
 def test_log_event_handles_db_error_gracefully():
-    """Should swallow audit flush failures and log a warning."""
+    """Should swallow audit flush failures and log an error."""
 
     @contextmanager
     def _nested():
@@ -239,12 +319,12 @@ def test_log_event_handles_db_error_gracefully():
     session = FailingSession()
 
     with pytest.MonkeyPatch.context() as monkeypatch:
-        warnings: list[str] = []
+        errors: list[str] = []
 
         def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
+            errors.append(message % args)
 
-        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        monkeypatch.setattr("app.services.audit.logger.error", _capture)
         log_event(
             session,
             actor="svc-audit",
@@ -253,8 +333,8 @@ def test_log_event_handles_db_error_gracefully():
             target_id="upload-1",
         )
 
-    assert warnings
-    assert warnings[0].startswith("Failed to write audit log")
+    assert errors
+    assert errors[0].startswith("Failed to write audit log")
 
 
 @requires_local_postgres
@@ -476,7 +556,7 @@ async def test_verify_returns_valid_for_untampered_chain(audit_db):
         second = _insert_audit_log(db, target_id="2")
 
         result = await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.11"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -491,6 +571,97 @@ async def test_verify_returns_valid_for_untampered_chain(audit_db):
 
 @requires_local_postgres
 @pytest.mark.asyncio
+async def test_verify_detects_tampered_payload(audit_db):
+    """Should detect row payload updates that invalidate the stored hash."""
+    with audit_db() as db:
+        _insert_audit_log(db, target_id="1", after_json={"status": "a"})
+        tampered = _insert_audit_log(db, target_id="2", after_json={"status": "b"})
+        _insert_audit_log(db, target_id="3", after_json={"status": "c"})
+
+        db.execute(
+            text(
+                """
+                UPDATE audit_logs
+                SET after_json = '{"status":"tampered"}'::jsonb
+                WHERE id = :audit_id
+                """
+            ),
+            {"audit_id": tampered.id},
+        )
+        db.commit()
+
+        result = await verify_audit_logs(
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
+            from_id=None,
+            limit=1000,
+            actor=_make_principal(admin=True),
+            db=db,
+        )
+
+    assert result.valid is False
+    assert result.broken_at_id == tampered.id
+    assert result.actual_hash == tampered.row_hash
+
+
+@requires_local_postgres
+@pytest.mark.asyncio
+async def test_verify_detects_broken_prev_hash_link(audit_db):
+    """Should detect when a row points at the wrong previous hash."""
+    with audit_db() as db:
+        first = _insert_audit_log(db, target_id="1")
+        _insert_audit_log(db, target_id="2")
+        broken = _insert_audit_log(db, target_id="3")
+
+        db.execute(
+            text(
+                """
+                UPDATE audit_logs
+                SET prev_hash = :prev_hash
+                WHERE id = :audit_id
+                """
+            ),
+            {"prev_hash": first.row_hash, "audit_id": broken.id},
+        )
+        db.commit()
+
+        result = await verify_audit_logs(
+            request=_make_request("/api/audit-logs/verify"),
+            from_id=None,
+            limit=1000,
+            actor=_make_principal(admin=True),
+            db=db,
+        )
+
+    assert result.valid is False
+    assert result.broken_at_id == broken.id
+    assert result.actual_hash == broken.row_hash
+
+
+@requires_local_postgres
+@pytest.mark.asyncio
+async def test_verify_supports_from_id(audit_db):
+    """Should verify a bounded suffix while checking the prior anchor hash."""
+    with audit_db() as db:
+        _insert_audit_log(db, target_id="1")
+        second = _insert_audit_log(db, target_id="2")
+        third = _insert_audit_log(db, target_id="3")
+
+        result = await verify_audit_logs(
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
+            from_id=second.id,
+            limit=1000,
+            actor=_make_principal(admin=True),
+            db=db,
+        )
+
+    assert result.valid is True
+    assert result.checked == 2
+    assert result.first_id == second.id
+    assert result.last_id == third.id
+
+
+@requires_local_postgres
+@pytest.mark.asyncio
 async def test_verify_requires_admin_role(audit_db):
     """Should reject non-admin callers for verification."""
     with audit_db() as db:
@@ -498,7 +669,7 @@ async def test_verify_requires_admin_role(audit_db):
 
         with pytest.raises(HTTPException) as exc_info:
             await verify_audit_logs(
-                request=_make_request("/api/audit-logs/verify"),
+                request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
                 from_id=None,
                 limit=1000,
                 actor=_make_principal(admin=False),
@@ -527,3 +698,203 @@ def test_audit_log_prev_hash_links_to_previous(audit_db):
         second = _insert_audit_log(db, target_id="hash-2")
 
     assert second.prev_hash == first.row_hash
+
+
+@requires_local_postgres
+def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
+    """Should enforce append-only permissions for the application role."""
+    with audit_db() as db:
+        row = _insert_audit_log(db, target_id="immutable-1")
+
+    password = "fermplot-app-test"
+    _set_app_role_password(password)
+    app_role_dsn = (
+        f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
+    )
+
+    with psycopg.connect(app_role_dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            with pytest.raises(psycopg.Error, match="permission denied"):
+                cur.execute(
+                    "UPDATE audit_logs SET actor = 'tampered' WHERE id = %s",
+                    (row.id,),
+                )
+            with pytest.raises(psycopg.Error, match="permission denied"):
+                cur.execute("DELETE FROM audit_logs WHERE id = %s", (row.id,))
+
+
+def test_verify_response_rejects_impossible_valid_state():
+    """Should reject valid responses that also report a break location."""
+    with pytest.raises(ValidationError, match="broken_at_id must be None"):
+        AuditLogVerifyResponse(valid=True, broken_at_id=5)
+
+
+def test_call_with_optional_request_logs_when_context_is_dropped():
+    """Should warn when a service method no longer accepts request metadata."""
+
+    def _without_request(*, actor: str) -> str:
+        return actor
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        warnings: list[str] = []
+
+        def _capture(message, *args, **kwargs):
+            warnings.append(message % args)
+
+        monkeypatch.setattr("app.services.request_context.logger.warning", _capture)
+        result = call_with_optional_request(
+            _without_request,
+            _make_request("/api/upload"),
+            actor="svc-audit",
+        )
+
+    assert result == "svc-audit"
+    assert warnings
+    assert warnings[0].startswith("Skipping request context")
+
+
+def test_middleware_sets_request_context_and_header():
+    """Should attach request context to state and emit X-Request-ID."""
+    app = FastAPI()
+    app.add_middleware(AuditContextMiddleware)
+
+    @app.get("/ok")
+    async def _ok(request: Request):
+        return JSONResponse(
+            {
+                "request_id": request.state.request_id,
+                "client_ip": request.state.client_ip,
+                "user_agent": request.state.user_agent,
+            }
+        )
+
+    with TestClient(app) as client:
+        response = client.get("/ok", headers={"user-agent": "pytest-agent"})
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == response.json()["request_id"]
+    assert response.json()["client_ip"] == "testclient"
+    assert response.json()["user_agent"] == "pytest-agent"
+
+
+def test_middleware_preserves_request_id_on_error_response():
+    """Should keep X-Request-ID on handled error responses."""
+    app = FastAPI()
+    app.add_middleware(AuditContextMiddleware)
+
+    @app.get("/boom")
+    async def _boom():
+        raise HTTPException(status_code=418, detail="teapot")
+
+    with TestClient(app) as client:
+        response = client.get("/boom")
+
+    assert response.status_code == 418
+    assert response.headers["X-Request-ID"]
+
+
+@requires_local_postgres
+def test_create_run_event_endpoint_writes_audit_log(audit_db):
+    """Should emit an audit row when a real mutating endpoint succeeds."""
+    with audit_db() as db:
+        run_id = db.execute(
+            text(
+                """
+                INSERT INTO runs (name, status, timezone)
+                VALUES ('Audit run', 'draft', 'UTC')
+                RETURNING id
+                """
+            )
+        ).scalar_one()
+        db.commit()
+
+    client = _runs_api_client(audit_db)
+    payload = RunEventCreate(
+        event_type="note",
+        event_ts_utc=datetime.now(timezone.utc),
+        description="Audit trail test",
+    ).model_dump(mode="json")
+
+    response = client.post(f"/api/runs/{run_id}/events", json=payload)
+
+    assert response.status_code == 200
+    event_id = response.json()["id"]
+
+    with audit_db() as db:
+        audit_row = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.target_type == "run_event",
+                AuditLog.target_id == event_id,
+                AuditLog.action == "create",
+            )
+            .one()
+        )
+
+    assert audit_row.actor == "audit-admin"
+    assert audit_row.after_json["run_id"] == str(run_id)
+    assert audit_row.request_id is not None
+
+
+@requires_local_postgres
+def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
+    """Should expose tampering through the verification API response."""
+    with audit_db() as db:
+        _insert_audit_log(db, target_id="1")
+        tampered = _insert_audit_log(db, target_id="2", after_json={"status": "clean"})
+        _insert_audit_log(db, target_id="3")
+        db.execute(
+            text(
+                """
+                UPDATE audit_logs
+                SET after_json = '{"status":"dirty"}'::jsonb
+                WHERE id = :audit_id
+                """
+            ),
+            {"audit_id": tampered.id},
+        )
+        db.commit()
+
+    with _audit_api_client(audit_db) as client:
+        response = client.get("/api/audit-logs/verify")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["valid"] is False
+    assert body["broken_at_id"] == tampered.id
+
+
+def test_upload_actor_name_warns_on_unknown():
+    """Should log when upload actor resolution falls back to unknown."""
+    from app.api.endpoints.upload import _get_actor_name
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        warnings: list[str] = []
+
+        def _capture(message, *args, **kwargs):
+            warnings.append(message % args)
+
+        monkeypatch.setattr("app.api.endpoints.upload.logger.warning", _capture)
+        actor = _get_actor_name(object())
+
+    assert actor == "unknown"
+    assert warnings
+    assert warnings[0].startswith("Falling back to unknown upload actor")
+
+
+def test_metric_audit_actor_name_warns_on_unknown():
+    """Should log when metric audit actor resolution falls back to unknown."""
+    from app.api.endpoints.metrics import _get_audit_actor_name
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        warnings: list[str] = []
+
+        def _capture(message, *args, **kwargs):
+            warnings.append(message % args)
+
+        monkeypatch.setattr("app.api.endpoints.metrics.logger.warning", _capture)
+        actor = _get_audit_actor_name(object())
+
+    assert actor == "unknown"
+    assert warnings
+    assert warnings[0].startswith("Falling back to unknown metric audit actor")

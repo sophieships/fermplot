@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
+from contextlib import nullcontext
 from typing import Any
 
 from fastapi import Request
+from sqlalchemy import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.domain import AuditLog
@@ -80,33 +83,43 @@ def log_event(
     after: dict[str, Any] | None = None,
     request: Request | None = None,
 ) -> None:
-    """Best-effort audit write that never interrupts the caller."""
-    entry = AuditLog(
-        actor=actor,
-        action=action,
-        target_type=target_type,
-        target_id=target_id,
-        before_json=_normalize_json_payload(before),
-        after_json=_normalize_json_payload(after),
-        request_id=_request_value(request, "request_id"),
-        ip_address=_request_value(
+    """Best-effort audit write that never interrupts the caller.
+
+    The database trigger on ``audit_logs`` computes both ``prev_hash`` and
+    ``row_hash`` during INSERT. This helper only stages the payload columns.
+    """
+    values = {
+        "actor": actor,
+        "action": action,
+        "target_type": target_type,
+        "target_id": target_id,
+        "before_json": _normalize_json_payload(before),
+        "after_json": _normalize_json_payload(after),
+        "request_id": _request_value(request, "request_id"),
+        "ip_address": _request_value(
             request,
             "client_ip",
             _request_client_host(request),
         ),
-        user_agent=_request_value(
+        "user_agent": _request_value(
             request,
             "user_agent",
             _request_user_agent(request),
         ),
-    )
+    }
 
     try:
-        with db.begin_nested():
-            db.add(entry)
-            db.flush()
-    except Exception:
-        logger.warning(
+        nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
+        with nested:
+            if hasattr(db, "execute"):
+                db.execute(insert(AuditLog).values(**values))
+            else:
+                db.add(AuditLog(**values))
+
+            if hasattr(db, "flush"):
+                db.flush()
+    except SQLAlchemyError:
+        logger.error(
             "Failed to write audit log for %s %s (%s)",
             action,
             target_type,

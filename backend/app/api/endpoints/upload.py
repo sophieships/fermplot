@@ -1,7 +1,6 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
 import hashlib
-import inspect
 import logging
 import os
 import shutil
@@ -41,6 +40,7 @@ from app.schemas.bioprocess import (
 )
 from app.services.audit import log_event
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -134,14 +134,8 @@ def _get_actor_name(actor: Principal | str | object) -> str:
         return display_name
     if isinstance(actor, str) and actor:
         return actor
+    logger.warning("Falling back to unknown upload actor for %r", actor)
     return "unknown"
-
-
-def _call_with_optional_request(method, request: Request, /, **kwargs):
-    """Call a pipeline method with request metadata when supported."""
-    if "request" in inspect.signature(method).parameters:
-        return method(request=request, **kwargs)
-    return method(**kwargs)
 
 
 class _HashingWriter:
@@ -622,7 +616,7 @@ async def upload_file(
                 actor,
             )
             try:
-                job = _call_with_optional_request(
+                job = call_with_optional_request(
                     pipeline.reprocess,
                     request,
                     data_source_id=str(existing_duplicate.id),
@@ -755,7 +749,7 @@ async def upload_file(
         # Run the staged ingestion pipeline
         pipeline = IngestionPipeline(db)
         try:
-            job = _call_with_optional_request(
+            job = call_with_optional_request(
                 pipeline.run,
                 request,
                 file_path=str(stored_file_path),

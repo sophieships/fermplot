@@ -191,20 +191,18 @@ async def verify_audit_logs(
                 id,
                 row_hash,
                 prev_hash,
-                encode(
-                    digest(
-                        (
-                            event_time::text
-                            || actor
-                            || action
-                            || target_type
-                            || COALESCE(target_id, '')
-                            || COALESCE(before_json::text, '')
-                            || COALESCE(after_json::text, '')
-                        ),
-                        'sha256'
-                    ),
-                    'hex'
+                audit_log_compute_hash(
+                    event_time,
+                    actor,
+                    action,
+                    target_type,
+                    target_id,
+                    before_json,
+                    after_json,
+                    request_id,
+                    ip_address,
+                    user_agent,
+                    prev_hash
                 ) AS expected_hash
             FROM audit_logs
             WHERE id >= :start_id
@@ -216,7 +214,7 @@ async def verify_audit_logs(
     ).mappings().all()
 
     if not rows:
-        return AuditLogVerifyResponse(valid=True, checked=0, first_id=0, last_id=0)
+        return AuditLogVerifyResponse(valid=True, checked=0, first_id=None, last_id=None)
 
     first_id_checked = rows[0]["id"]
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class AuditLogEntry(BaseModel):
@@ -46,3 +46,9 @@ class AuditLogVerifyResponse(BaseModel):
     broken_at_id: int | None = Field(default=None, ge=0)
     expected_hash: str | None = None
     actual_hash: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_consistency(self) -> "AuditLogVerifyResponse":
+        if self.valid and self.broken_at_id is not None:
+            raise ValueError("broken_at_id must be None when valid=True")
+        return self

@@ -84,12 +84,26 @@ def upgrade() -> None:
             request_id VARCHAR(64),
             ip_address VARCHAR(45),
             user_agent VARCHAR(255),
-            row_hash VARCHAR(64) NOT NULL,
-            prev_hash VARCHAR(64)
+            row_hash VARCHAR(64) NOT NULL CHECK (char_length(row_hash) = 64),
+            prev_hash VARCHAR(64) CHECK (
+                prev_hash IS NULL OR char_length(prev_hash) = 64
+            )
         ) PARTITION BY RANGE (event_time);
         """
     )
     op.execute("ALTER SEQUENCE audit_logs_id_seq OWNED BY audit_logs.id;")
+    op.execute(
+        """
+        CREATE TABLE audit_chain_head (
+            id SMALLINT PRIMARY KEY CHECK (id = 1),
+            latest_audit_id BIGINT,
+            latest_hash VARCHAR(64) CHECK (
+                latest_hash IS NULL OR char_length(latest_hash) = 64
+            )
+        );
+        """
+    )
+    op.execute("INSERT INTO audit_chain_head (id) VALUES (1);")
 
     partition_bounds = bind.execute(
         sa.text(
@@ -121,38 +135,84 @@ def upgrade() -> None:
 
     op.execute(
         """
+        CREATE OR REPLACE FUNCTION audit_log_compute_hash(
+            p_event_time TIMESTAMPTZ,
+            p_actor VARCHAR(255),
+            p_action VARCHAR(50),
+            p_target_type VARCHAR(50),
+            p_target_id VARCHAR(64),
+            p_before_json JSONB,
+            p_after_json JSONB,
+            p_request_id VARCHAR(64),
+            p_ip_address VARCHAR(45),
+            p_user_agent VARCHAR(255),
+            p_prev_hash VARCHAR(64)
+        )
+        RETURNS VARCHAR(64)
+        LANGUAGE sql
+        IMMUTABLE
+        AS $$
+            SELECT encode(
+                digest(
+                    COALESCE(p_event_time::text, '')
+                    || COALESCE(p_actor, '')
+                    || COALESCE(p_action, '')
+                    || COALESCE(p_target_type, '')
+                    || COALESCE(p_target_id, '')
+                    || COALESCE(p_before_json::text, '')
+                    || COALESCE(p_after_json::text, '')
+                    || COALESCE(p_request_id, '')
+                    || COALESCE(p_ip_address, '')
+                    || COALESCE(p_user_agent, '')
+                    || COALESCE(p_prev_hash, ''),
+                    'sha256'
+                ),
+                'hex'
+            )::VARCHAR(64);
+        $$;
+        """
+    )
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION audit_log_hash_chain()
         RETURNS trigger
         LANGUAGE plpgsql
+        SECURITY DEFINER
+        SET search_path = public
         AS $$
         DECLARE
             previous_hash VARCHAR(64);
         BEGIN
+            IF NEW.id IS NULL THEN
+                NEW.id := nextval('audit_logs_id_seq');
+            END IF;
+
             NEW.event_time := COALESCE(NEW.event_time, CURRENT_TIMESTAMP);
 
-            SELECT row_hash
+            SELECT latest_hash
             INTO previous_hash
-            FROM audit_logs
-            ORDER BY id DESC
-            LIMIT 1
+            FROM audit_chain_head
+            WHERE id = 1
             FOR UPDATE;
 
             NEW.prev_hash := previous_hash;
-            NEW.row_hash := encode(
-                digest(
-                    (
-                        NEW.event_time::text
-                        || NEW.actor
-                        || NEW.action
-                        || NEW.target_type
-                        || COALESCE(NEW.target_id, '')
-                        || COALESCE(NEW.before_json::text, '')
-                        || COALESCE(NEW.after_json::text, '')
-                    ),
-                    'sha256'
-                ),
-                'hex'
+            NEW.row_hash := audit_log_compute_hash(
+                NEW.event_time,
+                NEW.actor,
+                NEW.action,
+                NEW.target_type,
+                NEW.target_id,
+                NEW.before_json,
+                NEW.after_json,
+                NEW.request_id,
+                NEW.ip_address,
+                NEW.user_agent,
+                NEW.prev_hash
             );
+            UPDATE audit_chain_head
+            SET latest_audit_id = NEW.id,
+                latest_hash = NEW.row_hash
+            WHERE id = 1;
 
             RETURN NEW;
         END;
@@ -224,7 +284,7 @@ def upgrade() -> None:
             partition_name TEXT;
         BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fermplot_app') THEN
-                GRANT SELECT, INSERT, UPDATE, DELETE ON audit_logs TO fermplot_app;
+                GRANT SELECT, INSERT ON audit_logs TO fermplot_app;
                 REVOKE UPDATE, DELETE ON audit_logs FROM fermplot_app;
                 GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO fermplot_app;
 
@@ -236,7 +296,7 @@ def upgrade() -> None:
                     WHERE parent.relname = 'audit_logs'
                 LOOP
                     EXECUTE format(
-                        'GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO fermplot_app',
+                        'GRANT SELECT, INSERT ON %I TO fermplot_app',
                         partition_name
                     );
                     EXECUTE format(

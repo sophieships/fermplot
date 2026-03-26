@@ -24,9 +24,9 @@ from app.api.endpoints import (
     units,
     upload,
 )
-from app.middleware import AuditContextMiddleware
 from app.core.rate_limit import limiter
 from app.db.database import get_db
+from app.middleware import AuditContextMiddleware
 
 logger = logging.getLogger(__name__)
 

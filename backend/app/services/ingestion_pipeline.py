@@ -125,8 +125,9 @@ class IngestionPipeline:
                 after=self._job_audit_snapshot(job),
                 request=request,
             )
-        except Exception:
+        except Exception as exc:
             job.status = "failed"
+            job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
             log_event(
@@ -772,8 +773,9 @@ class IngestionPipeline:
                 after=self._job_audit_snapshot(job),
                 request=request,
             )
-        except Exception:
+        except Exception as exc:
             job.status = "failed"
+            job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._db.flush()
             log_event(

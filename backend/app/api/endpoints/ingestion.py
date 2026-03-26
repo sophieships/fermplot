@@ -1,6 +1,5 @@
 """Ingestion pipeline status and reprocessing endpoints."""
 
-import inspect
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,18 +16,10 @@ from app.schemas.ingestion import (
     RunIngestionHistoryResponse,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
-
-
-def _call_with_optional_request(method, request: Request, /, **kwargs):
-    """Call a pipeline method with request metadata when supported."""
-    if "request" in inspect.signature(method).parameters:
-        return method(request=request, **kwargs)
-    return method(**kwargs)
-
-
 @router.get(
     "/runs/{run_id}/ingestions",
     response_model=RunIngestionHistoryResponse,
@@ -119,7 +110,7 @@ def reprocess_data_source(
 
     pipeline = IngestionPipeline(db)
     try:
-        job = _call_with_optional_request(
+        job = call_with_optional_request(
             pipeline.reprocess,
             request,
             data_source_id=data_source_id,
