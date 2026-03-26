@@ -205,6 +205,11 @@ class TestGenerateCode:
 class TestMetricsEndpointsWithMocks:
     """Tests for metrics endpoints using mocked database."""
 
+    @pytest.fixture(autouse=True)
+    def _disable_audit_strict(self, monkeypatch):
+        """Mock DB tests don't resolve FastAPI Depends; disable strict audit."""
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+
     def _create_mock_metric(
         self,
         code: str = "test_metric",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
+from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -411,6 +412,55 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
                 action=AuditAction.CREATE,
                 target_type="upload",
                 target_id="upload-1",
+            )
+
+
+def test_log_event_handles_payload_serialization_error_when_not_strict():
+    """Should log and return when payload serialization fails in non-strict mode."""
+
+    class UnserializableStr:
+        def __str__(self):
+            raise RuntimeError("cannot stringify")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        errors: list[str] = []
+
+        def _capture(message, *args, **kwargs):
+            errors.append(message % args)
+
+        monkeypatch.setattr("app.services.audit.logger.error", _capture)
+        # Pass a before dict with an unserializable value
+        log_event(
+            MagicMock(),
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="test",
+            target_id="t-1",
+            before={"bad": UnserializableStr()},
+        )
+
+    assert errors
+    assert errors[0].startswith("Failed to serialize audit payload")
+
+
+def test_log_event_raises_on_payload_serialization_error_when_strict():
+    """Should raise when payload serialization fails in strict mode."""
+
+    class UnserializableStr:
+        def __str__(self):
+            raise RuntimeError("cannot stringify")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "true")
+        with pytest.raises(Exception):
+            log_event(
+                MagicMock(),
+                actor="svc-audit",
+                action=AuditAction.CREATE,
+                target_type="test",
+                target_id="t-1",
+                before={"bad": UnserializableStr()},
             )
 
 

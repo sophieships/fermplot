@@ -148,25 +148,37 @@ def log_event(
     The database trigger on ``audit_logs`` computes both ``prev_hash`` and
     ``row_hash`` during INSERT. This helper only stages the payload columns.
     """
-    values = {
-        "actor": actor,
-        "action": action,
-        "target_type": target_type,
-        "target_id": target_id,
-        "before_json": _normalize_json_payload(before),
-        "after_json": _normalize_json_payload(after),
-        "request_id": _request_value(request, "request_id"),
-        "ip_address": _request_value(
-            request,
-            "client_ip",
-            _request_client_host(request),
-        ),
-        "user_agent": _request_value(
-            request,
-            "user_agent",
-            _request_user_agent(request),
-        ),
-    }
+    try:
+        values = {
+            "actor": actor,
+            "action": action,
+            "target_type": target_type,
+            "target_id": target_id,
+            "before_json": _normalize_json_payload(before),
+            "after_json": _normalize_json_payload(after),
+            "request_id": _request_value(request, "request_id"),
+            "ip_address": _request_value(
+                request,
+                "client_ip",
+                _request_client_host(request),
+            ),
+            "user_agent": _request_value(
+                request,
+                "user_agent",
+                _request_user_agent(request),
+            ),
+        }
+    except Exception:
+        logger.error(
+            "Failed to serialize audit payload for %s %s (%s)",
+            action,
+            target_type,
+            target_id or "no-target-id",
+            exc_info=True,
+        )
+        if _is_strict():
+            raise
+        return
 
     try:
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
