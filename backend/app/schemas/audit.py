@@ -53,6 +53,6 @@ class AuditLogVerifyResponse(BaseModel):
     def _validate_consistency(self) -> "AuditLogVerifyResponse":
         if self.valid and self.broken_at_id is not None:
             raise ValueError("broken_at_id must be None when valid=True")
-        if not self.valid and self.checked and self.broken_at_id is None:
+        if not self.valid and self.checked is not None and self.broken_at_id is None:
             raise ValueError("broken_at_id must be set when valid=False and rows were checked")
         return self

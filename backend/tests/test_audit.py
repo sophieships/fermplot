@@ -855,6 +855,18 @@ def test_verify_response_requires_break_location_for_invalid_rows():
         AuditLogVerifyResponse(valid=False, checked=1, broken_at_id=None)
 
 
+def test_verify_response_rejects_invalid_with_zero_checked_and_no_break():
+    """Should reject valid=False, checked=0, broken_at_id=None (was silently accepted)."""
+    with pytest.raises(ValidationError, match="broken_at_id must be set"):
+        AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=None)
+
+
+def test_verify_response_accepts_invalid_with_zero_checked_and_break():
+    """Should accept valid=False, checked=0, broken_at_id=5."""
+    resp = AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=5)
+    assert resp.broken_at_id == 5
+
+
 def test_call_with_optional_request_logs_debug_when_context_is_dropped():
     """Should log at debug level when a service skips request metadata."""
 
