@@ -44,5 +44,10 @@ def client():
         import magic  # noqa: F401
     except Exception as exc:
         pytest.skip(f"libmagic not available: {exc}")
+    from app.core.rate_limit import limiter
     from app.main import app
+
+    # Disable rate limiting in tests — rate limit behavior has dedicated
+    # tests in test_rate_limit_configuration.py that re-enable it locally.
+    limiter.enabled = False
     return TestClient(app)
