@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.quality import parse_quality_filter, quality_matches_filter
+from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, Measurement, Run, RunEvent
@@ -132,8 +132,6 @@ async def get_run_data(
     time_set: set[float] = set()
 
     for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
-            continue
         if r.time_hours is None or r.value_numeric is None:
             continue
         time_set.add(r.time_hours)
