@@ -26,8 +26,8 @@ class AuditLogEntry(BaseModel):
     request_id: str | None = None
     ip_address: str | None = None
     user_agent: str | None = None
-    row_hash: str
-    prev_hash: str | None = None
+    row_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    prev_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class AuditLogListResponse(BaseModel):
@@ -46,8 +46,8 @@ class AuditLogVerifyResponse(BaseModel):
     first_id: int | None = Field(default=None, ge=0)
     last_id: int | None = Field(default=None, ge=0)
     broken_at_id: int | None = Field(default=None, ge=0)
-    expected_hash: str | None = None
-    actual_hash: str | None = None
+    expected_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    actual_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def _validate_consistency(self) -> "AuditLogVerifyResponse":

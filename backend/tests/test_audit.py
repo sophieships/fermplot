@@ -867,6 +867,69 @@ def test_verify_response_accepts_invalid_with_zero_checked_and_break():
     assert resp.broken_at_id == 5
 
 
+def test_audit_log_entry_validates_hash_format():
+    """Should reject row_hash values that are not 64-char lowercase hex."""
+    from app.schemas.audit import AuditLogEntry
+
+    valid_hash = "a" * 64
+    # Valid hash should pass
+    entry = AuditLogEntry(
+        id=1,
+        event_time=datetime.now(),
+        actor="test",
+        action="create",
+        target_type="test",
+        row_hash=valid_hash,
+    )
+    assert entry.row_hash == valid_hash
+
+    # Wrong length
+    with pytest.raises(ValidationError):
+        AuditLogEntry(
+            id=1,
+            event_time=datetime.now(),
+            actor="test",
+            action="create",
+            target_type="test",
+            row_hash="abc",
+        )
+
+    # Uppercase hex
+    with pytest.raises(ValidationError):
+        AuditLogEntry(
+            id=1,
+            event_time=datetime.now(),
+            actor="test",
+            action="create",
+            target_type="test",
+            row_hash="A" * 64,
+        )
+
+    # None for prev_hash should be accepted
+    assert entry.prev_hash is None
+
+
+def test_verify_response_validates_hash_format():
+    """Should reject expected_hash/actual_hash that are not 64-char hex."""
+    valid_hash = "b" * 64
+    resp = AuditLogVerifyResponse(
+        valid=False,
+        checked=1,
+        broken_at_id=1,
+        expected_hash=valid_hash,
+        actual_hash=valid_hash,
+    )
+    assert resp.expected_hash == valid_hash
+
+    with pytest.raises(ValidationError):
+        AuditLogVerifyResponse(
+            valid=False,
+            checked=1,
+            broken_at_id=1,
+            expected_hash="not-a-hash",
+        )
+
+
 def test_call_with_optional_request_logs_debug_when_context_is_dropped():
     """Should log at debug level when a service skips request metadata."""
 
