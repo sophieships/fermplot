@@ -419,6 +419,7 @@ class TestMetricsEndpointsWithMocks:
         await create_metric(
             request=make_request(),
             metric_data=metric_data,
+            actor=TEST_ACTOR,
             db=mock_db,
         )
 
@@ -461,6 +462,7 @@ class TestMetricsEndpointsWithMocks:
                     wavelength=600.0,
                     assay_type="offline",
                 ),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -506,11 +508,13 @@ class TestMetricsEndpointsWithMocks:
             await create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="HPLC"),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
             await create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="enzymatic"),
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -537,6 +541,7 @@ class TestMetricsEndpointsWithMocks:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1131,6 +1136,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1175,6 +1181,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
@@ -1222,6 +1229,7 @@ class TestSubMetricsEndpoints:
             await create_metric(
                 request=make_request(),
                 metric_data=metric_data,
+                actor=TEST_ACTOR,
                 db=mock_db,
             )
 
