@@ -14,7 +14,7 @@ from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 
 from app.api.endpoints import data, docs, ingestion, metrics, runs, settings
 from app.core.auth import require_auth
-from app.core.rate_limit import DATA_LIMIT
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
@@ -383,6 +383,14 @@ def clear_dependency_overrides():
     app.dependency_overrides.clear()
     yield
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _enable_rate_limiter():
+    """Re-enable the rate limiter for this module (disabled globally in conftest)."""
+    limiter.enabled = True
+    yield
+    limiter.enabled = False
 
 
 def test_all_target_get_handlers_accept_request_parameter():
