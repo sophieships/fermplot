@@ -70,13 +70,15 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
 
 
 def resolve_audit_actor_name(actor: object, *, context: str = "audit") -> str:
-    """Resolve an audit actor string without blocking best-effort writes."""
+    """Resolve an audit actor string; raises in strict mode when unresolvable."""
     display_name = getattr(actor, "display_name", None)
     if isinstance(display_name, str) and display_name:
         return display_name
     if isinstance(actor, str) and actor:
         return actor
-    logger.warning("Falling back to unknown %s actor for %r", context, actor)
+    logger.error("Falling back to unknown %s actor for %r", context, actor)
+    if _is_strict():
+        raise ValueError(f"Cannot resolve {context} actor from {actor!r}")
     return "unknown"
 
 

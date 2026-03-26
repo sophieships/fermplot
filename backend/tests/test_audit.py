@@ -1098,33 +1098,26 @@ def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
     assert body["last_id"] is None
 
 
-def test_resolve_audit_actor_name_warns_on_unknown_upload_actor():
-    """Should log when upload actor resolution falls back to unknown."""
+def test_resolve_audit_actor_name_falls_back_when_not_strict():
+    """Should log error and return unknown when not strict."""
     with pytest.MonkeyPatch.context() as monkeypatch:
-        warnings: list[str] = []
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        errors: list[str] = []
 
         def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
+            errors.append(message % args)
 
-        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
+        monkeypatch.setattr("app.services.audit.logger.error", _capture)
         actor = resolve_audit_actor_name(object(), context="upload")
 
     assert actor == "unknown"
-    assert warnings
-    assert warnings[0].startswith("Falling back to unknown upload actor")
+    assert errors
+    assert errors[0].startswith("Falling back to unknown upload actor")
 
 
-def test_resolve_audit_actor_name_warns_on_unknown_metric_actor():
-    """Should log when metric audit actor resolution falls back to unknown."""
+def test_resolve_audit_actor_name_raises_when_strict():
+    """Should raise ValueError when actor is unresolvable in strict mode."""
     with pytest.MonkeyPatch.context() as monkeypatch:
-        warnings: list[str] = []
-
-        def _capture(message, *args, **kwargs):
-            warnings.append(message % args)
-
-        monkeypatch.setattr("app.services.audit.logger.warning", _capture)
-        actor = resolve_audit_actor_name(object(), context="metric audit")
-
-    assert actor == "unknown"
-    assert warnings
-    assert warnings[0].startswith("Falling back to unknown metric audit actor")
+        monkeypatch.setenv("AUDIT_STRICT", "true")
+        with pytest.raises(ValueError, match="Cannot resolve"):
+            resolve_audit_actor_name(object(), context="metric audit")
