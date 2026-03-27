@@ -8,6 +8,7 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-fermplot}
     volumes:
       - fermplot_pgdata:/var/lib/postgresql/data
+      - ./docker/db/init-app-role.sql:/docker-entrypoint-initdb.d/01-init-app-role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fermplot -d fermplot"]
       interval: 10s
@@ -28,7 +29,7 @@ services:
     networks:
       - fermplot_network
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://fermplot:fermplot@db:5432/fermplot}
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_STORAGE_DIR=/app/storage/uploads
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:
