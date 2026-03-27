@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditLog
+from app.models.domain import AuditAction, AuditLog
 from app.schemas.audit import (
     AuditLogEntry,
     AuditLogListResponse,
@@ -52,7 +52,7 @@ def _apply_filters(
     query: SAQuery,
     *,
     actor: str | None,
-    action: str | None,
+    action: AuditAction | None,
     target_type: str | None,
     target_id: str | None,
     from_date: datetime | None,
@@ -126,7 +126,7 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
 async def get_audit_logs(
     request: Request,
     actor_filter: str | None = Query(None, alias="actor"),
-    action: str | None = Query(None),
+    action: AuditAction | None = Query(None),
     target_type: str | None = Query(None),
     target_id: str | None = Query(None),
     from_date: datetime | None = Query(None),
