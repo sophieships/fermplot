@@ -548,6 +548,7 @@ async def upload_file(
 
     _validate_mime_type(file)
 
+    actor_name = resolve_audit_actor_name(actor, context="upload")
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
@@ -609,7 +610,7 @@ async def upload_file(
                     pipeline.reprocess,
                     request,
                     data_source_id=str(existing_duplicate.id),
-                    actor=resolve_audit_actor_name(actor, context="upload"),
+                    actor=actor_name,
                 )
             except ValueError as exc:
                 raise HTTPException(
@@ -745,7 +746,7 @@ async def upload_file(
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
-                actor=resolve_audit_actor_name(actor, context="upload"),
+                actor=actor_name,
             )
         except Exception as exc:
             logger.exception(
@@ -767,7 +768,7 @@ async def upload_file(
         if existing_run is None:
             log_event(
                 db,
-                actor=resolve_audit_actor_name(actor, context="upload"),
+                actor=actor_name,
                 action=AuditAction.CREATE,
                 target_type="run",
                 target_id=str(db_run.id),
@@ -782,7 +783,7 @@ async def upload_file(
 
         log_event(
             db,
-            actor=resolve_audit_actor_name(actor, context="upload"),
+            actor=actor_name,
             action=AuditAction.CREATE,
             target_type="upload",
             target_id=str(db_file.id),
