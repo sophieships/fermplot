@@ -33,7 +33,13 @@ from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
-from app.services.audit import MAX_PAYLOAD_BYTES, log_event, resolve_audit_actor_name
+from app.services.audit import (
+    MAX_PAYLOAD_BYTES,
+    _is_strict,
+    _normalize_json_payload,
+    log_event,
+    resolve_audit_actor_name,
+)
 from app.services.request_context import call_with_optional_request
 
 try:
@@ -1229,3 +1235,109 @@ def test_resolve_audit_actor_name_strict_override_false():
         monkeypatch.setenv("AUDIT_STRICT", "true")
         result = resolve_audit_actor_name(None, context="revision", strict=False)
         assert result == "unknown"
+
+
+# ---------------------------------------------------------------------------
+# _normalize_json_payload unit tests
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_json_payload_returns_none_for_none():
+    """Should pass None through unchanged."""
+    assert _normalize_json_payload(None) is None
+
+
+def test_normalize_json_payload_passes_small_payload():
+    """Should round-trip a small dict unchanged."""
+    payload = {"key": "value", "num": 42}
+    result = _normalize_json_payload(payload)
+    assert result == {"key": "value", "num": 42}
+
+
+def test_normalize_json_payload_sorts_keys():
+    """Should return keys in sorted order for deterministic hashing."""
+    result = _normalize_json_payload({"z": 1, "a": 2})
+    assert list(result.keys()) == ["a", "z"]
+
+
+def test_normalize_json_payload_truncates_oversized_payload():
+    """Should truncate payloads exceeding MAX_PAYLOAD_BYTES with a marker."""
+    large = {"data": "x" * (MAX_PAYLOAD_BYTES + 1000)}
+    result = _normalize_json_payload(large)
+    assert result["_truncated"] is True
+    assert result["original_length"] > MAX_PAYLOAD_BYTES
+    serialized = json.dumps(result, sort_keys=True).encode("utf-8")
+    assert len(serialized) <= MAX_PAYLOAD_BYTES
+
+
+def test_normalize_json_payload_drops_preview_for_massive_payload():
+    """Should drop preview entirely when even truncated metadata is near limit."""
+    massive = {"d": "x" * (MAX_PAYLOAD_BYTES * 10)}
+    result = _normalize_json_payload(massive)
+    assert result["_truncated"] is True
+    serialized = json.dumps(result, sort_keys=True).encode("utf-8")
+    assert len(serialized) <= MAX_PAYLOAD_BYTES
+
+
+def test_normalize_json_payload_uses_default_str():
+    """Should serialize non-JSON types via default=str."""
+    from datetime import datetime as dt
+
+    payload = {"ts": dt(2025, 1, 1)}
+    result = _normalize_json_payload(payload)
+    assert result["ts"] == "2025-01-01 00:00:00"
+
+
+# ---------------------------------------------------------------------------
+# resolve_audit_actor_name happy path
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_audit_actor_name_happy_path_display_name():
+    """Should resolve actor from display_name attribute."""
+
+    class FakePrincipal:
+        display_name = "Alice"
+
+    assert resolve_audit_actor_name(FakePrincipal()) == "Alice"
+
+
+def test_resolve_audit_actor_name_happy_path_string():
+    """Should accept a plain string as actor."""
+    assert resolve_audit_actor_name("svc-ingest") == "svc-ingest"
+
+
+# ---------------------------------------------------------------------------
+# _is_strict env var edge cases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("env_value", "expected"),
+    [
+        ("true", True),
+        ("1", True),
+        ("yes", True),
+        ("TRUE", True),
+        ("True", True),
+        ("YES", True),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        ("FALSE", False),
+        ("maybe", False),
+        ("", False),
+    ],
+)
+def test_is_strict_env_var_parsing(env_value: str, expected: bool):
+    """Should only treat 'true', '1', and 'yes' (case-insensitive) as strict."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", env_value)
+        assert _is_strict() is expected
+
+
+def test_is_strict_defaults_to_true_when_unset():
+    """Should default to strict mode when AUDIT_STRICT is not set."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.delenv("AUDIT_STRICT", raising=False)
+        assert _is_strict() is True
