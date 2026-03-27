@@ -24,7 +24,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.services.audit import log_event
+from app.services.audit import _is_strict, log_event
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -143,7 +143,7 @@ class IngestionPipeline:
         job: IngestionJob,
         actor: str,
         running_snapshot: dict[str, Any],
-        request: Any,
+        request: Request | None,
     ) -> None:
         """Flush failure status and attempt an audit write if the session is usable."""
         flush_ok = False
@@ -184,6 +184,8 @@ class IngestionPipeline:
                 os.getenv("AUDIT_STRICT", "true"),
                 exc_info=True,
             )
+            if _is_strict():
+                raise
 
     # ------------------------------------------------------------------
     # Pipeline steps

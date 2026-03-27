@@ -548,7 +548,13 @@ async def upload_file(
 
     _validate_mime_type(file)
 
-    actor_name = resolve_audit_actor_name(actor, context="upload")
+    try:
+        actor_name = resolve_audit_actor_name(actor, context="upload")
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Cannot determine upload actor identity: {exc}",
+        ) from exc
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
