@@ -43,9 +43,9 @@ class AuditLogVerifyResponse(BaseModel):
 
     valid: bool
     checked: int | None = Field(default=None, ge=0)
-    first_id: int | None = Field(default=None, ge=0)
-    last_id: int | None = Field(default=None, ge=0)
-    broken_at_id: int | None = Field(default=None, ge=0)
+    first_id: int | None = Field(default=None, ge=1)
+    last_id: int | None = Field(default=None, ge=1)
+    broken_at_id: int | None = Field(default=None, ge=1)
     expected_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     actual_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
