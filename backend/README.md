@@ -216,10 +216,10 @@ uv run pytest tests/test_csv_processor.py -v
 uv run uvicorn app.main:app --reload
 
 # Interactive API docs (Swagger UI)
-open http://localhost:8100/docs
+open http://localhost:8000/docs
 
 # Alternative API docs (ReDoc)
-open http://localhost:8100/redoc
+open http://localhost:8000/redoc
 ```
 
 ### 4. Database Management
