@@ -36,7 +36,10 @@ def _verification_error_detail(exc: SQLAlchemyError) -> str:
             "Audit verification infrastructure unavailable: database function "
             "'audit_log_compute_hash' is missing. Apply the audit-log migration."
         )
-    return "Audit verification infrastructure unavailable: verification query failed."
+    return (
+        f"Audit verification infrastructure unavailable: verification query failed"
+        f" ({type(exc).__name__})."
+    )
 
 
 def _require_admin(actor: Principal) -> None:
@@ -239,6 +242,7 @@ async def verify_audit_logs(
     for checked, row in enumerate(rows, start=1):
         expected_hash = row["expected_hash"]
         if row["row_hash"] != expected_hash:
+            # actual_hash = stored row_hash that failed recomputation
             return AuditLogVerifyResponse(
                 valid=False,
                 checked=checked,
@@ -249,6 +253,8 @@ async def verify_audit_logs(
                 actual_hash=row["row_hash"],
             )
 
+        # Chain-link checks: actual_hash = stored prev_hash (the link value
+        # being compared, not the row's own hash).
         if previous_row_hash is None:
             if row["prev_hash"] is not None:
                 return AuditLogVerifyResponse(

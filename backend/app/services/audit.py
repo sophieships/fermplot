@@ -144,7 +144,7 @@ def log_event(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     request: Request | None = None,
-) -> None:
+) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
     When ``AUDIT_STRICT`` is true (the default), audit failures propagate to the
@@ -154,6 +154,9 @@ def log_event(
 
     The database trigger on ``audit_logs`` computes both ``prev_hash`` and
     ``row_hash`` during INSERT. This helper only stages the payload columns.
+
+    Returns ``True`` when the row was staged successfully, ``False`` when the
+    failure was swallowed (non-strict mode only).
     """
     try:
         values = {
@@ -185,7 +188,7 @@ def log_event(
         )
         if _is_strict():
             raise
-        return
+        return False
 
     try:
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
@@ -195,7 +198,7 @@ def log_event(
                     raise RuntimeError(
                         f"Audit log write rejected: unsupported db object {type(db).__name__}"
                     )
-                return
+                return False
 
             if hasattr(db, "flush"):
                 db.flush()
@@ -209,6 +212,7 @@ def log_event(
         )
         if _is_strict():
             raise
+        return False
     except Exception:
         logger.error(
             "Unexpected error writing audit log for %s %s (%s)",
@@ -219,3 +223,6 @@ def log_event(
         )
         if _is_strict():
             raise
+        return False
+
+    return True

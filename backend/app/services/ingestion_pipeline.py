@@ -23,7 +23,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.services.audit import log_event
+from app.services.audit import _is_strict, log_event
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -130,7 +130,14 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            self._db.flush()
+            try:
+                self._db.flush()
+            except Exception:
+                logger.error(
+                    "Failed to flush job failure status for job %s",
+                    job.id,
+                    exc_info=True,
+                )
             try:
                 log_event(
                     self._db,
@@ -143,9 +150,11 @@ class IngestionPipeline:
                     request=request,
                 )
             except Exception:
-                logger.error(
-                    "Failed to audit ingestion failure for job %s",
+                logger.warning(
+                    "Audit event for ingestion failure was lost for job %s"
+                    " (strict=%s)",
                     job.id,
+                    _is_strict(),
                     exc_info=True,
                 )
             raise
@@ -785,7 +794,14 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            self._db.flush()
+            try:
+                self._db.flush()
+            except Exception:
+                logger.error(
+                    "Failed to flush job failure status for job %s",
+                    job.id,
+                    exc_info=True,
+                )
             try:
                 log_event(
                     self._db,
@@ -798,9 +814,11 @@ class IngestionPipeline:
                     request=request,
                 )
             except Exception:
-                logger.error(
-                    "Failed to audit ingestion failure for job %s",
+                logger.warning(
+                    "Audit event for ingestion failure was lost for job %s"
+                    " (strict=%s)",
                     job.id,
+                    _is_strict(),
                     exc_info=True,
                 )
             raise
