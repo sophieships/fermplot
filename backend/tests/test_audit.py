@@ -23,7 +23,11 @@ from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
 from app.api.endpoints import runs as runs_endpoints
-from app.api.endpoints.audit import get_audit_logs, verify_audit_logs
+from app.api.endpoints.audit import (
+    _verification_error_detail,
+    get_audit_logs,
+    verify_audit_logs,
+)
 from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.database import get_db
@@ -678,6 +682,15 @@ def test_verify_response_rejects_invalid_with_no_checked_and_no_break():
         AuditLogVerifyResponse(valid=False, checked=None, broken_at_id=None)
 
 
+@pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
+def test_verify_response_rejects_zero_row_ids(field_name: str):
+    """Should reject zero for ID fields since audit IDs start at 1."""
+    kwargs = {"valid": False, "checked": 1, "broken_at_id": 1}
+    kwargs[field_name] = 0
+    with pytest.raises(ValidationError):
+        AuditLogVerifyResponse(**kwargs)
+
+
 @requires_local_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_requires_admin_role(audit_db):
@@ -796,6 +809,13 @@ async def test_get_audit_logs_filters_by_action(audit_db):
 
     assert result.total == 1
     assert result.logs[0].action == "update"
+
+
+def test_audit_action_rejects_invalid_values():
+    """Should reject invalid action strings at the enum level (FastAPI returns 422)."""
+    assert AuditAction("create") == AuditAction.CREATE
+    with pytest.raises(ValueError):
+        AuditAction("bogus")
 
 
 @requires_local_postgres
@@ -951,6 +971,15 @@ async def test_verify_returns_500_when_verification_query_fails():
     assert exc_info.value.status_code == 500
     assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
     assert "audit_log_compute_hash" in exc_info.value.detail
+
+
+def test_verification_error_detail_generic_fallback():
+    """Should include exception class name in generic error message."""
+    exc = SQLAlchemyError("some unrelated database error")
+    detail = _verification_error_detail(exc)
+    assert "verification query failed" in detail.lower()
+    assert "SQLAlchemyError" in detail
+    assert "audit_log_compute_hash" not in detail
 
 
 @requires_local_postgres
