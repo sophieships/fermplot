@@ -4,13 +4,13 @@ on:
   pull_request:
     paths:
       - 'backend/app/**'
-      - 'backend/ruff.toml'
+      - 'backend/pyproject.toml'
       - '.github/workflows/backend-docstyle.yml'
   push:
     branches: [ main ]
     paths:
       - 'backend/app/**'
-      - 'backend/ruff.toml'
+      - 'backend/pyproject.toml'
       - '.github/workflows/backend-docstyle.yml'
   workflow_dispatch:
 
@@ -33,16 +33,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
         with:
-          python-version: '3.13'
-
-      - name: Install ruff
-        run: pip install ruff
+          version: "latest"
 
       - name: Run ruff checks
-        run: ruff check app/
+        run: uvx ruff check app/
 
       - name: Comment style results on PR
         if: always() && github.event_name == 'pull_request'

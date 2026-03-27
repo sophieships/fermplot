@@ -101,12 +101,12 @@ discover_tech_stack() {
     fi
     
     print_subheader "Backend (FastAPI)"
-    if [ -f "backend/requirements.txt" ]; then
-        print_success "Backend requirements.txt found"
-        echo "Python Dependencies:"
-        cat backend/requirements.txt | head -10
+    if [ -f "backend/pyproject.toml" ]; then
+        print_success "Backend pyproject.toml found"
+        echo "Python Dependencies (from pyproject.toml):"
+        grep -A 20 '^\[project\]' backend/pyproject.toml | head -20
     else
-        print_error "backend/requirements.txt not found"
+        print_error "backend/pyproject.toml not found"
     fi
     
     print_subheader "Docker Setup"

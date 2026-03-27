@@ -14,12 +14,12 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Quick Start
 
-### Local Development (with UV - Recommended)
+### Local Development
 
-UV provides significantly faster package installation (10-100x faster than pip). Install it first:
+This project uses [uv](https://docs.astral.sh/uv/) for Python package management. Install it first:
 
 ```bash
-# Install UV (macOS/Linux)
+# Install uv (macOS/Linux)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Or with Homebrew
@@ -31,36 +31,11 @@ Then set up your development environment:
 ```bash
 cd backend
 
-# Create virtual environment and install dependencies
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install all dev dependencies
-uv pip install -r requirements.all.txt
+# Install all dependencies (uv creates the venv and installs automatically)
+uv sync
 
 # Start development server
-uvicorn app.main:app --reload --port 8000
-
-# Test the API
-curl http://localhost:8100/health
-```
-
-### Local Development (with pip - Alternative)
-
-If you prefer using pip:
-
-```bash
-# Check for existing virtual environment or create new one
-if [ ! -d "venv" ]; then
-  python -m venv venv
-fi
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Start development server
-uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000
 
 # Test the API
 curl http://localhost:8100/health
@@ -90,79 +65,49 @@ For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the
 ```
 backend/
 ├── app/                   # FastAPI application
-├── sample-data/           # Test CSV files
 ├── tests/                 # Pytest tests
-├── requirements.txt       # Main requirements (includes base)
-├── requirements.base.txt  # Runtime dependencies only
-├── requirements.test.txt  # Testing dependencies (pytest, coverage)
-├── requirements.docs.txt  # Documentation dependencies (Sphinx)
-├── requirements.dev.txt   # Development tools
-└── requirements.all.txt   # All dependencies (convenience)
+├── sample-data/           # Test CSV files
+├── pyproject.toml         # Dependencies and tool config (PEP 621)
+├── uv.lock                # Locked dependency versions
+├── alembic.ini            # Database migration config
+└── .python-version        # Python version pin (3.13)
 ```
 
 For detailed structure: `tree backend/app -I '__pycache__'`
 
 ## Dependencies Management
 
-The project uses a modular approach to Python dependencies for optimized Docker images and faster CI/CD. **UV is the recommended package manager** for faster installation.
+Dependencies are managed in `pyproject.toml` using [uv](https://docs.astral.sh/uv/) with dependency groups ([PEP 735](https://peps.python.org/pep-0735/)):
 
-### Requirements Files Structure
+- **`[project.dependencies]`** — Runtime deps (FastAPI, pandas, SQLAlchemy, etc.)
+- **`[dependency-groups.test]`** — pytest, pytest-cov, httpx
+- **`[dependency-groups.docs]`** — Sphinx, themes, eralchemy
+- **`[dependency-groups.dev]`** — Includes test + docs + openpyxl (synced by default)
 
-- **`requirements.base.txt`** - Runtime dependencies only (FastAPI, pandas, SQLAlchemy, etc.)
-  - Used in production Docker images for minimal size
-  - Includes alembic for database migrations in the entrypoint
-
-- **`requirements.test.txt`** - Testing dependencies (pytest, pytest-cov, httpx)
-  - Includes base requirements via `-r requirements.base.txt`
-  - Used in CI workflows for test execution
-
-- **`requirements.docs.txt`** - Documentation dependencies (Sphinx, themes)
-  - Includes base requirements for API introspection
-  - Used in documentation build workflows
-
-- **`requirements.dev.txt`** - Development tools (currently minimal)
-  - For IDE support and development-only packages
-  - Includes base requirements
-
-- **`requirements.all.txt`** - Convenience aggregator for local development
-  - Includes all requirement files for complete local setup
-
-- **`requirements.txt`** - Main file that includes base requirements
-  - Maintained for compatibility with standard tooling
-
-### Installing with UV (Recommended)
+### Installing Dependencies
 
 ```bash
-# Production: minimal runtime dependencies
-uv pip install -r requirements.base.txt
+# Local development: everything (dev group is default)
+uv sync
 
-# Testing: base + test tools
-uv pip install -r requirements.test.txt
+# Production deps only
+uv sync --no-dev
 
-# Documentation: base + Sphinx
-uv pip install -r requirements.docs.txt
+# CI: production + test only
+uv sync --no-dev --group test
 
-# Local development: everything
-uv pip install -r requirements.all.txt
+# CI: production + docs only
+uv sync --no-dev --group docs
 ```
 
-### Installing with pip (Alternative)
+### Running Commands
+
+Use `uv run` to execute commands in the project environment:
 
 ```bash
-# Production: minimal runtime dependencies
-pip install -r requirements.base.txt
-
-# Testing: base + test tools
-pip install -r requirements.test.txt
-
-# Documentation: base + Sphinx
-pip install -r requirements.docs.txt
-
-# Local development: everything
-pip install -r requirements.all.txt
-
-# Standard (base only)
-pip install -r requirements.txt
+uv run pytest                        # Run tests
+uv run alembic upgrade head          # Run migrations
+uv run uvicorn app.main:app --reload # Start dev server
 ```
 
 ## Environment Configuration
@@ -242,37 +187,33 @@ When running in Docker, the following directories are mounted:
 ### 1. Local Setup
 
 ```bash
-# Virtual environment (if not already activated)
-if [ ! -d "venv" ]; then
-  python -m venv venv
-fi
-source venv/bin/activate
+cd backend
 
-# Dependencies
-pip install -r requirements.txt
+# Install all dependencies
+uv sync
 
 # Development server (auto-reload)
-uvicorn app.main:app --reload --port 8000 --log-level debug
+uv run uvicorn app.main:app --reload --port 8000 --log-level debug
 ```
 
 ### 2. Testing
 
 ```bash
 # Run all tests
-pytest
+uv run pytest
 
 # Run with coverage
-pytest --cov=app
+uv run pytest --cov=app
 
 # Run specific test file
-pytest tests/test_csv_processor.py -v
+uv run pytest tests/test_csv_processor.py -v
 ```
 
 ### 3. API Development
 
 ```bash
 # Start server
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 
 # Interactive API docs (Swagger UI)
 open http://localhost:8100/docs
@@ -285,13 +226,13 @@ open http://localhost:8100/redoc
 
 ```bash
 # Initialize database (if needed)
-python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
+uv run python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
 
 # Run database migrations
-python -m alembic upgrade head
+uv run alembic upgrade head
 
 # Reset database (Warning: deletes all data)
-python -m alembic downgrade base && python -m alembic upgrade head
+uv run alembic downgrade base && uv run alembic upgrade head
 ```
 
 ## API Testing
@@ -334,14 +275,8 @@ http POST localhost:8100/api/analyze/{file_id} analysis_type=summary_statistics
 ### Production Setup
 
 ```bash
-# Install with production server
-pip install gunicorn
-
-# Run with Gunicorn
-gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
-
-# Or with Uvicorn in production
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
+# Run with Uvicorn in production
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 ```
 
 ### Docker Production

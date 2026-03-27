@@ -20,27 +20,26 @@ jobs:
   validate-docstrings:
     name: Validate Docstring Quality
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
         with:
-          python-version: '3.13'
-          cache: 'pip'
-          cache-dependency-path: backend/requirements.txt
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
 
       - name: Install dependencies
-        run: |
-          cd backend
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt  # Need models to import
+        run: uv sync --locked --no-dev
 
       - name: Validate model docstrings
         run: |
-          cd backend
-          python -c "
+          uv run python -c "
           import sys
           from app.models import domain, base
           import inspect

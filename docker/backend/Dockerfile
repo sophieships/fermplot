@@ -2,25 +2,29 @@
 FROM python:3.13-slim AS base
 
 # Install UV globally in base image for all stages
-# UV is a fast, Rust-based Python package installer (10-100x faster than pip)
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Install system dependencies for building
+# Compile bytecode for faster startup; copy mode for cross-filesystem cache mounts
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+# Builder stage: install dependencies into .venv
 FROM base AS builder
 WORKDIR /app
 
-# Install build dependencies
+# Install build dependencies (needed for C extensions)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.base.txt ./requirements.base.txt
+# Copy dependency metadata for caching
+COPY pyproject.toml uv.lock ./
 
-# Install runtime Python dependencies into a clean prefix using UV
-# UV provides significantly faster package installation through parallel downloads
-RUN uv pip install --no-cache --compile-bytecode \
-    --prefix=/install -r requirements.base.txt
+# Install production dependencies only (no dev/test/docs groups)
+# --frozen skips lock validation since we control both files
+# --no-install-project is implicit for virtual projects (no build-system)
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev
 
 # Development stage for hot reload and debugging
 FROM base AS development
@@ -32,8 +36,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-# Reuse runtime dependencies installed in builder to avoid compiling in dev
-COPY --from=builder /install /usr/local
+# Reuse runtime dependencies from builder
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy all application code including docs, tests for development
 COPY . .
@@ -45,10 +50,7 @@ RUN chmod +x docker-entrypoint.sh
 RUN mkdir -p uploads \
   && groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /app/uploads \
-  && find /usr/local/lib/python3.13/site-packages -type d -name "tests" -prune -exec rm -rf '{}' + \
-  && find /usr/local/lib/python3.13/site-packages -type d -name "__pycache__" -prune -exec rm -rf '{}' + \
-  && find /usr/local/lib/python3.13/site-packages -type f -name "*.pyi" -delete
+  && chown -R appuser:appgroup /app /app/uploads
 
 # Expose port
 EXPOSE 8000
@@ -57,7 +59,7 @@ EXPOSE 8000
 USER appuser
 
 # Development command with hot reload
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 # Production stage
 FROM base AS runner
@@ -73,8 +75,9 @@ RUN groupadd --system appgroup \
   && apt-get update && apt-get install -y --no-install-recommends libmagic1 tzdata \
   && rm -rf /var/lib/apt/lists/*
 
-# Copy only the installed packages from builder stage
-COPY --from=builder /install /usr/local
+# Copy only the venv from builder stage
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy only necessary application code (excluding docs, tests, sample-data)
 COPY --chown=appuser:appgroup app/ ./app/
@@ -82,13 +85,10 @@ COPY --chown=appuser:appgroup alembic/ ./alembic/
 COPY --chown=appuser:appgroup alembic.ini .
 COPY --chown=appuser:appgroup docker-entrypoint.sh .
 
-# Make entrypoint executable, create runtime dirs, and prune site-packages bloat
+# Make entrypoint executable and create runtime dirs
 RUN chmod +x docker-entrypoint.sh \
   && mkdir -p /app/uploads \
-  && chown -R appuser:appgroup /app/uploads \
-  && find /usr/local/lib/python3.13/site-packages -type d -name "tests" -prune -exec rm -rf '{}' + \
-  && find /usr/local/lib/python3.13/site-packages -type d -name "__pycache__" -prune -exec rm -rf '{}' + \
-  && find /usr/local/lib/python3.13/site-packages -type f -name "*.pyi" -delete
+  && chown -R appuser:appgroup /app/uploads
 
 # Expose port
 EXPOSE 8000
@@ -97,4 +97,4 @@ EXPOSE 8000
 USER appuser
 
 # Command to run the application
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

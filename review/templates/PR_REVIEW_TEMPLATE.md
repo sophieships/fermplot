@@ -18,7 +18,7 @@ Act as a senior engineer performing a **production-readiness PR review** for **F
 - Backend commands:
   - Local via Compose (dev): from repo root `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backend` (reload) or `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d` (full dev stack).
   - Prod-like: `docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build`.
-  - Direct (if not using Docker): `cd backend && uv pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+  - Direct (if not using Docker): `cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - Healthchecks: `/health` on backend; frontend container healthcheck hits `/`.
 - Data directories: Named volumes `fermplot_data` and `fermplot_uploads` in Compose; ensure writable in container.
 
