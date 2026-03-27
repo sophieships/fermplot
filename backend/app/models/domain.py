@@ -50,7 +50,7 @@ from app.core.quality import validate_quality_value, validate_validation_flags
 
 
 class AuditAction(StrEnum):
-    """Allowed audit action identifiers enforced by log_event and API schemas."""
+    """Allowed audit action identifiers used by log_event and validated by API schemas."""
 
     CREATE = "create"
     UPDATE = "update"
@@ -656,7 +656,8 @@ class RunMetric(Base):
 class AuditLog(Base):
     """Append-only audit log for security and compliance tracking.
 
-    Records all significant system events including creates, updates, and deletes.
+    Records all significant system events (create, update, delete, review,
+    upload, ingest, verify).
     Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
     row_hash and prev_hash are populated by a database trigger, not application code.
 

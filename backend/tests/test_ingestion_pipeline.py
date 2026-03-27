@@ -521,3 +521,67 @@ class TestReprocess:
         assert job.status == "completed"
         assert intake_calls == [str(file_path)]
         assert parse_calls == [str(file_path)]
+
+
+# ------------------------------------------------------------------
+# _handle_pipeline_failure
+# ------------------------------------------------------------------
+
+
+class TestHandlePipelineFailure:
+    """Cover the three branches of _handle_pipeline_failure."""
+
+    def _make_pipeline_and_job(self, *, flush_side_effect=None):
+        db = MagicMock()
+        if flush_side_effect:
+            db.flush.side_effect = flush_side_effect
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            status="failed",
+            error_message="boom",
+            step_details={},
+        )
+        snapshot = pipeline._job_audit_snapshot(job)
+        return pipeline, job, snapshot
+
+    @patch("app.services.ingestion_pipeline.log_event")
+    def test_flush_and_audit_succeed(self, mock_log_event):
+        """Should flush and write audit event on normal failure."""
+        pipeline, job, snapshot = self._make_pipeline_and_job()
+
+        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+
+        pipeline._db.flush.assert_called_once()
+        mock_log_event.assert_called_once()
+
+    @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
+    @patch("app.services.ingestion_pipeline._is_strict", return_value=False)
+    def test_audit_failure_swallowed_in_non_strict(self, mock_strict, mock_log_event):
+        """Should swallow audit exception when strict mode is off."""
+        pipeline, job, snapshot = self._make_pipeline_and_job()
+
+        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+
+        mock_log_event.assert_called_once()
+
+    @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
+    @patch("app.services.ingestion_pipeline._is_strict", return_value=True)
+    def test_audit_failure_propagates_in_strict(self, mock_strict, mock_log_event):
+        """Should re-raise audit exception when strict mode is on."""
+        pipeline, job, snapshot = self._make_pipeline_and_job()
+
+        with pytest.raises(RuntimeError, match="audit broken"):
+            pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+
+    @patch("app.services.ingestion_pipeline.log_event")
+    def test_flush_failure_skips_audit(self, mock_log_event):
+        """Should skip audit write when flush fails (session unusable)."""
+        pipeline, job, snapshot = self._make_pipeline_and_job(
+            flush_side_effect=Exception("flush broken"),
+        )
+
+        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+
+        mock_log_event.assert_not_called()

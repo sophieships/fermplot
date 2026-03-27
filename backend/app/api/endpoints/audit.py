@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditLog
+from app.models.domain import AuditAction, AuditLog
 from app.schemas.audit import (
     AuditLogEntry,
     AuditLogListResponse,
@@ -29,14 +29,17 @@ router = APIRouter()
 
 
 def _verification_error_detail(exc: SQLAlchemyError) -> str:
-    """Translate verification query failures into operator-facing API errors."""
+    """Translate verification query failures into API error messages for administrators."""
     error_text = str(exc).lower()
     if "audit_log_compute_hash" in error_text and "does not exist" in error_text:
         return (
             "Audit verification infrastructure unavailable: database function "
             "'audit_log_compute_hash' is missing. Apply the audit-log migration."
         )
-    return "Audit verification infrastructure unavailable: verification query failed."
+    return (
+        f"Audit verification infrastructure unavailable: verification query failed"
+        f" ({type(exc).__name__})."
+    )
 
 
 def _require_admin(actor: Principal) -> None:
@@ -49,7 +52,7 @@ def _apply_filters(
     query: SAQuery,
     *,
     actor: str | None,
-    action: str | None,
+    action: AuditAction | None,
     target_type: str | None,
     target_id: str | None,
     from_date: datetime | None,
@@ -123,7 +126,7 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
 async def get_audit_logs(
     request: Request,
     actor_filter: str | None = Query(None, alias="actor"),
-    action: str | None = Query(None),
+    action: AuditAction | None = Query(None),
     target_type: str | None = Query(None),
     target_id: str | None = Query(None),
     from_date: datetime | None = Query(None),
@@ -239,6 +242,7 @@ async def verify_audit_logs(
     for checked, row in enumerate(rows, start=1):
         expected_hash = row["expected_hash"]
         if row["row_hash"] != expected_hash:
+            # actual_hash = stored row_hash that failed recomputation
             return AuditLogVerifyResponse(
                 valid=False,
                 checked=checked,
@@ -249,6 +253,8 @@ async def verify_audit_logs(
                 actual_hash=row["row_hash"],
             )
 
+        # Chain-link checks: actual_hash = stored prev_hash (the link value
+        # being compared, not the row's own hash).
         if previous_row_hash is None:
             if row["prev_hash"] is not None:
                 return AuditLogVerifyResponse(

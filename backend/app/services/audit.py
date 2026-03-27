@@ -74,8 +74,9 @@ def resolve_audit_actor_name(
 ) -> str:
     """Resolve an audit actor string; raises in strict mode when unresolvable.
 
-    When *strict* is ``None`` (default), the ``AUDIT_STRICT`` env var governs
-    behaviour.  Pass ``strict=True`` to always raise (e.g. for revision
+    *actor* may be a ``Principal`` (resolved via ``display_name``) or a plain
+    string.  When *strict* is ``None`` (default), the ``AUDIT_STRICT`` env var
+    governs behaviour.  Pass ``strict=True`` to always raise (e.g. for revision
     snapshots that must never record ``"unknown"``).
     """
     display_name = getattr(actor, "display_name", None)
@@ -108,7 +109,7 @@ def _request_client_host(request: Request | None) -> str | None:
 
 
 def _request_user_agent(request: Request | None) -> str:
-    """Return the request user agent when the object exposes headers."""
+    """Return the User-Agent header or empty string if unavailable."""
     if request is None:
         return ""
     headers = getattr(request, "headers", None)
@@ -144,7 +145,7 @@ def log_event(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     request: Request | None = None,
-) -> None:
+) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
     When ``AUDIT_STRICT`` is true (the default), audit failures propagate to the
@@ -153,7 +154,10 @@ def log_event(
     infrastructure is degraded and business operations must continue.
 
     The database trigger on ``audit_logs`` computes both ``prev_hash`` and
-    ``row_hash`` during INSERT. This helper only stages the payload columns.
+    ``row_hash`` during INSERT. This helper only stages the non-computed columns.
+
+    Returns ``True`` when the row was staged successfully, ``False`` when the
+    failure was swallowed (non-strict mode only).
     """
     try:
         values = {
@@ -185,7 +189,7 @@ def log_event(
         )
         if _is_strict():
             raise
-        return
+        return False
 
     try:
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
@@ -195,7 +199,7 @@ def log_event(
                     raise RuntimeError(
                         f"Audit log write rejected: unsupported db object {type(db).__name__}"
                     )
-                return
+                return False
 
             if hasattr(db, "flush"):
                 db.flush()
@@ -209,6 +213,7 @@ def log_event(
         )
         if _is_strict():
             raise
+        return False
     except Exception:
         logger.error(
             "Unexpected error writing audit log for %s %s (%s)",
@@ -219,3 +224,6 @@ def log_event(
         )
         if _is_strict():
             raise
+        return False
+
+    return True

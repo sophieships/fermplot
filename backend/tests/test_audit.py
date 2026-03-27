@@ -23,7 +23,11 @@ from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
 from app.api.endpoints import runs as runs_endpoints
-from app.api.endpoints.audit import get_audit_logs, verify_audit_logs
+from app.api.endpoints.audit import (
+    _verification_error_detail,
+    get_audit_logs,
+    verify_audit_logs,
+)
 from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.database import get_db
@@ -33,7 +37,13 @@ from app.schemas.audit import AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
-from app.services.audit import MAX_PAYLOAD_BYTES, log_event, resolve_audit_actor_name
+from app.services.audit import (
+    MAX_PAYLOAD_BYTES,
+    _is_strict,
+    _normalize_json_payload,
+    log_event,
+    resolve_audit_actor_name,
+)
 from app.services.request_context import call_with_optional_request
 
 try:
@@ -430,7 +440,6 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
             errors.append(message % args)
 
         monkeypatch.setattr("app.services.audit.logger.error", _capture)
-        # Pass a before dict with an unserializable value
         log_event(
             MagicMock(),
             actor="svc-audit",
@@ -504,6 +513,182 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
                 target_type="test",
                 target_id="t-1",
             )
+
+
+# ------------------------------------------------------------------
+# log_event return value contract
+# ------------------------------------------------------------------
+
+
+def test_log_event_returns_false_on_db_error_when_not_strict():
+    """Should return False when flush fails in non-strict mode."""
+
+    @contextmanager
+    def _nested():
+        yield
+
+    class FailingSession:
+        def begin_nested(self):
+            return _nested()
+
+        def add(self, obj):
+            self.obj = obj
+
+        def flush(self):
+            raise SQLAlchemyError("flush failed")
+
+    session = FailingSession()
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
+        result = log_event(
+            session,
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="upload-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_for_unsupported_db_when_not_strict():
+    """Should return False when db object cannot stage inserts."""
+
+    class UnsupportedDb:
+        pass
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.warning", lambda *a, **kw: None)
+        result = log_event(
+            UnsupportedDb(),
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="upload-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_on_payload_serialization_error_when_not_strict():
+    """Should return False when payload serialization fails."""
+
+    class UnserializableStr:
+        def __str__(self):
+            raise RuntimeError("cannot stringify")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
+        result = log_event(
+            MagicMock(),
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="test",
+            target_id="t-1",
+            before={"bad": UnserializableStr()},
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
+    """Should return False when db.add raises a non-SQLAlchemy error."""
+    db = MagicMock()
+    db.add.side_effect = TypeError("unexpected column type")
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        result = log_event(
+            db,
+            actor="svc-test",
+            action=AuditAction.CREATE,
+            target_type="test",
+            target_id="t-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_true_on_success():
+    """Should return True when audit row is staged successfully."""
+    db = MagicMock()
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    result = log_event(
+        db,
+        actor="svc-test",
+        action=AuditAction.CREATE,
+        target_type="test",
+        target_id="t-1",
+    )
+
+    assert result is True
+
+
+# ------------------------------------------------------------------
+# AuditLogEntry field constraint rejections
+# ------------------------------------------------------------------
+
+_VALID_ENTRY_KWARGS = {
+    "id": 1,
+    "event_time": datetime(2026, 1, 1, tzinfo=timezone.utc),
+    "actor": "test-actor",
+    "action": AuditAction.CREATE,
+    "target_type": "upload",
+    "target_id": "upload-1",
+    "row_hash": "a" * 64,
+}
+
+
+def test_audit_log_entry_rejects_zero_id():
+    """Should reject id=0 due to ge=1 constraint."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "id": 0})
+
+
+def test_audit_log_entry_rejects_empty_actor():
+    """Should reject empty actor string due to min_length=1."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "actor": ""})
+
+
+def test_audit_log_entry_rejects_empty_target_type():
+    """Should reject empty target_type string due to min_length=1."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": ""})
+
+
+# ------------------------------------------------------------------
+# AuditLogVerifyResponse validator
+# ------------------------------------------------------------------
+
+
+def test_verify_response_rejects_invalid_with_no_checked_and_no_break():
+    """Should reject valid=False with broken_at_id=None."""
+    with pytest.raises(ValidationError, match="broken_at_id must be set"):
+        AuditLogVerifyResponse(valid=False, checked=None, broken_at_id=None)
+
+
+@pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
+def test_verify_response_rejects_zero_row_ids(field_name: str):
+    """Should reject zero for ID fields since audit IDs start at 1."""
+    kwargs = {"valid": False, "checked": 1, "broken_at_id": 1}
+    kwargs[field_name] = 0
+    with pytest.raises(ValidationError):
+        AuditLogVerifyResponse(**kwargs)
 
 
 @requires_local_postgres
@@ -624,6 +809,13 @@ async def test_get_audit_logs_filters_by_action(audit_db):
 
     assert result.total == 1
     assert result.logs[0].action == "update"
+
+
+def test_audit_action_rejects_invalid_values():
+    """Should reject invalid action strings at the enum level (FastAPI returns 422)."""
+    assert AuditAction("create") == AuditAction.CREATE
+    with pytest.raises(ValueError):
+        AuditAction("bogus")
 
 
 @requires_local_postgres
@@ -779,6 +971,15 @@ async def test_verify_returns_500_when_verification_query_fails():
     assert exc_info.value.status_code == 500
     assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
     assert "audit_log_compute_hash" in exc_info.value.detail
+
+
+def test_verification_error_detail_generic_fallback():
+    """Should include exception class name in generic error message."""
+    exc = SQLAlchemyError("some unrelated database error")
+    detail = _verification_error_detail(exc)
+    assert "verification query failed" in detail.lower()
+    assert "SQLAlchemyError" in detail
+    assert "audit_log_compute_hash" not in detail
 
 
 @requires_local_postgres
@@ -948,7 +1149,7 @@ def test_verify_response_requires_break_location_for_invalid_rows():
 
 
 def test_verify_response_rejects_invalid_with_zero_checked_and_no_break():
-    """Should reject valid=False, checked=0, broken_at_id=None (was silently accepted)."""
+    """Should reject valid=False, checked=0, broken_at_id=None."""
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
         AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=None)
 
@@ -1229,3 +1430,109 @@ def test_resolve_audit_actor_name_strict_override_false():
         monkeypatch.setenv("AUDIT_STRICT", "true")
         result = resolve_audit_actor_name(None, context="revision", strict=False)
         assert result == "unknown"
+
+
+# ---------------------------------------------------------------------------
+# _normalize_json_payload unit tests
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_json_payload_returns_none_for_none():
+    """Should pass None through unchanged."""
+    assert _normalize_json_payload(None) is None
+
+
+def test_normalize_json_payload_passes_small_payload():
+    """Should round-trip a small dict unchanged."""
+    payload = {"key": "value", "num": 42}
+    result = _normalize_json_payload(payload)
+    assert result == {"key": "value", "num": 42}
+
+
+def test_normalize_json_payload_sorts_keys():
+    """Should return keys in sorted order for deterministic hashing."""
+    result = _normalize_json_payload({"z": 1, "a": 2})
+    assert list(result.keys()) == ["a", "z"]
+
+
+def test_normalize_json_payload_truncates_oversized_payload():
+    """Should truncate payloads exceeding MAX_PAYLOAD_BYTES with a marker."""
+    large = {"data": "x" * (MAX_PAYLOAD_BYTES + 1000)}
+    result = _normalize_json_payload(large)
+    assert result["_truncated"] is True
+    assert result["original_length"] > MAX_PAYLOAD_BYTES
+    serialized = json.dumps(result, sort_keys=True).encode("utf-8")
+    assert len(serialized) <= MAX_PAYLOAD_BYTES
+
+
+def test_normalize_json_payload_drops_preview_for_massive_payload():
+    """Should drop preview entirely when even truncated metadata is near limit."""
+    massive = {"d": "x" * (MAX_PAYLOAD_BYTES * 10)}
+    result = _normalize_json_payload(massive)
+    assert result["_truncated"] is True
+    serialized = json.dumps(result, sort_keys=True).encode("utf-8")
+    assert len(serialized) <= MAX_PAYLOAD_BYTES
+
+
+def test_normalize_json_payload_uses_default_str():
+    """Should serialize non-JSON types via default=str."""
+    from datetime import datetime as dt
+
+    payload = {"ts": dt(2025, 1, 1)}
+    result = _normalize_json_payload(payload)
+    assert result["ts"] == "2025-01-01 00:00:00"
+
+
+# ---------------------------------------------------------------------------
+# resolve_audit_actor_name happy path
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_audit_actor_name_happy_path_display_name():
+    """Should resolve actor from display_name attribute."""
+
+    class FakePrincipal:
+        display_name = "Alice"
+
+    assert resolve_audit_actor_name(FakePrincipal()) == "Alice"
+
+
+def test_resolve_audit_actor_name_happy_path_string():
+    """Should accept a plain string as actor."""
+    assert resolve_audit_actor_name("svc-ingest") == "svc-ingest"
+
+
+# ---------------------------------------------------------------------------
+# _is_strict env var edge cases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("env_value", "expected"),
+    [
+        ("true", True),
+        ("1", True),
+        ("yes", True),
+        ("TRUE", True),
+        ("True", True),
+        ("YES", True),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        ("FALSE", False),
+        ("maybe", False),
+        ("", False),
+    ],
+)
+def test_is_strict_env_var_parsing(env_value: str, expected: bool):
+    """Should only treat 'true', '1', and 'yes' (case-insensitive) as strict."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", env_value)
+        assert _is_strict() is expected
+
+
+def test_is_strict_defaults_to_true_when_unset():
+    """Should default to strict mode when AUDIT_STRICT is not set."""
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.delenv("AUDIT_STRICT", raising=False)
+        assert _is_strict() is True

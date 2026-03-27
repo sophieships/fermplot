@@ -15,11 +15,11 @@ class AuditLogEntry(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: int = Field(ge=1)
     event_time: datetime
-    actor: str
+    actor: str = Field(min_length=1)
     action: AuditAction
-    target_type: str
+    target_type: str = Field(min_length=1)
     target_id: str | None = None
     before_json: dict[str, Any] | None = None
     after_json: dict[str, Any] | None = None
@@ -43,9 +43,9 @@ class AuditLogVerifyResponse(BaseModel):
 
     valid: bool
     checked: int | None = Field(default=None, ge=0)
-    first_id: int | None = Field(default=None, ge=0)
-    last_id: int | None = Field(default=None, ge=0)
-    broken_at_id: int | None = Field(default=None, ge=0)
+    first_id: int | None = Field(default=None, ge=1)
+    last_id: int | None = Field(default=None, ge=1)
+    broken_at_id: int | None = Field(default=None, ge=1)
     expected_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     actual_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
@@ -53,6 +53,6 @@ class AuditLogVerifyResponse(BaseModel):
     def _validate_consistency(self) -> "AuditLogVerifyResponse":
         if self.valid and self.broken_at_id is not None:
             raise ValueError("broken_at_id must be None when valid=True")
-        if not self.valid and self.checked is not None and self.broken_at_id is None:
-            raise ValueError("broken_at_id must be set when valid=False and rows were checked")
+        if not self.valid and self.broken_at_id is None:
+            raise ValueError("broken_at_id must be set when valid=False")
         return self
