@@ -4,7 +4,7 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Tech Stack
 
-- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.116.x
+- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.135.x
 - **Language**: Python 3.13+
 - **Database**: SQLAlchemy with PostgreSQL
 - **Data Processing**: pandas, numpy, scipy
@@ -38,7 +38,7 @@ uv sync
 uv run uvicorn app.main:app --reload --port 8000
 
 # Test the API
-curl http://localhost:8100/health
+curl http://localhost:8000/health
 ```
 
 ### Docker Development
@@ -54,8 +54,8 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backen
 
 ### Base URLs
 
-- **Development**: `http://localhost:8100`
-- **Docker**: `http://localhost:8100` (mapped from internal port 8000)
+- **Local development**: `http://localhost:8000` (direct uvicorn)
+- **Docker development**: `http://localhost:8100` (mapped from internal port 8000)
 - **Health Check**: `GET /health`
 
 For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the server is running.
@@ -216,10 +216,10 @@ uv run pytest tests/test_csv_processor.py -v
 uv run uvicorn app.main:app --reload
 
 # Interactive API docs (Swagger UI)
-open http://localhost:8100/docs
+open http://localhost:8000/docs
 
 # Alternative API docs (ReDoc)
-open http://localhost:8100/redoc
+open http://localhost:8000/redoc
 ```
 
 ### 4. Database Management
@@ -236,6 +236,8 @@ uv run alembic downgrade base && uv run alembic upgrade head
 ```
 
 ## API Testing
+
+> These examples use Docker development URLs (port 8100). For local development, use port 8000.
 
 ### Using curl
 
@@ -298,6 +300,8 @@ docker run -d \
 ## Monitoring
 
 ### Health Checks
+
+> These examples use Docker development URLs (port 8100). For local development, use port 8000.
 
 ```bash
 # Readiness check (includes a database probe)

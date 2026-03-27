@@ -85,13 +85,17 @@ jobs:
           # Ensure key files exist
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html
+          test -f docs/sphinx/_build/html/database/index.html
           test -f docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
 
           # Verify the path was fixed
-          grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html && \
-            echo "✓ Schema diagram path correctly references _static directory" || \
-            echo "⚠️ Warning: Schema diagram path may not be fixed"
+          if grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
+            echo "✓ Schema diagram path correctly references _static directory"
+          else
+            echo "::error::Schema diagram path not fixed in database/index.html"
+            exit 1
+          fi
 
       - name: Prepare minimal documentation bundle
         run: |

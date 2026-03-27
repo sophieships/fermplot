@@ -143,7 +143,7 @@ docker inspect --format='{{json .State.Health}}' fermplot-frontend
 ```bash
 # Backend health check (from inside container)
 docker exec fermplot-backend sh -lc "python - <<'PY'
-import urllib.request; print(urllib.request.urlopen('http://localhost:8100/health', timeout=5).read())
+import urllib.request; print(urllib.request.urlopen('http://localhost:8000/health', timeout=5).read())
 PY"
 
 # Frontend health check (from inside container)  

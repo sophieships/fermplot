@@ -214,7 +214,7 @@ if (target instanceof HTMLInputElement) return;
 
 ### Enforcement
 
-- **Python**: Use `ruff check` (config in `backend/ruff.toml`)
+- **Python**: Use `ruff check` (config in `backend/pyproject.toml`)
 - **TypeScript**: ESLint handles style; no mandatory JSDoc enforcement
 - **Code review**: Flag comments that restate obvious code
 

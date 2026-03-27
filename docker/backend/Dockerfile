@@ -21,8 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml uv.lock ./
 
 # Install production dependencies only (no dev/test/docs groups)
-# --frozen skips lock validation since we control both files
-# --no-install-project is implicit for virtual projects (no build-system)
+# --frozen uses lockfile as-is without re-resolving (CI uses --locked to validate consistency)
+# --no-install-project is unnecessary: without a [build-system] table, uv does not install the project itself
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
@@ -32,16 +32,18 @@ WORKDIR /app
 
 # Install development dependencies and tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     libmagic1 \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-# Reuse runtime dependencies from builder
-COPY --from=builder /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH"
-
 # Copy all application code including docs, tests for development
 COPY . .
+
+# Install all dependencies (dev group includes test + docs)
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Make entrypoint executable
 RUN chmod +x docker-entrypoint.sh

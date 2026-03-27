@@ -13,7 +13,7 @@ services:
       - "8100:8000"
     volumes:
       - ./backend:/app
-      - /app/venv
+      - /app/.venv
       - fermplot_data:/app/data
       - fermplot_uploads:/app/storage/uploads
     environment:
