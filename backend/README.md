@@ -237,6 +237,8 @@ uv run alembic downgrade base && uv run alembic upgrade head
 
 ## API Testing
 
+> These examples use Docker development URLs (port 8100). For local development, use port 8000.
+
 ### Using curl
 
 ```bash
@@ -298,6 +300,8 @@ docker run -d \
 ## Monitoring
 
 ### Health Checks
+
+> These examples use Docker development URLs (port 8100). For local development, use port 8000.
 
 ```bash
 # Readiness check (includes a database probe)

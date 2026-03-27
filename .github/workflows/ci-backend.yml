@@ -165,7 +165,7 @@ jobs:
           uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
           pkg_count=$(grep -cve '^\s*#' -e '^\s*$' /tmp/requirements.txt || true)
           if [ "$pkg_count" -lt 5 ]; then
-            echo "::error::uv export produced only $pkg_count package lines -- expected production dependencies"
+            echo "::error::uv export produced only $pkg_count non-trivial lines -- expected production dependencies"
             head -20 /tmp/requirements.txt
             exit 1
           fi

@@ -22,7 +22,7 @@ COPY pyproject.toml uv.lock ./
 
 # Install production dependencies only (no dev/test/docs groups)
 # --frozen uses lockfile as-is without re-resolving (CI uses --locked to validate consistency)
-# --no-install-project is implicit because pyproject.toml has no [build-system] table
+# --no-install-project is unnecessary: without a [build-system] table, uv does not install the project itself
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
