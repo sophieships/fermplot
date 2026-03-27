@@ -131,36 +131,59 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            try:
-                self._db.flush()
-            except Exception:
-                logger.error(
-                    "Failed to flush job failure status for job %s",
-                    job.id,
-                    exc_info=True,
-                )
-            try:
-                log_event(
-                    self._db,
-                    actor=actor,
-                    action=AuditAction.UPDATE,
-                    target_type="ingestion_job",
-                    target_id=str(job.id),
-                    before=running_snapshot,
-                    after=self._job_audit_snapshot(job),
-                    request=request,
-                )
-            except Exception:
-                logger.error(
-                    "Audit event for ingestion failure was lost for job %s"
-                    " (strict=%s)",
-                    job.id,
-                    os.getenv("AUDIT_STRICT", "true"),
-                    exc_info=True,
-                )
+            self._handle_pipeline_failure(
+                job, actor, running_snapshot, request,
+            )
             raise
 
         return job
+
+    def _handle_pipeline_failure(
+        self,
+        job: IngestionJob,
+        actor: str,
+        running_snapshot: dict[str, Any],
+        request: Any,
+    ) -> None:
+        """Flush failure status and attempt an audit write if the session is usable."""
+        flush_ok = False
+        try:
+            self._db.flush()
+            flush_ok = True
+        except Exception:
+            logger.error(
+                "Failed to flush job failure status for job %s",
+                job.id,
+                exc_info=True,
+            )
+
+        if not flush_ok:
+            logger.error(
+                "Skipping failure audit for job %s because session is"
+                " unusable after flush failure",
+                job.id,
+            )
+            return
+
+        try:
+            log_event(
+                self._db,
+                actor=actor,
+                action=AuditAction.UPDATE,
+                target_type="ingestion_job",
+                target_id=str(job.id),
+                before=running_snapshot,
+                after=self._job_audit_snapshot(job),
+                request=request,
+            )
+        except Exception:
+            logger.error(
+                "Audit event for ingestion failure was lost for job %s"
+                " (strict=%s)",
+                job.id,
+                os.getenv("AUDIT_STRICT", "true"),
+                exc_info=True,
+            )
 
     # ------------------------------------------------------------------
     # Pipeline steps
@@ -795,33 +818,9 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
-            try:
-                self._db.flush()
-            except Exception:
-                logger.error(
-                    "Failed to flush job failure status for job %s",
-                    job.id,
-                    exc_info=True,
-                )
-            try:
-                log_event(
-                    self._db,
-                    actor=actor,
-                    action=AuditAction.UPDATE,
-                    target_type="ingestion_job",
-                    target_id=str(job.id),
-                    before=running_snapshot,
-                    after=self._job_audit_snapshot(job),
-                    request=request,
-                )
-            except Exception:
-                logger.error(
-                    "Audit event for ingestion failure was lost for job %s"
-                    " (strict=%s)",
-                    job.id,
-                    os.getenv("AUDIT_STRICT", "true"),
-                    exc_info=True,
-                )
+            self._handle_pipeline_failure(
+                job, actor, running_snapshot, request,
+            )
             raise
 
         return job
