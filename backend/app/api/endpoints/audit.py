@@ -29,7 +29,7 @@ router = APIRouter()
 
 
 def _verification_error_detail(exc: SQLAlchemyError) -> str:
-    """Translate verification query failures into operator-facing API errors."""
+    """Translate verification query failures into API error messages for administrators."""
     error_text = str(exc).lower()
     if "audit_log_compute_hash" in error_text and "does not exist" in error_text:
         return (

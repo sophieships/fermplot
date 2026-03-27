@@ -436,7 +436,6 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
             errors.append(message % args)
 
         monkeypatch.setattr("app.services.audit.logger.error", _capture)
-        # Pass a before dict with an unserializable value
         log_event(
             MagicMock(),
             actor="svc-audit",
@@ -954,7 +953,7 @@ def test_verify_response_requires_break_location_for_invalid_rows():
 
 
 def test_verify_response_rejects_invalid_with_zero_checked_and_no_break():
-    """Should reject valid=False, checked=0, broken_at_id=None (was silently accepted)."""
+    """Should reject valid=False, checked=0, broken_at_id=None."""
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
         AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=None)
 
