@@ -1,5 +1,0 @@
--r requirements.base.txt
-
-# Developer tooling (optional in container; keep light)
-# Add interactive tools here if needed in dev images
-

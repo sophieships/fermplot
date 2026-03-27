@@ -1,2 +1,0 @@
-# Default to base runtime requirements
--r requirements.base.txt
