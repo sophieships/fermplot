@@ -25,8 +25,20 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Optimize chunks
+  // Exclude large generated files from Turbopack file watching (#272)
+  experimental: {
+    turbo: {
+      watchOptions: {
+        ignored: ['**/scripts/performance/results/**'],
+      },
+    },
+  },
+  // Optimize chunks and exclude performance results from webpack watching
   webpack: (config, { isServer }) => {
+    config.watchOptions = {
+      ...config.watchOptions,
+      ignored: [...((config.watchOptions?.ignored as string[]) || []), '**/scripts/performance/results/**'],
+    };
     if (!isServer) {
       config.optimization.splitChunks = {
         ...config.optimization.splitChunks,
