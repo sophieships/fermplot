@@ -85,6 +85,7 @@ jobs:
           # Ensure key files exist
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html
+          test -f docs/sphinx/_build/html/database/index.html
           test -f docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
 

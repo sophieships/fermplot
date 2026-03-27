@@ -286,7 +286,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 
 ### Testing
 - **Frontend**: Vitest (`cd frontend && bun run test`)
-- **Backend**: pytest (`cd backend && pytest`)
+- **Backend**: pytest (`cd backend && uv run pytest`)
 
 ### Linting & Formatting
 - **Frontend check**: `cd frontend && bun run check` (Biome - linting + formatting)

@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml uv.lock ./
 
 # Install production dependencies only (no dev/test/docs groups)
-# --frozen skips lock validation (acceptable here; CI uses --locked to catch drift)
+# --frozen uses lockfile as-is without re-resolving (CI uses --locked to validate consistency)
 # --no-install-project is implicit because pyproject.toml has no [build-system] table
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev

@@ -54,8 +54,8 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backen
 
 ### Base URLs
 
-- **Development**: `http://localhost:8100`
-- **Docker**: `http://localhost:8100` (mapped from internal port 8000)
+- **Local development**: `http://localhost:8000` (direct uvicorn)
+- **Docker development**: `http://localhost:8100` (mapped from internal port 8000)
 - **Health Check**: `GET /health`
 
 For complete API documentation, see [`API.md`](API.md) or visit `/docs` when the server is running.
