@@ -511,6 +511,173 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
             )
 
 
+# ------------------------------------------------------------------
+# log_event return value contract
+# ------------------------------------------------------------------
+
+
+def test_log_event_returns_false_on_db_error_when_not_strict():
+    """Should return False when flush fails in non-strict mode."""
+
+    @contextmanager
+    def _nested():
+        yield
+
+    class FailingSession:
+        def begin_nested(self):
+            return _nested()
+
+        def add(self, obj):
+            self.obj = obj
+
+        def flush(self):
+            raise SQLAlchemyError("flush failed")
+
+    session = FailingSession()
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
+        result = log_event(
+            session,
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="upload-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_for_unsupported_db_when_not_strict():
+    """Should return False when db object cannot stage inserts."""
+
+    class UnsupportedDb:
+        pass
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.warning", lambda *a, **kw: None)
+        result = log_event(
+            UnsupportedDb(),
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="upload-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_on_payload_serialization_error_when_not_strict():
+    """Should return False when payload serialization fails."""
+
+    class UnserializableStr:
+        def __str__(self):
+            raise RuntimeError("cannot stringify")
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
+        result = log_event(
+            MagicMock(),
+            actor="svc-audit",
+            action=AuditAction.CREATE,
+            target_type="test",
+            target_id="t-1",
+            before={"bad": UnserializableStr()},
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
+    """Should return False when db.add raises a non-SQLAlchemy error."""
+    db = MagicMock()
+    db.add.side_effect = TypeError("unexpected column type")
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("AUDIT_STRICT", "false")
+        result = log_event(
+            db,
+            actor="svc-test",
+            action=AuditAction.CREATE,
+            target_type="test",
+            target_id="t-1",
+        )
+
+    assert result is False
+
+
+def test_log_event_returns_true_on_success():
+    """Should return True when audit row is staged successfully."""
+    db = MagicMock()
+    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
+    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+
+    result = log_event(
+        db,
+        actor="svc-test",
+        action=AuditAction.CREATE,
+        target_type="test",
+        target_id="t-1",
+    )
+
+    assert result is True
+
+
+# ------------------------------------------------------------------
+# AuditLogEntry field constraint rejections
+# ------------------------------------------------------------------
+
+_VALID_ENTRY_KWARGS = {
+    "id": 1,
+    "event_time": datetime(2026, 1, 1, tzinfo=timezone.utc),
+    "actor": "test-actor",
+    "action": AuditAction.CREATE,
+    "target_type": "upload",
+    "target_id": "upload-1",
+    "row_hash": "a" * 64,
+}
+
+
+def test_audit_log_entry_rejects_zero_id():
+    """Should reject id=0 due to ge=1 constraint."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "id": 0})
+
+
+def test_audit_log_entry_rejects_empty_actor():
+    """Should reject empty actor string due to min_length=1."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "actor": ""})
+
+
+def test_audit_log_entry_rejects_empty_target_type():
+    """Should reject empty target_type string due to min_length=1."""
+    from app.schemas.audit import AuditLogEntry
+
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": ""})
+
+
+# ------------------------------------------------------------------
+# AuditLogVerifyResponse validator
+# ------------------------------------------------------------------
+
+
+def test_verify_response_rejects_invalid_with_no_checked_and_no_break():
+    """Should reject valid=False with broken_at_id=None."""
+    with pytest.raises(ValidationError, match="broken_at_id must be set"):
+        AuditLogVerifyResponse(valid=False, checked=None, broken_at_id=None)
+
+
 @requires_local_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_requires_admin_role(audit_db):
