@@ -4,7 +4,7 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Tech Stack
 
-- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.116.x
+- **Framework**: [FastAPI](https://fastapi.tiangolo.com/) 0.135.x
 - **Language**: Python 3.13+
 - **Database**: SQLAlchemy with PostgreSQL
 - **Data Processing**: pandas, numpy, scipy
@@ -38,7 +38,7 @@ uv sync
 uv run uvicorn app.main:app --reload --port 8000
 
 # Test the API
-curl http://localhost:8100/health
+curl http://localhost:8000/health
 ```
 
 ### Docker Development

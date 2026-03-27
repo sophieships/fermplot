@@ -163,4 +163,9 @@ jobs:
       - name: Audit dependencies
         run: |
           uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
+          line_count=$(wc -l < /tmp/requirements.txt)
+          if [ "$line_count" -lt 5 ]; then
+            echo "::error::uv export produced only $line_count lines -- expected production dependencies"
+            exit 1
+          fi
           uvx pip-audit -r /tmp/requirements.txt
