@@ -586,7 +586,7 @@ async def upload_file(
                 run=existing_run,
                 effective_timezone=effective_timezone,
                 checksum=checksum,
-                actor=actor,
+                actor=actor_name,
                 fallback_filename=safe_name,
                 log_message=(
                     "Skipping duplicate upload for run %s; "
@@ -722,7 +722,7 @@ async def upload_file(
                     run=db_run,
                     effective_timezone=effective_timezone,
                     checksum=checksum,
-                    actor=actor,
+                    actor=actor_name,
                     fallback_filename=safe_name,
                     log_message=(
                         "Resolved concurrent duplicate upload for run %s; "

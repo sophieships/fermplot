@@ -1,6 +1,7 @@
 """Staged ingestion pipeline: raw -> normalized -> curated."""
 
 import logging
+import os
 import time
 from datetime import datetime, timezone as tz
 from typing import Any
@@ -23,7 +24,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.services.audit import _is_strict, log_event
+from app.services.audit import log_event
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -150,11 +151,11 @@ class IngestionPipeline:
                     request=request,
                 )
             except Exception:
-                logger.warning(
+                logger.error(
                     "Audit event for ingestion failure was lost for job %s"
                     " (strict=%s)",
                     job.id,
-                    _is_strict(),
+                    os.getenv("AUDIT_STRICT", "true"),
                     exc_info=True,
                 )
             raise
@@ -814,11 +815,11 @@ class IngestionPipeline:
                     request=request,
                 )
             except Exception:
-                logger.warning(
+                logger.error(
                     "Audit event for ingestion failure was lost for job %s"
                     " (strict=%s)",
                     job.id,
-                    _is_strict(),
+                    os.getenv("AUDIT_STRICT", "true"),
                     exc_info=True,
                 )
             raise
