@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Exclude perf result JSON from Tailwind content scanning (#272) */
+@source not "../../scripts/performance/results";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

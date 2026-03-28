@@ -37,5 +37,6 @@ services:
       - ./frontend:/app
       - /app/node_modules
       - /app/.next
+      - /app/scripts/performance/results  # Hide perf JSON from watchers (#272)
     command: ["bun", "run", "dev"]
     restart: on-failure:3
