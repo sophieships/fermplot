@@ -25,11 +25,19 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Exclude performance results from webpack file watching (#272)
+  // Exclude performance results from file watching (#272), optimize chunks
   webpack: (config, { isServer }) => {
+    const existingIgnored = config.watchOptions?.ignored;
     config.watchOptions = {
       ...config.watchOptions,
-      ignored: [config.watchOptions?.ignored, '**/scripts/performance/results/**'].filter(Boolean),
+      ignored: [
+        ...(Array.isArray(existingIgnored)
+          ? existingIgnored
+          : existingIgnored
+            ? [existingIgnored]
+            : []),
+        '**/scripts/performance/results/**',
+      ],
     };
     if (!isServer) {
       config.optimization.splitChunks = {
