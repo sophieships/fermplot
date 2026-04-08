@@ -30,6 +30,14 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Disable uv run's implicit sync. The explicit
+    # `uv sync --locked --no-dev --group test` step below already installs the exact
+    # environment we need. Without this, subsequent `uv run` calls re-sync and
+    # default-include the `dev` group, which transitively pulls in `docs` →
+    # `eralchemy2` → `pygraphviz` — and pygraphviz fails to build without
+    # `libgraphviz-dev` on the runner.
+    env:
+      UV_NO_SYNC: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -80,6 +88,9 @@ jobs:
       DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot
       RATE_LIMIT_UPLOAD: "100/minute"
       RATE_LIMIT_VERIFY: "100/minute"
+      # See note in unit job. Prevents `uv run` from re-adding the dev group and
+      # triggering a pygraphviz build.
+      UV_NO_SYNC: "1"
 
     steps:
       - name: Checkout
