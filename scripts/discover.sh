@@ -127,10 +127,40 @@ discover_api() {
     if [ -d "backend/app/api/endpoints" ]; then
         print_success "API endpoints directory found"
         
-        # Find all router definitions
-        if command_exists grep; then
+        # Find all router definitions. Uses a Python helper so multi-line
+        # decorators like `@router.post(\n    "/path", ...)` still surface
+        # their path (the previous grep+sed pipeline dropped those).
+        if command_exists python3; then
             echo "Discovered endpoints:"
-            grep -r "@router\." backend/app/api/endpoints/ 2>/dev/null | sed 's/.*@router\./  /' | sed 's/\(.*\)(/\1/' || print_warning "No endpoints found"
+            python3 - <<'PY' || print_warning "No endpoints found"
+import pathlib
+import re
+
+ENDPOINTS_DIR = pathlib.Path("backend/app/api/endpoints")
+DECORATOR = re.compile(r"@router\.(get|post|put|delete|patch)\b")
+PATH_LITERAL = re.compile(r"""["']([^"']+)["']""")
+
+rows = []
+for path in sorted(ENDPOINTS_DIR.glob("*.py")):
+    lines = path.read_text().splitlines()
+    for idx, line in enumerate(lines):
+        match = DECORATOR.search(line)
+        if not match:
+            continue
+        method = match.group(1).upper()
+        # Look at the decorator line and up to the next few lines for the first
+        # string literal, which is the route path.
+        route = None
+        for probe in lines[idx : idx + 5]:
+            path_match = PATH_LITERAL.search(probe)
+            if path_match:
+                route = path_match.group(1)
+                break
+        rows.append((method, route or "<unknown>", path.name))
+
+for method, route, source in rows:
+    print(f"  {method:<6} {route}  ({source})")
+PY
         else
             echo "Endpoint files:"
             ls -la backend/app/api/endpoints/
