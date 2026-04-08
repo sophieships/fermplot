@@ -9,15 +9,36 @@ RESTful API for bioprocess data upload, processing, and analysis.
 
 ## Authentication
 
-All `/api/*` endpoints require an authenticated principal resolved by `require_auth`
-(`backend/app/core/auth.py`). `/` and `/health` are the only public routes. The resolved
-principal is a `Principal` model (`backend/app/schemas/auth.py`) representing either a
-user or a service principal, and is used for audit attribution on writes.
+Most `/api/*` endpoints require an authenticated principal resolved by `require_auth`
+(`backend/app/core/auth.py:196`). The resolved principal is a `Principal` model
+(`backend/app/schemas/auth.py`) representing either a user or a service principal and
+is used for audit attribution on writes.
+
+The following routes are currently public (no `require_auth` dependency):
+
+- `GET /` and `GET /health` — service status
+- `GET /api/metrics`, `GET /api/metrics/{code}`, `GET /api/metrics/{code}/history` —
+  read-only access to the canonical metric library
+- `POST /api/metrics/resolve` — column-header resolution, used by the frontend upload
+  flow to preview column mapping before the authenticated upload call
+
+All other `/api/*` routes, and every mutating (`POST`/`PUT`/`DELETE`) route, require
+authentication.
+
+### Credentials
+
+Authentication is API-key based. The key may be supplied via either header:
+
+- `X-API-Key: <api-key>` — dedicated header
+- `Authorization: Bearer <api-key>` — Bearer-style header
+
+Either header resolves to a service principal (see `_extract_api_key` at
+`backend/app/core/auth.py:87`).
 
 CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
 (see `backend/app/main.py`).
 
-Unauthenticated requests return `401`:
+Unauthenticated requests to protected routes return `401`:
 
 ```json
 { "detail": "Not authenticated" }
@@ -27,18 +48,21 @@ Unauthenticated requests return `401`:
 
 Rate limiting is provided by `slowapi` (`backend/app/core/rate_limit.py`) keyed on the
 client IP (first entry of `X-Forwarded-For` when set, otherwise the remote address).
-Defaults are overridable via environment variables:
+Each constant is overridable via an environment variable:
 
-| Env var | Default | Applies to |
+| Env var | Default | Intended for |
 | --- | --- | --- |
-| `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
-| `RATE_LIMIT_DATA` | `100/minute` | read endpoints on `/api/data`, `/api/runs`, `/api/metrics` |
-| `RATE_LIMIT_WRITE` | `30/minute` | mutating metrics/units/settings/run-events routes |
-| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me` |
-| `RATE_LIMIT_QUERY` | `20/minute` | `GET /api/audit-logs` |
-| `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
+| `RATE_LIMIT_UPLOAD` | `5/minute` | CSV uploads (`POST /api/upload`) |
+| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, and `/api/ingestions` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
+| `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`) |
+| `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
+| `RATE_LIMIT_VERIFY` | `2/minute` | Audit log hash-chain verification (`GET /api/audit-logs/verify`) |
 
-When a limit is exceeded the API returns `429` with a `Retry-After` header:
+For the authoritative per-route mapping, grep `@limiter.limit` under
+`backend/app/api/endpoints/`.
+
+When a limit is exceeded the API returns `429` with a `Retry-After: 60` header:
 
 ```json
 { "detail": "Rate limit exceeded", "limit": "5 per 1 minute" }
@@ -450,8 +474,9 @@ curl -X POST "http://localhost:8100/api/ingestions/{data_source_id}/reprocess" \
 ## Additional Endpoint Families
 
 The sections above cover the core upload → data → analyze flow. The live API also
-includes the following families. All routes below require authentication and are
-served under the `/api` prefix.
+includes the following families, all served under the `/api` prefix. Routes are
+authenticated unless explicitly marked **public** (see the [Authentication](#authentication)
+section for the full list of public routes).
 
 For the authoritative list (with handler names and auth status per route), see
 [`docs/api-inventory.md`](../../docs/api-inventory.md). For request/response schemas
@@ -476,14 +501,14 @@ Canonical metric library, including versioning and CSV column resolution.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/metrics` | List metrics with filtering and pagination |
-| `GET` | `/api/metrics/{code}` | Single metric with its sub-metrics |
-| `GET` | `/api/metrics/{code}/history` | Metric revision history |
+| `GET` | `/api/metrics` | **Public.** List metrics with filtering and pagination |
+| `GET` | `/api/metrics/{code}` | **Public.** Single metric with its sub-metrics |
+| `GET` | `/api/metrics/{code}/history` | **Public.** Metric revision history |
 | `POST` | `/api/metrics` | Create a metric (generates its code) |
 | `PUT` | `/api/metrics/{code}` | Update metric fields and sub-metric relationships |
 | `DELETE` | `/api/metrics/{code}` | Soft-delete by marking inactive |
 | `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
-| `POST` | `/api/metrics/resolve` | Resolve CSV column headers to canonical metrics |
+| `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
 
 ### Units
 
@@ -690,9 +715,10 @@ curl -X POST -H "Authorization: Bearer <token>" \
 
 - Uploaded files are persisted (not deleted after ingestion) and their location is
   recorded on `uploaded_files.file_path` (see migration `0011_add_uploaded_file_path.py`).
-- Files are renamed with a UUID prefix for uniqueness; original filenames are preserved
-  in metadata.
-- The upload root is configurable; see `backend/app/core/` for the current setting.
+- The upload root is configurable via the `UPLOAD_STORAGE_DIR` env var. When unset it
+  defaults to `backend/storage/uploads/` (resolved at `backend/app/api/endpoints/upload.py:49-64`).
+- Each data source gets its own subdirectory under the upload root, and source files
+  are renamed with a UUID prefix; original filenames are preserved in metadata.
 
 ### Performance Considerations
 

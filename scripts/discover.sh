@@ -130,11 +130,19 @@ discover_api() {
         # Find all router definitions. Uses a Python helper so multi-line
         # decorators like `@router.post(\n    "/path", ...)` still surface
         # their path (the previous grep+sed pipeline dropped those).
+        # Limitations: only recognises `@router.<method>` for the five
+        # standard verbs; `@router.api_route` / `@router.websocket` are
+        # skipped. The path literal is captured by matching the first
+        # string literal within 5 lines of the decorator — kwarg-first
+        # decorators like `@router.get(response_model=X, path="/y")`
+        # would be misread, but no such cases exist in the codebase.
         if command_exists python3; then
             echo "Discovered endpoints:"
-            python3 - <<'PY' || print_warning "No endpoints found"
+            _endpoint_err=$(mktemp)
+            if ! python3 - <<'PY' 2>"$_endpoint_err"
 import pathlib
 import re
+import sys
 
 ENDPOINTS_DIR = pathlib.Path("backend/app/api/endpoints")
 DECORATOR = re.compile(r"@router\.(get|post|put|delete|patch)\b")
@@ -158,10 +166,20 @@ for path in sorted(ENDPOINTS_DIR.glob("*.py")):
                 break
         rows.append((method, route or "<unknown>", path.name))
 
+if not rows:
+    print("  (no endpoints matched)")
+    sys.exit(0)
+
 for method, route, source in rows:
     print(f"  {method:<6} {route}  ({source})")
 PY
+            then
+                print_warning "Endpoint discovery failed; python3 stderr:"
+                sed 's/^/    /' "$_endpoint_err" >&2
+            fi
+            rm -f "$_endpoint_err"
         else
+            print_warning "python3 not found; skipping endpoint discovery"
             echo "Endpoint files:"
             ls -la backend/app/api/endpoints/
         fi
