@@ -127,11 +127,59 @@ discover_api() {
     if [ -d "backend/app/api/endpoints" ]; then
         print_success "API endpoints directory found"
         
-        # Find all router definitions
-        if command_exists grep; then
+        # Find all router definitions. Uses a Python helper so multi-line
+        # decorators like `@router.post(\n    "/path", ...)` still surface
+        # their path (the previous grep+sed pipeline dropped those).
+        # Limitations: only recognises `@router.<method>` for the five
+        # standard verbs; `@router.api_route` / `@router.websocket` are
+        # skipped. The path literal is captured by matching the first
+        # string literal within 5 lines of the decorator — kwarg-first
+        # decorators like `@router.get(response_model=X, path="/y")`
+        # would be misread, but no such cases exist in the codebase.
+        if command_exists python3; then
             echo "Discovered endpoints:"
-            grep -r "@router\." backend/app/api/endpoints/ 2>/dev/null | sed 's/.*@router\./  /' | sed 's/\(.*\)(/\1/' || print_warning "No endpoints found"
+            _endpoint_err=$(mktemp)
+            if ! python3 - <<'PY' 2>"$_endpoint_err"
+import pathlib
+import re
+import sys
+
+ENDPOINTS_DIR = pathlib.Path("backend/app/api/endpoints")
+DECORATOR = re.compile(r"@router\.(get|post|put|delete|patch)\b")
+PATH_LITERAL = re.compile(r"""["']([^"']+)["']""")
+
+rows = []
+for path in sorted(ENDPOINTS_DIR.glob("*.py")):
+    lines = path.read_text().splitlines()
+    for idx, line in enumerate(lines):
+        match = DECORATOR.search(line)
+        if not match:
+            continue
+        method = match.group(1).upper()
+        # Look at the decorator line and up to the next few lines for the first
+        # string literal, which is the route path.
+        route = None
+        for probe in lines[idx : idx + 5]:
+            path_match = PATH_LITERAL.search(probe)
+            if path_match:
+                route = path_match.group(1)
+                break
+        rows.append((method, route or "<unknown>", path.name))
+
+if not rows:
+    print("  (no endpoints matched)")
+    sys.exit(0)
+
+for method, route, source in rows:
+    print(f"  {method:<6} {route}  ({source})")
+PY
+            then
+                print_warning "Endpoint discovery failed; python3 stderr:"
+                sed 's/^/    /' "$_endpoint_err" >&2
+            fi
+            rm -f "$_endpoint_err"
         else
+            print_warning "python3 not found; skipping endpoint discovery"
             echo "Endpoint files:"
             ls -la backend/app/api/endpoints/
         fi

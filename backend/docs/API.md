@@ -9,7 +9,64 @@ RESTful API for bioprocess data upload, processing, and analysis.
 
 ## Authentication
 
-Currently, no authentication is required. CORS is configured to allow requests from specified origins.
+Most `/api/*` endpoints require an authenticated principal resolved by `require_auth`
+(`backend/app/core/auth.py:196`). The resolved principal is a `Principal` model
+(`backend/app/schemas/auth.py`) representing either a user or a service principal and
+is used for audit attribution on writes.
+
+The following routes are currently public (no `require_auth` dependency):
+
+- `GET /` and `GET /health` — service status
+- `GET /api/metrics`, `GET /api/metrics/{code}`, `GET /api/metrics/{code}/history` —
+  read-only access to the canonical metric library
+- `POST /api/metrics/resolve` — column-header resolution, used by the frontend upload
+  flow to preview column mapping before the authenticated upload call
+
+All other `/api/*` routes, and every mutating (`POST`/`PUT`/`DELETE`) route, require
+authentication.
+
+### Credentials
+
+Authentication is API-key based. The key may be supplied via either header:
+
+- `X-API-Key: <api-key>` — dedicated header
+- `Authorization: Bearer <api-key>` — Bearer-style header
+
+Either header resolves to a service principal (see `_extract_api_key` at
+`backend/app/core/auth.py:87`).
+
+CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
+(see `backend/app/main.py`).
+
+Unauthenticated requests to protected routes return `401`:
+
+```json
+{ "detail": "Not authenticated" }
+```
+
+## Rate Limiting
+
+Rate limiting is provided by `slowapi` (`backend/app/core/rate_limit.py`) keyed on the
+client IP (first entry of `X-Forwarded-For` when set, otherwise the remote address).
+Each constant is overridable via an environment variable:
+
+| Env var | Default | Intended for |
+| --- | --- | --- |
+| `RATE_LIMIT_UPLOAD` | `5/minute` | CSV uploads (`POST /api/upload`) |
+| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, and `/api/ingestions` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
+| `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`) |
+| `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
+| `RATE_LIMIT_VERIFY` | `2/minute` | Audit log hash-chain verification (`GET /api/audit-logs/verify`) |
+
+For the authoritative per-route mapping, grep `@limiter.limit` under
+`backend/app/api/endpoints/`.
+
+When a limit is exceeded the API returns `429` with a `Retry-After: 60` header:
+
+```json
+{ "detail": "Rate limit exceeded", "limit": "5 per 1 minute" }
+```
 
 ## Interactive Documentation
 
@@ -25,9 +82,12 @@ When the server is running, interactive API documentation is available at:
 Most endpoints return JSON responses with appropriate HTTP status codes:
 
 - `200` - Success
-- `201` - Created  
+- `201` - Created
 - `400` - Bad Request (validation errors)
+- `401` - Unauthenticated
 - `404` - Not Found
+- `413` - Payload too large (uploads)
+- `429` - Rate limit exceeded
 - `500` - Internal Server Error
 
 ### Error Response
@@ -89,54 +149,44 @@ Upload and process a bioprocess CSV file.
 - Supports mixed sampling frequencies
 - Column headers may include units (e.g., "DO (%)", "OD 600")
 
+**Form fields (optional):**
+
+- `run_id` — attach this upload to an existing run. When omitted, a new run is created.
+- `force_reprocess` — reprocess an existing matching checksum in the target run.
+- `timezone` — IANA timezone (e.g. `America/New_York`) for data without explicit tz info.
+
 **Response Model**: `FileUploadResponse`
 
 ```json
 {
   "file_id": "string",
-  "filename": "string", 
+  "data_source_id": "string",
+  "run_id": "string",
+  "filename": "string",
   "status": "string",
   "rows_processed": 0,
   "columns_detected": ["string"],
   "time_ranges": {
     "variable_name": [0.0, 100.0]
-  }
+  },
+  "resolution_status": null,
+  "skipped_measurements": [],
+  "warnings": [],
+  "job_id": "string",
+  "is_duplicate": false
 }
 ```
+
+`is_duplicate` is `true` when the upload's checksum matches an existing data source
+attached to the target run. In that case the server short-circuits and returns the
+existing IDs without re-ingesting (unless `force_reprocess=true`).
 
 **Example:**
 
 ```bash
 curl -X POST "http://localhost:8100/api/upload" \
-  -H "Content-Type: multipart/form-data" \
+  -H "Authorization: Bearer <token>" \
   -F "file=@sample-data/synthetic_data_01.csv"
-```
-
-**Response:**
-```json
-{
-  "file_id": "123e4567-e89b-12d3-a456-426614174000",
-  "filename": "synthetic_data_01.csv",
-  "status": "completed",
-  "rows_processed": 2500,
-  "columns_detected": [
-    "Time (h)",
-    "DO (%)",
-    "pH",
-    "Temperature (°C)", 
-    "OD 600",
-    "Glucose (g/L)",
-    "Product (mg/L)"
-  ],
-  "time_ranges": {
-    "DO (%)": [0.0, 96.5],
-    "pH": [0.0, 96.5],
-    "Temperature (°C)": [0.0, 96.5],
-    "OD 600": [0.0, 96.0],
-    "Glucose (g/L)": [0.0, 96.0],
-    "Product (mg/L)": [0.0, 96.0]
-  }
-}
 ```
 
 ---
@@ -416,8 +466,103 @@ Trigger reprocessing of a data source through the full pipeline. Deletes existin
 
 ```bash
 curl -X POST "http://localhost:8100/api/ingestions/{data_source_id}/reprocess" \
-  -H "X-API-Key: your-api-key"
+  -H "Authorization: Bearer <token>"
 ```
+
+---
+
+## Additional Endpoint Families
+
+The sections above cover the core upload → data → analyze flow. The live API also
+includes the following families, all served under the `/api` prefix. Routes are
+authenticated unless explicitly marked **public** (see the [Authentication](#authentication)
+section for the full list of public routes).
+
+For the authoritative list (with handler names and auth status per route), see
+[`docs/api-inventory.md`](../../docs/api-inventory.md). For request/response schemas
+with interactive examples, use the auto-generated Swagger UI at `http://localhost:8100/docs`
+while the server is running.
+
+### Runs
+
+Run-centric views of ingested data and the events timeline.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/runs` | List runs with filtering and pagination |
+| `GET` | `/api/runs/{run_id}` | Run detail record |
+| `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
+| `GET` | `/api/runs/{run_id}/events` | Persisted run events |
+| `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
+
+### Metrics
+
+Canonical metric library, including versioning and CSV column resolution.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/metrics` | **Public.** List metrics with filtering and pagination |
+| `GET` | `/api/metrics/{code}` | **Public.** Single metric with its sub-metrics |
+| `GET` | `/api/metrics/{code}/history` | **Public.** Metric revision history |
+| `POST` | `/api/metrics` | Create a metric (generates its code) |
+| `PUT` | `/api/metrics/{code}` | Update metric fields and sub-metric relationships |
+| `DELETE` | `/api/metrics/{code}` | Soft-delete by marking inactive |
+| `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
+| `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
+
+### Units
+
+Measurement units and unit conversion.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/units` | List units |
+| `GET` | `/api/units/{unit_id}` | Unit detail with conversion info |
+| `PUT` | `/api/units/{unit_id}` | Update a unit |
+
+### Settings
+
+System settings exposed through the API for frontend configuration.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/settings` | List settings |
+| `GET` | `/api/settings/{key}` | Read a single setting |
+| `PUT` | `/api/settings/{key}` | Update a setting |
+| `GET` | `/api/settings/timezone/default` | Convenience endpoint for the upload flow |
+
+### Audit Logs
+
+Tamper-evident audit trail with a hash chain (see migration `3a1f2c9d4e5b`).
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/audit-logs` | List audit log entries with filtering |
+| `GET` | `/api/audit-logs/verify` | Verify the hash-chain integrity of the log |
+
+### Documentation & Schema
+
+Live database schema introspection and hosted Sphinx docs build.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/docs/schema` | Introspect the live database schema |
+| `GET` | `/api/docs/schema/tables` | Table row counts and column counts |
+| `GET` | `/api/docs/database` | Serve built Sphinx database docs (or fallback HTML) |
+| `GET` | `/api/docs/database/{path:path}` | Serve Sphinx asset files with path-safety checks |
+| `POST` | `/api/docs/build` | Trigger a `sphinx-build` run and return the output |
+
+### Auth
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/auth/me` | Return the resolved `Principal` for the current request |
+
+### Additional Data Endpoint
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/data/normalized` | Query normalized measurements across runs |
 
 ---
 
@@ -457,20 +602,25 @@ Complete dataset response.
 
 ### FileUploadResponse
 
-Upload operation result.
+Upload operation result. Source: `backend/app/schemas/bioprocess.py`.
 
 ```json
 {
-  "file_id": "string",             // UUID for future operations
-  "run_id": "string",              // UUID of the created run
-  "filename": "string",            // Original filename
-  "status": "string",              // Processing status
-  "rows_processed": 0,             // Number of data rows processed
-  "columns_detected": ["string"],  // Original CSV columns
-  "time_ranges": {                 // Time range for each variable
-    "variable_name": [0.0, 100.0] // [min_time, max_time]
+  "file_id": "string",                 // UUID of the uploaded file (nullable on dedup short-circuit)
+  "data_source_id": "string",          // UUID of the DataSource record
+  "run_id": "string",                  // UUID of the run this upload is attached to
+  "filename": "string",                // Original filename
+  "status": "string",                  // Processing status
+  "rows_processed": 0,                 // Number of data rows processed
+  "columns_detected": ["string"],      // Original CSV columns
+  "time_ranges": {                     // Time range for each variable
+    "variable_name": [0.0, 100.0]      // [min_time, max_time]
   },
-  "job_id": "string"              // UUID of the ingestion pipeline job (nullable)
+  "resolution_status": null,           // Optional column→metric resolution status
+  "skipped_measurements": [],          // Columns skipped during ingestion
+  "warnings": [],                      // Non-fatal warnings
+  "job_id": "string",                  // UUID of the ingestion pipeline job (nullable)
+  "is_duplicate": false                // True when checksum matched an existing data source
 }
 ```
 
@@ -520,30 +670,37 @@ Upload operation result.
 
 ### Rate Limiting
 
-Currently, no rate limiting is implemented. Consider implementing rate limiting for production deployments.
+See the [Rate Limiting](#rate-limiting) section above for the current `slowapi`-based
+configuration. Exceeded limits return `429` with a `Retry-After` header of 60 seconds.
 
 ---
 
 ## Sample Data
 
-Test the API with provided sample data files:
+Test the API with provided sample data files. These examples omit the auth header for
+brevity; supply one (e.g. `-H "Authorization: Bearer <token>"`) on every `/api/*` call
+or you will receive a `401`.
 
 ```bash
 # Upload sample file
 curl -X POST "http://localhost:8100/api/upload" \
+  -H "Authorization: Bearer <token>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 
 # Use returned file_id for subsequent operations
 export FILE_ID="123e4567-e89b-12d3-a456-426614174000"
 
 # Get processed data
-curl "http://localhost:8100/api/data/$FILE_ID"
+curl -H "Authorization: Bearer <token>" \
+  "http://localhost:8100/api/data/$FILE_ID"
 
 # Get interpolated data for visualization
-curl "http://localhost:8100/api/data/$FILE_ID/interpolated?max_points=100"
+curl -H "Authorization: Bearer <token>" \
+  "http://localhost:8100/api/data/$FILE_ID/interpolated?max_points=100"
 
 # Perform analysis
-curl -X POST "http://localhost:8100/api/analyze/$FILE_ID"
+curl -X POST -H "Authorization: Bearer <token>" \
+  "http://localhost:8100/api/analyze/$FILE_ID"
 ```
 
 ## Development Notes
@@ -556,9 +713,12 @@ curl -X POST "http://localhost:8100/api/analyze/$FILE_ID"
 
 ### File Storage
 
-- Uploaded files are stored in `./uploads` directory
-- Files are renamed with UUID prefix for uniqueness
-- Original filenames are preserved in metadata
+- Uploaded files are persisted (not deleted after ingestion) and their location is
+  recorded on `uploaded_files.file_path` (see migration `0011_add_uploaded_file_path.py`).
+- The upload root is configurable via the `UPLOAD_STORAGE_DIR` env var. When unset it
+  defaults to `backend/storage/uploads/` (resolved at `backend/app/api/endpoints/upload.py:49-64`).
+- Each data source gets its own subdirectory under the upload root, and source files
+  are renamed with a UUID prefix; original filenames are preserved in metadata.
 
 ### Performance Considerations
 
@@ -568,7 +728,10 @@ curl -X POST "http://localhost:8100/api/analyze/$FILE_ID"
 
 ### Security Notes
 
-- File uploads are limited to CSV files only
-- Filenames are sanitized to prevent directory traversal
-- CORS is configured for specified origins only
-- Consider adding authentication for production use
+- File uploads are limited to CSV files and additionally gated by libmagic MIME sniffing
+  (`backend/app/api/endpoints/upload.py::_validate_mime_type`).
+- Filenames are sanitized to prevent directory traversal.
+- CORS is configured for specified origins only via `ALLOWED_ORIGINS`.
+- Authentication is required on all `/api/*` routes; see the [Authentication](#authentication) section.
+- Write operations emit audit log entries with a tamper-evident hash chain
+  (migration `3a1f2c9d4e5b_audit_log_hash_chain_and_partitioning.py`).
