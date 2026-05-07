@@ -307,13 +307,14 @@ class TestStepCurate:
         raw = MagicMock(id=raw_id, column_name="OD 600")
         measurement_type = MagicMock(id=measurement_type_id, code="od_600")
         unit = MagicMock(id=unit_id, symbol="AU")
+        uploaded_file_id = uuid4()
         data_source = DataSource(
             id=data_source_id,
             run_id=run_id,
             source_type="csv_upload",
             checksum="abc123",
         )
-        data_source.uploaded_file_id = uuid4()
+        data_source.uploaded_file_id = uploaded_file_id
         run = Run(name="Test Run")
         run.id = run_id
 
@@ -343,6 +344,9 @@ class TestStepCurate:
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         refresh_boundaries.assert_called_once_with(db, run, log=ANY)
+        curated_batch = db.add_all.call_args[0][0]
+        assert curated_batch[0].file_id == uploaded_file_id
+        assert curated_batch[0].run_id == str(run_id)
         assert job.step_details["curate"]["rows_curated"] == 1
 
     def test_curate_propagates_summary_quality_from_normalized_row(self):
