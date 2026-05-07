@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
+from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from app.api.endpoints import docs
@@ -178,17 +179,24 @@ def authenticated_client(client):
 async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     """Should safely query row counts for table names requiring quoting."""
     table_name = "metrics; DROP TABLE runs--"
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     metadata = MetaData()
     Table(table_name, metadata, Column("id", Integer, primary_key=True))
     metadata.create_all(engine)
 
     monkeypatch.setattr(docs, "engine", engine)
 
-    result = await docs.get_table_summary(
-        request=make_request(method="GET", path="/api/docs/schema/tables"),
-        actor=make_principal("test"),
-    )
+    try:
+        result = await docs.get_table_summary(
+            request=make_request(method="GET", path="/api/docs/schema/tables"),
+            actor=make_principal("test"),
+        )
+    finally:
+        engine.dispose()
 
     table_summaries = {table["name"]: table for table in result["tables"]}
     assert table_name in table_summaries

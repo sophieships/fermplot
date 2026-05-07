@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
+from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import data, docs, ingestion, metrics, runs, settings
 from app.core.auth import require_auth
@@ -268,11 +269,16 @@ def _build_ingestion_db() -> FakeDB:
 
 
 def _setup_docs_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     metadata = MetaData()
     Table("runs", metadata, Column("id", Integer, primary_key=True))
     metadata.create_all(engine)
     monkeypatch.setattr(docs, "engine", engine)
+    return engine
 
 
 def _setup_docs_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -421,17 +427,21 @@ def test_get_routes_return_429_after_exceeding_data_limit(
     app.dependency_overrides[require_auth] = _principal
 
     setup_result = SETUPS[case.setup_name](monkeypatch, tmp_path)
-    if isinstance(setup_result, FakeDB):
-        app.dependency_overrides[get_db] = lambda db=setup_result: db
+    try:
+        if isinstance(setup_result, FakeDB):
+            app.dependency_overrides[get_db] = lambda db=setup_result: db
 
-    headers = {"X-Forwarded-For": f"198.51.100.{RATE_LIMIT_CASES.index(case) + 1}"}
+        headers = {"X-Forwarded-For": f"198.51.100.{RATE_LIMIT_CASES.index(case) + 1}"}
 
-    success_response = None
-    for _ in range(_data_limit_burst()):
-        success_response = client.get(case.path, headers=headers)
-        assert success_response.status_code == 200
+        success_response = None
+        for _ in range(_data_limit_burst()):
+            success_response = client.get(case.path, headers=headers)
+            assert success_response.status_code == 200
 
-    limited_response = client.get(case.path, headers=headers)
+        limited_response = client.get(case.path, headers=headers)
 
-    assert success_response is not None
-    assert limited_response.status_code == 429
+        assert success_response is not None
+        assert limited_response.status_code == 429
+    finally:
+        if hasattr(setup_result, "dispose"):
+            setup_result.dispose()

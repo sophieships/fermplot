@@ -3,6 +3,7 @@
 
 import os
 import sys
+import warnings
 from pathlib import Path
 
 # Add the backend directory to Python path so we can import app modules
@@ -12,11 +13,13 @@ sys.path.insert(0, str(backend_dir))
 # Set environment variables for database connection (documentation build)
 os.environ.setdefault('DATABASE_URL', 'postgresql://localhost/fermplot_docs')
 
+
 def generate_er_diagram():
     """Generate ER diagram from SQLAlchemy models using eralchemy2."""
     from app.models.base import Base
     from app.models.domain import (Measurement, MeasurementType, Unit,
                                    UploadedFile)
+    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"eralchemy2\..*")
     from eralchemy2 import render_er
 
     # Ensure all models are imported so they're in the metadata

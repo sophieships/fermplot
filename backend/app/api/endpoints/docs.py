@@ -65,52 +65,53 @@ async def get_database_schema(
 ):
     """Return live database schema including tables, columns, and relationships."""
     try:
-        inspector = inspect(engine)
-        schema_info = {
-            "tables": {},
-            "relationships": [],
-            "metadata": {
-                "database_type": "PostgreSQL",
-                "schema_version": "2.0 (minimal core schema)"
-            }
-        }
-
-        for table_name in inspector.get_table_names():
-            table_info = {
-                "columns": {},
-                "indexes": [],
-                "foreign_keys": []
+        with engine.connect() as conn:
+            inspector = inspect(conn)
+            schema_info = {
+                "tables": {},
+                "relationships": [],
+                "metadata": {
+                    "database_type": "PostgreSQL",
+                    "schema_version": "2.0 (minimal core schema)"
+                }
             }
 
-            for column in inspector.get_columns(table_name):
-                table_info["columns"][column["name"]] = {
-                    "type": str(column["type"]),
-                    "nullable": column["nullable"],
-                    "primary_key": column.get("primary_key", False),
-                    "default": str(column.get("default")) if column.get("default") else None
+            for table_name in inspector.get_table_names():
+                table_info = {
+                    "columns": {},
+                    "indexes": [],
+                    "foreign_keys": []
                 }
 
-            for index in inspector.get_indexes(table_name):
-                table_info["indexes"].append({
-                    "name": index["name"],
-                    "columns": index["column_names"],
-                    "unique": index["unique"]
-                })
+                for column in inspector.get_columns(table_name):
+                    table_info["columns"][column["name"]] = {
+                        "type": str(column["type"]),
+                        "nullable": column["nullable"],
+                        "primary_key": column.get("primary_key", False),
+                        "default": str(column.get("default")) if column.get("default") else None
+                    }
 
-            for fk in inspector.get_foreign_keys(table_name):
-                table_info["foreign_keys"].append({
-                    "constrained_columns": fk["constrained_columns"],
-                    "referred_table": fk["referred_table"],
-                    "referred_columns": fk["referred_columns"]
-                })
-                schema_info["relationships"].append({
-                    "from_table": table_name,
-                    "from_columns": fk["constrained_columns"],
-                    "to_table": fk["referred_table"],
-                    "to_columns": fk["referred_columns"]
-                })
+                for index in inspector.get_indexes(table_name):
+                    table_info["indexes"].append({
+                        "name": index["name"],
+                        "columns": index["column_names"],
+                        "unique": index["unique"]
+                    })
 
-            schema_info["tables"][table_name] = table_info
+                for fk in inspector.get_foreign_keys(table_name):
+                    table_info["foreign_keys"].append({
+                        "constrained_columns": fk["constrained_columns"],
+                        "referred_table": fk["referred_table"],
+                        "referred_columns": fk["referred_columns"]
+                    })
+                    schema_info["relationships"].append({
+                        "from_table": table_name,
+                        "from_columns": fk["constrained_columns"],
+                        "to_table": fk["referred_table"],
+                        "to_columns": fk["referred_columns"]
+                    })
+
+                schema_info["tables"][table_name] = table_info
 
         return schema_info
 
@@ -128,21 +129,21 @@ async def get_table_summary(
 ):
     """Return summary of all tables with row counts and column counts."""
     try:
-        inspector = inspect(engine)
-        tables = []
-        identifier_preparer = engine.dialect.identifier_preparer
+        with engine.connect() as conn:
+            inspector = inspect(conn)
+            tables = []
+            identifier_preparer = engine.dialect.identifier_preparer
 
-        for table_name in inspector.get_table_names():
-            quoted_table_name = identifier_preparer.quote(table_name)
-            with engine.connect() as conn:
+            for table_name in inspector.get_table_names():
+                quoted_table_name = identifier_preparer.quote(table_name)
                 result = conn.execute(text(f"SELECT COUNT(*) FROM {quoted_table_name}"))
                 row_count = result.scalar()
 
-            tables.append({
-                "name": table_name,
-                "row_count": row_count,
-                "column_count": len(inspector.get_columns(table_name))
-            })
+                tables.append({
+                    "name": table_name,
+                    "row_count": row_count,
+                    "column_count": len(inspector.get_columns(table_name))
+                })
 
         return {"tables": tables}
 
