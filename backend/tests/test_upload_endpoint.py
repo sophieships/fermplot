@@ -391,6 +391,47 @@ async def test_upload_success_persists_durable_file_and_stores_path(
 
 
 @pytest.mark.asyncio
+async def test_upload_validation_failure_cleans_temporary_file(monkeypatch, tmp_path):
+    content = b"Time (h),OD 600\n0,0.1\n"
+    upload = UploadFile(
+        filename="invalid.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+    monkeypatch.setattr(
+        upload_endpoint.CSVProcessor,
+        "parse_to_raw",
+        lambda self, file_path: {"success": False, "error": "invalid csv"},
+    )
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            actor=make_principal(),
+            db=db,
+        )
+
+    assert caught.value.status_code == 400
+    assert caught.value.detail == "Failed to process CSV: invalid csv"
+    assert list(tmp_path.rglob("*")) == []
+    assert db._added == []
+    assert db.rolled_back is True
+    assert db.committed is False
+
+
+@pytest.mark.asyncio
 async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
@@ -528,7 +569,15 @@ async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch,
     ("exc", "expected_status", "expected_detail"),
     [
         (ValueError("cannot determine file path"), 422, "Cannot reprocess existing data source"),
-        (FileNotFoundError("missing.csv"), 404, "Cannot reprocess missing source file"),
+        (
+            FileNotFoundError("missing.csv"),
+            404,
+            {
+                "code": "source_file_missing",
+                "message": "Cannot reprocess missing source file",
+                "file_path": "missing.csv",
+            },
+        ),
         (
             IntegrityError("UPDATE ingestion_jobs ...", {}, Exception("constraint")),
             409,
@@ -607,8 +656,15 @@ async def test_force_reprocess_maps_expected_exceptions(
         )
 
     assert caught.value.status_code == expected_status
-    assert expected_detail in caught.value.detail
+    if isinstance(expected_detail, dict):
+        assert caught.value.detail == {
+            **expected_detail,
+            "data_source_id": str(existing_data_source.id),
+        }
+    else:
+        assert expected_detail in caught.value.detail
     assert db.rolled_back is True
+    assert db.committed is (expected_status == 404)
     if expected_status == 500:
         assert logged_messages == [
             ("Unexpected error reprocessing data source %s", existing_data_source.id)

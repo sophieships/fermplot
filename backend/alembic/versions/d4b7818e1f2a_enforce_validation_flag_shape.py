@@ -27,7 +27,12 @@ AS $$
             SELECT 1
             FROM jsonb_array_elements(flags) AS flag
             WHERE jsonb_typeof(flag) <> 'object'
-                OR NOT (flag ? 'rule' AND flag ? 'severity' AND flag ? 'message' AND flag ? 'params')
+                OR NOT (
+                    flag ? 'rule'
+                    AND flag ? 'severity'
+                    AND flag ? 'message'
+                    AND flag ? 'params'
+                )
                 OR jsonb_typeof(flag -> 'rule') <> 'string'
                 OR jsonb_typeof(flag -> 'severity') <> 'string'
                 OR (flag ->> 'severity') NOT IN ('info', 'warn', 'error')

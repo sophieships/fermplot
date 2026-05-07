@@ -120,7 +120,26 @@ def reprocess_data_source(
         )
         db.commit()
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "source_file_unresolved",
+                "data_source_id": data_source_id,
+                "message": str(exc),
+            },
+        ) from exc
+    except FileNotFoundError as exc:
+        db.commit()
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "source_file_missing",
+                "data_source_id": data_source_id,
+                "message": "Retained source file is missing",
+                "file_path": str(exc),
+            },
+        ) from exc
     except Exception as exc:
         db.rollback()
         logger.error("Reprocessing failed for %s: %s", data_source_id, exc, exc_info=True)

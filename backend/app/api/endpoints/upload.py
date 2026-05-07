@@ -624,9 +624,15 @@ async def upload_file(
                     f"Cannot reprocess existing data source: {exc}",
                 ) from exc
             except FileNotFoundError as exc:
+                db.commit()
                 raise HTTPException(
                     status.HTTP_404_NOT_FOUND,
-                    f"Cannot reprocess missing source file: {exc}",
+                    {
+                        "code": "source_file_missing",
+                        "data_source_id": str(existing_duplicate.id),
+                        "message": "Cannot reprocess missing source file",
+                        "file_path": str(exc),
+                    },
                 ) from exc
             except IntegrityError as exc:
                 raise HTTPException(

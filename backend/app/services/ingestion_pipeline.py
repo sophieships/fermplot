@@ -321,7 +321,13 @@ class IngestionPipeline:
         import os
 
         if not os.path.isfile(file_path):
-            self._fail_step(job, step, f"File not found: {file_path}")
+            self._fail_step(
+                job,
+                step,
+                "Source file not found",
+                code="source_file_missing",
+                context={"file_path": file_path},
+            )
             raise FileNotFoundError(file_path)
 
         self._record_step(job, step, t0, {"file_path": file_path, "checksum": data_source.checksum})
@@ -715,10 +721,10 @@ class IngestionPipeline:
     ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
-        Deletes existing raw, normalized, and curated measurement rows for this
-        data source, then creates a new IngestionJob and runs all pipeline steps.
-        Confirmed MetricMappings are preserved; unconfirmed ones are deleted for
-        re-resolution.
+        Creates a new IngestionJob, verifies the retained source file is readable,
+        then deletes existing raw, normalized, and curated measurement rows for this
+        data source before rerunning all pipeline steps. Confirmed MetricMappings
+        are preserved; unconfirmed ones are deleted for re-resolution.
 
         Args:
             data_source_id: UUID of the DataSource to reprocess.
@@ -741,41 +747,6 @@ class IngestionPipeline:
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 
-        # Delete existing curated Measurements linked via normalized_measurement_id
-        norm_ids = [
-            r[0]
-            for r in self._db.query(MeasurementNormalized.id)
-            .filter(MeasurementNormalized.data_source_id == data_source_id)
-            .all()
-        ]
-        if norm_ids:
-            self._db.query(Measurement).filter(
-                Measurement.normalized_measurement_id.in_(norm_ids)
-            ).delete(synchronize_session="fetch")
-
-        # Delete existing normalized and raw rows
-        self._db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.data_source_id == data_source_id
-        ).delete(synchronize_session="fetch")
-
-        self._db.query(MeasurementRaw).filter(
-            MeasurementRaw.data_source_id == data_source_id
-        ).delete(synchronize_session="fetch")
-
-        # Delete unconfirmed metric mappings (preserve confirmed ones)
-        self._db.query(MetricMapping).filter(
-            MetricMapping.data_source_id == data_source_id,
-            MetricMapping.is_confirmed.is_(False),
-        ).delete(synchronize_session="fetch")
-
-        # Mark previous jobs as superseded
-        self._db.query(IngestionJob).filter(
-            IngestionJob.data_source_id == data_source_id,
-        ).update({"status": "superseded", "error_message": None})
-
-        self._db.flush()
-
-        # Create new job and run pipeline
         job = IngestionJob(
             data_source_id=data_source_id,
             status="running",
@@ -798,6 +769,42 @@ class IngestionPipeline:
 
         try:
             self._step_intake(job, file_path, data_source)
+
+            # Delete existing curated Measurements linked via normalized_measurement_id
+            norm_ids = [
+                r[0]
+                for r in self._db.query(MeasurementNormalized.id)
+                .filter(MeasurementNormalized.data_source_id == data_source_id)
+                .all()
+            ]
+            if norm_ids:
+                self._db.query(Measurement).filter(
+                    Measurement.normalized_measurement_id.in_(norm_ids)
+                ).delete(synchronize_session="fetch")
+
+            # Delete existing normalized and raw rows
+            self._db.query(MeasurementNormalized).filter(
+                MeasurementNormalized.data_source_id == data_source_id
+            ).delete(synchronize_session="fetch")
+
+            self._db.query(MeasurementRaw).filter(
+                MeasurementRaw.data_source_id == data_source_id
+            ).delete(synchronize_session="fetch")
+
+            # Delete unconfirmed metric mappings (preserve confirmed ones)
+            self._db.query(MetricMapping).filter(
+                MetricMapping.data_source_id == data_source_id,
+                MetricMapping.is_confirmed.is_(False),
+            ).delete(synchronize_session="fetch")
+
+            # Mark previous jobs as superseded after the retained file is readable.
+            self._db.query(IngestionJob).filter(
+                IngestionJob.data_source_id == data_source_id,
+                IngestionJob.id != job.id,
+            ).update({"status": "superseded", "error_message": None})
+
+            self._db.flush()
+
             self._step_parse(job, file_path, data_source_id)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
@@ -858,8 +865,21 @@ class IngestionPipeline:
         job.step_details = updated
         self._db.flush()
 
-    def _fail_step(self, job: IngestionJob, step: str, message: str) -> None:
+    def _fail_step(
+        self,
+        job: IngestionJob,
+        step: str,
+        message: str,
+        *,
+        code: str | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> None:
         """Record a step failure on the job."""
         job.error_message = f"Step '{step}' failed: {message}"
-        job.error_detail = {"step": step, "message": message}
+        error_detail: dict[str, Any] = {"step": step, "message": message}
+        if code is not None:
+            error_detail["code"] = code
+        if context:
+            error_detail.update(context)
+        job.error_detail = error_detail
         self._db.flush()

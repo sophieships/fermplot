@@ -462,6 +462,18 @@ Trigger reprocessing of a data source through the full pipeline. Deletes existin
 
 **Response Model**: `IngestionJobDetail` (same as above)
 
+If the retained source file is missing, the endpoint returns `404` with a
+structured detail payload:
+
+```json
+{
+  "code": "source_file_missing",
+  "data_source_id": "string",
+  "message": "Retained source file is missing",
+  "file_path": "string"
+}
+```
+
 **Example:**
 
 ```bash
@@ -718,7 +730,7 @@ curl -X POST -H "Authorization: Bearer <token>" \
 - The upload root is configurable via the `UPLOAD_STORAGE_DIR` env var. When unset it
   defaults to `backend/storage/uploads/` (resolved at `backend/app/api/endpoints/upload.py:49-64`).
 - Each data source gets its own subdirectory under the upload root, and source files
-  are renamed with a UUID prefix; original filenames are preserved in metadata.
+  keep their sanitized original filename inside that per-data-source directory.
 
 ### Performance Considerations
 
