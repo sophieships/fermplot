@@ -1,7 +1,11 @@
 """Regression tests for ingestion endpoint auth wiring."""
 
 import inspect
+from types import SimpleNamespace
+from uuid import uuid4
 
+import pytest
+from fastapi import HTTPException
 from fastapi.params import Depends as DependsParam
 from fastapi.routing import APIRoute
 
@@ -12,6 +16,8 @@ from app.api.endpoints.ingestion import (
     router,
 )
 from app.core.auth import require_auth
+from app.models.domain import DataSource
+from app.schemas.auth import Principal
 
 
 def _assert_signature_does_not_require_auth(func) -> None:
@@ -46,3 +52,65 @@ def test_all_ingestion_routes_include_require_auth_dependency():
 
     for route in routes:
         assert any(dep.call is require_auth for dep in route.dependant.dependencies)
+
+
+def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
+    data_source_id = str(uuid4())
+    data_source = DataSource(
+        id=uuid4(),
+        run_id=uuid4(),
+        source_type="csv_upload",
+        source_name="missing.csv",
+    )
+
+    class _FakeDB:
+        committed = False
+        rolled_back = False
+
+        def get(self, model, identifier):
+            if model is DataSource and identifier == data_source_id:
+                return data_source
+            return None
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+    class _MissingSourcePipeline:
+        def __init__(self, db):
+            self.db = db
+
+        def reprocess(self, data_source_id: str, actor: str):
+            raise FileNotFoundError("/uploads/source/missing.csv")
+
+    monkeypatch.setattr(
+        "app.api.endpoints.ingestion.IngestionPipeline",
+        _MissingSourcePipeline,
+    )
+    db = _FakeDB()
+
+    handler = inspect.unwrap(reprocess_data_source)
+    with pytest.raises(HTTPException) as caught:
+        handler(
+            request=SimpleNamespace(),
+            data_source_id=data_source_id,
+            actor=Principal(
+                id=uuid4(),
+                display_name="test-actor",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+
+    assert caught.value.status_code == 404
+    assert caught.value.detail == {
+        "code": "source_file_missing",
+        "data_source_id": data_source_id,
+        "message": "Retained source file is missing",
+        "file_path": "/uploads/source/missing.csv",
+    }
+    assert db.committed is True
+    assert db.rolled_back is False

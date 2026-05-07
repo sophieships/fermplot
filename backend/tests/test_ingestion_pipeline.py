@@ -81,6 +81,13 @@ class TestStepIntake:
         with pytest.raises(FileNotFoundError):
             pipeline._step_intake(job, "/nonexistent/file.csv", ds)
 
+        assert job.error_detail == {
+            "step": "intake",
+            "message": "Source file not found",
+            "code": "source_file_missing",
+            "file_path": "/nonexistent/file.csv",
+        }
+
 
 class TestStepParse:
     def test_parse_creates_raw_records(self):
@@ -521,6 +528,62 @@ class TestReprocess:
         assert job.status == "completed"
         assert intake_calls == [str(file_path)]
         assert parse_calls == [str(file_path)]
+
+    def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path):
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+
+        data_source_id = uuid4()
+        run_id = uuid4()
+        uploaded_file_id = uuid4()
+        missing_file_path = tmp_path / "missing.csv"
+
+        data_source = DataSource(
+            id=data_source_id,
+            run_id=run_id,
+            uploaded_file_id=uploaded_file_id,
+            source_type="csv_upload",
+            source_name="missing.csv",
+            checksum="checksum-123",
+            ingested_at=datetime.now(timezone.utc),
+        )
+        uploaded_file = UploadedFile(
+            id=uploaded_file_id,
+            filename="missing.csv",
+            file_path=str(missing_file_path),
+            file_size=0,
+            status="completed",
+        )
+        run = Run(id=run_id, name="Missing Source Run", timezone="UTC")
+
+        def get_side_effect(model, identifier):
+            if model is DataSource and identifier == str(data_source_id):
+                return data_source
+            if model is UploadedFile and identifier == uploaded_file_id:
+                return uploaded_file
+            if model is Run and identifier == run_id:
+                return run
+            return None
+
+        db.get.side_effect = get_side_effect
+
+        with pytest.raises(FileNotFoundError):
+            pipeline.reprocess(str(data_source_id), actor="test-user")
+
+        db.query.assert_not_called()
+        job = next(
+            obj
+            for call in db.add.call_args_list
+            for obj in call.args
+            if isinstance(obj, IngestionJob)
+        )
+        assert job.status == "failed"
+        assert job.error_detail == {
+            "step": "intake",
+            "message": "Source file not found",
+            "code": "source_file_missing",
+            "file_path": str(missing_file_path),
+        }
 
 
 # ------------------------------------------------------------------
