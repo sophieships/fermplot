@@ -19,8 +19,9 @@ def generate_er_diagram():
     from app.models.base import Base
     from app.models.domain import (Measurement, MeasurementType, Unit,
                                    UploadedFile)
-    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"eralchemy2\..*")
-    from eralchemy2 import render_er
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        from eralchemy2 import render_er
 
     # Ensure all models are imported so they're in the metadata
     _ = (Unit, MeasurementType, UploadedFile, Measurement)
