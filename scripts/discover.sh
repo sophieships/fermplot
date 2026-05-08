@@ -306,8 +306,10 @@ discover_docs() {
     [ -f "frontend/README.md" ] && docs_found+=("⚛️  frontend/README.md - Frontend setup")
     [ -f "backend/README.md" ] && docs_found+=("🐍 backend/README.md - Backend setup")
     [ -f "backend/docs/API.md" ] && docs_found+=("🔌 backend/docs/API.md - API documentation")
+    [ -f "backend/docs/DATABASE.md" ] && docs_found+=("🗄️  backend/docs/DATABASE.md - Database and migration policy")
     [ -f "docker/README.md" ] && docs_found+=("🐳 docker/README.md - Docker operations")
-    [ -f ".claude/TODO.md" ] && docs_found+=("📝 .claude/TODO.md - Task tracking")
+    [ -f "docs/api-inventory.md" ] && docs_found+=("🧭 docs/api-inventory.md - API surface inventory")
+    [ -d "docs/contracts" ] && docs_found+=("📐 docs/contracts/ - Locked implementation contracts")
     
     if [ ${#docs_found[@]} -eq 0 ]; then
         print_warning "No documentation files found"
@@ -318,7 +320,7 @@ discover_docs() {
     print_subheader "Additional Documentation"
     if [ -d "docs" ]; then
         echo "docs/ directory contents:"
-        ls -la docs/ | grep -E '\.(md|txt)$' | awk '{print "  " $9}'
+        find docs -maxdepth 2 -type f \( -name '*.md' -o -name '*.txt' \) | sort | sed 's#^#  #'
     else
         echo "No additional docs directory"
     fi
@@ -333,17 +335,19 @@ health_check() {
     # Check if development servers are running
     if command_exists curl; then
         # Frontend check
-        if curl -f http://localhost:3000 >/dev/null 2>&1; then
-            print_success "Frontend running on port 3000"
+        if curl -f http://localhost:3100 >/dev/null 2>&1; then
+            print_success "Frontend running on port 3100"
         else
-            echo "Frontend not running on port 3000"
+            echo "Frontend not running on port 3100"
         fi
         
-        # Backend check
-        if curl -f http://localhost:8000/health >/dev/null 2>&1; then
+        # Backend checks: Docker dev publishes 8100; local uvicorn commonly uses 8000.
+        if curl -f http://localhost:8100/health >/dev/null 2>&1; then
+            print_success "Backend running on port 8100"
+        elif curl -f http://localhost:8000/health >/dev/null 2>&1; then
             print_success "Backend running on port 8000"
         else
-            echo "Backend not running on port 8000"
+            echo "Backend not running on port 8100 or 8000"
         fi
     else
         print_warning "curl not available - cannot check running services"
