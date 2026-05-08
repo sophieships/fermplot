@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from app.core.auth import (
@@ -190,6 +191,16 @@ class TestRunSchemas:
         assert len(response.unified_time) == 3
         assert response.variables[0].variable_name == "OD600"
         assert response.metadata["source_file"] == "test.csv"
+
+    def test_run_data_variable_rejects_mismatched_series_lengths(self):
+        """Run data variables should pair one timestamp with one value."""
+        with pytest.raises(ValidationError, match="times and values"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1],
+            )
 
 
 class TestRunEventTypes:
@@ -420,6 +431,8 @@ class TestRunEndpointsWithMocks:
         variables = {v.variable_name: v for v in result.variables}
         assert set(variables.keys()) == {"OD600", "temperature"}
         assert variables["OD600"].values == [0.8, 1.2]
+        assert variables["temperature"].times == [0.0]
+        assert variables["temperature"].values == [37.0]
 
     @pytest.mark.asyncio
     async def test_get_run_data_downsamples_variables_with_unified_time(self):

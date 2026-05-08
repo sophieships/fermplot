@@ -83,7 +83,7 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
       ? `${variable.variable_display_name} (${variable.unit})`
       : variable.variable_display_name,
     type: 'line' as const,
-    data: data.unified_time.map((t, idx) => [t, variable.values[idx]]),
+    data: variable.times.map((time, idx) => [time, variable.values[idx]]),
     smooth: true,
     showSymbol: false,
     itemStyle: { color: colors[i % colors.length] },

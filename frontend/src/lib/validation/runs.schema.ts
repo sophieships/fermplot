@@ -33,13 +33,23 @@ export const RunListResponseSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
-export const RunDataVariableSchema = z.object({
-  variable_name: z.string().min(1),
-  variable_display_name: z.string().min(1),
-  unit: z.string().min(1).nullable().optional(),
-  times: z.array(z.number()),
-  values: z.array(z.number().nullable()),
-});
+export const RunDataVariableSchema = z
+  .object({
+    variable_name: z.string().min(1),
+    variable_display_name: z.string().min(1),
+    unit: z.string().min(1).nullable().optional(),
+    times: z.array(z.number()),
+    values: z.array(z.number().nullable()),
+  })
+  .superRefine((variable, ctx) => {
+    if (variable.times.length !== variable.values.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['values'],
+        message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
+      });
+    }
+  });
 
 export const RunDataResponseSchema = z
   .object({
@@ -50,14 +60,17 @@ export const RunDataResponseSchema = z
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    const unifiedTimes = new Set(data.unified_time);
     data.variables.forEach((variable, idx) => {
-      if (variable.values.length !== data.unified_time.length) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['variables', idx, 'values'],
-          message: `Length (${variable.values.length}) must match unified_time length (${data.unified_time.length})`,
-        });
-      }
+      variable.times.forEach((time, timeIdx) => {
+        if (!unifiedTimes.has(time)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['variables', idx, 'times', timeIdx],
+            message: `Time (${time}) must be present in unified_time`,
+          });
+        }
+      });
     });
   });
 

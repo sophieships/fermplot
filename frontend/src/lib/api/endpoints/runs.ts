@@ -18,9 +18,8 @@ export interface RunsListParams {
 }
 
 export interface RunDataParams {
-  variables?: string[];
-  start_time?: number;
-  end_time?: number;
+  max_points?: number;
+  quality?: string;
 }
 
 export const runsAPI = {

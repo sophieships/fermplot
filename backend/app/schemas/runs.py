@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.timezone import validate_iana_timezone
 
@@ -49,7 +49,7 @@ class RunListResponse(BaseModel):
 
 
 class RunDataVariable(BaseModel):
-    """Time series data for a single variable within a run."""
+    """Sparse time series data for a single variable within a run."""
 
     variable_name: str
     variable_display_name: str
@@ -57,9 +57,15 @@ class RunDataVariable(BaseModel):
     times: list[float]
     values: list[Optional[float]]
 
+    @model_validator(mode="after")
+    def _validate_series_lengths(self) -> "RunDataVariable":
+        if len(self.times) != len(self.values):
+            raise ValueError("times and values must have the same length")
+        return self
+
 
 class RunDataResponse(BaseModel):
-    """Time-series data for a run."""
+    """Run time-series response with global and per-variable time grids."""
 
     run_id: str
     run_name: str
