@@ -31,6 +31,6 @@ instructions: |
   - Minor naming suggestions
   - Comment formatting
   
-  Context: Next.js 15 + FastAPI with PostgreSQL + pgvector.
+  Context: Next.js 15 + FastAPI with PostgreSQL.
   This repo has agent-generated code — review with extra scrutiny for
   hallucinated imports, incomplete error handling, and missing edge cases.
