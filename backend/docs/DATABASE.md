@@ -122,12 +122,40 @@ uploaded_files (1) ←--→ (∞) measurements
 
 ## Development Workflow
 
+### Pre-v0.1 Migration Policy
+
+FermPlot is still before a user-facing v0.1 release, so database workflow should
+optimize for schema learning speed while preserving reproducibility from a fresh
+database.
+
+Use this policy until the project has real users, irreplaceable staging data, or
+a tagged v0.1 schema contract:
+
+- Treat SQLAlchemy models as the current schema source of truth.
+- Keep Alembic enabled so deployments and CI can build an empty database
+  consistently.
+- Prefer a fresh reset, seed, and sample-data reingest for local development
+  when stored data can be regenerated.
+- Squash noisy experimental migrations into a clean baseline when the migration
+  history starts slowing development or review.
+- Write careful data-preserving migrations only for state that cannot be
+  regenerated, such as durable uploaded source files, curated mappings, manual
+  quality flags, identity data, or audit records.
+- Before tagging v0.1, cut a fresh baseline migration that represents the
+  committed schema for new installs.
+
+After v0.1, or as soon as external users depend on persisted data, switch back to
+append-only migrations with explicit backfills and compatibility review for every
+schema change.
+
 ### Adding New Models
 
 1. **Create model** with comprehensive docstring
-2. **Generate migration**: `alembic revision --autogenerate -m "description"`
-3. **Apply migration**: `alembic upgrade head`
-4. **Rebuild docs**: `make html` (or let CI/CD handle it)
+2. **Decide migration mode** using the pre-v0.1 policy above
+3. **Generate migration when needed**:
+   `alembic revision --autogenerate -m "description"`
+4. **Apply migration**: `alembic upgrade head`
+5. **Rebuild docs**: `make html` (or let CI/CD handle it)
 
 ### Documentation Best Practices
 
@@ -145,6 +173,9 @@ cd backend/docs/sphinx && make html
 
 # Run migrations  
 cd backend && alembic upgrade head
+
+# Reset a disposable development database
+cd backend && alembic downgrade base && alembic upgrade head
 
 # Check current schema
 psql $DATABASE_URL -c "\dt"

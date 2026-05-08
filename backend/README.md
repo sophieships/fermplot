@@ -224,12 +224,19 @@ open http://localhost:8000/redoc
 
 ### 4. Database Management
 
-```bash
-# Initialize database (if needed)
-uv run python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
+Before v0.1, prefer fast schema iteration with reproducible fresh databases over
+preserving every intermediate schema revision. Keep Alembic as the empty-database
+setup path, but use reset/reseed/reingest workflows for disposable local data and
+reserve careful data-preserving migrations for state that cannot be regenerated.
+See [`docs/DATABASE.md`](docs/DATABASE.md#pre-v01-migration-policy) for the full
+policy.
 
-# Run database migrations
+```bash
+# Initialize or update database from the canonical Alembic path
 uv run alembic upgrade head
+
+# Optional: create tables directly for a throwaway local database only
+uv run python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
 
 # Reset database (Warning: deletes all data)
 uv run alembic downgrade base && uv run alembic upgrade head
@@ -373,5 +380,6 @@ logger = logging.getLogger(__name__)
 2. Write tests for new endpoints and functions
 3. Update API documentation for changes
 4. Test with multiple CSV file formats
-5. Ensure database migrations are backward compatible
+5. Follow the pre-v0.1 database migration policy; require backward-compatible
+   migrations once real users or v0.1 depend on persisted data
 6. Follow the commit conventions in the project README
