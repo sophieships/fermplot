@@ -138,14 +138,14 @@ Each feature is wrapped in error boundaries to prevent cascade failures:
 Use the centralized API client in `lib/api/`:
 
 ```typescript
-import { bioprocessApi } from '@/lib/api';
+import { runsAPI } from '@/lib/api';
 
 // Good: Use typed API methods
-const data = await bioprocessApi.getData(fileId);
+const data = await runsAPI.getData(runId);
 
 // Good: Handle errors with the API client's built-in error handling
 try {
-  const result = await bioprocessApi.analyze(fileId);
+  const result = await runsAPI.get(runId);
 } catch (error) {
   // Error is properly typed and handled
 }
@@ -161,17 +161,23 @@ try {
 ### Data Visualization
 - **ECharts integration** for time-series bioprocess data
 - **AG-Grid** for tabular data display
-- **Real-time updates** for data streams
+- Backend-backed run data charts for uploaded experiments
 
 ### Performance Monitoring
 - Built-in performance testing tools in `scripts/performance/`
 - Bundle size analysis with `npm run build:analyze`
-- Lighthouse-based performance metrics
+- Production-build performance and network checks
 
 ### Testing Strategy
 - **Component tests** with Vitest and happy-dom
 - **API client tests** with comprehensive mocking
 - **Schema validation tests** for data integrity
+
+## Current Product Surface
+
+The frontend has backend-backed upload, runs list/detail/data/events, metric-library management, and file-level analytics flows. The comparison route and URL-state management exist, but the comparison chart area is still a shell. Projects, equipment, reports, and team pages are placeholder UI surfaces.
+
+Endpoint clients exported from `src/lib/api/index.ts` are backend-backed. Some endpoint modules remain in `src/lib/api/endpoints/` with file-level placeholder warnings because they model planned surfaces without backend routes.
 
 ## Development Workflow
 

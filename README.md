@@ -6,29 +6,25 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 
 ### Current Implementation
 
-#### User Interface
-- **Dashboard Layout**: Sidebar navigation with collapsible menu
-- **Dark Mode Support**: System-aware theme switching
-- **Responsive Design**: Mobile and desktop optimized
+#### Implemented Product Surface
+- **CSV Upload and Ingestion**: Authenticated CSV upload with MIME validation, durable source-file storage, run creation or attachment, checksum deduplication, optional reprocessing, timezone handling, and audit logging.
+- **Run-Centric Views**: Backend-backed runs list, run detail, run time-series data, and run events.
+- **Metric Library**: Metric list/detail/create/update/delete/review/history/resolve flows with qualifier-aware metric codes and revision snapshots.
+- **Data Retrieval and Analysis**: File-level data retrieval, interpolation, normalized-data reads, and growth/yield/peak analysis endpoints.
+- **Audit and Auth Foundations**: API-key based service-principal authentication, role resolution, rate limits, audit-log listing/export, and hash-chain verification.
 
-#### Data Visualization
-- **Interactive Charts**: ECharts-based visualization for time-series data
-- **Data Grid**: AG-Grid integration for tabular data display
-- **Demo Data**: Sample bioprocess datasets for testing
-
-#### Application Pages
-- **Analytics**: Data visualization with ECharts
-- **Upload**: File upload interface (UI only)
-- **Reports**: Tabular data display with AG-Grid
-- **Data Library**: Dataset management interface
-- **Projects**: Project organization interface
-- **Equipment**: Equipment tracking interface
-- **Team**: Team management interface
+#### Frontend Surface
+- **Dashboard Layout**: Sidebar navigation, responsive layout, and dark mode support.
+- **Runs**: Backend-backed runs table, run detail page, run data chart, events tab, export, and compare entry points.
+- **Upload**: Backend-backed upload flow with timezone and metric-resolution support.
+- **Analytics**: File-level analytics can use uploaded data; broader comparison visualization is still in progress.
+- **Data Library**: Metric-library management is implemented inside the data-library area.
+- **Placeholders**: Projects, equipment, reports, team, and the comparison chart area are present as UI shells only.
 
 #### Developer Features
-- **Performance Monitoring**: Built-in performance testing tools
-- **Type Safety**: Full TypeScript implementation with Zod validation
-- **Error Boundaries**: Graceful error handling at component level
+- **Performance Tooling**: Bundle/network/performance scripts for regression checks. Current scripts are useful engineering signals, not formal Core Web Vitals conformance evidence.
+- **Type Safety**: TypeScript implementation with Zod validation on backend-backed API clients.
+- **Error Boundaries**: Graceful error handling at component and feature boundaries.
 
 ## Technology Stack
 
@@ -73,7 +69,7 @@ Environment secrets (`.env`) are managed via the private [`sophieships/dev-secre
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
-3. **Access the application**
+4. **Access the application**
    - Frontend: http://localhost:3100
    - Backend API: http://localhost:8100
    - API Documentation: http://localhost:8100/docs
@@ -118,7 +114,7 @@ For current project structure: `bash scripts/discover.sh structure`
 
 ## Performance Testing
 
-The frontend includes comprehensive performance testing tools for measuring Core Web Vitals and bundle optimization.
+The frontend includes performance scripts for bundle, network, and runtime checks. They are useful for regression detection, but the current production analysis script approximates some browser metrics and should not be used as formal Core Web Vitals evidence.
 
 For detailed performance testing documentation: [`frontend/scripts/performance/README.md`](frontend/scripts/performance/README.md)
 
@@ -205,8 +201,8 @@ More changes
 
 ### For AI Agents
 - **🤖 Agent Development Guides**: [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) - Patterns, principles, and discovery methods
-- **📝 Task Tracking**: [`.agents/TODO.md`](.agents/TODO.md) and [`.claude/TODO.md`](.claude/TODO.md)
 - **🔍 Project Discovery**: Run `bash scripts/discover.sh` for current project state
+- **📐 Locked Contracts**: [`docs/contracts/`](docs/contracts/) - Current metric identity and measurement read/write decisions
 
 ## License
 

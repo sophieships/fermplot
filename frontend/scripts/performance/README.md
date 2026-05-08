@@ -6,10 +6,12 @@ This directory contains tools for measuring and comparing the performance impact
 
 **`npm run perf`** - The main tool for feature performance evaluation
 - Tests against optimized production builds
-- Measures authentic Core Web Vitals
+- Captures bundle, network, and browser timing signals from a production build
 - Analyzes actual bundle sizes and chunk optimization
 - Provides network performance metrics
 - **Use this for all feature impact assessments**
+
+Current limitation: `production-analysis.ts` approximates LCP from navigation timing and hard-codes CLS/FID to zero. Treat the output as regression-screening evidence, not as formal Core Web Vitals or Lighthouse evidence.
 
 ## Secondary Tools (Development Environment)
 
@@ -74,5 +76,5 @@ Output:
 The production analysis:
 - Builds your app with full optimizations
 - Measures real bundle sizes after code splitting
-- Tests actual Core Web Vitals as users experience them
-- Validates caching and compression behavior 
+- Captures browser timing signals from a production build
+- Validates caching and compression behavior
