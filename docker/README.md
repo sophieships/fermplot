@@ -178,7 +178,7 @@ DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot
 UPLOAD_STORAGE_DIR=./storage/uploads
 
 # CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3001
+ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com
 
 # Server configuration
 HOST=0.0.0.0
@@ -237,7 +237,7 @@ docker run --rm \
 1. **Frontend waiting on backend**
    ```bash
    # Check backend health endpoint accessibility
-   docker exec fermplot-backend curl http://localhost:8100/health
+   docker exec fermplot-backend curl http://localhost:8000/health
    
    # Verify network connectivity
    docker exec fermplot-frontend curl http://backend:8000/health
@@ -249,7 +249,7 @@ docker run --rm \
    docker exec fermplot-backend printenv ALLOWED_ORIGINS
    
    # Restart with correct CORS settings
-   ALLOWED_ORIGINS="http://localhost:3100,http://localhost:3001" \
+   ALLOWED_ORIGINS="http://localhost:3100,https://fermplot.com" \
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
    ```
 
@@ -297,7 +297,7 @@ docker exec fermplot-backend df -h
 
 - Backend is only accessible through Nginx proxy
 - CORS origins should be configured for production domains
-- Consider adding authentication for production deployments
+- Configure API-key/service-principal credentials for production deployments
 - File uploads are sandboxed within containers
 - Database files are persisted in Docker volumes
 
@@ -337,8 +337,8 @@ curl -sI -H 'Accept-Encoding: gzip' http://localhost/ | grep -i 'content-encodin
 # Check a static Next.js chunk is gzipped (adjust path as needed)
 curl -sI -H 'Accept-Encoding: gzip' http://localhost/_next/static/ | head -n 20
 
-# Check API JSON is gzipped
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/api/health | grep -i 'content-encoding\|vary'
+# Check public API JSON is gzipped
+curl -sI -H 'Accept-Encoding: gzip' http://localhost/api/metrics | grep -i 'content-encoding\|vary'
 ```
 
 Expect `Content-Encoding: gzip` and `Vary: Accept-Encoding` for text responses.
