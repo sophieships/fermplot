@@ -70,6 +70,17 @@ export const RunDataResponseSchema = z
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    data.unified_time.forEach((time, idx) => {
+      const previousTime = data.unified_time[idx - 1];
+      if (previousTime !== undefined && time <= previousTime) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['unified_time', idx],
+          message: 'unified_time must be sorted and unique',
+        });
+      }
+    });
+
     const unifiedTimes = new Set(data.unified_time);
     data.variables.forEach((variable, idx) => {
       variable.times.forEach((time, timeIdx) => {

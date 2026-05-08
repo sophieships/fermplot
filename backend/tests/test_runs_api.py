@@ -214,7 +214,7 @@ class TestRunSchemas:
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
         """Variable timestamps should be a subset of the run timeline."""
-        with pytest.raises(ValidationError, match="variable times"):
+        with pytest.raises(ValidationError, match="OD600 times"):
             RunDataResponse(
                 run_id=str(uuid4()),
                 run_name="Test Run",
@@ -228,6 +228,17 @@ class TestRunSchemas:
                     )
                 ],
             )
+
+    def test_run_data_response_rejects_unsorted_or_duplicate_unified_time(self):
+        """The run timeline should be a sorted union of timestamps."""
+        for unified_time in ([1.0, 0.0], [0.0, 0.0]):
+            with pytest.raises(ValidationError, match="unified_time"):
+                RunDataResponse(
+                    run_id=str(uuid4()),
+                    run_name="Test Run",
+                    unified_time=unified_time,
+                    variables=[],
+                )
 
 
 class TestRunEventTypes:

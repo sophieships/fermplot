@@ -77,12 +77,17 @@ class RunDataResponse(BaseModel):
 
     @model_validator(mode="after")
     def _validate_variable_times(self) -> "RunDataResponse":
+        if self.unified_time != sorted(set(self.unified_time)):
+            raise ValueError("unified_time must be sorted and unique")
+
         unified_times = set(self.unified_time)
         for variable in self.variables:
             missing_times = set(variable.times) - unified_times
             if missing_times:
                 missing = ", ".join(str(time_point) for time_point in sorted(missing_times))
-                raise ValueError(f"variable times must exist in unified_time: {missing}")
+                raise ValueError(
+                    f"{variable.variable_name} times must exist in unified_time: {missing}"
+                )
         return self
 
 

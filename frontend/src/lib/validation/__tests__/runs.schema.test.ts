@@ -86,4 +86,22 @@ describe('RunDataResponseSchema', () => {
       })
     ).toThrow(/sorted in ascending order/);
   });
+
+  it('rejects unified_time when it is not a sorted union', () => {
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        unified_time: [1, 0],
+        variables: [],
+      })
+    ).toThrow(/sorted and unique/);
+
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        unified_time: [0, 0],
+        variables: [],
+      })
+    ).toThrow(/sorted and unique/);
+  });
 });
