@@ -61,6 +61,8 @@ class RunDataVariable(BaseModel):
     def _validate_series_lengths(self) -> "RunDataVariable":
         if len(self.times) != len(self.values):
             raise ValueError("times and values must have the same length")
+        if self.times != sorted(self.times):
+            raise ValueError("times must be sorted in ascending order")
         return self
 
 
@@ -72,6 +74,16 @@ class RunDataResponse(BaseModel):
     unified_time: list[float]
     variables: list[RunDataVariable]
     metadata: Optional[dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def _validate_variable_times(self) -> "RunDataResponse":
+        unified_times = set(self.unified_time)
+        for variable in self.variables:
+            missing_times = set(variable.times) - unified_times
+            if missing_times:
+                missing = ", ".join(str(time_point) for time_point in sorted(missing_times))
+                raise ValueError(f"variable times must exist in unified_time: {missing}")
+        return self
 
 
 class RunEventSummary(BaseModel):

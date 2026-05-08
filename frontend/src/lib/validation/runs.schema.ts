@@ -49,6 +49,16 @@ export const RunDataVariableSchema = z
         message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
       });
     }
+    variable.times.forEach((time, idx) => {
+      const previousTime = variable.times[idx - 1];
+      if (previousTime !== undefined && time < previousTime) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['times', idx],
+          message: 'Times must be sorted in ascending order',
+        });
+      }
+    });
   });
 
 export const RunDataResponseSchema = z

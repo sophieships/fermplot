@@ -202,6 +202,33 @@ class TestRunSchemas:
                 values=[0.1],
             )
 
+    def test_run_data_variable_rejects_unsorted_times(self):
+        """Run data variables should keep timestamps in ascending order."""
+        with pytest.raises(ValidationError, match="times must be sorted"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[1.0, 0.0],
+                values=[0.5, 0.1],
+            )
+
+    def test_run_data_response_rejects_variable_times_outside_unified_time(self):
+        """Variable timestamps should be a subset of the run timeline."""
+        with pytest.raises(ValidationError, match="variable times"):
+            RunDataResponse(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                unified_time=[0.0, 1.0],
+                variables=[
+                    RunDataVariable(
+                        variable_name="OD600",
+                        variable_display_name="OD600",
+                        times=[0.0, 2.0],
+                        values=[0.1, 0.8],
+                    )
+                ],
+            )
+
 
 class TestRunEventTypes:
     """Tests for run event type validation."""

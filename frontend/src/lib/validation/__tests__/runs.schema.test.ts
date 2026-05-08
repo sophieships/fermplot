@@ -69,4 +69,21 @@ describe('RunDataResponseSchema', () => {
       })
     ).toThrow(/must be present in unified_time/);
   });
+
+  it('rejects variable timestamps that are not sorted', () => {
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        variables: [
+          {
+            variable_name: 'OD600',
+            variable_display_name: 'OD600',
+            unit: 'AU',
+            times: [1, 0],
+            values: [0.4, 0.1],
+          },
+        ],
+      })
+    ).toThrow(/sorted in ascending order/);
+  });
 });
