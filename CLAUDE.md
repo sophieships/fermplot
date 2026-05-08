@@ -1,8 +1,8 @@
 # fermPlot - Claude Code Development Guide
 
-Last reviewed: 2025-09-03
+Last reviewed: 2026-05-08
 
-Note: Agent task files `.agents/TODO.md` and `.claude/TODO.md` are agent-scoped and may be empty.
+Note: historical agent task files may be absent; prefer the current docs and discovery script over old task trackers.
 
 This guide provides essential patterns, principles, and discovery methods for Claude Code instances working on the fermPlot platform.
 
@@ -279,9 +279,7 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
 - **API Documentation**: `backend/docs/API.md`
 - **Design Contracts**: `docs/contracts/` — locked decisions for metric identity and measurement read/write. **Read before working on any metric, quality, curation, or comparison issue.**
-- **Implementation Plan**: `docs/IMPLEMENTATION_PLAN_2026-03-21.md` — wave sequencing and dispatch rules
 - **Docker Operations**: `docker/README.md`
-- **Task Tracking**: `.claude/TODO.md`
 - **Comment Standards**: [Code Comment Standards](#code-comment-standards) (this file)
 
 ### Testing
@@ -298,7 +296,3 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **UV**: For backend development (faster than pip)
 - **Python**: 3.13+ (for backend)
 - **Docker**: For full-stack development
-
-## Sessions System Behaviors
-
-@CLAUDE.sessions.md

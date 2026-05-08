@@ -8,17 +8,17 @@ Act as a senior engineer performing a **production-readiness PR review** for **F
 - Produce **patch-ready diffs**, **clear priorities**, and a **verification plan** that another engineer can run end-to-end.
 
 ## Context (fill if known)
-- Stack: Frontend — Next.js 15 (TypeScript, App Router) with Tailwind CSS and shadcn/ui; charts via Apache ECharts; data grid via AG‑Grid. Backend — FastAPI (Python 3.11) with SQLAlchemy/Pydantic and SQLite default. Containerization via Docker/Compose; Nginx proxy used in production Compose. CI: not configured in-repo.
-- Services & ports: Frontend `:3000`, Backend `:8000` (internal only in prod), Nginx `:80` (and maps `:3000`→frontend in prod compose).
-- API proxy: Next.js rewrite proxies `/api/*` → `http://backend:8000/api/*` (see `frontend/next.config.ts`). CORS origins set via `ALLOWED_ORIGINS` (default includes `http://localhost:3000`).
-- Key env vars: `DATABASE_URL` (default `sqlite:///./data/fermplot.db`), `UPLOAD_DIR` (default `/app/uploads`), `ALLOWED_ORIGINS`, `NODE_ENV`, `NEXT_TELEMETRY_DISABLED`.
+- Stack: Frontend — Next.js 15 (TypeScript, App Router) with Tailwind CSS and shadcn/ui; charts via Apache ECharts; data grid via AG Grid Community. Backend — FastAPI (Python 3.13+) with SQLAlchemy/Pydantic and PostgreSQL. Containerization via Docker/Compose; Nginx proxy used in production Compose. CI runs frontend, backend, docs, and Docker workflows in `.github/workflows/`.
+- Services & ports: Frontend `:3100`, backend direct local `:8000`, backend Docker dev host port `:8100`, Nginx `:80`.
+- API proxy: Next.js rewrite proxies `/api/*` → `http://backend:8000/api/*` (see `frontend/next.config.ts`). CORS origins set via `ALLOWED_ORIGINS` (default includes `http://localhost:3100`).
+- Key env vars: `DATABASE_URL`, `UPLOAD_STORAGE_DIR`, `ALLOWED_ORIGINS`, `AUTH_MODE`, `API_KEY_HASH`, `DEV_API_KEY`, `NODE_ENV`, `NEXT_TELEMETRY_DISABLED`.
 - Frontend commands (Bun recommended, npm as fallback):
   - `cd frontend && bun install`, `bun run lint`, `bun run build`, `bun run start`.
   - Tests: `bun run test` (watch), `bun run test:run` (CI), `bun run test:ui` (UI), performance: `bun run perf`, `bun run perf:dev`, `bun run perf:compare`.
 - Backend commands:
   - Local via Compose (dev): from repo root `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d backend` (reload) or `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d` (full dev stack).
   - Prod-like: `docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build`.
-  - Direct (if not using Docker): `cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000`.
+  - Direct (if not using Docker): `cd backend && uv sync && uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 - Healthchecks: `/health` on backend; frontend container healthcheck hits `/`.
 - Data directories: Named volumes `fermplot_data` and `fermplot_uploads` in Compose; ensure writable in container.
 

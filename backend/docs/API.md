@@ -41,7 +41,7 @@ CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
 Unauthenticated requests to protected routes return `401`:
 
 ```json
-{ "detail": "Not authenticated" }
+{ "detail": "Missing API key" }
 ```
 
 ## Rate Limiting
@@ -185,7 +185,7 @@ existing IDs without re-ingesting (unless `force_reprocess=true`).
 
 ```bash
 curl -X POST "http://localhost:8100/api/upload" \
-  -H "Authorization: Bearer <token>" \
+  -H "X-API-Key: <api-key>" \
   -F "file=@sample-data/synthetic_data_01.csv"
 ```
 

@@ -123,7 +123,7 @@ DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot  # 
 UPLOAD_STORAGE_DIR=./storage/uploads  # Durable source files under backend/storage/uploads
 
 # CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:3100,http://localhost:3101
+ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com
 
 # Server Configuration
 HOST=0.0.0.0
@@ -254,14 +254,17 @@ curl http://localhost:8100/health
 
 # Upload a file
 curl -X POST "http://localhost:8100/api/upload" \
+  -H "X-API-Key: ${DEV_API_KEY}" \
   -H "Content-Type: multipart/form-data" \
   -F "file=@sample-data/synthetic_data_01.csv"
 
 # Get data (replace {file_id} with actual ID)
-curl "http://localhost:8100/api/data/{file_id}"
+curl -H "X-API-Key: ${DEV_API_KEY}" \
+  "http://localhost:8100/api/data/{file_id}"
 
 # Analyze data
 curl -X POST "http://localhost:8100/api/analyze/{file_id}" \
+  -H "X-API-Key: ${DEV_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"analysis_type": "summary_statistics"}'
 ```
@@ -270,13 +273,13 @@ curl -X POST "http://localhost:8100/api/analyze/{file_id}" \
 
 ```bash
 # Upload
-http -f POST localhost:8100/api/upload file@sample-data/synthetic_data_01.csv
+http -f POST localhost:8100/api/upload X-API-Key:${DEV_API_KEY} file@sample-data/synthetic_data_01.csv
 
 # Get data
-http GET localhost:8100/api/data/{file_id}
+http GET localhost:8100/api/data/{file_id} X-API-Key:${DEV_API_KEY}
 
 # Analysis
-http POST localhost:8100/api/analyze/{file_id} analysis_type=summary_statistics
+http POST localhost:8100/api/analyze/{file_id} X-API-Key:${DEV_API_KEY} analysis_type=summary_statistics
 ```
 
 ## Deployment
