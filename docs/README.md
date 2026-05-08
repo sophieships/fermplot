@@ -9,6 +9,7 @@ This directory is intentionally small. Older planning docs were removed because 
 - `api-inventory.md` - Current API surface orientation and known frontend placeholder clients.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
 - `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
+- `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.
 
 ## Canonical Setup Docs
 
