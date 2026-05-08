@@ -296,7 +296,3 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **UV**: For backend development (faster than pip)
 - **Python**: 3.13+ (for backend)
 - **Docker**: For full-stack development
-
-## Sessions System Behaviors
-
-@CLAUDE.sessions.md
