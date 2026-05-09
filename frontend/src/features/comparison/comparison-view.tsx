@@ -18,7 +18,7 @@ import {
   IconRefresh,
   IconX,
 } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -135,7 +135,7 @@ function formatValue(value: number | null | undefined): string {
       });
 }
 
-function buildComparisonChartOption(
+export function buildComparisonChartOption(
   comparison: RunComparisonResponse,
   isDark: boolean,
 ): echarts.EChartsCoreOption {
@@ -187,23 +187,27 @@ function buildComparisonChartOption(
       splitLine: { lineStyle: { color: gridColor } },
       axisLabel: { color: axisColor },
     },
-    series: comparison.series.map((series, index) => ({
-      name: seriesLabel(series, runNames),
-      type: 'line',
-      data: series.points
+    series: comparison.series.map((series, index) => {
+      const data = series.points
         .map((point) => {
           if (isAbsolute) {
             return point.ts_utc ? [point.ts_utc, point.value] : null;
           }
           return [point.time_hours, point.value];
         })
-        .filter((point): point is [string | number, number] => point !== null),
-      smooth: false,
-      showSymbol: false,
-      connectNulls: false,
-      itemStyle: { color: colors[index % colors.length] },
-      emphasis: { focus: 'series' },
-    })),
+        .filter((point): point is [string | number, number] => point !== null);
+
+      return {
+        name: seriesLabel(series, runNames),
+        type: 'line',
+        data,
+        smooth: false,
+        showSymbol: data.length <= 1,
+        connectNulls: false,
+        itemStyle: { color: colors[index % colors.length] },
+        emphasis: { focus: 'series' },
+      };
+    }),
   };
 }
 
@@ -260,6 +264,7 @@ export default function ComparisonView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonError, setComparisonError] = useState<string | null>(null);
+  const comparisonRequestSeq = useRef(0);
 
   const loadRuns = useCallback(async () => {
     setLoadError(null);
@@ -280,6 +285,9 @@ export default function ComparisonView() {
   }, [loadRuns]);
 
   const loadComparison = useCallback(async () => {
+    const requestId = comparisonRequestSeq.current + 1;
+    comparisonRequestSeq.current = requestId;
+
     if (selectedRunIds.length === 0) {
       setComparison(null);
       setAvailableMetrics([]);
@@ -293,7 +301,7 @@ export default function ComparisonView() {
 
     try {
       if (selectedMetrics.length > 0) {
-        const [availableResponse, selectedResponse] = await Promise.all([
+        const [availableResult, selectedResult] = await Promise.allSettled([
           runsAPI.compare({
             run_ids: selectedRunIds,
             alignment: alignmentMode,
@@ -304,6 +312,19 @@ export default function ComparisonView() {
             alignment: alignmentMode,
           }),
         ]);
+
+        if (availableResult.status === 'rejected' && selectedResult.status === 'rejected') {
+          throw new Error('Failed to load available metrics and selected comparison series');
+        }
+        if (availableResult.status === 'rejected') {
+          throw new Error('Failed to load available metrics');
+        }
+        if (selectedResult.status === 'rejected') {
+          throw new Error('Failed to load selected comparison series');
+        }
+        if (comparisonRequestSeq.current !== requestId) return;
+        const availableResponse = availableResult.value;
+        const selectedResponse = selectedResult.value;
         setAvailableMetrics(availableResponse.metrics);
         setComparison(selectedResponse);
       } else {
@@ -311,15 +332,19 @@ export default function ComparisonView() {
           run_ids: selectedRunIds,
           alignment: alignmentMode,
         });
+        if (comparisonRequestSeq.current !== requestId) return;
         setAvailableMetrics(response.metrics);
         setComparison(response);
       }
     } catch (err) {
+      if (comparisonRequestSeq.current !== requestId) return;
       logError(err, { context: 'ComparisonView.loadComparison' });
       setComparison(null);
       setComparisonError(err instanceof Error ? err.message : 'Failed to load comparison');
     } finally {
-      setComparisonLoading(false);
+      if (comparisonRequestSeq.current === requestId) {
+        setComparisonLoading(false);
+      }
     }
   }, [selectedRunIds, selectedMetrics, alignmentMode]);
 

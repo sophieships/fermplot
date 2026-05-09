@@ -1,4 +1,4 @@
-import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
+import { type RenderOptions, act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
@@ -24,7 +24,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import ComparisonView from '../comparison-view';
+import ComparisonView, { buildComparisonChartOption } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {
@@ -123,6 +123,32 @@ beforeEach(() => {
 });
 
 describe('ComparisonView', () => {
+  it('keeps sparse chart series unsmoothed and single points visible', () => {
+    const option = buildComparisonChartOption(
+      {
+        ...mockComparison,
+        series: [
+          mockComparison.series[0],
+          {
+            run_id: runAId,
+            variable_name: 'pH',
+            variable_display_name: 'pH',
+            unit: 'pH',
+            points: [{ time_hours: 0, value: 7.1, quality: 'good' }],
+            point_count: 1,
+            downsampled: false,
+          },
+        ],
+      } as never,
+      false
+    );
+    const series = option.series as Array<{ smooth: boolean; showSymbol: boolean }>;
+
+    expect(series[0].smooth).toBe(false);
+    expect(series[1].smooth).toBe(false);
+    expect(series[1].showSymbol).toBe(true);
+  });
+
   it('renders heading', async () => {
     renderWithProviders(<ComparisonView />);
     expect(screen.getByText('Compare Runs')).toBeInTheDocument();
@@ -222,6 +248,103 @@ describe('ComparisonView', () => {
       ).toBeInTheDocument();
       expect(screen.getByText('Run B: pH')).toBeInTheDocument();
     });
+  });
+
+  it('shows selected-series load errors separately from available metric errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(mockComparison as never)
+      .mockRejectedValueOnce(new Error('Series failed'));
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load selected comparison series')).toBeInTheDocument();
+    });
+  });
+
+  it('ignores stale comparison responses after params change', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    let resolveFirst: (value: typeof mockComparison) => void = () => {};
+    let resolveSecond: (value: typeof mockComparison) => void = () => {};
+    vi.mocked(runsAPI.compare)
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveFirst = resolve;
+        }) as never
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveSecond = resolve;
+        }) as never
+      );
+
+    const { rerender } = renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+    });
+
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=relative`);
+    rerender(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      resolveSecond({
+        ...mockComparison,
+        metrics: [
+          {
+            variable_name: 'FreshMetric',
+            variable_display_name: 'Fresh Metric',
+            units: ['AU'],
+            run_ids: [runAId],
+          },
+        ],
+        series: [
+          {
+            ...mockComparison.series[0],
+            variable_name: 'FreshMetric',
+            variable_display_name: 'Fresh Metric',
+          },
+        ],
+        missing_series: [],
+        warnings: [],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Fresh Metric (AU)')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      resolveFirst({
+        ...mockComparison,
+        metrics: [
+          {
+            variable_name: 'StaleMetric',
+            variable_display_name: 'Stale Metric',
+            units: ['old'],
+            run_ids: [runAId],
+          },
+        ],
+        series: [
+          {
+            ...mockComparison.series[0],
+            variable_name: 'StaleMetric',
+            variable_display_name: 'Stale Metric',
+          },
+        ],
+        missing_series: [],
+        warnings: [],
+      });
+    });
+
+    expect(screen.queryByText('Stale Metric (old)')).not.toBeInTheDocument();
+    expect(screen.getByText('Fresh Metric (AU)')).toBeInTheDocument();
   });
 
   it('shows pre-selected metrics from URL params', async () => {
