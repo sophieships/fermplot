@@ -2,13 +2,23 @@
 
 from datetime import datetime
 from typing import Any, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.timezone import validate_iana_timezone
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
+RunComparisonMissingReason = Literal["no_numeric_measurements"]
 RunComparisonQuality = Literal["good", "suspect", "bad"]
+RunComparisonWarningCode = Literal[
+    "unit_mismatch",
+    "series_downsampled",
+    "missing_absolute_timestamps",
+    "metadata_incomplete",
+    "missing_relative_time",
+    "non_numeric_skipped",
+]
 
 
 class RunSummary(BaseModel):
@@ -63,7 +73,17 @@ class RunComparisonRequest(BaseModel):
     @field_validator("run_ids")
     @classmethod
     def _normalize_run_ids(cls, value: list[str]) -> list[str]:
-        normalized = [run_id.strip() for run_id in value if run_id.strip()]
+        normalized = []
+        for raw_run_id in value:
+            run_id = raw_run_id.strip()
+            if not run_id:
+                continue
+            try:
+                normalized.append(str(UUID(run_id)))
+            except ValueError as exc:
+                raise ValueError(
+                    f"run_ids contains an invalid UUID: {raw_run_id!r}"
+                ) from exc
         if not normalized:
             raise ValueError("run_ids must include at least one run id")
         return list(dict.fromkeys(normalized))
@@ -137,8 +157,17 @@ class RunComparisonAlignment(BaseModel):
 
     mode: RunComparisonAlignmentMode
     x_field: Literal["time_hours", "ts_utc"]
-    sparse: bool = True
+    sparse: Literal[True] = True
     interpolation: Literal["none"] = "none"
+
+    @model_validator(mode="after")
+    def _validate_x_field(self) -> "RunComparisonAlignment":
+        expected_x_field = "ts_utc" if self.mode == "absolute" else "time_hours"
+        if self.x_field != expected_x_field:
+            raise ValueError(
+                f"x_field must be {expected_x_field!r} when mode is {self.mode!r}"
+            )
+        return self
 
 
 class RunComparisonPoint(BaseModel):
@@ -186,13 +215,13 @@ class RunComparisonMissingSeries(BaseModel):
 
     run_id: str
     variable_name: str
-    reason: str
+    reason: RunComparisonMissingReason
 
 
 class RunComparisonWarning(BaseModel):
     """Non-fatal comparison contract warning."""
 
-    code: str
+    code: RunComparisonWarningCode
     message: str
     run_id: Optional[str] = None
     variable_name: Optional[str] = None

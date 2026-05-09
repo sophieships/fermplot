@@ -1,6 +1,6 @@
 {
   "request": {
-    "run_ids": ["run-a", "run-b"],
+    "run_ids": ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"],
     "metrics": ["OD600", "pH"],
     "alignment": "relative",
     "max_points_per_series": 1000,
@@ -14,7 +14,7 @@
   },
   "runs": [
     {
-      "id": "run-a",
+      "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
       "name": "Run A",
       "status": "completed",
       "timezone": "UTC",
@@ -24,7 +24,7 @@
       "experiment_id": null
     },
     {
-      "id": "run-b",
+      "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
       "name": "Run B",
       "status": "completed",
       "timezone": "UTC",
@@ -39,18 +39,18 @@
       "variable_name": "OD600",
       "variable_display_name": "OD600",
       "units": ["AU"],
-      "run_ids": ["run-a", "run-b"]
+      "run_ids": ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"]
     },
     {
       "variable_name": "pH",
       "variable_display_name": "pH",
       "units": ["pH"],
-      "run_ids": ["run-a"]
+      "run_ids": ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]
     }
   ],
   "series": [
     {
-      "run_id": "run-a",
+      "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
       "variable_name": "OD600",
       "variable_display_name": "OD600",
       "unit": "AU",
@@ -72,7 +72,7 @@
       "downsampled": false
     },
     {
-      "run_id": "run-a",
+      "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
       "variable_name": "pH",
       "variable_display_name": "pH",
       "unit": "pH",
@@ -88,7 +88,7 @@
       "downsampled": false
     },
     {
-      "run_id": "run-b",
+      "run_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
       "variable_name": "OD600",
       "variable_display_name": "OD600",
       "unit": "AU",
@@ -106,7 +106,7 @@
   ],
   "missing_series": [
     {
-      "run_id": "run-b",
+      "run_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
       "variable_name": "pH",
       "reason": "no_numeric_measurements"
     }

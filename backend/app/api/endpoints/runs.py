@@ -1,5 +1,7 @@
 """Endpoints for run-centric data access."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
@@ -28,6 +30,7 @@ from app.schemas.runs import (
 )
 from app.services.audit import log_event
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -141,17 +144,28 @@ async def compare_runs(
     metric_units: dict[str, set[str]] = {}
     metric_run_ids: dict[str, set[str]] = {}
     warnings: list[RunComparisonWarning] = []
-    absolute_missing_timestamps: set[tuple[str, str]] = set()
+    run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
+    metadata_incomplete_counts: dict[str, int] = {}
+    missing_time_counts: dict[tuple[str, str], int] = {}
+    non_numeric_counts: dict[tuple[str, str], int] = {}
 
     for row in rows:
-        if row.time_hours is None or row.value_numeric is None:
-            continue
-
+        run_id = str(row.run_id)
         variable_name, display_name, unit = _row_variable_metadata(row)
         if variable_name is None or display_name is None:
+            metadata_incomplete_counts[run_id] = (
+                metadata_incomplete_counts.get(run_id, 0) + 1
+            )
+            continue
+        if row.time_hours is None:
+            key = (run_id, variable_name)
+            missing_time_counts[key] = missing_time_counts.get(key, 0) + 1
+            continue
+        if row.value_numeric is None:
+            key = (run_id, variable_name)
+            non_numeric_counts[key] = non_numeric_counts.get(key, 0) + 1
             continue
 
-        run_id = str(row.run_id)
         key = (run_id, variable_name)
         grouped_rows.setdefault(key, []).append(row)
         metric_display_names.setdefault(variable_name, display_name)
@@ -159,8 +173,63 @@ async def compare_runs(
         if unit is not None:
             metric_units.setdefault(variable_name, set()).add(unit)
 
-        if comparison.alignment == "absolute" and row.ts_utc is None:
-            absolute_missing_timestamps.add(key)
+    for run_id, count in sorted(
+        metadata_incomplete_counts.items(),
+        key=lambda item: run_index.get(item[0], len(run_index)),
+    ):
+        logger.warning(
+            "Skipping comparison measurement rows with incomplete metadata",
+            extra={"run_id": run_id, "row_count": count},
+        )
+        warnings.append(
+            RunComparisonWarning(
+                code="metadata_incomplete",
+                message=(
+                    f"Skipped {count} measurement row(s) without variable metadata."
+                ),
+                run_id=run_id,
+            )
+        )
+
+    for (run_id, variable_name), count in sorted(
+        missing_time_counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
+    ):
+        logger.warning(
+            "Skipping comparison measurement rows with missing relative time",
+            extra={
+                "run_id": run_id,
+                "variable_name": variable_name,
+                "row_count": count,
+            },
+        )
+        warnings.append(
+            RunComparisonWarning(
+                code="missing_relative_time",
+                message=(
+                    f"Skipped {count} measurement row(s) for '{variable_name}' "
+                    "without time_hours."
+                ),
+                run_id=run_id,
+                variable_name=variable_name,
+            )
+        )
+
+    for (run_id, variable_name), count in sorted(
+        non_numeric_counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
+    ):
+        warnings.append(
+            RunComparisonWarning(
+                code="non_numeric_skipped",
+                message=(
+                    f"Skipped {count} measurement row(s) for '{variable_name}' "
+                    "without numeric values."
+                ),
+                run_id=run_id,
+                variable_name=variable_name,
+            )
+        )
 
     for variable_name, units in sorted(metric_units.items()):
         if len(units) > 1:
@@ -179,7 +248,7 @@ async def compare_runs(
     for (run_id, variable_name), variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (
-            comparison.run_ids.index(item[0][0]),
+            run_index.get(item[0][0], len(run_index)),
             item[0][1],
         ),
     ):
@@ -223,18 +292,20 @@ async def compare_runs(
                 )
             )
 
-    for run_id, variable_name in sorted(absolute_missing_timestamps):
-        warnings.append(
-            RunComparisonWarning(
-                code="missing_absolute_timestamps",
-                message=(
-                    "Absolute alignment uses persisted measurement ts_utc values; "
-                    "some returned points only have relative time_hours."
-                ),
-                run_id=run_id,
-                variable_name=variable_name,
+        if comparison.alignment == "absolute" and any(
+            row.ts_utc is None for row in sampled_rows
+        ):
+            warnings.append(
+                RunComparisonWarning(
+                    code="missing_absolute_timestamps",
+                    message=(
+                        "Absolute alignment uses persisted measurement ts_utc values; "
+                        "some returned points only have relative time_hours."
+                    ),
+                    run_id=run_id,
+                    variable_name=variable_name,
+                )
             )
-        )
 
     metric_names = comparison.metrics or sorted(metric_display_names)
     missing_series = [
@@ -276,7 +347,7 @@ async def compare_runs(
                 units=sorted(metric_units.get(variable_name, set())),
                 run_ids=sorted(
                     metric_run_ids.get(variable_name, set()),
-                    key=comparison.run_ids.index,
+                    key=lambda run_id: run_index.get(run_id, len(run_index)),
                 ),
             )
             for variable_name in sorted(metric_display_names)

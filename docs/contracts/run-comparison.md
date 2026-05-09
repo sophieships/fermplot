@@ -24,6 +24,9 @@ This contract covers `POST /api/runs/compare`, the backend
   series include `downsampled: true` and a warning.
 - `missing_series` lists requested or discovered run/metric pairs that have no returned
   numeric measurements after filtering.
+- Warning codes are closed contract values:
+  `unit_mismatch`, `series_downsampled`, `missing_absolute_timestamps`,
+  `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
 - Unit conversion, interpolation, statistical tests, and claims of scientific
   comparability are outside this endpoint's scope.
 
@@ -31,7 +34,10 @@ This contract covers `POST /api/runs/compare`, the backend
 
 ```json
 {
-  "run_ids": ["run-a", "run-b"],
+  "run_ids": [
+    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  ],
   "metrics": ["OD600", "pH"],
   "alignment": "relative",
   "max_points_per_series": 1000,
