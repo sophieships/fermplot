@@ -53,6 +53,9 @@ open http://localhost:3100
 | Bundle analyze | `bun run build:analyze` | `npm run build:analyze` | Build with bundle analyzer |
 | Start | `bun run start` | `npm run start` | Start production server |
 | Lint | `bun run lint` | `npm run lint` | Run ESLint |
+| Typecheck | `bun run typecheck` | `npm run typecheck` | Run TypeScript without emit |
+| Check | `bun run check` | `npm run check` | Run Biome formatting/lint checks |
+| Format | `bun run format` | `npm run format` | Format with Biome |
 | Test (watch) | `bun run test` | `npm run test` | Run tests in watch mode |
 | Test UI | `bun run test:ui` | `npm run test:ui` | Run tests with Vitest UI |
 | Test (CI) | `bun run test:run` | `npm run test:run` | Run tests once (CI mode) |
@@ -203,6 +206,8 @@ Endpoint clients exported from `src/lib/api/index.ts` are backend-backed. Some e
 4. **Code Quality**
    ```bash
    npm run lint
+   npm run typecheck
+   npm run check
    npm run build
    ```
 
