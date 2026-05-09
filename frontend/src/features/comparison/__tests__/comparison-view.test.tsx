@@ -1,4 +1,4 @@
-import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
+import { type RenderOptions, act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
@@ -15,11 +15,16 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
+    compare: vi.fn(),
   },
 }));
 
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="comparison-chart" />,
+}));
+
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import ComparisonView from '../comparison-view';
+import ComparisonView, { buildComparisonChartOption } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {
@@ -32,11 +37,78 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
   return render(ui, { wrapper: Wrapper, ...options });
 }
 
+const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const runCId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
 const mockRuns = [
-  { id: 1, name: 'Run A', status: 'completed' },
-  { id: 2, name: 'Run B', status: 'running' },
-  { id: 3, name: 'Run C', status: 'failed' },
+  { id: runAId, name: 'Run A', status: 'completed' },
+  { id: runBId, name: 'Run B', status: 'running' },
+  { id: runCId, name: 'Run C', status: 'failed' },
 ];
+
+const mockComparison = {
+  request: {
+    run_ids: [runAId, runBId],
+    alignment: 'relative',
+    max_points_per_series: 1000,
+    metrics: null,
+    quality: null,
+  },
+  alignment: {
+    mode: 'relative',
+    x_field: 'time_hours',
+    sparse: true,
+    interpolation: 'none',
+  },
+  runs: [
+    { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-05-01T00:00:00Z' },
+    { id: runBId, name: 'Run B', status: 'running', created_at: '2026-05-02T00:00:00Z' },
+  ],
+  metrics: [
+    {
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      units: ['AU'],
+      run_ids: [runAId, runBId],
+    },
+    {
+      variable_name: 'pH',
+      variable_display_name: 'pH',
+      units: ['pH'],
+      run_ids: [runAId],
+    },
+  ],
+  series: [
+    {
+      run_id: runAId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [{ time_hours: 0, value: 0.5, quality: 'good' }],
+      point_count: 1,
+      downsampled: false,
+    },
+    {
+      run_id: runBId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [{ time_hours: 0, value: 0.7, quality: 'good' }],
+      point_count: 1,
+      downsampled: false,
+    },
+  ],
+  missing_series: [{ run_id: runBId, variable_name: 'pH', reason: 'no_numeric_measurements' }],
+  warnings: [
+    {
+      code: 'missing_absolute_timestamps',
+      message: 'Some returned points only have relative time_hours.',
+      run_id: runBId,
+      variable_name: 'OD600',
+    },
+  ],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,9 +119,106 @@ beforeEach(() => {
     limit: 50,
     offset: 0,
   });
+  vi.mocked(runsAPI.compare).mockResolvedValue(mockComparison as never);
 });
 
 describe('ComparisonView', () => {
+  it('keeps sparse chart series unsmoothed and single points visible', () => {
+    const option = buildComparisonChartOption(
+      {
+        ...mockComparison,
+        series: [
+          mockComparison.series[0],
+          {
+            run_id: runAId,
+            variable_name: 'pH',
+            variable_display_name: 'pH',
+            unit: 'pH',
+            points: [{ time_hours: 0, value: 7.1, quality: 'good' }],
+            point_count: 1,
+            downsampled: false,
+          },
+        ],
+      } as never,
+      false
+    );
+    const series = option.series as Array<{ smooth: boolean; showSymbol: boolean }>;
+
+    expect(series[0].smooth).toBe(false);
+    expect(series[1].smooth).toBe(false);
+    expect(series[1].showSymbol).toBe(true);
+  });
+
+  it('filters absolute chart points without timestamps', () => {
+    const option = buildComparisonChartOption(
+      {
+        ...mockComparison,
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [
+              {
+                time_hours: 0,
+                ts_utc: '2026-05-01T00:00:00Z',
+                value: 0.5,
+                quality: 'good',
+              },
+              { time_hours: 1, value: 9.9, quality: 'good' },
+            ],
+          },
+        ],
+      } as never,
+      false
+    );
+    const [series] = option.series as Array<{ data: Array<[string | number, number]> }>;
+
+    expect(series.data).toEqual([['2026-05-01T00:00:00Z', 0.5]]);
+  });
+
+  it('reports latest table value from plotted absolute points', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=absolute`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      alignment: {
+        mode: 'absolute',
+        x_field: 'ts_utc',
+        sparse: true,
+        interpolation: 'none',
+      },
+      series: [
+        {
+          ...mockComparison.series[0],
+          points: [
+            {
+              time_hours: 0,
+              ts_utc: '2026-05-01T00:00:00Z',
+              value: 0.5,
+              quality: 'good',
+            },
+            { time_hours: 1, value: 9.9, quality: 'good' },
+          ],
+          point_count: 2,
+        },
+      ],
+      missing_series: [],
+      warnings: [],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
+    });
+    expect(screen.getByText('0.5')).toBeInTheDocument();
+    expect(screen.queryByText('9.9')).not.toBeInTheDocument();
+  });
+
   it('renders heading', async () => {
     renderWithProviders(<ComparisonView />);
     expect(screen.getByText('Compare Runs')).toBeInTheDocument();
@@ -94,7 +263,7 @@ describe('ComparisonView', () => {
   });
 
   it('shows pre-selected runs from URL params', async () => {
-    mockSearchParams = new URLSearchParams('runs=1,2');
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: mockRuns as never,
       total: 3,
@@ -106,6 +275,148 @@ describe('ComparisonView', () => {
     await waitFor(() => {
       expect(screen.getByTestId('selected-runs-chips')).toBeInTheDocument();
     });
+  });
+
+  it('loads metric selection and comparison table from the backend comparison API', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledWith({
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+      });
+      expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
+      expect(screen.getByTestId('missing-series-list')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-warnings')).toBeInTheDocument();
+    });
+  });
+
+  it('loads available metrics and selected sparse series for metric URLs', async () => {
+    mockSearchParams = new URLSearchParams(
+      `runs=${runAId},${runBId}&metrics=OD600,pH&align=absolute`
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(1, {
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+      });
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(2, {
+        run_ids: [runAId, runBId],
+        metrics: ['OD600', 'pH'],
+        alignment: 'absolute',
+      });
+      expect(
+        screen.getByText('Some returned points only have relative time_hours.')
+      ).toBeInTheDocument();
+      expect(screen.getByText('Run B: pH')).toBeInTheDocument();
+    });
+  });
+
+  it('shows selected-series load errors separately from available metric errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(mockComparison as never)
+      .mockRejectedValueOnce(new Error('Series failed'));
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load selected comparison series')).toBeInTheDocument();
+      expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
+      expect(screen.getByText('OD600 (AU)')).toBeInTheDocument();
+    });
+  });
+
+  it('ignores stale comparison responses after params change', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    let resolveFirst: (value: typeof mockComparison) => void = () => {};
+    let resolveSecond: (value: typeof mockComparison) => void = () => {};
+    vi.mocked(runsAPI.compare)
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveFirst = resolve;
+        }) as never
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => {
+          resolveSecond = resolve;
+        }) as never
+      );
+
+    const { rerender } = renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+    });
+
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=relative`);
+    rerender(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      resolveSecond({
+        ...mockComparison,
+        metrics: [
+          {
+            variable_name: 'FreshMetric',
+            variable_display_name: 'Fresh Metric',
+            units: ['AU'],
+            run_ids: [runAId],
+          },
+        ],
+        series: [
+          {
+            ...mockComparison.series[0],
+            variable_name: 'FreshMetric',
+            variable_display_name: 'Fresh Metric',
+          },
+        ],
+        missing_series: [],
+        warnings: [],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Fresh Metric (AU)')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      resolveFirst({
+        ...mockComparison,
+        metrics: [
+          {
+            variable_name: 'StaleMetric',
+            variable_display_name: 'Stale Metric',
+            units: ['old'],
+            run_ids: [runAId],
+          },
+        ],
+        series: [
+          {
+            ...mockComparison.series[0],
+            variable_name: 'StaleMetric',
+            variable_display_name: 'Stale Metric',
+          },
+        ],
+        missing_series: [],
+        warnings: [],
+      });
+    });
+
+    expect(screen.queryByText('Stale Metric (old)')).not.toBeInTheDocument();
+    expect(screen.getByText('Fresh Metric (AU)')).toBeInTheDocument();
   });
 
   it('shows pre-selected metrics from URL params', async () => {
@@ -133,11 +444,11 @@ describe('ComparisonView', () => {
     const rows = screen.getAllByTestId('run-selector-row');
     await userEvent.click(rows[0]);
 
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('runs=1'));
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining(runAId));
   });
 
   it('removes run chip when X button is clicked', async () => {
-    mockSearchParams = new URLSearchParams('runs=1');
+    mockSearchParams = new URLSearchParams(`runs=${runAId}`);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: mockRuns as never,
       total: 3,

@@ -25,7 +25,7 @@ When the backend is running, the generated OpenAPI docs are available at `/docs`
 | Upload | `POST /api/upload` | implemented, frontend-backed | CSV upload with MIME validation, durable storage, run attach/create, checksum deduplication, optional reprocess, timezone handling, ingestion, and audit logging. |
 | File data | `GET /api/data/{file_id}`, `GET /api/data/{file_id}/interpolated`, `GET /api/data/normalized` | implemented, partially frontend-backed | File-level raw/interpolated reads are used by analytics. Normalized data exposes quality and validation flags. |
 | Analysis | `POST /api/analyze/{file_id}` | implemented, frontend-backed | Computes growth, yield, and peak analyses from stored measurements. |
-| Runs | `GET /api/runs`, `POST /api/runs/compare`, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/data`, `GET/POST /api/runs/{run_id}/events` | implemented, frontend-backed | Run list/detail/data/events are live. Run data uses the sparse per-variable contract in `docs/contracts/run-data.md`. Run comparison uses the sparse backend contract in `docs/contracts/run-comparison.md`; chart/table UI wiring is pending. |
+| Runs | `GET /api/runs`, `POST /api/runs/compare`, `GET /api/runs/{run_id}`, `GET /api/runs/{run_id}/data`, `GET/POST /api/runs/{run_id}/events` | implemented, frontend-backed | Run list/detail/data/events are live. Run data uses the sparse per-variable contract in `docs/contracts/run-data.md`. Run comparison uses the sparse backend contract in `docs/contracts/run-comparison.md`. |
 | Ingestion jobs | `GET /api/runs/{run_id}/ingestions`, `GET /api/ingestions/{job_id}`, `POST /api/ingestions/{data_source_id}/reprocess` | implemented | Reprocesses durable source files through the ingestion pipeline. |
 | Metrics | `GET/POST /api/metrics`, `GET/PUT/DELETE /api/metrics/{code}`, `GET /api/metrics/{code}/history`, `POST /api/metrics/{code}/review`, `POST /api/metrics/resolve` | implemented, frontend-backed | Metric identity uses stable codes plus qualifier fields. History uses `MetricRevision`. |
 | Units | `GET /api/units`, `GET/PUT /api/units/{unit_id}` | implemented | Unit reads and conversion metadata updates. |
@@ -53,7 +53,6 @@ Some implemented backend routes are still called directly through the shared `ap
 
 ## Known Gaps
 
-- The backend-backed multi-run comparison endpoint and frontend client exist, but the comparison UI still needs to consume it.
-- The comparison route has real run selection and URL state, but its chart area is still a shell until it reads `runsAPI.compare`.
+- Comparison UI chart/table views are backend-backed for run measurements, but advanced analysis workflows remain outside the current comparison scope.
 - Placeholder frontend endpoint modules remain quarantined outside the public API barrel.
 - Static inventories can drift; route-level claims should be checked against `backend/app/main.py`, `backend/app/api/endpoints/`, and `bash scripts/discover.sh api`.
