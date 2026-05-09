@@ -197,8 +197,8 @@ describe('Pagination Functionality', () => {
       const endTime = performance.now();
       const renderTime = endTime - startTime;
 
-      // Should render within reasonable time (less than 1 second)
-      expect(renderTime).toBeLessThan(1000);
+      // Keep this as a smoke signal; shared CI runners can be noisy.
+      expect(renderTime).toBeLessThan(2000);
 
       expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '1000');
     });

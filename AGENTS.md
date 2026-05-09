@@ -287,9 +287,13 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Backend**: pytest (`cd backend && uv run pytest`)
 
 ### Linting & Formatting
-- **Frontend check**: `cd frontend && bun run check` (Biome - linting + formatting)
-- **Frontend format**: `cd frontend && bun run format` (auto-fix formatting)
+- **Frontend lint**: `cd frontend && bun run lint` (ESLint)
 - **Frontend typecheck**: `cd frontend && bun run typecheck` (TypeScript)
+- **Frontend check**: `cd frontend && bun run check` (Biome formatting/lint checks)
+- **Frontend build**: `cd frontend && bun run build` (production build)
+- **Frontend format**: `cd frontend && bun run format` (auto-fix formatting)
+- **Backend lint**: `cd backend && uv run ruff check .`
+- **Backend docs**: `cd backend/docs/sphinx && make html`
 
 ### Environment Requirements
 - **Bun**: For frontend development (faster than npm)

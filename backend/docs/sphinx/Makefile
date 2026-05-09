@@ -3,7 +3,8 @@
 # You can set these variables from the command line, and also
 # from the environment for the first two.
 SPHINXOPTS    ?=
-SPHINXBUILD  ?= sphinx-build
+PYTHON       ?= uv run --project ../.. python
+SPHINXBUILD  ?= uv run --project ../.. sphinx-build
 SOURCEDIR    = .
 BUILDDIR     = _build
 
@@ -16,7 +17,7 @@ help:
 # Generate ER diagram before building
 diagram:
 	@echo "Generating ER diagram..."
-	@python generate_diagram.py
+	@$(PYTHON) generate_diagram.py
 
 # Override html target to generate diagram first
 html: diagram
