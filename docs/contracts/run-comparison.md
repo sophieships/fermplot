@@ -1,0 +1,64 @@
+# Run Comparison Contract
+
+Last reviewed: 2026-05-09.
+
+This contract covers `POST /api/runs/compare`, the backend
+`RunComparisonRequest` and `RunComparisonResponse` schemas, and the fixtures in
+`docs/contracts/fixtures/`.
+
+## Contract Summary
+
+- The endpoint compares persisted numeric `Measurement` rows for existing runs.
+- `run_ids` is required, deduplicated in request order, and capped at 12 runs.
+- `metrics` is optional. When provided, values match
+  `measurement_metadata.variable_name`; when omitted, all returned numeric metrics are
+  included.
+- `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
+- Returned `series` entries are sparse per run and metric. Pair each point's
+  `time_hours`, `ts_utc`, and `value` from the same object.
+- `alignment=relative` sets `alignment.x_field` to `time_hours`.
+- `alignment=absolute` sets `alignment.x_field` to `ts_utc`. The backend does not
+  synthesize timestamps from run starts; points with no persisted `ts_utc` are retained
+  with `ts_utc: null` and a `missing_absolute_timestamps` warning.
+- `max_points_per_series` applies independently to each run/metric series. Downsampled
+  series include `downsampled: true` and a warning.
+- `missing_series` lists requested or discovered run/metric pairs that have no returned
+  numeric measurements after filtering.
+- Warning codes are closed contract values:
+  `unit_mismatch`, `series_downsampled`, `missing_absolute_timestamps`,
+  `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
+- Unit conversion, interpolation, statistical tests, and claims of scientific
+  comparability are outside this endpoint's scope.
+
+## Request Shape
+
+```json
+{
+  "run_ids": [
+    "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+  ],
+  "metrics": ["OD600", "pH"],
+  "alignment": "relative",
+  "max_points_per_series": 1000,
+  "quality": ["good", "suspect"]
+}
+```
+
+## Response Shape
+
+The response echoes the normalized request, includes ordered run summaries, lists
+available metrics, and returns sparse `series` plus non-fatal `warnings`. See
+[`fixtures/run-comparison-response.json`](fixtures/run-comparison-response.json) for a
+sample payload.
+
+## Verification
+
+Use these checks from the documented working directory:
+
+```bash
+cd backend && uv run pytest tests/test_runs_api.py
+```
+
+Broader PR validation should also run the repository's backend and frontend check
+commands before merge.

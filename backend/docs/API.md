@@ -502,6 +502,7 @@ Run-centric views of ingested data and the events timeline.
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/runs` | List runs with filtering and pagination |
+| `POST` | `/api/runs/compare` | Sparse multi-run comparison payload |
 | `GET` | `/api/runs/{run_id}` | Run detail record |
 | `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
 | `GET` | `/api/runs/{run_id}/events` | Persisted run events |
@@ -513,6 +514,16 @@ Its response includes a run-level `unified_time` array plus sparse per-variable
 `times` and `values` arrays. Pair `times[index]` with `values[index]`; do not assume
 every variable has a value for every `unified_time` entry. The source-backed details
 are locked in [`docs/contracts/run-data.md`](../../docs/contracts/run-data.md).
+
+`POST /api/runs/compare` accepts a JSON body with `run_ids`, optional `metrics`,
+`alignment` (`relative` or `absolute`), `max_points_per_series` (`10` to `10000`,
+default `1000`), and optional `quality` values (`good`, `suspect`, `bad`). It returns
+persisted numeric measurements as sparse per-run/per-metric series. Relative alignment
+uses `time_hours`; absolute alignment exposes persisted `ts_utc` values and emits
+warnings when points only have relative time. The endpoint does not interpolate, convert
+units, compute statistical comparability, or synthesize missing measurements. The
+contract and sample payloads are in
+[`docs/contracts/run-comparison.md`](../../docs/contracts/run-comparison.md).
 
 ### Metrics
 

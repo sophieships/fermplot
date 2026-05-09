@@ -1,5 +1,7 @@
 """Endpoints for run-centric data access."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
@@ -10,6 +12,13 @@ from app.db.database import get_db
 from app.models.domain import AuditAction, Measurement, Run, RunEvent
 from app.schemas.auth import Principal
 from app.schemas.runs import (
+    RunComparisonAlignment,
+    RunComparisonMetric,
+    RunComparisonMissingSeries,
+    RunComparisonRequest,
+    RunComparisonResponse,
+    RunComparisonSeries,
+    RunComparisonWarning,
     RunDataResponse,
     RunDataVariable,
     RunDetail,
@@ -21,7 +30,30 @@ from app.schemas.runs import (
 )
 from app.services.audit import log_event
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool]:
+    """Keep evenly spaced rows when a single series exceeds the point cap."""
+    if len(rows) <= max_points:
+        return rows, False
+
+    step = len(rows) / max_points
+    keep_indices = sorted({int(i * step) for i in range(max_points)})
+    return [rows[index] for index in keep_indices], True
+
+
+def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
+    """Return variable identity fields from measurement metadata."""
+    metadata = row.measurement_metadata or {}
+    variable_name = metadata.get("variable_name")
+    if not variable_name:
+        return None, None, None
+
+    display_name = metadata.get("variable_display_name") or variable_name
+    unit = metadata.get("unit_symbol")
+    return variable_name, display_name, unit
 
 
 @router.get("/runs", response_model=RunListResponse)
@@ -63,6 +95,266 @@ async def list_runs(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.post("/runs/compare", response_model=RunComparisonResponse)
+@limiter.limit(DATA_LIMIT)
+async def compare_runs(
+    request: Request,
+    comparison: RunComparisonRequest,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Compare persisted sparse time-series measurements across runs."""
+    runs = db.query(Run).filter(Run.id.in_(comparison.run_ids)).all()
+    runs_by_id = {str(run.id): run for run in runs}
+    missing_run_ids = [
+        run_id for run_id in comparison.run_ids if run_id not in runs_by_id
+    ]
+    if missing_run_ids:
+        raise HTTPException(
+            status_code=404,
+            detail={"message": "Run not found", "run_ids": missing_run_ids},
+        )
+
+    filters = [Measurement.run_id.in_(comparison.run_ids)]
+    if comparison.quality is not None:
+        filters.append(Measurement.quality.in_(comparison.quality))
+    if comparison.metrics is not None:
+        filters.append(
+            Measurement.measurement_metadata["variable_name"].astext.in_(
+                comparison.metrics
+            )
+        )
+
+    rows = (
+        db.query(Measurement)
+        .filter(*filters)
+        .order_by(
+            Measurement.run_id,
+            Measurement.measurement_metadata["variable_name"].astext,
+            Measurement.time_hours,
+        )
+        .all()
+    )
+
+    grouped_rows: dict[tuple[str, str], list] = {}
+    metric_display_names: dict[str, str] = {}
+    metric_units: dict[str, set[str]] = {}
+    metric_run_ids: dict[str, set[str]] = {}
+    warnings: list[RunComparisonWarning] = []
+    run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
+    metadata_incomplete_counts: dict[str, int] = {}
+    missing_time_counts: dict[tuple[str, str], int] = {}
+    non_numeric_counts: dict[tuple[str, str], int] = {}
+
+    for row in rows:
+        run_id = str(row.run_id)
+        variable_name, display_name, unit = _row_variable_metadata(row)
+        if variable_name is None or display_name is None:
+            metadata_incomplete_counts[run_id] = (
+                metadata_incomplete_counts.get(run_id, 0) + 1
+            )
+            continue
+        if row.time_hours is None:
+            key = (run_id, variable_name)
+            missing_time_counts[key] = missing_time_counts.get(key, 0) + 1
+            continue
+        if row.value_numeric is None:
+            key = (run_id, variable_name)
+            non_numeric_counts[key] = non_numeric_counts.get(key, 0) + 1
+            continue
+
+        key = (run_id, variable_name)
+        grouped_rows.setdefault(key, []).append(row)
+        metric_display_names.setdefault(variable_name, display_name)
+        metric_run_ids.setdefault(variable_name, set()).add(run_id)
+        if unit is not None:
+            metric_units.setdefault(variable_name, set()).add(unit)
+
+    for run_id, count in sorted(
+        metadata_incomplete_counts.items(),
+        key=lambda item: run_index.get(item[0], len(run_index)),
+    ):
+        logger.warning(
+            "Skipping comparison measurement rows with incomplete metadata",
+            extra={"run_id": run_id, "row_count": count},
+        )
+        warnings.append(
+            RunComparisonWarning(
+                code="metadata_incomplete",
+                message=(
+                    f"Skipped {count} measurement row(s) without variable metadata."
+                ),
+                run_id=run_id,
+            )
+        )
+
+    for (run_id, variable_name), count in sorted(
+        missing_time_counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
+    ):
+        logger.warning(
+            "Skipping comparison measurement rows with missing relative time",
+            extra={
+                "run_id": run_id,
+                "variable_name": variable_name,
+                "row_count": count,
+            },
+        )
+        warnings.append(
+            RunComparisonWarning(
+                code="missing_relative_time",
+                message=(
+                    f"Skipped {count} measurement row(s) for '{variable_name}' "
+                    "without time_hours."
+                ),
+                run_id=run_id,
+                variable_name=variable_name,
+            )
+        )
+
+    for (run_id, variable_name), count in sorted(
+        non_numeric_counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
+    ):
+        warnings.append(
+            RunComparisonWarning(
+                code="non_numeric_skipped",
+                message=(
+                    f"Skipped {count} measurement row(s) for '{variable_name}' "
+                    "without numeric values."
+                ),
+                run_id=run_id,
+                variable_name=variable_name,
+            )
+        )
+
+    for variable_name, units in sorted(metric_units.items()):
+        if len(units) > 1:
+            warnings.append(
+                RunComparisonWarning(
+                    code="unit_mismatch",
+                    message=(
+                        f"Metric '{variable_name}' has multiple units; "
+                        "values are returned without conversion."
+                    ),
+                    variable_name=variable_name,
+                )
+            )
+
+    series: list[RunComparisonSeries] = []
+    for (run_id, variable_name), variable_rows in sorted(
+        grouped_rows.items(),
+        key=lambda item: (
+            run_index.get(item[0][0], len(run_index)),
+            item[0][1],
+        ),
+    ):
+        variable_rows = sorted(variable_rows, key=lambda row: row.time_hours)
+        sampled_rows, downsampled = _downsample_rows(
+            variable_rows,
+            comparison.max_points_per_series,
+        )
+        _, display_name, unit = _row_variable_metadata(sampled_rows[0])
+
+        series.append(
+            RunComparisonSeries(
+                run_id=run_id,
+                variable_name=variable_name,
+                variable_display_name=display_name or variable_name,
+                unit=unit,
+                points=[
+                    {
+                        "time_hours": row.time_hours,
+                        "ts_utc": row.ts_utc,
+                        "value": row.value_numeric,
+                        "quality": row.quality,
+                    }
+                    for row in sampled_rows
+                ],
+                point_count=len(sampled_rows),
+                downsampled=downsampled,
+            )
+        )
+
+        if downsampled:
+            warnings.append(
+                RunComparisonWarning(
+                    code="series_downsampled",
+                    message=(
+                        f"Series '{variable_name}' for run '{run_id}' was "
+                        f"downsampled to {comparison.max_points_per_series} points."
+                    ),
+                    run_id=run_id,
+                    variable_name=variable_name,
+                )
+            )
+
+        if comparison.alignment == "absolute" and any(
+            row.ts_utc is None for row in sampled_rows
+        ):
+            warnings.append(
+                RunComparisonWarning(
+                    code="missing_absolute_timestamps",
+                    message=(
+                        "Absolute alignment uses persisted measurement ts_utc values; "
+                        "some returned points only have relative time_hours."
+                    ),
+                    run_id=run_id,
+                    variable_name=variable_name,
+                )
+            )
+
+    metric_names = comparison.metrics or sorted(metric_display_names)
+    missing_series = [
+        RunComparisonMissingSeries(
+            run_id=run_id,
+            variable_name=variable_name,
+            reason="no_numeric_measurements",
+        )
+        for run_id in comparison.run_ids
+        for variable_name in metric_names
+        if (run_id, variable_name) not in grouped_rows
+    ]
+
+    return RunComparisonResponse(
+        request=comparison,
+        alignment=RunComparisonAlignment(
+            mode=comparison.alignment,
+            x_field="ts_utc" if comparison.alignment == "absolute" else "time_hours",
+        ),
+        runs=[
+            RunSummary(
+                id=str(run.id),
+                name=run.name,
+                status=run.status,
+                timezone=run.timezone,
+                run_start_ts_utc=run.run_start_ts_utc,
+                run_end_ts_utc=run.run_end_ts_utc,
+                created_at=run.created_at,
+                experiment_id=str(run.experiment_id) if run.experiment_id else None,
+            )
+            for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
+        ],
+        metrics=[
+            RunComparisonMetric(
+                variable_name=variable_name,
+                variable_display_name=metric_display_names.get(
+                    variable_name, variable_name
+                ),
+                units=sorted(metric_units.get(variable_name, set())),
+                run_ids=sorted(
+                    metric_run_ids.get(variable_name, set()),
+                    key=lambda run_id: run_index.get(run_id, len(run_index)),
+                ),
+            )
+            for variable_name in sorted(metric_display_names)
+        ],
+        series=series,
+        missing_series=missing_series,
+        warnings=warnings,
     )
 
 
