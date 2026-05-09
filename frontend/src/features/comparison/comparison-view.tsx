@@ -1,16 +1,81 @@
 'use client';
 
-import { IconArrowsJoin, IconChartLine, IconClock, IconX } from '@tabler/icons-react';
-import { useCallback, useEffect, useState } from 'react';
+import { LineChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import { useTheme } from 'next-themes';
+import {
+  IconArrowsJoin,
+  IconChartLine,
+  IconClock,
+  IconRefresh,
+  IconX,
+} from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Toggle } from '@/components/ui/toggle';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type {
+  RunComparisonMetric,
+  RunComparisonResponse,
+  RunComparisonSeries,
+  RunSummary,
+} from '@/lib/validation/runs.schema';
 import { useComparisonParams } from './hooks/use-comparison-params';
+
+echarts.use([
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  DataZoomComponent,
+  LineChart,
+  CanvasRenderer,
+]);
+
+const SERIES_COLORS = [
+  '#2563eb',
+  '#16a34a',
+  '#f97316',
+  '#9333ea',
+  '#db2777',
+  '#0891b2',
+  '#65a30d',
+  '#dc2626',
+  '#4f46e5',
+  '#0f766e',
+];
+
+const SERIES_COLORS_DARK = [
+  '#60a5fa',
+  '#4ade80',
+  '#fb923c',
+  '#c084fc',
+  '#f472b6',
+  '#22d3ee',
+  '#a3e635',
+  '#f87171',
+  '#818cf8',
+  '#2dd4bf',
+];
 
 function RunSelectorRow({
   run,
@@ -42,14 +107,159 @@ function RunSelectorRow({
   );
 }
 
+function metricLabel(metric: RunComparisonMetric): string {
+  return metric.units.length > 0
+    ? `${metric.variable_display_name} (${metric.units.join(', ')})`
+    : metric.variable_display_name;
+}
+
+function seriesLabel(
+  series: RunComparisonSeries,
+  runNames: Map<string, string>,
+): string {
+  const runName = runNames.get(series.run_id) ?? series.run_id;
+  const unit = series.unit ? ` (${series.unit})` : '';
+  return `${runName} - ${series.variable_display_name}${unit}`;
+}
+
+function latestPoint(series: RunComparisonSeries) {
+  return series.points.at(-1);
+}
+
+function formatValue(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '--';
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toLocaleString(undefined, {
+        maximumFractionDigits: 4,
+      });
+}
+
+function buildComparisonChartOption(
+  comparison: RunComparisonResponse,
+  isDark: boolean,
+): echarts.EChartsCoreOption {
+  const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
+  const axisColor = isDark ? '#e5e7eb' : '#333333';
+  const gridColor = isDark ? '#27272a' : '#e5e7eb';
+  const runNames = new Map(comparison.runs.map((run) => [run.id, run.name]));
+  const isAbsolute = comparison.alignment.x_field === 'ts_utc';
+
+  return {
+    backgroundColor: 'transparent',
+    color: colors,
+    tooltip: {
+      trigger: 'axis',
+      textStyle: { color: axisColor },
+      backgroundColor: isDark ? '#23272e' : '#ffffff',
+      borderColor: isDark ? '#52525b' : '#d1d5db',
+      borderWidth: 1,
+    },
+    legend: {
+      type: 'scroll',
+      top: 0,
+      textStyle: { color: axisColor },
+    },
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '16%',
+      top: 48,
+      containLabel: true,
+    },
+    dataZoom: [
+      { type: 'inside', start: 0, end: 100 },
+      { type: 'slider', start: 0, end: 100 },
+    ],
+    xAxis: {
+      type: isAbsolute ? 'time' : 'value',
+      name: isAbsolute ? 'Timestamp (UTC)' : 'Time (h)',
+      nameLocation: 'middle',
+      nameGap: 32,
+      axisLine: { lineStyle: { color: axisColor } },
+      splitLine: { lineStyle: { color: gridColor } },
+      axisLabel: { color: axisColor },
+      nameTextStyle: { color: axisColor },
+    },
+    yAxis: {
+      type: 'value',
+      axisLine: { lineStyle: { color: axisColor } },
+      splitLine: { lineStyle: { color: gridColor } },
+      axisLabel: { color: axisColor },
+    },
+    series: comparison.series.map((series, index) => ({
+      name: seriesLabel(series, runNames),
+      type: 'line',
+      data: series.points
+        .map((point) => {
+          if (isAbsolute) {
+            return point.ts_utc ? [point.ts_utc, point.value] : null;
+          }
+          return [point.time_hours, point.value];
+        })
+        .filter((point): point is [string | number, number] => point !== null),
+      smooth: true,
+      showSymbol: false,
+      connectNulls: false,
+      itemStyle: { color: colors[index % colors.length] },
+      emphasis: { focus: 'series' },
+    })),
+  };
+}
+
+function ComparisonChart({ comparison }: { comparison: RunComparisonResponse }) {
+  const { resolvedTheme } = useTheme();
+  const option = useMemo(
+    () => buildComparisonChartOption(comparison, resolvedTheme === 'dark'),
+    [comparison, resolvedTheme],
+  );
+
+  const plottedPointCount = comparison.series.reduce((total, series) => {
+    if (comparison.alignment.x_field === 'ts_utc') {
+      return total + series.points.filter((point) => point.ts_utc).length;
+    }
+    return total + series.points.length;
+  }, 0);
+
+  if (plottedPointCount === 0) {
+    return (
+      <div className="flex h-72 items-center justify-center text-sm text-muted-foreground">
+        No plottable points for the selected alignment.
+      </div>
+    );
+  }
+
+  return (
+    <ReactEChartsCore
+      echarts={echarts}
+      option={option}
+      notMerge={true}
+      lazyUpdate={true}
+      style={{ height: 420, width: '100%' }}
+    />
+  );
+}
+
 export default function ComparisonView() {
-  const { selectedRunIds, selectedMetrics, alignmentMode, addRun, removeRun, setAlignmentMode } =
-    useComparisonParams();
+  const {
+    selectedRunIds,
+    selectedMetrics,
+    alignmentMode,
+    addRun,
+    removeRun,
+    toggleMetric,
+    setAlignmentMode,
+    updateParams,
+  } = useComparisonParams();
 
   const [allRuns, setAllRuns] = useState<RunSummary[]>([]);
+  const [availableMetrics, setAvailableMetrics] = useState<RunComparisonMetric[]>([]);
+  const [comparison, setComparison] = useState<RunComparisonResponse | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const [comparisonError, setComparisonError] = useState<string | null>(null);
 
   const loadRuns = useCallback(async () => {
     setLoadError(null);
@@ -69,11 +279,60 @@ export default function ComparisonView() {
     loadRuns();
   }, [loadRuns]);
 
+  const loadComparison = useCallback(async () => {
+    if (selectedRunIds.length === 0) {
+      setComparison(null);
+      setAvailableMetrics([]);
+      setComparisonError(null);
+      setComparisonLoading(false);
+      return;
+    }
+
+    setComparisonLoading(true);
+    setComparisonError(null);
+
+    try {
+      if (selectedMetrics.length > 0) {
+        const [availableResponse, selectedResponse] = await Promise.all([
+          runsAPI.compare({
+            run_ids: selectedRunIds,
+            alignment: alignmentMode,
+          }),
+          runsAPI.compare({
+            run_ids: selectedRunIds,
+            metrics: selectedMetrics,
+            alignment: alignmentMode,
+          }),
+        ]);
+        setAvailableMetrics(availableResponse.metrics);
+        setComparison(selectedResponse);
+      } else {
+        const response = await runsAPI.compare({
+          run_ids: selectedRunIds,
+          alignment: alignmentMode,
+        });
+        setAvailableMetrics(response.metrics);
+        setComparison(response);
+      }
+    } catch (err) {
+      logError(err, { context: 'ComparisonView.loadComparison' });
+      setComparison(null);
+      setComparisonError(err instanceof Error ? err.message : 'Failed to load comparison');
+    } finally {
+      setComparisonLoading(false);
+    }
+  }, [selectedRunIds, selectedMetrics, alignmentMode]);
+
+  useEffect(() => {
+    loadComparison();
+  }, [loadComparison]);
+
   const filteredRuns = allRuns.filter((run) =>
     run.name.toLowerCase().includes(search.toLowerCase())
   );
 
   const selectedRuns = allRuns.filter((run) => selectedRunIds.includes(String(run.id)));
+  const runNames = useMemo(() => new Map(allRuns.map((run) => [run.id, run.name])), [allRuns]);
 
   const toggleRun = useCallback(
     (runId: string) => {
@@ -86,13 +345,17 @@ export default function ComparisonView() {
     [selectedRunIds, addRun, removeRun]
   );
 
+  const clearMetrics = useCallback(() => {
+    updateParams({ selectedMetrics: [] });
+  }, [updateParams]);
+
   return (
     <div className="px-4 lg:px-6 2xl:px-8 py-4 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Compare Runs</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Select runs and metrics to compare side-by-side
+            Backend-backed sparse measurements
           </p>
         </div>
 
@@ -124,7 +387,7 @@ export default function ComparisonView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Select Runs</CardTitle>
@@ -206,13 +469,146 @@ export default function ComparisonView() {
             </div>
           )}
 
+          {selectedRunIds.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="text-base">Metrics</CardTitle>
+                  {selectedMetrics.length > 0 && (
+                    <Button variant="ghost" size="sm" onClick={clearMetrics}>
+                      All
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {comparisonLoading && availableMetrics.length === 0 ? (
+                  <div className="h-10 animate-pulse rounded-md bg-muted" />
+                ) : availableMetrics.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No numeric metrics returned.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" data-testid="metric-selector">
+                    {availableMetrics.map((metric) => {
+                      const selected =
+                        selectedMetrics.length === 0 ||
+                        selectedMetrics.includes(metric.variable_name);
+                      return (
+                        <Button
+                          key={metric.variable_name}
+                          variant={selected ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => toggleMetric(metric.variable_name)}
+                          data-testid={`metric-toggle-${metric.variable_name}`}
+                        >
+                          {metricLabel(metric)}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="min-h-64">
-            <CardContent className="flex flex-col items-center justify-center h-64 text-center text-muted-foreground">
-              <IconChartLine className="h-12 w-12 mb-3 opacity-30" />
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <CardTitle className="text-base">Comparison</CardTitle>
+                {selectedRunIds.length > 0 && (
+                  <Button variant="outline" size="sm" onClick={loadComparison}>
+                    <IconRefresh className="h-4 w-4 mr-2" />
+                    Retry
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
               {selectedRunIds.length === 0 ? (
-                <p className="text-sm">Select runs from the panel to begin comparison</p>
+                <div className="flex flex-col items-center justify-center h-64 text-center text-muted-foreground">
+                  <IconChartLine className="h-12 w-12 mb-3 opacity-30" />
+                  <p className="text-sm">Select runs from the panel to begin comparison</p>
+                </div>
+              ) : comparisonError ? (
+                <div className="flex flex-col items-center justify-center h-64 gap-3 text-center">
+                  <p className="text-sm text-destructive">{comparisonError}</p>
+                  <Button variant="outline" size="sm" onClick={loadComparison}>
+                    Retry
+                  </Button>
+                </div>
+              ) : comparisonLoading && !comparison ? (
+                <div className="flex justify-center py-16">
+                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+                </div>
+              ) : comparison ? (
+                <div className="space-y-4">
+                  {comparison.warnings.length > 0 && (
+                    <div className="space-y-2" data-testid="comparison-warnings">
+                      {comparison.warnings.map((warning, index) => (
+                        <div
+                          key={`${warning.code}-${warning.run_id ?? 'all'}-${warning.variable_name ?? index}`}
+                          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                        >
+                          {warning.message}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <ComparisonChart comparison={comparison} />
+
+                  <div className="overflow-x-auto" data-testid="comparison-series-table">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Run</TableHead>
+                          <TableHead>Metric</TableHead>
+                          <TableHead>Unit</TableHead>
+                          <TableHead className="text-right">Points</TableHead>
+                          <TableHead className="text-right">Latest</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {comparison.series.map((series) => {
+                          const latest = latestPoint(series);
+                          return (
+                            <TableRow key={`${series.run_id}-${series.variable_name}`}>
+                              <TableCell className="font-medium">
+                                {runNames.get(series.run_id) ?? series.run_id}
+                              </TableCell>
+                              <TableCell>{series.variable_display_name}</TableCell>
+                              <TableCell>{series.unit ?? '--'}</TableCell>
+                              <TableCell className="text-right">{series.point_count}</TableCell>
+                              <TableCell className="text-right">
+                                {formatValue(latest?.value)}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+
+                  {comparison.missing_series.length > 0 && (
+                    <div className="space-y-2" data-testid="missing-series-list">
+                      <p className="text-sm font-medium">Missing series</p>
+                      <div className="flex flex-wrap gap-2">
+                        {comparison.missing_series.map((item) => (
+                          <Badge
+                            key={`${item.run_id}-${item.variable_name}`}
+                            variant="outline"
+                            className="text-xs"
+                          >
+                            {runNames.get(item.run_id) ?? item.run_id}: {item.variable_name}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               ) : (
-                <p className="text-sm">Chart visualization coming soon</p>
+                <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
+                  No comparison data returned.
+                </div>
               )}
             </CardContent>
           </Card>

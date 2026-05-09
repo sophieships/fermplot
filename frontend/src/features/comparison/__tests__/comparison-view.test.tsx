@@ -15,7 +15,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
+    compare: vi.fn(),
   },
+}));
+
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="comparison-chart" />,
 }));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -32,11 +37,78 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
   return render(ui, { wrapper: Wrapper, ...options });
 }
 
+const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const runCId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
 const mockRuns = [
-  { id: 1, name: 'Run A', status: 'completed' },
-  { id: 2, name: 'Run B', status: 'running' },
-  { id: 3, name: 'Run C', status: 'failed' },
+  { id: runAId, name: 'Run A', status: 'completed' },
+  { id: runBId, name: 'Run B', status: 'running' },
+  { id: runCId, name: 'Run C', status: 'failed' },
 ];
+
+const mockComparison = {
+  request: {
+    run_ids: [runAId, runBId],
+    alignment: 'relative',
+    max_points_per_series: 1000,
+    metrics: null,
+    quality: null,
+  },
+  alignment: {
+    mode: 'relative',
+    x_field: 'time_hours',
+    sparse: true,
+    interpolation: 'none',
+  },
+  runs: [
+    { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-05-01T00:00:00Z' },
+    { id: runBId, name: 'Run B', status: 'running', created_at: '2026-05-02T00:00:00Z' },
+  ],
+  metrics: [
+    {
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      units: ['AU'],
+      run_ids: [runAId, runBId],
+    },
+    {
+      variable_name: 'pH',
+      variable_display_name: 'pH',
+      units: ['pH'],
+      run_ids: [runAId],
+    },
+  ],
+  series: [
+    {
+      run_id: runAId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [{ time_hours: 0, value: 0.5, quality: 'good' }],
+      point_count: 1,
+      downsampled: false,
+    },
+    {
+      run_id: runBId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [{ time_hours: 0, value: 0.7, quality: 'good' }],
+      point_count: 1,
+      downsampled: false,
+    },
+  ],
+  missing_series: [{ run_id: runBId, variable_name: 'pH', reason: 'no_numeric_measurements' }],
+  warnings: [
+    {
+      code: 'missing_absolute_timestamps',
+      message: 'Some returned points only have relative time_hours.',
+      run_id: runBId,
+      variable_name: 'OD600',
+    },
+  ],
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,6 +119,7 @@ beforeEach(() => {
     limit: 50,
     offset: 0,
   });
+  vi.mocked(runsAPI.compare).mockResolvedValue(mockComparison as never);
 });
 
 describe('ComparisonView', () => {
@@ -94,7 +167,7 @@ describe('ComparisonView', () => {
   });
 
   it('shows pre-selected runs from URL params', async () => {
-    mockSearchParams = new URLSearchParams('runs=1,2');
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: mockRuns as never,
       total: 3,
@@ -105,6 +178,24 @@ describe('ComparisonView', () => {
     renderWithProviders(<ComparisonView />);
     await waitFor(() => {
       expect(screen.getByTestId('selected-runs-chips')).toBeInTheDocument();
+    });
+  });
+
+  it('loads metric selection and comparison table from the backend comparison API', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledWith({
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+      });
+      expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
+      expect(screen.getByTestId('missing-series-list')).toBeInTheDocument();
+      expect(screen.getByTestId('comparison-warnings')).toBeInTheDocument();
     });
   });
 
@@ -133,11 +224,11 @@ describe('ComparisonView', () => {
     const rows = screen.getAllByTestId('run-selector-row');
     await userEvent.click(rows[0]);
 
-    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('runs=1'));
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining(runAId));
   });
 
   it('removes run chip when X button is clicked', async () => {
-    mockSearchParams = new URLSearchParams('runs=1');
+    mockSearchParams = new URLSearchParams(`runs=${runAId}`);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: mockRuns as never,
       total: 3,

@@ -1,0 +1,45 @@
+{
+  "route": "/analytics/compare",
+  "query": {
+    "runs": [
+      "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    ],
+    "metrics": ["OD600", "pH"],
+    "align": "absolute"
+  },
+  "expected_calls": [
+    {
+      "method": "POST",
+      "path": "/api/runs/compare",
+      "body": {
+        "run_ids": [
+          "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ],
+        "alignment": "absolute"
+      },
+      "purpose": "load available metrics for selected runs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/runs/compare",
+      "body": {
+        "run_ids": [
+          "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        ],
+        "metrics": ["OD600", "pH"],
+        "alignment": "absolute"
+      },
+      "purpose": "load selected comparison series"
+    }
+  ],
+  "ui_states": {
+    "metric_selector": "uses response.metrics from the unfiltered comparison response",
+    "chart": "plots each response series from its own sparse points array",
+    "table": "shows one row per returned run/metric series",
+    "missing_series": "lists run/metric pairs returned in missing_series",
+    "warnings": "shows backend warning messages without rewriting their meaning"
+  }
+}

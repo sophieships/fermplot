@@ -53,6 +53,13 @@ available metrics, and returns sparse `series` plus non-fatal `warnings`. See
 [`fixtures/run-comparison-response.json`](fixtures/run-comparison-response.json) for a
 sample payload.
 
+The comparison UI flow fixture in
+[`fixtures/run-comparison-ui-state.json`](fixtures/run-comparison-ui-state.json)
+captures the URL state and backend calls expected from `/analytics/compare`.
+The visual artifact in
+[`fixtures/run-comparison-ui-screenshot.png`](fixtures/run-comparison-ui-screenshot.png)
+was captured against a local mock API using that fixture state.
+
 ## Verification
 
 Use these checks from the documented working directory:
@@ -61,6 +68,7 @@ Use these checks from the documented working directory:
 cd backend && uv run pytest tests/test_runs_api.py
 cd frontend && npm run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
 cd frontend && npm run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
+cd frontend && npm run test:run -- src/features/comparison/__tests__/comparison-view.test.tsx
 ```
 
 Broader PR validation should also run the repository's backend and frontend check
