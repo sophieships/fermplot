@@ -199,6 +199,31 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('loads available metrics and selected sparse series for metric URLs', async () => {
+    mockSearchParams = new URLSearchParams(
+      `runs=${runAId},${runBId}&metrics=OD600,pH&align=absolute`
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(1, {
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+      });
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(2, {
+        run_ids: [runAId, runBId],
+        metrics: ['OD600', 'pH'],
+        alignment: 'absolute',
+      });
+      expect(
+        screen.getByText('Some returned points only have relative time_hours.')
+      ).toBeInTheDocument();
+      expect(screen.getByText('Run B: pH')).toBeInTheDocument();
+    });
+  });
+
   it('shows pre-selected metrics from URL params', async () => {
     mockSearchParams = new URLSearchParams('metrics=pH,DO');
     renderWithProviders(<ComparisonView />);

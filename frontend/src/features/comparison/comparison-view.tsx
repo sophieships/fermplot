@@ -198,7 +198,7 @@ function buildComparisonChartOption(
           return [point.time_hours, point.value];
         })
         .filter((point): point is [string | number, number] => point !== null),
-      smooth: true,
+      smooth: false,
       showSymbol: false,
       connectNulls: false,
       itemStyle: { color: colors[index % colors.length] },
@@ -476,7 +476,7 @@ export default function ComparisonView() {
                   <CardTitle className="text-base">Metrics</CardTitle>
                   {selectedMetrics.length > 0 && (
                     <Button variant="ghost" size="sm" onClick={clearMetrics}>
-                      All
+                      Show all
                     </Button>
                   )}
                 </div>
