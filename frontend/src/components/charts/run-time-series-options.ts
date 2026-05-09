@@ -1,10 +1,24 @@
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 
+export interface RunTimeSeriesSeries {
+  name: string;
+  type: 'line';
+  data: [number, number | null][];
+  smooth: boolean;
+  showSymbol: boolean;
+  itemStyle: { color: string };
+  emphasis: { focus: 'series' };
+  connectNulls: boolean;
+}
+
 export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
   return data.variables.some((variable) => variable.times.length > 0);
 }
 
-export function buildRunTimeSeriesSeries(data: RunDataResponse, colors: string[]) {
+export function buildRunTimeSeriesSeries(
+  data: RunDataResponse,
+  colors: string[]
+): RunTimeSeriesSeries[] {
   return data.variables.map((variable, i) => ({
     name: variable.unit
       ? `${variable.variable_display_name} (${variable.unit})`

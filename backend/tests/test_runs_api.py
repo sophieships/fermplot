@@ -354,7 +354,8 @@ class TestRunEndpointsWithMocks:
         event.created_by = overrides.get("created_by", "tester")
         return event
 
-    def _client_with_db(self, db):
+    @staticmethod
+    def _client_with_db(db):
         app.dependency_overrides[get_db] = lambda: db
         app.dependency_overrides[require_auth] = lambda: Principal(
             id=uuid4(),
@@ -364,7 +365,8 @@ class TestRunEndpointsWithMocks:
         )
         return TestClient(app)
 
-    def _clear_overrides(self):
+    @staticmethod
+    def _clear_overrides():
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(require_auth, None)
 
@@ -589,6 +591,17 @@ class TestRunEndpointsWithMocks:
 
         assert response.status_code == 422
 
+    def test_get_run_data_rejects_max_points_above_boundary(self):
+        """FastAPI should reject run-data max_points above the endpoint maximum."""
+        mock_db = MagicMock()
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?max_points=10001")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+
     def test_get_run_data_rejects_invalid_quality_filter(self):
         """Run data should reject quality values outside the locked vocabulary."""
         mock_db = MagicMock()
@@ -603,7 +616,9 @@ class TestRunEndpointsWithMocks:
             self._clear_overrides()
 
         assert response.status_code == 422
-        assert "quality must be one of" in response.json()["detail"]
+        assert response.json()["detail"] == (
+            "quality must be one of: good, suspect, bad (got 'questionable')"
+        )
 
     @pytest.mark.asyncio
     async def test_get_run_events_returns_events(self):
