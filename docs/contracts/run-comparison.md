@@ -3,7 +3,8 @@
 Last reviewed: 2026-05-09.
 
 This contract covers `POST /api/runs/compare`, the backend
-`RunComparisonRequest` and `RunComparisonResponse` schemas, and the fixtures in
+`RunComparisonRequest` and `RunComparisonResponse` schemas, the frontend
+`RunComparisonRequestSchema` and `RunComparisonResponseSchema`, and the fixtures in
 `docs/contracts/fixtures/`.
 
 ## Contract Summary
@@ -58,6 +59,8 @@ Use these checks from the documented working directory:
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py
+cd frontend && npm run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && npm run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
 ```
 
 Broader PR validation should also run the repository's backend and frontend check

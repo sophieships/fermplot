@@ -11,6 +11,8 @@ export {
   type SubMetricDTO,
 } from './endpoints/metrics';
 export {
+  type RunComparisonRequest,
+  type RunComparisonResponse,
   type RunDataParams,
   type RunsListParams,
   runsAPI,

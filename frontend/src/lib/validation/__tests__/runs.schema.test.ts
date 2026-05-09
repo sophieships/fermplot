@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { RunDataResponseSchema } from '../runs.schema';
+import {
+  RunComparisonRequestSchema,
+  RunComparisonResponseSchema,
+  RunDataResponseSchema,
+} from '../runs.schema';
+
+const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
 const baseRunData = {
   run_id: 'run-1',
@@ -15,6 +22,113 @@ const baseRunData = {
     },
   ],
   metadata: {},
+};
+
+const baseComparisonResponse = {
+  request: {
+    run_ids: [runAId, runBId],
+    metrics: ['OD600', 'pH'],
+    alignment: 'relative',
+    max_points_per_series: 1000,
+    quality: ['good', 'suspect'],
+  },
+  alignment: {
+    mode: 'relative',
+    x_field: 'time_hours',
+    sparse: true,
+    interpolation: 'none',
+  },
+  runs: [
+    {
+      id: runAId,
+      name: 'Run A',
+      status: 'completed',
+      timezone: 'UTC',
+      run_start_ts_utc: '2026-05-01T00:00:00Z',
+      run_end_ts_utc: '2026-05-03T00:00:00Z',
+      created_at: '2026-05-01T00:00:00Z',
+      experiment_id: null,
+    },
+    {
+      id: runBId,
+      name: 'Run B',
+      status: 'completed',
+      timezone: 'UTC',
+      run_start_ts_utc: '2026-05-02T00:00:00Z',
+      run_end_ts_utc: '2026-05-04T00:00:00Z',
+      created_at: '2026-05-02T00:00:00Z',
+      experiment_id: null,
+    },
+  ],
+  metrics: [
+    {
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      units: ['AU'],
+      run_ids: [runAId, runBId],
+    },
+    {
+      variable_name: 'pH',
+      variable_display_name: 'pH',
+      units: ['pH'],
+      run_ids: [runAId],
+    },
+  ],
+  series: [
+    {
+      run_id: runAId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [
+        {
+          time_hours: 0,
+          ts_utc: '2026-05-01T00:00:00Z',
+          value: 0.5,
+          quality: 'good',
+        },
+        {
+          time_hours: 2,
+          ts_utc: '2026-05-01T02:00:00Z',
+          value: 1.1,
+          quality: 'good',
+        },
+      ],
+      point_count: 2,
+      downsampled: false,
+    },
+    {
+      run_id: runBId,
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      points: [
+        {
+          time_hours: 1,
+          ts_utc: '2026-05-02T01:00:00Z',
+          value: 0.8,
+          quality: 'suspect',
+        },
+      ],
+      point_count: 1,
+      downsampled: false,
+    },
+  ],
+  missing_series: [
+    {
+      run_id: runBId,
+      variable_name: 'pH',
+      reason: 'no_numeric_measurements',
+    },
+  ],
+  warnings: [
+    {
+      code: 'missing_absolute_timestamps',
+      message: 'Some returned points only have relative time_hours.',
+      run_id: runBId,
+      variable_name: 'OD600',
+    },
+  ],
 };
 
 describe('RunDataResponseSchema', () => {
@@ -103,5 +217,131 @@ describe('RunDataResponseSchema', () => {
         variables: [],
       })
     ).toThrow(/sorted and unique/);
+  });
+});
+
+describe('RunComparisonRequestSchema', () => {
+  it('accepts backend-supported comparison request fields', () => {
+    expect(() =>
+      RunComparisonRequestSchema.parse({
+        run_ids: [runAId, runBId],
+        metrics: ['OD600'],
+        alignment: 'absolute',
+        max_points_per_series: 500,
+        quality: ['good'],
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects invalid run ids and unsupported quality values', () => {
+    expect(() =>
+      RunComparisonRequestSchema.parse({
+        run_ids: ['run-a'],
+      })
+    ).toThrow();
+
+    expect(() =>
+      RunComparisonRequestSchema.parse({
+        run_ids: [runAId],
+        quality: ['questionable'],
+      })
+    ).toThrow();
+  });
+});
+
+describe('RunComparisonResponseSchema', () => {
+  it('accepts sparse comparison payloads from the backend contract', () => {
+    expect(() => RunComparisonResponseSchema.parse(baseComparisonResponse)).not.toThrow();
+  });
+
+  it('accepts null optional request filters echoed by the backend', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        request: {
+          ...baseComparisonResponse.request,
+          metrics: null,
+          quality: null,
+        },
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects alignment mode and x-field drift', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        alignment: {
+          ...baseComparisonResponse.alignment,
+          x_field: 'ts_utc',
+        },
+      })
+    ).toThrow(/x_field must be time_hours/);
+  });
+
+  it('rejects unpaired or unsorted series point metadata', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            point_count: 99,
+          },
+        ],
+      })
+    ).toThrow(/point_count/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            points: [...baseComparisonResponse.series[0].points].reverse(),
+          },
+        ],
+      })
+    ).toThrow(/sorted by time_hours/);
+  });
+
+  it('rejects series that reference absent runs or metrics', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            run_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+          },
+        ],
+      })
+    ).toThrow(/present in runs/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            variable_name: 'temperature',
+          },
+        ],
+      })
+    ).toThrow(/present in metrics/);
+  });
+
+  it('rejects unknown warning codes', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        warnings: [
+          {
+            code: 'validated',
+            message: 'Nope',
+          },
+        ],
+      })
+    ).toThrow();
   });
 });

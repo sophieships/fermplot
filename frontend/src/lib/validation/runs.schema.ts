@@ -33,6 +33,146 @@ export const RunListResponseSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
+export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
+export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
+export const RunComparisonWarningCodeSchema = z.enum([
+  'unit_mismatch',
+  'series_downsampled',
+  'missing_absolute_timestamps',
+  'metadata_incomplete',
+  'missing_relative_time',
+  'non_numeric_skipped',
+]);
+
+export const RunComparisonRequestSchema = z.object({
+  run_ids: z.array(z.string().uuid()).min(1).max(12),
+  metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
+  alignment: RunComparisonAlignmentModeSchema.optional(),
+  max_points_per_series: z.number().int().min(10).max(10000).optional(),
+  quality: z.array(RunComparisonQualitySchema).min(1).nullable().optional(),
+});
+
+export const RunComparisonAlignmentSchema = z
+  .object({
+    mode: RunComparisonAlignmentModeSchema,
+    x_field: z.enum(['time_hours', 'ts_utc']),
+    sparse: z.literal(true),
+    interpolation: z.literal('none'),
+  })
+  .superRefine((alignment, ctx) => {
+    const expectedXField = alignment.mode === 'absolute' ? 'ts_utc' : 'time_hours';
+    if (alignment.x_field !== expectedXField) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['x_field'],
+        message: `x_field must be ${expectedXField} when mode is ${alignment.mode}`,
+      });
+    }
+  });
+
+export const RunComparisonPointSchema = z.object({
+  time_hours: z.number(),
+  ts_utc: z.string().datetime().nullable().optional(),
+  value: z.number(),
+  quality: RunComparisonQualitySchema,
+});
+
+export const RunComparisonSeriesSchema = z
+  .object({
+    run_id: z.string().uuid(),
+    variable_name: z.string().min(1),
+    variable_display_name: z.string().min(1),
+    unit: z.string().min(1).nullable().optional(),
+    points: z.array(RunComparisonPointSchema),
+    point_count: z.number().int().nonnegative(),
+    downsampled: z.boolean(),
+  })
+  .superRefine((series, ctx) => {
+    if (series.point_count !== series.points.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['point_count'],
+        message: `point_count (${series.point_count}) must match points length (${series.points.length})`,
+      });
+    }
+
+    series.points.forEach((point, idx) => {
+      const previousPoint = series.points[idx - 1];
+      if (previousPoint !== undefined && point.time_hours < previousPoint.time_hours) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['points', idx, 'time_hours'],
+          message: 'Points must be sorted by time_hours',
+        });
+      }
+    });
+  });
+
+export const RunComparisonMetricSchema = z.object({
+  variable_name: z.string().min(1),
+  variable_display_name: z.string().min(1),
+  units: z.array(z.string().min(1)),
+  run_ids: z.array(z.string().uuid()),
+});
+
+export const RunComparisonMissingSeriesSchema = z.object({
+  run_id: z.string().uuid(),
+  variable_name: z.string().min(1),
+  reason: z.literal('no_numeric_measurements'),
+});
+
+export const RunComparisonWarningSchema = z.object({
+  code: RunComparisonWarningCodeSchema,
+  message: z.string().min(1),
+  run_id: z.string().uuid().nullable().optional(),
+  variable_name: z.string().min(1).nullable().optional(),
+});
+
+export const RunComparisonResponseSchema = z
+  .object({
+    request: RunComparisonRequestSchema.extend({
+      alignment: RunComparisonAlignmentModeSchema,
+      max_points_per_series: z.number().int().min(10).max(10000),
+    }),
+    alignment: RunComparisonAlignmentSchema,
+    runs: z.array(RunSummarySchema),
+    metrics: z.array(RunComparisonMetricSchema),
+    series: z.array(RunComparisonSeriesSchema),
+    missing_series: z.array(RunComparisonMissingSeriesSchema),
+    warnings: z.array(RunComparisonWarningSchema),
+  })
+  .superRefine((comparison, ctx) => {
+    if (comparison.request.alignment !== comparison.alignment.mode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['alignment', 'mode'],
+        message: 'alignment.mode must match request.alignment',
+      });
+    }
+
+    const runIds = new Set(comparison.runs.map((run) => run.id));
+    comparison.series.forEach((series, idx) => {
+      if (!runIds.has(series.run_id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['series', idx, 'run_id'],
+          message: 'Series run_id must be present in runs',
+        });
+      }
+    });
+
+    const metricNames = new Set(comparison.metrics.map((metric) => metric.variable_name));
+    comparison.series.forEach((series, idx) => {
+      if (!metricNames.has(series.variable_name)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['series', idx, 'variable_name'],
+          message: 'Series variable_name must be present in metrics',
+        });
+      }
+    });
+  });
+
 export const RunDataVariableSchema = z
   .object({
     variable_name: z.string().min(1),
@@ -115,6 +255,16 @@ export const RunEventsResponseSchema = z.object({
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;
+export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;
+export type RunComparisonQuality = z.infer<typeof RunComparisonQualitySchema>;
+export type RunComparisonRequest = z.infer<typeof RunComparisonRequestSchema>;
+export type RunComparisonAlignment = z.infer<typeof RunComparisonAlignmentSchema>;
+export type RunComparisonPoint = z.infer<typeof RunComparisonPointSchema>;
+export type RunComparisonSeries = z.infer<typeof RunComparisonSeriesSchema>;
+export type RunComparisonMetric = z.infer<typeof RunComparisonMetricSchema>;
+export type RunComparisonMissingSeries = z.infer<typeof RunComparisonMissingSeriesSchema>;
+export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
+export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;
 export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;
 export type RunDataResponse = z.infer<typeof RunDataResponseSchema>;
 export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
