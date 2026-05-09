@@ -1,8 +1,9 @@
 import { type RenderOptions, render } from '@testing-library/react';
+import type { ICellRendererParams } from 'ag-grid-community';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
-import { type RunView, RunStatus } from '../types';
+import { RunStatus, type RunView } from '../types';
 
 // Mock browser APIs
 Object.defineProperty(window, 'matchMedia', {
@@ -133,10 +134,14 @@ export function mockFileDownload() {
   return mockElement;
 }
 
+type MockCellRendererParams<T> = ICellRendererParams<T> & {
+  data: T;
+  onToggleGroup?: (groupKey: string) => void;
+};
+
 // Helper to create mock AG Grid cell renderer params
 // This is needed because GroupHeaderRenderer extends ICellRendererParams
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createMockCellRendererParams<T, R = any>(
+export function createMockCellRendererParams<T, R = MockCellRendererParams<T>>(
   data: T,
   overrides: Record<string, unknown> = {}
 ): R {

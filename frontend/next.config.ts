@@ -27,15 +27,12 @@ const nextConfig: NextConfig = {
   },
   // Exclude performance results from file watching (#272), optimize chunks
   webpack: (config, { isServer }) => {
-    const existingIgnored = config.watchOptions?.ignored;
     config.watchOptions = {
       ...config.watchOptions,
       ignored: [
-        ...(Array.isArray(existingIgnored)
-          ? existingIgnored
-          : existingIgnored
-            ? [existingIgnored]
-            : []),
+        '**/node_modules/**',
+        '**/.git/**',
+        '**/.next/**',
         '**/scripts/performance/results/**',
       ],
     };

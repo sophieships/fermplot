@@ -309,6 +309,7 @@ discover_docs() {
     [ -f "backend/docs/DATABASE.md" ] && docs_found+=("🗄️  backend/docs/DATABASE.md - Database and migration policy")
     [ -f "docker/README.md" ] && docs_found+=("🐳 docker/README.md - Docker operations")
     [ -f "docs/api-inventory.md" ] && docs_found+=("🧭 docs/api-inventory.md - API surface inventory")
+    [ -f "docs/verification-commands.md" ] && docs_found+=("✅ docs/verification-commands.md - Verification command matrix")
     [ -d "docs/contracts" ] && docs_found+=("📐 docs/contracts/ - Locked implementation contracts")
     
     if [ ${#docs_found[@]} -eq 0 ]; then

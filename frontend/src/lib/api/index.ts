@@ -12,8 +12,8 @@ export {
 } from './endpoints/metrics';
 export {
   type RunDataParams,
-  runsAPI,
   type RunsListParams,
+  runsAPI,
 } from './endpoints/runs';
 export * from './errors';
 export {

@@ -110,6 +110,16 @@ uv run alembic upgrade head          # Run migrations
 uv run uvicorn app.main:app --reload # Start dev server
 ```
 
+### Documentation Build
+
+The Sphinx Makefile resolves the backend uv project automatically, so run it from
+the Sphinx directory:
+
+```bash
+cd docs/sphinx
+make html
+```
+
 ## Environment Configuration
 
 ### Environment Variables

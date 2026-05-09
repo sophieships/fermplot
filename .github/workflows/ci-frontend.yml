@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   frontend:
-    name: Lint, typecheck, unit tests
+    name: Lint, typecheck, unit tests, build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -49,5 +49,11 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Typecheck
+        run: bun run typecheck
+
       - name: Unit tests
         run: bun run test:run
+
+      - name: Build
+        run: bun run build
