@@ -1,11 +1,14 @@
 """Pydantic schemas for run-centric API endpoints."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.timezone import validate_iana_timezone
+
+RunComparisonAlignmentMode = Literal["relative", "absolute"]
+RunComparisonQuality = Literal["good", "suspect", "bad"]
 
 
 class RunSummary(BaseModel):
@@ -46,6 +49,44 @@ class RunListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunComparisonRequest(BaseModel):
+    """Request body for comparing persisted run time series."""
+
+    run_ids: list[str] = Field(..., min_length=1, max_length=12)
+    metrics: Optional[list[str]] = None
+    alignment: RunComparisonAlignmentMode = "relative"
+    max_points_per_series: int = Field(default=1000, ge=10, le=10000)
+    quality: Optional[list[RunComparisonQuality]] = None
+
+    @field_validator("run_ids")
+    @classmethod
+    def _normalize_run_ids(cls, value: list[str]) -> list[str]:
+        normalized = [run_id.strip() for run_id in value if run_id.strip()]
+        if not normalized:
+            raise ValueError("run_ids must include at least one run id")
+        return list(dict.fromkeys(normalized))
+
+    @field_validator("metrics")
+    @classmethod
+    def _normalize_metrics(cls, value: Optional[list[str]]) -> Optional[list[str]]:
+        if value is None:
+            return None
+        normalized = [metric.strip() for metric in value if metric.strip()]
+        if not normalized:
+            raise ValueError("metrics must include at least one metric when provided")
+        return list(dict.fromkeys(normalized))
+
+    @field_validator("quality")
+    @classmethod
+    def _normalize_quality(
+        cls,
+        value: Optional[list[RunComparisonQuality]],
+    ) -> Optional[list[RunComparisonQuality]]:
+        if value is None:
+            return None
+        return list(dict.fromkeys(value))
 
 
 class RunDataVariable(BaseModel):
@@ -89,6 +130,84 @@ class RunDataResponse(BaseModel):
                     f"{variable.variable_name} times must exist in unified_time: {missing}"
                 )
         return self
+
+
+class RunComparisonAlignment(BaseModel):
+    """Describes how comparison series should be positioned on the x-axis."""
+
+    mode: RunComparisonAlignmentMode
+    x_field: Literal["time_hours", "ts_utc"]
+    sparse: bool = True
+    interpolation: Literal["none"] = "none"
+
+
+class RunComparisonPoint(BaseModel):
+    """One persisted measurement point included in a comparison series."""
+
+    time_hours: float
+    ts_utc: Optional[datetime] = None
+    value: float
+    quality: RunComparisonQuality
+
+
+class RunComparisonSeries(BaseModel):
+    """Sparse measurements for one run and one metric."""
+
+    run_id: str
+    variable_name: str
+    variable_display_name: str
+    unit: Optional[str] = None
+    points: list[RunComparisonPoint]
+    point_count: int
+    downsampled: bool = False
+
+    @model_validator(mode="after")
+    def _validate_points(self) -> "RunComparisonSeries":
+        if self.point_count != len(self.points):
+            raise ValueError("point_count must match points length")
+
+        times = [point.time_hours for point in self.points]
+        if times != sorted(times):
+            raise ValueError("points must be sorted by time_hours")
+        return self
+
+
+class RunComparisonMetric(BaseModel):
+    """Metric available across at least one compared run."""
+
+    variable_name: str
+    variable_display_name: str
+    units: list[str]
+    run_ids: list[str]
+
+
+class RunComparisonMissingSeries(BaseModel):
+    """Requested or discovered run/metric pair with no returned numeric data."""
+
+    run_id: str
+    variable_name: str
+    reason: str
+
+
+class RunComparisonWarning(BaseModel):
+    """Non-fatal comparison contract warning."""
+
+    code: str
+    message: str
+    run_id: Optional[str] = None
+    variable_name: Optional[str] = None
+
+
+class RunComparisonResponse(BaseModel):
+    """Backend-backed comparison payload using persisted sparse measurements."""
+
+    request: RunComparisonRequest
+    alignment: RunComparisonAlignment
+    runs: list[RunSummary]
+    metrics: list[RunComparisonMetric]
+    series: list[RunComparisonSeries]
+    missing_series: list[RunComparisonMissingSeries]
+    warnings: list[RunComparisonWarning]
 
 
 class RunEventSummary(BaseModel):
