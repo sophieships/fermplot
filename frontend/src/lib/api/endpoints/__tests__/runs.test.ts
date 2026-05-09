@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ValidationError } from '../../errors';
 import { runsAPI } from '../runs';
 
 global.fetch = vi.fn();
@@ -103,7 +104,31 @@ describe('runsAPI.compare', () => {
   });
 
   it('validates requests before sending them', async () => {
-    await expect(runsAPI.compare({ run_ids: ['run-a'] })).rejects.toThrow();
+    await expect(runsAPI.compare({ run_ids: ['run-a'] })).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('validates comparison responses from the backend', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...comparisonResponse,
+          series: [
+            {
+              ...comparisonResponse.series[0],
+              point_count: 99,
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
+    );
+
+    await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(
+      ValidationError
+    );
   });
 });

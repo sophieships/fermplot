@@ -171,6 +171,34 @@ export const RunComparisonResponseSchema = z
         });
       }
     });
+
+    comparison.missing_series.forEach((missingSeries, idx) => {
+      if (!runIds.has(missingSeries.run_id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['missing_series', idx, 'run_id'],
+          message: 'Missing-series run_id must be present in runs',
+        });
+      }
+    });
+
+    comparison.warnings.forEach((warning, idx) => {
+      if (warning.run_id && !runIds.has(warning.run_id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['warnings', idx, 'run_id'],
+          message: 'Warning run_id must be present in runs',
+        });
+      }
+
+      if (warning.variable_name && !metricNames.has(warning.variable_name)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['warnings', idx, 'variable_name'],
+          message: 'Warning variable_name must be present in metrics',
+        });
+      }
+    });
   });
 
 export const RunDataVariableSchema = z

@@ -13,6 +13,7 @@ import {
   RunListResponseSchema,
 } from '@/lib/validation/runs.schema';
 import { apiClient } from '../client';
+import { ValidationError } from '../errors';
 
 export type { RunComparisonRequest, RunComparisonResponse } from '@/lib/validation/runs.schema';
 
@@ -36,7 +37,12 @@ export const runsAPI = {
     }),
 
   compare: async (request: RunComparisonRequest) => {
-    const body = RunComparisonRequestSchema.parse(request);
+    let body: RunComparisonRequest;
+    try {
+      body = RunComparisonRequestSchema.parse(request);
+    } catch (error) {
+      throw new ValidationError('Request validation failed', error);
+    }
     return apiClient.post<RunComparisonResponse>('/runs/compare', body, {
       schema: RunComparisonResponseSchema,
     });

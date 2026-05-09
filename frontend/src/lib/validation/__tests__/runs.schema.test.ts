@@ -238,14 +238,14 @@ describe('RunComparisonRequestSchema', () => {
       RunComparisonRequestSchema.parse({
         run_ids: ['run-a'],
       })
-    ).toThrow();
+    ).toThrow(/Invalid uuid/);
 
     expect(() =>
       RunComparisonRequestSchema.parse({
         run_ids: [runAId],
         quality: ['questionable'],
       })
-    ).toThrow();
+    ).toThrow(/Invalid enum value/);
   });
 });
 
@@ -277,6 +277,22 @@ describe('RunComparisonResponseSchema', () => {
         },
       })
     ).toThrow(/x_field must be time_hours/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        request: {
+          ...baseComparisonResponse.request,
+          alignment: 'relative',
+        },
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+      })
+    ).toThrow(/must match request.alignment/);
   });
 
   it('rejects unpaired or unsorted series point metadata', () => {
@@ -331,6 +347,44 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/present in metrics/);
   });
 
+  it('rejects missing-series and warning references to absent runs or metrics', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        missing_series: [
+          {
+            ...baseComparisonResponse.missing_series[0],
+            run_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+          },
+        ],
+      })
+    ).toThrow(/Missing-series run_id/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        warnings: [
+          {
+            ...baseComparisonResponse.warnings[0],
+            run_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+          },
+        ],
+      })
+    ).toThrow(/Warning run_id/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        warnings: [
+          {
+            ...baseComparisonResponse.warnings[0],
+            variable_name: 'temperature',
+          },
+        ],
+      })
+    ).toThrow(/Warning variable_name/);
+  });
+
   it('rejects unknown warning codes', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
@@ -342,6 +396,6 @@ describe('RunComparisonResponseSchema', () => {
           },
         ],
       })
-    ).toThrow();
+    ).toThrow(/Invalid enum value/);
   });
 });
