@@ -478,7 +478,7 @@ structured detail payload:
 
 ```bash
 curl -X POST "http://localhost:8100/api/ingestions/{data_source_id}/reprocess" \
-  -H "Authorization: Bearer <token>"
+  -H "X-API-Key: <api-key>"
 ```
 
 ---
@@ -697,28 +697,28 @@ configuration. Exceeded limits return `429` with a `Retry-After` header of 60 se
 ## Sample Data
 
 Test the API with provided sample data files. These examples omit the auth header for
-brevity; supply one (e.g. `-H "Authorization: Bearer <token>"`) on every `/api/*` call
+brevity; supply one (e.g. `-H "X-API-Key: <api-key>"`) on every `/api/*` call
 or you will receive a `401`.
 
 ```bash
 # Upload sample file
 curl -X POST "http://localhost:8100/api/upload" \
-  -H "Authorization: Bearer <token>" \
+  -H "X-API-Key: <api-key>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 
 # Use returned file_id for subsequent operations
 export FILE_ID="123e4567-e89b-12d3-a456-426614174000"
 
 # Get processed data
-curl -H "Authorization: Bearer <token>" \
+curl -H "X-API-Key: <api-key>" \
   "http://localhost:8100/api/data/$FILE_ID"
 
 # Get interpolated data for visualization
-curl -H "Authorization: Bearer <token>" \
+curl -H "X-API-Key: <api-key>" \
   "http://localhost:8100/api/data/$FILE_ID/interpolated?max_points=100"
 
 # Perform analysis
-curl -X POST -H "Authorization: Bearer <token>" \
+curl -X POST -H "X-API-Key: <api-key>" \
   "http://localhost:8100/api/analyze/$FILE_ID"
 ```
 
