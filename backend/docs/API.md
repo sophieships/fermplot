@@ -507,6 +507,13 @@ Run-centric views of ingested data and the events timeline.
 | `GET` | `/api/runs/{run_id}/events` | Persisted run events |
 | `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
 
+`GET /api/runs/{run_id}/data` accepts `max_points` (`10` to `10000`, default
+`1000`) and `quality` (comma-separated `good`, `suspect`, `bad`) query parameters.
+Its response includes a run-level `unified_time` array plus sparse per-variable
+`times` and `values` arrays. Pair `times[index]` with `values[index]`; do not assume
+every variable has a value for every `unified_time` entry. The source-backed details
+are locked in [`docs/contracts/run-data.md`](../../docs/contracts/run-data.md).
+
 ### Metrics
 
 Canonical metric library, including versioning and CSV column resolution.

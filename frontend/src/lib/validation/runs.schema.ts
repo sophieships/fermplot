@@ -33,13 +33,33 @@ export const RunListResponseSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
-export const RunDataVariableSchema = z.object({
-  variable_name: z.string().min(1),
-  variable_display_name: z.string().min(1),
-  unit: z.string().min(1).nullable().optional(),
-  times: z.array(z.number()),
-  values: z.array(z.number().nullable()),
-});
+export const RunDataVariableSchema = z
+  .object({
+    variable_name: z.string().min(1),
+    variable_display_name: z.string().min(1),
+    unit: z.string().min(1).nullable().optional(),
+    times: z.array(z.number()),
+    values: z.array(z.number().nullable()),
+  })
+  .superRefine((variable, ctx) => {
+    if (variable.times.length !== variable.values.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['values'],
+        message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
+      });
+    }
+    variable.times.forEach((time, idx) => {
+      const previousTime = variable.times[idx - 1];
+      if (previousTime !== undefined && time < previousTime) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['times', idx],
+          message: 'Times must be sorted in ascending order',
+        });
+      }
+    });
+  });
 
 export const RunDataResponseSchema = z
   .object({
@@ -50,14 +70,28 @@ export const RunDataResponseSchema = z
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .superRefine((data, ctx) => {
-    data.variables.forEach((variable, idx) => {
-      if (variable.values.length !== data.unified_time.length) {
+    data.unified_time.forEach((time, idx) => {
+      const previousTime = data.unified_time[idx - 1];
+      if (previousTime !== undefined && time <= previousTime) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['variables', idx, 'values'],
-          message: `Length (${variable.values.length}) must match unified_time length (${data.unified_time.length})`,
+          path: ['unified_time', idx],
+          message: 'unified_time must be sorted and unique',
         });
       }
+    });
+
+    const unifiedTimes = new Set(data.unified_time);
+    data.variables.forEach((variable, idx) => {
+      variable.times.forEach((time, timeIdx) => {
+        if (!unifiedTimes.has(time)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['variables', idx, 'times', timeIdx],
+            message: `Time (${time}) must be present in unified_time`,
+          });
+        }
+      });
     });
   });
 

@@ -7,13 +7,19 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from app.core.auth import (
     AuthMode,
+    require_auth,
     get_auth_mode,
     _verify_api_key,
 )
+from app.db.database import get_db
+from app.main import app
+from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunSummary,
     RunDetail,
@@ -191,6 +197,54 @@ class TestRunSchemas:
         assert response.variables[0].variable_name == "OD600"
         assert response.metadata["source_file"] == "test.csv"
 
+    def test_run_data_variable_rejects_mismatched_series_lengths(self):
+        """Run data variables should pair one timestamp with one value."""
+        with pytest.raises(ValidationError, match="times and values"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1],
+            )
+
+    def test_run_data_variable_rejects_unsorted_times(self):
+        """Run data variables should keep timestamps in ascending order."""
+        with pytest.raises(ValidationError, match="times must be sorted"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[1.0, 0.0],
+                values=[0.5, 0.1],
+            )
+
+    def test_run_data_response_rejects_variable_times_outside_unified_time(self):
+        """Variable timestamps should be a subset of the run timeline."""
+        with pytest.raises(ValidationError, match="OD600 times"):
+            RunDataResponse(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                unified_time=[0.0, 1.0],
+                variables=[
+                    RunDataVariable(
+                        variable_name="OD600",
+                        variable_display_name="OD600",
+                        times=[0.0, 2.0],
+                        values=[0.1, 0.8],
+                    )
+                ],
+            )
+
+    def test_run_data_response_rejects_unsorted_or_duplicate_unified_time(self):
+        """The run timeline should be a sorted union of timestamps."""
+        for unified_time in ([1.0, 0.0], [0.0, 0.0]):
+            with pytest.raises(ValidationError, match="unified_time"):
+                RunDataResponse(
+                    run_id=str(uuid4()),
+                    run_name="Test Run",
+                    unified_time=unified_time,
+                    variables=[],
+                )
+
 
 class TestRunEventTypes:
     """Tests for run event type validation."""
@@ -299,6 +353,22 @@ class TestRunEndpointsWithMocks:
         event.created_at = overrides.get("created_at", datetime.now(timezone.utc))
         event.created_by = overrides.get("created_by", "tester")
         return event
+
+    @staticmethod
+    def _client_with_db(db):
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[require_auth] = lambda: Principal(
+            id=uuid4(),
+            display_name="test",
+            principal_type="service",
+            roles=["admin"],
+        )
+        return TestClient(app)
+
+    @staticmethod
+    def _clear_overrides():
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(require_auth, None)
 
     @pytest.mark.asyncio
     async def test_list_runs_returns_runs(self):
@@ -420,6 +490,8 @@ class TestRunEndpointsWithMocks:
         variables = {v.variable_name: v for v in result.variables}
         assert set(variables.keys()) == {"OD600", "temperature"}
         assert variables["OD600"].values == [0.8, 1.2]
+        assert variables["temperature"].times == [0.0]
+        assert variables["temperature"].values == [37.0]
 
     @pytest.mark.asyncio
     async def test_get_run_data_downsamples_variables_with_unified_time(self):
@@ -507,6 +579,46 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+
+    def test_get_run_data_rejects_max_points_below_boundary(self):
+        """FastAPI should reject run-data max_points below the endpoint minimum."""
+        mock_db = MagicMock()
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?max_points=9")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+
+    def test_get_run_data_rejects_max_points_above_boundary(self):
+        """FastAPI should reject run-data max_points above the endpoint maximum."""
+        mock_db = MagicMock()
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?max_points=10001")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+
+    def test_get_run_data_rejects_invalid_quality_filter(self):
+        """Run data should reject quality values outside the locked vocabulary."""
+        mock_db = MagicMock()
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = self._create_mock_run(id="run-1")
+        mock_db.query.return_value = run_query
+
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?quality=questionable")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+        assert response.json()["detail"] == (
+            "quality must be one of: good, suspect, bad (got 'questionable')"
+        )
 
     @pytest.mark.asyncio
     async def test_get_run_events_returns_events(self):
