@@ -149,6 +149,76 @@ describe('ComparisonView', () => {
     expect(series[1].showSymbol).toBe(true);
   });
 
+  it('filters absolute chart points without timestamps', () => {
+    const option = buildComparisonChartOption(
+      {
+        ...mockComparison,
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [
+              {
+                time_hours: 0,
+                ts_utc: '2026-05-01T00:00:00Z',
+                value: 0.5,
+                quality: 'good',
+              },
+              { time_hours: 1, value: 9.9, quality: 'good' },
+            ],
+          },
+        ],
+      } as never,
+      false
+    );
+    const [series] = option.series as Array<{ data: Array<[string | number, number]> }>;
+
+    expect(series.data).toEqual([['2026-05-01T00:00:00Z', 0.5]]);
+  });
+
+  it('reports latest table value from plotted absolute points', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=absolute`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      alignment: {
+        mode: 'absolute',
+        x_field: 'ts_utc',
+        sparse: true,
+        interpolation: 'none',
+      },
+      series: [
+        {
+          ...mockComparison.series[0],
+          points: [
+            {
+              time_hours: 0,
+              ts_utc: '2026-05-01T00:00:00Z',
+              value: 0.5,
+              quality: 'good',
+            },
+            { time_hours: 1, value: 9.9, quality: 'good' },
+          ],
+          point_count: 2,
+        },
+      ],
+      missing_series: [],
+      warnings: [],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
+    });
+    expect(screen.getByText('0.5')).toBeInTheDocument();
+    expect(screen.queryByText('9.9')).not.toBeInTheDocument();
+  });
+
   it('renders heading', async () => {
     renderWithProviders(<ComparisonView />);
     expect(screen.getByText('Compare Runs')).toBeInTheDocument();
@@ -260,6 +330,8 @@ describe('ComparisonView', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Failed to load selected comparison series')).toBeInTheDocument();
+      expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
+      expect(screen.getByText('OD600 (AU)')).toBeInTheDocument();
     });
   });
 

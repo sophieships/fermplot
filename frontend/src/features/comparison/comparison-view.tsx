@@ -122,8 +122,13 @@ function seriesLabel(
   return `${runName} - ${series.variable_display_name}${unit}`;
 }
 
-function latestPoint(series: RunComparisonSeries) {
-  return series.points.at(-1);
+function latestPoint(
+  series: RunComparisonSeries,
+  xField: RunComparisonResponse['alignment']['x_field'],
+) {
+  const points =
+    xField === 'ts_utc' ? series.points.filter((point) => point.ts_utc) : series.points;
+  return points.at(-1);
 }
 
 function formatValue(value: number | null | undefined): string {
@@ -313,6 +318,13 @@ export default function ComparisonView() {
           }),
         ]);
 
+        if (comparisonRequestSeq.current !== requestId) return;
+        if (availableResult.status === 'fulfilled') {
+          setAvailableMetrics(availableResult.value.metrics);
+        } else {
+          setAvailableMetrics([]);
+        }
+
         if (availableResult.status === 'rejected' && selectedResult.status === 'rejected') {
           throw new Error('Failed to load available metrics and selected comparison series');
         }
@@ -322,10 +334,7 @@ export default function ComparisonView() {
         if (selectedResult.status === 'rejected') {
           throw new Error('Failed to load selected comparison series');
         }
-        if (comparisonRequestSeq.current !== requestId) return;
-        const availableResponse = availableResult.value;
         const selectedResponse = selectedResult.value;
-        setAvailableMetrics(availableResponse.metrics);
         setComparison(selectedResponse);
       } else {
         const response = await runsAPI.compare({
@@ -594,7 +603,7 @@ export default function ComparisonView() {
                       </TableHeader>
                       <TableBody>
                         {comparison.series.map((series) => {
-                          const latest = latestPoint(series);
+                          const latest = latestPoint(series, comparison.alignment.x_field);
                           return (
                             <TableRow key={`${series.run_id}-${series.variable_name}`}>
                               <TableCell className="font-medium">
