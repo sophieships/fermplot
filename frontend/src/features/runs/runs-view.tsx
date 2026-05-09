@@ -20,7 +20,7 @@ import type { GroupingOption, RunView } from './types';
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
   const d = new Date(dateStr);
-  return isNaN(d.getTime()) ? undefined : d;
+  return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
 export function toRunView(summary: RunSummary): RunView {

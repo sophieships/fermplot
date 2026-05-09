@@ -3,8 +3,8 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
-import { RunStatus } from '../types';
 import type { RunsFilterState, RunView } from '../types';
+import { RunStatus } from '../types';
 
 export function useRunsFilters(runs: RunView[]) {
   const router = useRouter();

@@ -30,7 +30,7 @@ import { useRunsFilters } from '../hooks/use-runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns } from '../lib/export';
 import { getStatusColor } from '../lib/run-utils';
-import { type ExportOptions, type RunView, RunStatus } from '../types';
+import { type ExportOptions, RunStatus, type RunView } from '../types';
 
 // Mock Next.js router for useRunsFilters tests
 vi.mock('next/navigation', () => ({

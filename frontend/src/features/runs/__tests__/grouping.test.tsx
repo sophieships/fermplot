@@ -11,7 +11,7 @@ import {
   groupData,
   toggleGroupExpansion,
 } from '../lib/grouping';
-import { type RunView, RunStatus } from '../types';
+import { RunStatus, type RunView } from '../types';
 import { createMockCellRendererParams, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Grouping Functionality', () => {

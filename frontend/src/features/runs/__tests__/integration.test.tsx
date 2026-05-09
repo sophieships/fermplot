@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import { type RunView, RunStatus, type RunsFilterState } from '../types';
+import { RunStatus, type RunsFilterState, type RunView } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Integration Tests', () => {

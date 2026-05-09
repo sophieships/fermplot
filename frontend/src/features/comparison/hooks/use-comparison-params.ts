@@ -13,7 +13,14 @@ export interface ComparisonParams {
 
 function parseIds(value: string | null): string[] {
   if (!value) return [];
-  return [...new Set(value.split(',').map((s) => s.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
 function parseAlignmentMode(value: string | null): AlignmentMode {
