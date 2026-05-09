@@ -7,14 +7,19 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.requests import Request
 
 from app.core.auth import (
     AuthMode,
+    require_auth,
     get_auth_mode,
     _verify_api_key,
 )
+from app.db.database import get_db
+from app.main import app
+from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunSummary,
     RunDetail,
@@ -349,6 +354,20 @@ class TestRunEndpointsWithMocks:
         event.created_by = overrides.get("created_by", "tester")
         return event
 
+    def _client_with_db(self, db):
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[require_auth] = lambda: Principal(
+            id=uuid4(),
+            display_name="test",
+            principal_type="service",
+            roles=["admin"],
+        )
+        return TestClient(app)
+
+    def _clear_overrides(self):
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(require_auth, None)
+
     @pytest.mark.asyncio
     async def test_list_runs_returns_runs(self):
         """Should return runs from list endpoint."""
@@ -558,6 +577,33 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+
+    def test_get_run_data_rejects_max_points_below_boundary(self):
+        """FastAPI should reject run-data max_points below the endpoint minimum."""
+        mock_db = MagicMock()
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?max_points=9")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+
+    def test_get_run_data_rejects_invalid_quality_filter(self):
+        """Run data should reject quality values outside the locked vocabulary."""
+        mock_db = MagicMock()
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = self._create_mock_run(id="run-1")
+        mock_db.query.return_value = run_query
+
+        try:
+            with self._client_with_db(mock_db) as client:
+                response = client.get("/api/runs/run-1/data?quality=questionable")
+        finally:
+            self._clear_overrides()
+
+        assert response.status_code == 422
+        assert "quality must be one of" in response.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_get_run_events_returns_events(self):

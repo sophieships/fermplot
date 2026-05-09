@@ -13,6 +13,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { buildRunTimeSeriesSeries, hasRunTimeSeriesPoints } from './run-time-series-options';
 
 echarts.use([
   ToolboxComponent,
@@ -58,10 +59,10 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
-  if (data.variables.length === 0) {
+  if (!hasRunTimeSeriesPoints(data)) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
-        No data variables available for this run.
+        No data points available for this run.
       </div>
     );
   }
@@ -70,18 +71,7 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
-  const series = data.variables.map((variable, i) => ({
-    name: variable.unit
-      ? `${variable.variable_display_name} (${variable.unit})`
-      : variable.variable_display_name,
-    type: 'line' as const,
-    data: variable.times.map((time, idx) => [time, variable.values[idx]]),
-    smooth: true,
-    showSymbol: false,
-    itemStyle: { color: colors[i % colors.length] },
-    emphasis: { focus: 'series' as const },
-    connectNulls: false,
-  }));
+  const series = buildRunTimeSeriesSeries(data, colors);
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: 'transparent',
