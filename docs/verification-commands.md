@@ -29,7 +29,7 @@ handled as normal code-quality work.
 | --- | --- | --- |
 | Sphinx docs | `cd backend/docs/sphinx && make html` used bare `python`/`sphinx-build`, so it failed unless the caller manually activated the backend environment. | The Makefile resolves `uv run --project ../..` for Python and Sphinx, so the documented directory-local command works. |
 | Frontend CI | Workflow name claimed lint, typecheck, and unit tests, but it only ran lint and tests. | CI runs lint, typecheck, unit tests, and production build. |
-| Frontend build | `npm run build` failed before app compilation because Webpack rejected an empty string inherited in `watchOptions.ignored`. | `next.config.ts` replaces inherited ignored patterns with the performance-results glob used by this app. |
+| Frontend build | `npm run build` failed before app compilation because Webpack rejected an empty string inherited in `watchOptions.ignored`. | `next.config.ts` sets explicit watch ignores for `node_modules`, `.git`, `.next`, and performance results. |
 | Frontend Biome check | `npm run check` reported existing formatting/import-order blockers. | The repo-wide Biome check exits successfully; current warnings are non-blocking. |
 
 ## CI Mapping

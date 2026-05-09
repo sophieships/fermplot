@@ -29,7 +29,12 @@ const nextConfig: NextConfig = {
   webpack: (config, { isServer }) => {
     config.watchOptions = {
       ...config.watchOptions,
-      ignored: ['**/scripts/performance/results/**'],
+      ignored: [
+        '**/node_modules/**',
+        '**/.git/**',
+        '**/.next/**',
+        '**/scripts/performance/results/**',
+      ],
     };
     if (!isServer) {
       config.optimization.splitChunks = {
