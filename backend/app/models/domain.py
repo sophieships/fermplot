@@ -611,7 +611,7 @@ class CurationAction(Base):
     Attributes:
         id: Primary key UUID.
         action_type: Correction action such as ``mark_invalid`` or ``edit_value``.
-        status: Action lifecycle status (applied, reversed, failed).
+        status: Action lifecycle status (applied or reversed).
         actor: Human or service actor responsible for the action.
         reason: Required correction reason for executable actions.
         note: Optional deviation note or supporting context.
