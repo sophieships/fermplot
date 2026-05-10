@@ -112,6 +112,7 @@ backend/alembic/versions/
 - **measurement_types**: Standardized measurement categories  
 - **uploaded_files**: File upload tracking and metadata
 - **measurements**: Core time-series data with flexible value types
+- **curation_actions**: Correction ledger for curated measurement changes
 
 ### Key Relationships
 ```text
