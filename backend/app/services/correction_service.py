@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from app.models.domain import (
     AuditAction,
     CurationAction,
     DataSource,
+    IngestionJob,
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
@@ -504,6 +506,43 @@ class CorrectionService:
             "affected_counts": dict(affected_counts),
         }
 
+    def _record_failed_reprocess_job(
+        self,
+        mapping: MetricMapping,
+        *,
+        actor: str,
+        error: Exception,
+        request: Request | None,
+    ) -> IngestionJob:
+        now = datetime.now(timezone.utc)
+        job = IngestionJob(
+            data_source_id=mapping.data_source_id,
+            status="failed",
+            current_step="remap_metric",
+            error_message=str(error),
+            error_detail={
+                "code": "remap_metric_reprocess_failed",
+                "mapping_id": str(mapping.id),
+                "data_source_id": str(mapping.data_source_id),
+                "column_name": mapping.column_name,
+            },
+            started_at=now,
+            completed_at=now,
+            actor=actor,
+        )
+        self._db.add(job)
+        self._db.flush()
+        log_event(
+            self._db,
+            actor=actor,
+            action=AuditAction.CREATE,
+            target_type="ingestion_job",
+            target_id=str(job.id),
+            after=self._job_snapshot(job),
+            request=request,
+        )
+        return job
+
     def _record_action(
         self,
         *,
@@ -661,6 +700,12 @@ class CorrectionService:
         except Exception as exc:
             self._db.rollback()
             self._restore_mapping_snapshot(mapping, before_mapping)
+            failed_job = self._record_failed_reprocess_job(
+                mapping,
+                actor=actor_name,
+                error=exc,
+                request=request,
+            )
             failed_action = self._record_action(
                 action_type="remap_metric",
                 status="failed",
@@ -675,6 +720,7 @@ class CorrectionService:
                 after_state={
                     "mapping": before_mapping,
                     "requested_mapping": requested,
+                    "reprocess_job": self._job_snapshot(failed_job),
                     "error": {
                         "type": type(exc).__name__,
                         "message": str(exc),
@@ -684,8 +730,8 @@ class CorrectionService:
                 selection_query=selection_query,
                 audit_metadata_extra=self._remap_audit_metadata(
                     mapping,
-                    job_id=None,
-                    job_status="failed",
+                    job_id=str(failed_job.id),
+                    job_status=failed_job.status,
                     affected_counts=before_counts,
                 ),
             )
@@ -710,42 +756,82 @@ class CorrectionService:
         mapping = self._load_mapping(before_mapping["id"])
         actor_name = resolve_audit_actor_name(actor, context="curation")
 
-        with self._transaction():
-            current_mapping = self._mapping_snapshot(mapping)
-            self._restore_mapping_snapshot(mapping, before_mapping)
-            self._db.flush()
-            job = IngestionPipeline(self._db).reprocess(
-                str(mapping.data_source_id),
+        current_mapping = self._mapping_snapshot(mapping)
+        try:
+            with self._transaction():
+                self._restore_mapping_snapshot(mapping, before_mapping)
+                self._db.flush()
+                job = IngestionPipeline(self._db).reprocess(
+                    str(mapping.data_source_id),
+                    actor=actor_name,
+                    request=request,
+                )
+                restored_mapping = self._mapping_snapshot(mapping)
+                after_counts = self._mapping_counts(mapping)
+                reversal = self._record_action(
+                    action_type="reverse_action",
+                    actor=actor_name,
+                    reason=reason,
+                    note=None,
+                    measurements=[],
+                    before_state={"mapping": current_mapping},
+                    after_state={
+                        "mapping": restored_mapping,
+                        "affected_counts": after_counts,
+                        "reprocess_job": self._job_snapshot(job),
+                    },
+                    request=request,
+                    reversed_action_id=action.id,
+                    audit_metadata_extra=self._remap_audit_metadata(
+                        mapping,
+                        job_id=str(job.id),
+                        job_status=job.status,
+                        affected_counts=after_counts,
+                    ),
+                )
+                action.status = "reversed"
+                action.reversed_by_action_id = reversal.id
+                self._db.flush()
+                return reversal
+        except Exception as exc:
+            self._db.rollback()
+            self._restore_mapping_snapshot(mapping, current_mapping)
+            failed_job = self._record_failed_reprocess_job(
+                mapping,
                 actor=actor_name,
+                error=exc,
                 request=request,
             )
-            restored_mapping = self._mapping_snapshot(mapping)
-            after_counts = self._mapping_counts(mapping)
-            reversal = self._record_action(
+            failed_reversal = self._record_action(
                 action_type="reverse_action",
+                status="failed",
                 actor=actor_name,
                 reason=reason,
                 note=None,
                 measurements=[],
                 before_state={"mapping": current_mapping},
                 after_state={
-                    "mapping": restored_mapping,
-                    "affected_counts": after_counts,
-                    "reprocess_job": self._job_snapshot(job),
+                    "mapping": current_mapping,
+                    "target_mapping": before_mapping,
+                    "reprocess_job": self._job_snapshot(failed_job),
+                    "error": {
+                        "type": type(exc).__name__,
+                        "message": str(exc),
+                    },
                 },
                 request=request,
                 reversed_action_id=action.id,
                 audit_metadata_extra=self._remap_audit_metadata(
                     mapping,
-                    job_id=str(job.id),
-                    job_status=job.status,
-                    affected_counts=after_counts,
+                    job_id=str(failed_job.id),
+                    job_status=failed_job.status,
+                    affected_counts=self._mapping_counts(mapping),
                 ),
             )
-            action.status = "reversed"
-            action.reversed_by_action_id = reversal.id
-            self._db.flush()
-            return reversal
+            raise RemapMetricError(
+                f"reverse remap_metric failed during reprocess: {exc}",
+                failed_reversal,
+            ) from exc
 
     def _load_measurements(self, measurement_ids: Iterable[str | UUID]) -> list[Measurement]:
         ids = list(dict.fromkeys(

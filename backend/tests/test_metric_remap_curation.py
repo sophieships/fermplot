@@ -12,6 +12,7 @@ from app.main import app
 from app.models.domain import (
     CurationAction,
     DataSource,
+    IngestionJob,
     Measurement,
     MeasurementRaw,
     MeasurementType,
@@ -66,6 +67,7 @@ class FakeSession:
         self.raw_count = raw_count
         self.curated_count = curated_count
         self.actions = {}
+        self.jobs = {}
         self.added = []
         self.flush_count = 0
         self.rollback_count = 0
@@ -102,6 +104,10 @@ class FakeSession:
             value.id = uuid4()
         if isinstance(value, CurationAction):
             self.actions[value.id] = value
+        if isinstance(value, IngestionJob) and value.id is None:
+            value.id = uuid4()
+        if isinstance(value, IngestionJob):
+            self.jobs[value.id] = value
         self.added.append(value)
 
     def flush(self):
@@ -363,8 +369,11 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     action = exc_info.value.action
     assert action.action_type == "remap_metric"
     assert action.status == "failed"
+    assert action.after_state["reprocess_job"]["status"] == "failed"
     assert action.after_state["error"]["message"] == "source file missing"
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
+    failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
+    assert fixture.db.jobs[failed_job_id].status == "failed"
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.db.rollback_count == 1
 
@@ -396,3 +405,33 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     assert reversal.action_type == "reverse_action"
     assert reversal.reversed_action_id == remap_action.id
     assert len(FakePipeline.calls) == 2
+
+
+def test_reverse_remap_metric_failure_records_failed_reversal():
+    """Failed reversal reprocess should leave current mapping and failed evidence."""
+    fixture = _fixture()
+    service = CorrectionService(fixture.db)
+    remap_action = service.remap_metric(
+        fixture.mapping.id,
+        actor="curator",
+        reason="Column was OD 600",
+        measurement_type_code="new_metric",
+        unit_symbol="AU",
+    )
+    FakePipeline.should_fail = True
+
+    with pytest.raises(RemapMetricError) as exc_info:
+        service.reverse_action(
+            remap_action.id,
+            actor="curator",
+            reason="Wrong target metric",
+        )
+
+    failed_reversal = exc_info.value.action
+    assert failed_reversal.action_type == "reverse_action"
+    assert failed_reversal.status == "failed"
+    assert failed_reversal.reversed_action_id == remap_action.id
+    assert failed_reversal.after_state["reprocess_job"]["status"] == "failed"
+    assert failed_reversal.after_state["mapping"]["measurement_type_code"] == "new_metric"
+    assert fixture.mapping.measurement_type_id == fixture.new_metric.id
+    assert remap_action.status == "applied"

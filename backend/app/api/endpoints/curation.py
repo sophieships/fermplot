@@ -69,7 +69,7 @@ def _remap_error(exc: RemapMetricError) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail={
-            "code": "remap_metric_reprocess_failed",
+            "code": f"{exc.action.action_type}_reprocess_failed",
             "message": str(exc),
             "curation_action_id": str(exc.action.id),
             "status": exc.action.status,
@@ -293,6 +293,9 @@ async def reverse_curation_action(
             request=request,
         )
         db.commit()
+    except RemapMetricError as exc:
+        db.commit()
+        raise _remap_error(exc) from exc
     except ValueError as exc:
         db.rollback()
         raise _service_error(exc) from exc
