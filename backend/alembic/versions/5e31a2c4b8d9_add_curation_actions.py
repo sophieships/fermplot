@@ -71,7 +71,7 @@ def upgrade() -> None:
             name="chk_curation_actions_action_type",
         ),
         sa.CheckConstraint(
-            "status IN ('applied','reversed','failed')",
+            "status IN ('applied','reversed')",
             name="chk_curation_actions_status",
         ),
         sa.ForeignKeyConstraint(

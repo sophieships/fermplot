@@ -640,7 +640,7 @@ class CurationAction(Base):
             name="chk_curation_actions_action_type",
         ),
         CheckConstraint(
-            "status IN ('applied','reversed','failed')",
+            "status IN ('applied','reversed')",
             name="chk_curation_actions_status",
         ),
         Index("idx_curation_actions_created_at", "created_at"),

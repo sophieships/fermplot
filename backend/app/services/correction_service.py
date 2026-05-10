@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from contextlib import nullcontext
 from typing import Any
 from uuid import UUID
 
 from fastapi import Request
+from sqlalchemy import null
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Null
 
 from app.core.quality import validate_quality_value
 from app.models.domain import AuditAction, CurationAction, Measurement
 from app.services.audit import log_event, resolve_audit_actor_name
 
 _UNSET = object()
+_MUTATING_ACTIONS = frozenset(
+    {"mark_invalid", "mark_suspect", "restore_quality", "edit_value"}
+)
 
 
 class CorrectionService:
@@ -95,18 +101,19 @@ class CorrectionService:
     ) -> CurationAction:
         """Record a note without mutating curated measurement values."""
         measurements = self._load_measurements(measurement_ids)
-        snapshots = [self._measurement_snapshot(measurement) for measurement in measurements]
-        return self._record_action(
-            action_type="add_deviation_note",
-            actor=actor,
-            reason=reason,
-            note=note,
-            measurements=measurements,
-            before_state={"measurements": snapshots},
-            after_state={"measurements": snapshots},
-            request=request,
-            selection_query=selection_query,
-        )
+        with self._transaction():
+            snapshots = [self._measurement_snapshot(measurement) for measurement in measurements]
+            return self._record_action(
+                action_type="add_deviation_note",
+                actor=actor,
+                reason=reason,
+                note=note,
+                measurements=measurements,
+                before_state={"measurements": snapshots},
+                after_state={"measurements": snapshots},
+                request=request,
+                selection_query=selection_query,
+            )
 
     def edit_value(
         self,
@@ -131,22 +138,32 @@ class CorrectionService:
         }
         if not updates:
             raise ValueError("edit_value requires at least one value field")
+        non_null_updates = [
+            field for field, value in updates.items() if value is not None
+        ]
+        if len(non_null_updates) != 1:
+            raise ValueError("edit_value requires exactly one non-null value field")
 
         measurement = self._load_measurements([measurement_id])[0]
-        before = [self._measurement_snapshot(measurement)]
-        for field, value in updates.items():
-            setattr(measurement, field, value)
-        after = [self._measurement_snapshot(measurement)]
-        return self._record_action(
-            action_type="edit_value",
-            actor=actor,
-            reason=reason,
-            note=None,
-            measurements=[measurement],
-            before_state={"measurements": before},
-            after_state={"measurements": after},
-            request=request,
-        )
+        with self._transaction():
+            before = [self._measurement_snapshot(measurement)]
+            target_field = non_null_updates[0]
+            for field in ("value_numeric", "value_text", "value_json"):
+                if field == target_field:
+                    setattr(measurement, field, updates[field])
+                else:
+                    self._clear_value_field(measurement, field)
+            after = [self._measurement_snapshot(measurement)]
+            return self._record_action(
+                action_type="edit_value",
+                actor=actor,
+                reason=reason,
+                note=None,
+                measurements=[measurement],
+                before_state={"measurements": before},
+                after_state={"measurements": after},
+                request=request,
+            )
 
     def reverse_action(
         self,
@@ -166,32 +183,37 @@ class CorrectionService:
             raise ValueError(f"CurationAction {action_id} is not applied")
 
         snapshots = (action.before_state or {}).get("measurements", [])
+        if action.action_type in _MUTATING_ACTIONS and not snapshots:
+            raise ValueError(
+                f"CurationAction {action_id} has no reversible measurement state"
+            )
         measurement_ids = [snapshot["id"] for snapshot in snapshots]
         measurements = self._load_measurements(measurement_ids) if measurement_ids else []
-        before = [self._measurement_snapshot(measurement) for measurement in measurements]
+        with self._transaction():
+            before = [self._measurement_snapshot(measurement) for measurement in measurements]
 
-        measurement_map = {str(measurement.id): measurement for measurement in measurements}
-        for snapshot in snapshots:
-            measurement = measurement_map.get(snapshot["id"])
-            if measurement is not None:
-                self._restore_measurement_snapshot(measurement, snapshot)
+            measurement_map = {str(measurement.id): measurement for measurement in measurements}
+            for snapshot in snapshots:
+                measurement = measurement_map.get(snapshot["id"])
+                if measurement is not None:
+                    self._restore_measurement_snapshot(measurement, snapshot)
 
-        after = [self._measurement_snapshot(measurement) for measurement in measurements]
-        reversal = self._record_action(
-            action_type="reverse_action",
-            actor=actor,
-            reason=reason,
-            note=None,
-            measurements=measurements,
-            before_state={"measurements": before},
-            after_state={"measurements": after},
-            request=request,
-            reversed_action_id=action.id,
-        )
-        action.status = "reversed"
-        action.reversed_by_action_id = reversal.id
-        self._db.flush()
-        return reversal
+            after = [self._measurement_snapshot(measurement) for measurement in measurements]
+            reversal = self._record_action(
+                action_type="reverse_action",
+                actor=actor,
+                reason=reason,
+                note=None,
+                measurements=measurements,
+                before_state={"measurements": before},
+                after_state={"measurements": after},
+                request=request,
+                reversed_action_id=action.id,
+            )
+            action.status = "reversed"
+            action.reversed_by_action_id = reversal.id
+            self._db.flush()
+            return reversal
 
     def _apply_quality_action(
         self,
@@ -206,21 +228,22 @@ class CorrectionService:
     ) -> CurationAction:
         validate_quality_value(quality)
         measurements = self._load_measurements(measurement_ids)
-        before = [self._measurement_snapshot(measurement) for measurement in measurements]
-        for measurement in measurements:
-            measurement.quality = quality
-        after = [self._measurement_snapshot(measurement) for measurement in measurements]
-        return self._record_action(
-            action_type=action_type,
-            actor=actor,
-            reason=reason,
-            note=None,
-            measurements=measurements,
-            before_state={"measurements": before},
-            after_state={"measurements": after},
-            request=request,
-            selection_query=selection_query,
-        )
+        with self._transaction():
+            before = [self._measurement_snapshot(measurement) for measurement in measurements]
+            for measurement in measurements:
+                measurement.quality = quality
+            after = [self._measurement_snapshot(measurement) for measurement in measurements]
+            return self._record_action(
+                action_type=action_type,
+                actor=actor,
+                reason=reason,
+                note=None,
+                measurements=measurements,
+                before_state={"measurements": before},
+                after_state={"measurements": after},
+                request=request,
+                selection_query=selection_query,
+            )
 
     def _record_action(
         self,
@@ -258,7 +281,7 @@ class CorrectionService:
         )
         self._db.add(action)
         self._db.flush()
-        log_event(
+        audit_written = log_event(
             self._db,
             actor=actor_name,
             action=AuditAction.CREATE,
@@ -282,10 +305,14 @@ class CorrectionService:
             },
             request=request,
         )
+        if not audit_written:
+            raise RuntimeError("Curation action audit log write failed")
         return action
 
     def _load_measurements(self, measurement_ids: Iterable[str | UUID]) -> list[Measurement]:
-        ids = [self._coerce_uuid(measurement_id) for measurement_id in measurement_ids]
+        ids = list(dict.fromkeys(
+            self._coerce_uuid(measurement_id) for measurement_id in measurement_ids
+        ))
         if not ids:
             raise ValueError("at least one measurement_id is required")
 
@@ -297,13 +324,20 @@ class CorrectionService:
             measurements.append(measurement)
         return measurements
 
+    def _transaction(self):
+        if hasattr(self._db, "begin_nested"):
+            return self._db.begin_nested()
+        return nullcontext()
+
     def _measurement_snapshot(self, measurement: Measurement) -> dict[str, Any]:
         return {
             "id": str(measurement.id),
             "quality": measurement.quality,
             "value_numeric": measurement.value_numeric,
             "value_text": measurement.value_text,
-            "value_json": measurement.value_json,
+            "value_json": (
+                None if isinstance(measurement.value_json, Null) else measurement.value_json
+            ),
             "measurement_metadata": measurement.measurement_metadata,
         }
 
@@ -315,8 +349,19 @@ class CorrectionService:
         measurement.quality = snapshot["quality"]
         measurement.value_numeric = snapshot.get("value_numeric")
         measurement.value_text = snapshot.get("value_text")
-        measurement.value_json = snapshot.get("value_json")
+        value_json = snapshot.get("value_json")
+        if value_json is None:
+            self._clear_value_field(measurement, "value_json")
+        else:
+            measurement.value_json = value_json
         measurement.measurement_metadata = snapshot.get("measurement_metadata")
+
+    def _clear_value_field(self, measurement: Measurement, field: str) -> None:
+        if field == "value_json":
+            if measurement.value_json is not None:
+                measurement.value_json = null()
+            return
+        setattr(measurement, field, None)
 
     def _coerce_uuid(self, value: str | UUID) -> UUID:
         return value if isinstance(value, UUID) else UUID(str(value))
