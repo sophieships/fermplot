@@ -570,6 +570,18 @@ class Measurement(Base):
             "quality IN ('good','suspect','bad')",
             name="chk_measurements_quality",
         ),
+        Index(
+            "idx_measurements_run_type_time",
+            "run_id",
+            "measurement_type_id",
+            text("time_hours DESC"),
+        ),
+        Index(
+            "idx_measurements_file_type_time",
+            "file_id",
+            "measurement_type_id",
+            text("time_hours DESC"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))

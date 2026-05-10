@@ -2,6 +2,7 @@
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -28,6 +29,44 @@ from app.schemas.bioprocess import (
 router = APIRouter()
 
 
+def _split_measurement_row(row):
+    """Return a Measurement and optional joined MeasurementType from a query row."""
+    if isinstance(row, Measurement):
+        return row, None
+    try:
+        measurement, measurement_type = row
+    except (TypeError, ValueError):
+        return row, None
+    return measurement, measurement_type
+
+
+def _measurement_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
+    """Return public variable identity from metric type with metadata fallback."""
+    measurement, measurement_type = _split_measurement_row(row)
+    metadata = measurement.measurement_metadata or {}
+    variable_name = measurement_type.code if measurement_type is not None else None
+    if not variable_name:
+        variable_name = metadata.get("variable_name")
+    if not variable_name:
+        return None, None, None
+
+    display_name = (
+        metadata.get("variable_display_name")
+        or (measurement_type.name if measurement_type is not None else None)
+        or variable_name
+    )
+    unit = metadata.get("unit_symbol")
+    return variable_name, display_name, unit
+
+
+def _metric_code_expression():
+    """Metric code expression with metadata fallback for legacy rows."""
+    return func.coalesce(
+        MeasurementType.code,
+        Measurement.measurement_metadata["variable_name"].astext,
+    )
+
+
 def _build_variables_from_rows(
     rows: list,
     allowed_qualities: tuple[str, ...] | None = None,
@@ -36,28 +75,31 @@ def _build_variables_from_rows(
     variables_dict = {}
     time_set = set()
 
-    for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
+    for row in rows:
+        measurement, _ = _split_measurement_row(row)
+        if not quality_matches_filter(
+            getattr(measurement, "quality", "good"),
+            allowed_qualities,
+        ):
             continue
-        if r.time_hours is None or r.value_numeric is None:
+        if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        time_set.add(r.time_hours)
+        time_set.add(measurement.time_hours)
 
-        meta = r.measurement_metadata or {}
-        var_name = meta.get('variable_name')
+        var_name, display_name, unit = _measurement_variable_metadata(row)
         if not var_name:
             continue
 
         if var_name not in variables_dict:
             variables_dict[var_name] = {
                 'variable_name': var_name,
-                'variable_display_name': meta.get('variable_display_name') or var_name,
-                'unit': meta.get('unit_symbol'),
+                'variable_display_name': display_name or var_name,
+                'unit': unit,
                 'times': [],
                 'values': []
             }
-        variables_dict[var_name]['times'].append(r.time_hours)
-        variables_dict[var_name]['values'].append(r.value_numeric)
+        variables_dict[var_name]['times'].append(measurement.time_hours)
+        variables_dict[var_name]['values'].append(measurement.value_numeric)
 
     return list(variables_dict.values()), sorted(time_set)
 
@@ -146,12 +188,13 @@ def _get_file_data_impl(
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = db.query(Measurement).filter(
-        *filters
-    ).order_by(
-        Measurement.measurement_metadata['variable_name'].astext,
-        Measurement.time_hours
-    ).all()
+    rows = (
+        db.query(Measurement, MeasurementType)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .filter(*filters)
+        .order_by(_metric_code_expression(), Measurement.time_hours)
+        .all()
+    )
 
     variables, unified_time = _build_variables_from_rows(rows, allowed_qualities)
 

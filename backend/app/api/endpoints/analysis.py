@@ -14,6 +14,17 @@ from app.schemas.auth import Principal
 router = APIRouter()
 
 
+def _split_measurement_row(row):
+    """Return a Measurement and optional joined MeasurementType from a query row."""
+    if isinstance(row, Measurement):
+        return row, None
+    try:
+        measurement, measurement_type = row
+    except (TypeError, ValueError):
+        return row, None
+    return measurement, measurement_type
+
+
 def _get_variable_codes_by_role(db: Session, role: str) -> list[str]:
     """Get variable codes for an analysis role from database.
 
@@ -41,24 +52,34 @@ def _group_measurements_by_variable(
     # TODO: Add data validation before analysis
     # Verify minimum data points, check for NaN/outliers, validate time ranges
     variables = {}
-    for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
+    for row in rows:
+        measurement, measurement_type = _split_measurement_row(row)
+        if not quality_matches_filter(
+            getattr(measurement, "quality", "good"),
+            allowed_qualities,
+        ):
             continue
-        if r.time_hours is None or r.value_numeric is None:
+        if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        meta = r.measurement_metadata or {}
-        var_name = meta.get('variable_name')
+        meta = measurement.measurement_metadata or {}
+        var_name = measurement_type.code if measurement_type is not None else None
+        if not var_name:
+            var_name = meta.get('variable_name')
         if not var_name:
             continue
         if var_name not in variables:
             variables[var_name] = {
                 'times': [],
                 'values': [],
-                'display_name': meta.get('variable_display_name') or var_name,
+                'display_name': (
+                    meta.get('variable_display_name')
+                    or (measurement_type.name if measurement_type is not None else None)
+                    or var_name
+                ),
                 'unit': meta.get('unit_symbol')
             }
-        variables[var_name]['times'].append(r.time_hours)
-        variables[var_name]['values'].append(r.value_numeric)
+        variables[var_name]['times'].append(measurement.time_hours)
+        variables[var_name]['values'].append(measurement.value_numeric)
     return variables
 
 
@@ -93,9 +114,13 @@ async def analyze_data(
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = db.query(Measurement).filter(
-        *filters
-    ).order_by(Measurement.time_hours).all()
+    rows = (
+        db.query(Measurement, MeasurementType)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .filter(*filters)
+        .order_by(Measurement.time_hours)
+        .all()
+    )
 
     variables = _group_measurements_by_variable(rows, allowed_qualities)
     if not variables:

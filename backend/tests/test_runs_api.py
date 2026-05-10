@@ -416,6 +416,22 @@ class TestRunEndpointsWithMocks:
         )
         return measurement
 
+    def _create_mock_measurement_type(self, **overrides):
+        metric = MagicMock()
+        metric.id = overrides.get("id", uuid4())
+        metric.code = overrides.get("code", "OD600")
+        metric.name = overrides.get("name", metric.code)
+        return metric
+
+    @staticmethod
+    def _measurement_rows_query(rows):
+        query = MagicMock()
+        query.outerjoin.return_value = query
+        query.filter.return_value = query
+        query.order_by.return_value = query
+        query.all.return_value = rows
+        return query
+
     def _create_mock_event(self, **overrides):
         event = MagicMock()
         event.id = overrides.get("id", uuid4())
@@ -518,38 +534,51 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.first.return_value = mock_run
 
+        od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
+        temperature_metric = self._create_mock_measurement_type(
+            code="temperature",
+            name="Temperature",
+        )
         measurements = [
-            self._create_mock_measurement(
-                time_hours=0.0,
-                value_numeric=0.8,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
+            (
+                self._create_mock_measurement(
+                    time_hours=0.0,
+                    value_numeric=0.8,
+                    measurement_metadata={
+                        "variable_name": "legacy_od",
+                        "variable_display_name": "OD600",
+                        "unit_symbol": "AU",
+                    },
+                ),
+                od_metric,
             ),
-            self._create_mock_measurement(
-                time_hours=1.0,
-                value_numeric=1.2,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
+            (
+                self._create_mock_measurement(
+                    time_hours=1.0,
+                    value_numeric=1.2,
+                    measurement_metadata={
+                        "variable_name": "legacy_od",
+                        "variable_display_name": "OD600",
+                        "unit_symbol": "AU",
+                    },
+                ),
+                od_metric,
             ),
-            self._create_mock_measurement(
-                time_hours=0.0,
-                value_numeric=37.0,
-                measurement_metadata={
-                    "variable_name": "temperature",
-                    "variable_display_name": "Temperature",
-                    "unit_symbol": "C",
-                },
+            (
+                self._create_mock_measurement(
+                    time_hours=0.0,
+                    value_numeric=37.0,
+                    measurement_metadata={
+                        "variable_name": "legacy_temperature",
+                        "variable_display_name": "Temperature",
+                        "unit_symbol": "C",
+                    },
+                ),
+                temperature_metric,
             ),
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = measurements
+        measurement_query = self._measurement_rows_query(measurements)
 
         mock_db.query.side_effect = [run_query, measurement_query]
 
@@ -591,10 +620,7 @@ class TestRunEndpointsWithMocks:
             for t in range(20)
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await get_run_data(
@@ -635,10 +661,7 @@ class TestRunEndpointsWithMocks:
             ),
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            filtered_measurements
-        )
+        measurement_query = self._measurement_rows_query(filtered_measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await get_run_data(
@@ -705,53 +728,64 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [run_b, run_a]
 
+        od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
+        ph_metric = self._create_mock_measurement_type(code="pH", name="pH")
         measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=0.0,
-                value_numeric=0.5,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_A_ID,
+                    time_hours=0.0,
+                    value_numeric=0.5,
+                    measurement_metadata={
+                        "variable_name": "legacy_od",
+                        "variable_display_name": "OD600",
+                        "unit_symbol": "AU",
+                    },
+                ),
+                od_metric,
             ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=2.0,
-                value_numeric=1.1,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_A_ID,
+                    time_hours=2.0,
+                    value_numeric=1.1,
+                    measurement_metadata={
+                        "variable_name": "legacy_od",
+                        "variable_display_name": "OD600",
+                        "unit_symbol": "AU",
+                    },
+                ),
+                od_metric,
             ),
-            self._create_mock_measurement(
-                run_id=RUN_B_ID,
-                time_hours=1.0,
-                value_numeric=0.8,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_B_ID,
+                    time_hours=1.0,
+                    value_numeric=0.8,
+                    measurement_metadata={
+                        "variable_name": "legacy_od",
+                        "variable_display_name": "OD600",
+                        "unit_symbol": "AU",
+                    },
+                ),
+                od_metric,
             ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=0.0,
-                value_numeric=7.0,
-                measurement_metadata={
-                    "variable_name": "pH",
-                    "variable_display_name": "pH",
-                    "unit_symbol": "pH",
-                },
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_A_ID,
+                    time_hours=0.0,
+                    value_numeric=7.0,
+                    measurement_metadata={
+                        "variable_name": "legacy_ph",
+                        "variable_display_name": "pH",
+                        "unit_symbol": "pH",
+                    },
+                ),
+                ph_metric,
             ),
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
@@ -810,10 +844,7 @@ class TestRunEndpointsWithMocks:
             )
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
@@ -858,10 +889,7 @@ class TestRunEndpointsWithMocks:
             for index in range(25)
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
@@ -919,10 +947,7 @@ class TestRunEndpointsWithMocks:
             for index in range(25)
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
@@ -991,10 +1016,7 @@ class TestRunEndpointsWithMocks:
             ),
         ]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = (
-            measurements
-        )
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
@@ -1020,8 +1042,7 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [run]
 
-        measurement_query = MagicMock()
-        measurement_query.filter.return_value.order_by.return_value.all.return_value = []
+        measurement_query = self._measurement_rows_query([])
         mock_db.query.side_effect = [run_query, measurement_query]
 
         result = await compare_runs(
