@@ -13,12 +13,13 @@ from fastapi.routing import APIRoute
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
-from app.api.endpoints import data, docs, ingestion, metrics, runs, settings
+from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
+    CurationAction,
     DataSource,
     IngestionJob,
     Measurement,
@@ -30,6 +31,8 @@ from app.models.domain import (
 )
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
+
+CURATION_RUN_ID = uuid4()
 
 
 class FakeQuery:
@@ -268,6 +271,36 @@ def _build_ingestion_db() -> FakeDB:
     )
 
 
+def _build_curation_db() -> FakeDB:
+    run_id = CURATION_RUN_ID
+    measurement_id = uuid4()
+    action = SimpleNamespace(
+        id=uuid4(),
+        action_type="mark_invalid",
+        status="applied",
+        actor="curator",
+        reason="Bad probe",
+        note=None,
+        affected_measurement_ids=[str(measurement_id)],
+        selection_query=None,
+        before_state={},
+        after_state={},
+        audit_target_metadata={"measurement_count": 1},
+        reversed_action_id=None,
+        reversed_by_action_id=None,
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    return FakeDB(
+        query_map={
+            CurationAction: FakeQuery(items=[action]),
+        },
+        get_map={
+            (Run, run_id): SimpleNamespace(id=run_id),
+        },
+    )
+
+
 def _setup_docs_schema(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -301,6 +334,7 @@ SETUPS = {
     "metrics": lambda monkeypatch, tmp_path: _build_metrics_db(),
     "settings": lambda monkeypatch, tmp_path: _build_settings_db(),
     "ingestion": lambda monkeypatch, tmp_path: _build_ingestion_db(),
+    "curation": lambda monkeypatch, tmp_path: _build_curation_db(),
     "docs_schema": lambda monkeypatch, tmp_path: _setup_docs_schema(monkeypatch, tmp_path),
     "docs_database": lambda monkeypatch, tmp_path: _setup_docs_database(monkeypatch, tmp_path),
     "docs_assets": lambda monkeypatch, tmp_path: _setup_docs_assets(monkeypatch, tmp_path),
@@ -325,6 +359,11 @@ RATE_LIMIT_CASES = [
     RateLimitCase("docs assets", "/api/docs/database/_static/app.css", "docs_assets"),
     RateLimitCase("ingestion list", "/api/runs/run-1/ingestions", "ingestion"),
     RateLimitCase("ingestion detail", "/api/ingestions/job-1", "ingestion"),
+    RateLimitCase(
+        "curation list",
+        f"/api/runs/{CURATION_RUN_ID}/curation-actions",
+        "curation",
+    ),
 ]
 
 
@@ -347,6 +386,7 @@ EXPECTED_GET_ROUTE_PATHS = {
     "/api/docs/database/{path:path}",
     "/api/runs/{run_id}/ingestions",
     "/api/ingestions/{job_id}",
+    "/api/runs/{run_id}/curation-actions",
 }
 
 
@@ -368,6 +408,7 @@ TARGET_GET_HANDLERS = [
     docs.get_database_docs_assets,
     ingestion.list_run_ingestions,
     ingestion.get_ingestion_job,
+    curation.list_run_curation_actions,
 ]
 
 

@@ -115,7 +115,9 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
 
 def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
     """Duplicate IDs should not inflate affected measurement counts."""
-    measurement = _measurement()
+    run_id = uuid4()
+    file_id = uuid4()
+    measurement = _measurement(run_id=run_id, file_id=file_id)
     db = FakeSession([measurement])
     monkeypatch.setattr(
         "app.services.correction_service.log_event",
@@ -130,6 +132,8 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
 
     assert action.affected_measurement_ids == [str(measurement.id)]
     assert action.audit_target_metadata["measurement_count"] == 1
+    assert action.audit_target_metadata["run_ids"] == [str(run_id)]
+    assert action.audit_target_metadata["file_ids"] == [str(file_id)]
 
 
 def test_add_deviation_note_is_ledger_only(monkeypatch):
