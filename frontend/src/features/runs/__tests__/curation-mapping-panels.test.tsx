@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurationPanel } from '../components/curation-panel';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 
@@ -28,6 +28,12 @@ import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+});
 
 const mapping = {
   id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -84,6 +90,11 @@ const curationAction = {
   updated_at: '2026-05-10T00:00:00Z',
 };
 
+async function selectCurationAction(action: string) {
+  await userEvent.click(screen.getByRole('combobox'));
+  await userEvent.click(screen.getByRole('option', { name: action }));
+}
+
 describe('CurationPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -93,10 +104,28 @@ describe('CurationPanel', () => {
       actions: [],
       has_more: false,
     } as never);
+    vi.mocked(curationAPI.markInvalid).mockResolvedValue({
+      ...curationAction,
+      action_type: 'mark_invalid',
+    } as never);
     vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
+    vi.mocked(curationAPI.restoreQuality).mockResolvedValue({
+      ...curationAction,
+      action_type: 'restore_quality',
+    } as never);
+    vi.mocked(curationAPI.addDeviationNote).mockResolvedValue({
+      ...curationAction,
+      action_type: 'add_deviation_note',
+      note: 'Fed-batch deviation observed',
+    } as never);
     vi.mocked(curationAPI.editValue).mockResolvedValue({
       ...curationAction,
       action_type: 'edit_value',
+    } as never);
+    vi.mocked(curationAPI.reverseAction).mockResolvedValue({
+      ...curationAction,
+      action_type: 'reverse_action',
+      status: 'reversed',
     } as never);
   });
 
@@ -114,6 +143,69 @@ describe('CurationPanel', () => {
     expect(curationAPI.markSuspect).toHaveBeenCalledWith({
       measurement_ids: [measurementId],
       reason: 'Review point',
+    });
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['Mark invalid', curationAPI.markInvalid],
+    ['Restore quality', curationAPI.restoreQuality],
+  ])('routes %s quality actions to the matching endpoint', async (actionLabel, apiMethod) => {
+    const onRunDataChanged = vi.fn();
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await selectCurationAction(actionLabel);
+    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(apiMethod).toHaveBeenCalledWith({
+      measurement_ids: [measurementId],
+      reason: 'Review point',
+    });
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('routes deviation notes with note text and optional reason', async () => {
+    const onRunDataChanged = vi.fn();
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await selectCurationAction('Deviation note');
+    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await userEvent.type(screen.getByLabelText('Note'), 'Fed-batch deviation observed');
+    await userEvent.type(screen.getByLabelText('Reason'), 'Deviation review');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(curationAPI.addDeviationNote).toHaveBeenCalledWith({
+      measurement_ids: [measurementId],
+      note: 'Fed-batch deviation observed',
+      reason: 'Deviation review',
+    });
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('reverses an applied curation action from history', async () => {
+    const onRunDataChanged = vi.fn();
+    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+      run_id: runId,
+      total: 1,
+      actions: [curationAction],
+      has_more: false,
+    } as never);
+
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+
+    expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
+      reason: 'Reversed from run detail',
     });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
   });
@@ -174,6 +266,22 @@ describe('MappingReviewPanel', () => {
   });
 
   it('loads mappings and confirms an unconfirmed mapping', async () => {
+    vi.mocked(metricMappingsAPI.listForRun)
+      .mockResolvedValueOnce({
+        mappings: [mapping],
+        total: 1,
+        limit: 200,
+        offset: 0,
+        has_more: false,
+      } as never)
+      .mockResolvedValueOnce({
+        mappings: [{ ...mapping, is_confirmed: true }],
+        total: 1,
+        limit: 200,
+        offset: 0,
+        has_more: false,
+      } as never);
+
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
@@ -181,5 +289,6 @@ describe('MappingReviewPanel', () => {
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
     await waitFor(() => expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
   });
 });

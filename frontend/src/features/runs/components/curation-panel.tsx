@@ -342,6 +342,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                           size="sm"
                           onClick={() => reverseAction(action.id)}
                           disabled={submitting}
+                          aria-label={`Reverse ${actionLabel(action.action_type)}`}
                         >
                           <RotateCcw className="size-4" />
                         </Button>
