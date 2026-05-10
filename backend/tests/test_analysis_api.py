@@ -44,76 +44,36 @@ async def test_analyze_data_filters_measurements_by_quality():
         filename="example.csv",
     )
 
-    measurement_query = measurement_rows_query([
-        (
-            SimpleNamespace(
-                quality="good",
-                time_hours=0.0,
-                value_numeric=0.2,
-                measurement_metadata={
-                    "variable_name": "legacy_biomass",
-                    "variable_display_name": "Biomass",
-                    "unit_symbol": "OD",
-                },
-            ),
-            SimpleNamespace(code="biomass", name="Biomass"),
-        ),
-        (
-            SimpleNamespace(
-                quality="bad",
-                time_hours=1.0,
-                value_numeric=0.8,
-                measurement_metadata={
-                    "variable_name": "legacy_biomass",
-                    "variable_display_name": "Biomass",
-                    "unit_symbol": "OD",
-                },
-            ),
-            SimpleNamespace(code="biomass", name="Biomass"),
-        ),
-        (
-            SimpleNamespace(
-                quality="good",
-                time_hours=2.0,
-                value_numeric=1.6,
-                measurement_metadata={
-                    "variable_name": "legacy_biomass",
-                    "variable_display_name": "Biomass",
-                    "unit_symbol": "OD",
-                },
-            ),
-            SimpleNamespace(code="biomass", name="Biomass"),
-        ),
-    ])
-
     db = MagicMock()
-    db.query.side_effect = [file_query, measurement_query]
+    db.query.side_effect = [file_query]
 
-    with (
-        patch(
-            "app.api.endpoints.analysis._get_variable_codes_by_role",
-            side_effect=[["biomass"], [], [], []],
+    with patch(
+        "app.api.endpoints.analysis.analysis_service.run_file_analysis",
+        return_value=SimpleNamespace(
+            legacy_response={
+                "file_id": "file-1",
+                "filename": "example.csv",
+                "analysis_run_id": "analysis-1",
+                "analyses": {
+                    "growth_rate": {
+                        "growth_rate": 0.4,
+                        "variable_used": "Biomass",
+                    }
+                },
+            }
         ),
-        patch(
-            "app.api.endpoints.analysis.BioprocessCalculator.calculate_growth_rate",
-            return_value={
-                "growth_rate": 0.4,
-                "r_squared": 0.99,
-                "exponential_phase": (0.0, 2.0),
-                "doubling_time": 1.73,
-            },
-        ) as mock_growth,
-    ):
+    ) as mock_run:
         result = await analyze_data(
             request=make_request(),
             file_id="file-1",
             quality="good",
-            actor=MagicMock(),
+            actor=SimpleNamespace(display_name="tester"),
             db=db,
         )
 
-    mock_growth.assert_called_once_with([0.0, 2.0], [0.2, 1.6])
+    assert mock_run.call_args.kwargs["quality_filter"] == ("good",)
     assert result["analyses"]["growth_rate"]["variable_used"] == "Biomass"
+    assert result["analysis_run_id"] == "analysis-1"
 
 
 @pytest.mark.asyncio

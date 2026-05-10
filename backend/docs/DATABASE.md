@@ -116,6 +116,10 @@ backend/alembic/versions/
   nullable metric-version lineage
 - **process_phases**: Explicit run intervals anchored by run events, absolute
   timestamps, or relative time bounds for later comparison/analysis alignment
+- **analysis_runs**: Persisted analysis executions with method version, input
+  query, measurement ids, quality filter, selected variables, warnings, and actor
+- **analysis_results**: Scalar, series, and window outputs linked to an
+  `AnalysisRun` and optional `MeasurementType`
 - **samples**: Offline or at-line sample records with run linkage, sample
   identity, time/source provenance, optional event anchor, and phase label
 - **assay_results**: Offline assay result records linked to samples, runs,
