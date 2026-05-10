@@ -520,6 +520,7 @@ class Measurement(Base):
         file_id: Reference to source uploaded file (optional for manual entries).
         run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
+        measurement_type_version: Metric definition version used to create the row.
         time_hours: Time point in hours since experiment start.
         ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
         ts_raw: Original timestamp string from source.
@@ -577,6 +578,7 @@ class Measurement(Base):
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
+    measurement_type_version = Column(Integer, nullable=True)
     time_hours = Column(Float, nullable=False)
     ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     ts_raw = Column(String(100), nullable=True)
@@ -1102,6 +1104,7 @@ class MeasurementNormalized(Base):
         job_id: Reference to the ingestion job.
         data_source_id: Reference to the data source.
         measurement_type_id: Resolved measurement type.
+        measurement_type_version: Metric definition version used to normalize the row.
         metric_mapping_id: Reference to the metric mapping used.
         time_hours: Time in hours (from raw).
         ts_utc: Absolute timestamp in UTC.
@@ -1157,6 +1160,7 @@ class MeasurementNormalized(Base):
         ForeignKey("measurement_types.id"),
         nullable=False,
     )
+    measurement_type_version = Column(Integer, nullable=True)
     metric_mapping_id = Column(
         UUID(as_uuid=True),
         ForeignKey("metric_mappings.id", ondelete="SET NULL"),

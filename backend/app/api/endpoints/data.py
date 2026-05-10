@@ -211,6 +211,7 @@ async def get_normalized_data(
                 data_source_id=str(normalized.data_source_id),
                 raw_measurement_id=str(normalized.raw_measurement_id),
                 measurement_type_id=str(normalized.measurement_type_id),
+                measurement_type_version=normalized.measurement_type_version,
                 variable_name=measurement_type.code,
                 variable_display_name=raw.column_name,
                 unit=unit.symbol if unit is not None else None,
