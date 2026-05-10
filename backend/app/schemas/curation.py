@@ -12,9 +12,10 @@ CurationActionType = Literal[
     "restore_quality",
     "add_deviation_note",
     "edit_value",
+    "remap_metric",
     "reverse_action",
 ]
-CurationActionStatus = Literal["applied", "reversed"]
+CurationActionStatus = Literal["applied", "reversed", "failed"]
 
 
 class MeasurementSelectionRequest(BaseModel):
@@ -62,6 +63,34 @@ class EditValueRequest(BaseModel):
         if len(populated) != 1:
             raise ValueError("Exactly one value field must be provided")
         return self
+
+
+class MetricRemapRequest(BaseModel):
+    """Request body for remapping one persisted metric mapping."""
+
+    measurement_type_code: str = Field(..., min_length=1)
+    reason: str = Field(..., min_length=1)
+    unit_id: UUID | None = None
+    unit_symbol: str | None = Field(default=None, min_length=1)
+    clear_unit: bool = False
+    confirm_mapping: bool = True
+
+    @model_validator(mode="after")
+    def _require_one_unit_selector(self) -> "MetricRemapRequest":
+        unit_selectors = [
+            self.unit_id is not None,
+            self.unit_symbol is not None,
+            self.clear_unit,
+        ]
+        if sum(unit_selectors) > 1:
+            raise ValueError("Use only one of unit_id, unit_symbol, or clear_unit")
+        return self
+
+
+class DataSourceColumnMetricRemapRequest(MetricRemapRequest):
+    """Request body for remapping a source column without a mapping ID."""
+
+    column_name: str = Field(..., min_length=1)
 
 
 class ReverseActionRequest(BaseModel):
