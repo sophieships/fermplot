@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import { QualitySchema, UuidSchema } from './common.schema';
+
+export const CurationActionTypeSchema = z.enum([
+  'mark_invalid',
+  'mark_suspect',
+  'restore_quality',
+  'add_deviation_note',
+  'edit_value',
+  'remap_metric',
+  'reverse_action',
+]);
+
+export const CurationActionStatusSchema = z.enum(['applied', 'reversed', 'failed']);
+
+export const CurationActionSchema = z.object({
+  id: UuidSchema,
+  action_type: CurationActionTypeSchema,
+  status: CurationActionStatusSchema,
+  actor: z.string().min(1),
+  reason: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+  affected_count: z.number().int().nonnegative(),
+  affected_measurement_ids: z.array(UuidSchema),
+  selection_query: z.record(z.string(), z.unknown()).nullable().optional(),
+  before_state: z.record(z.string(), z.unknown()).nullable().optional(),
+  after_state: z.record(z.string(), z.unknown()).nullable().optional(),
+  audit_target_metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  reversed_action_id: UuidSchema.nullable().optional(),
+  reversed_by_action_id: UuidSchema.nullable().optional(),
+  created_at: z.string().nullable().optional(),
+  updated_at: z.string().nullable().optional(),
+});
+
+export const CurationActionListResponseSchema = z.object({
+  run_id: UuidSchema,
+  total: z.number().int().nonnegative(),
+  actions: z.array(CurationActionSchema),
+  has_more: z.boolean(),
+});
+
+export const MeasurementSelectionRequestSchema = z.object({
+  measurement_ids: z.array(UuidSchema).min(1),
+  reason: z.string().trim().min(1),
+  selection_query: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const DeviationNoteRequestSchema = MeasurementSelectionRequestSchema.extend({
+  note: z.string().trim().min(1),
+  reason: z.string().trim().min(1).optional(),
+});
+
+export const EditValueRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1),
+    value_numeric: z.number().nullable().optional(),
+    value_text: z.string().nullable().optional(),
+    value_json: z.record(z.string(), z.unknown()).or(z.array(z.unknown())).nullable().optional(),
+  })
+  .refine(
+    (request) =>
+      [request.value_numeric, request.value_text, request.value_json].filter(
+        (value) => value !== undefined && value !== null
+      ).length === 1,
+    { message: 'Exactly one value field must be provided' }
+  );
+
+export const ReverseActionRequestSchema = z.object({
+  reason: z.string().trim().min(1),
+});
+
+export const QualityActionSchema = z.object({
+  quality: QualitySchema,
+});
+
+export type CurationAction = z.infer<typeof CurationActionSchema>;
+export type CurationActionListResponse = z.infer<typeof CurationActionListResponseSchema>;
+export type MeasurementSelectionRequest = z.infer<typeof MeasurementSelectionRequestSchema>;
+export type DeviationNoteRequest = z.infer<typeof DeviationNoteRequestSchema>;
+export type EditValueRequest = z.infer<typeof EditValueRequestSchema>;
+export type ReverseActionRequest = z.infer<typeof ReverseActionRequestSchema>;

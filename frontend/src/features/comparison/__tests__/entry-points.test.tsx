@@ -23,6 +23,33 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   },
 }));
 
+vi.mock('@/lib/api/endpoints/curation', () => ({
+  curationAPI: {
+    listRunActions: vi
+      .fn()
+      .mockResolvedValue({ run_id: 'run-42', total: 0, actions: [], has_more: false }),
+    markInvalid: vi.fn(),
+    markSuspect: vi.fn(),
+    restoreQuality: vi.fn(),
+    addDeviationNote: vi.fn(),
+    editValue: vi.fn(),
+    reverseAction: vi.fn(),
+  },
+}));
+
+vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
+  metricMappingsAPI: {
+    listForRun: vi.fn().mockResolvedValue({
+      mappings: [],
+      total: 0,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    }),
+    confirm: vi.fn(),
+  },
+}));
+
 vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: () => <div>chart</div>,
 }));

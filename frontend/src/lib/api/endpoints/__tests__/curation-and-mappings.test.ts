@@ -1,0 +1,160 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ValidationError } from '../../errors';
+import { curationAPI } from '../curation';
+import { metricMappingsAPI } from '../metric-mappings';
+
+global.fetch = vi.fn();
+
+Object.defineProperty(window, 'location', {
+  value: {
+    origin: 'http://localhost:3100',
+  },
+  writable: true,
+});
+
+const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const mappingId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const actionId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+
+const actionResponse = {
+  id: actionId,
+  action_type: 'mark_suspect',
+  status: 'applied',
+  actor: 'curator',
+  reason: 'Review point',
+  note: null,
+  affected_count: 1,
+  affected_measurement_ids: [measurementId],
+  selection_query: null,
+  before_state: { measurements: [] },
+  after_state: { measurements: [] },
+  audit_target_metadata: { run_ids: [runId] },
+  reversed_action_id: null,
+  reversed_by_action_id: null,
+  created_at: '2026-05-10T00:00:00Z',
+  updated_at: '2026-05-10T00:00:00Z',
+};
+
+const mappingResponse = {
+  id: mappingId,
+  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+  run_id: runId,
+  original_column: 'OD 600 (AU)',
+  current_metric: {
+    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    code: 'od_600',
+    display_name: 'OD 600',
+    version: 1,
+    is_reviewed: true,
+  },
+  unit: {
+    id: '11111111-1111-1111-1111-111111111111',
+    symbol: 'AU',
+    name: 'absorbance unit',
+    unit_type: 'signal',
+  },
+  resolution_method: 'auto_created',
+  confidence: 0,
+  candidates: [],
+  is_confirmed: false,
+  data_source: {
+    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+    run_id: runId,
+    source_type: 'csv_upload',
+    source_name: 'run.csv',
+    uploaded_file_id: null,
+    uploaded_filename: null,
+    checksum: null,
+    ingested_at: null,
+  },
+  source_data_context: {
+    raw_count: 2,
+    unit_raw_values: ['AU'],
+    time_hours_min: 0,
+    time_hours_max: 1,
+    value_numeric_min: 0.1,
+    value_numeric_max: 0.5,
+    sample_values: [],
+  },
+  created_at: '2026-05-10T00:00:00Z',
+  updated_at: '2026-05-10T00:00:00Z',
+};
+
+describe('curation and metric mapping API clients', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('validates and posts curation selection actions', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(actionResponse), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const result = await curationAPI.markSuspect({
+      measurement_ids: [measurementId],
+      reason: 'Review point',
+    });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3100/api/curation/measurements/mark-suspect',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ measurement_ids: [measurementId], reason: 'Review point' }),
+      })
+    );
+    expect(result.action_type).toBe('mark_suspect');
+  });
+
+  it('rejects invalid edit-value requests before sending', async () => {
+    expect(() =>
+      curationAPI.editValue(measurementId, {
+        reason: 'Bad payload',
+        value_numeric: 1,
+        value_text: 'one',
+      })
+    ).toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('loads and confirms metric mappings with response schemas', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            mappings: [mappingResponse],
+            total: 1,
+            limit: 200,
+            offset: 0,
+            has_more: false,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...mappingResponse, is_confirmed: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+    const mappings = await metricMappingsAPI.listForRun(runId, { confirmation_state: 'all' });
+    const confirmed = await metricMappingsAPI.confirm(mappingId);
+
+    expect(mappings.mappings[0].original_column).toBe('OD 600 (AU)');
+    expect(confirmed.is_confirmed).toBe(true);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      `http://localhost:3100/api/runs/${runId}/metric-mappings?confirmation_state=all`,
+      expect.any(Object)
+    );
+  });
+});
