@@ -27,6 +27,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CurationPanel } from '@/features/runs/components/curation-panel';
+import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
@@ -154,7 +156,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
   );
 }
 
-function DataTab({ runId }: { runId: string }) {
+function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
   const [data, setData] = useState<RunDataResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +178,12 @@ function DataTab({ runId }: { runId: string }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (refreshKey > 0) {
+      load();
+    }
+  }, [load, refreshKey]);
 
   if (loading) return <Skeleton className="h-[450px] w-full" />;
   if (error) {
@@ -278,6 +286,7 @@ export default function RunDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dataRefreshKey, setDataRefreshKey] = useState(0);
 
   const loadRun = useCallback(async () => {
     try {
@@ -405,13 +414,24 @@ export default function RunDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="data">Data</TabsTrigger>
+          <TabsTrigger value="quality">Quality</TabsTrigger>
+          <TabsTrigger value="mappings">Mappings</TabsTrigger>
           <TabsTrigger value="events">Events</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="mt-4">
           <OverviewTab run={run} />
         </TabsContent>
         <TabsContent value="data" className="mt-4">
-          <DataTab runId={runId} />
+          <DataTab runId={runId} refreshKey={dataRefreshKey} />
+        </TabsContent>
+        <TabsContent value="quality" className="mt-4">
+          <CurationPanel
+            runId={runId}
+            onRunDataChanged={() => setDataRefreshKey((value) => value + 1)}
+          />
+        </TabsContent>
+        <TabsContent value="mappings" className="mt-4">
+          <MappingReviewPanel runId={runId} />
         </TabsContent>
         <TabsContent value="events" className="mt-4">
           <EventsTab runId={runId} />

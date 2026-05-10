@@ -2,6 +2,11 @@
 export { APIClient, apiClient } from './client';
 
 // Only backend-backed endpoint clients are promoted through this barrel.
+export { curationAPI } from './endpoints/curation';
+export {
+  type MetricMappingListParams,
+  metricMappingsAPI,
+} from './endpoints/metric-mappings';
 export {
   type MetricCreateDTO,
   type MetricResolveRequest,
