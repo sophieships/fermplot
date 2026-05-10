@@ -1,6 +1,8 @@
 """Endpoints for run-centric data access."""
 
 import logging
+from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
@@ -15,7 +17,14 @@ from app.core.measurement_identity import (
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditAction, Measurement, MeasurementType, Run, RunEvent
+from app.models.domain import (
+    AuditAction,
+    Measurement,
+    MeasurementType,
+    ProcessPhase,
+    Run,
+    RunEvent,
+)
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     RunComparisonAlignment,
@@ -33,6 +42,10 @@ from app.schemas.runs import (
     RunEventSummary,
     RunListResponse,
     RunSummary,
+    ProcessPhaseCreate,
+    ProcessPhaseListResponse,
+    ProcessPhaseRead,
+    ProcessPhaseUpdate,
 )
 from app.services.audit import log_event
 
@@ -58,6 +71,100 @@ def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
         identity.variable_display_name,
         identity.unit,
     )
+
+
+def _process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
+    return ProcessPhaseRead(
+        id=phase.id,
+        run_id=phase.run_id,
+        phase_type=phase.phase_type,
+        start_event_id=phase.start_event_id,
+        end_event_id=phase.end_event_id,
+        start_ts_utc=phase.start_ts_utc,
+        end_ts_utc=phase.end_ts_utc,
+        start_time_hours=phase.start_time_hours,
+        end_time_hours=phase.end_time_hours,
+        description=phase.description,
+        metadata=phase.phase_metadata,
+        created_at=phase.created_at,
+        updated_at=phase.updated_at,
+    )
+
+
+def _phase_audit_payload(phase: ProcessPhase) -> dict:
+    return {
+        "run_id": str(phase.run_id),
+        "phase_type": phase.phase_type,
+        "start_event_id": str(phase.start_event_id) if phase.start_event_id else None,
+        "end_event_id": str(phase.end_event_id) if phase.end_event_id else None,
+        "start_ts_utc": str(phase.start_ts_utc) if phase.start_ts_utc else None,
+        "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
+        "start_time_hours": phase.start_time_hours,
+        "end_time_hours": phase.end_time_hours,
+        "description": phase.description,
+        "metadata": phase.phase_metadata,
+    }
+
+
+def _get_run_or_404(db: Session, run_id: UUID) -> Run:
+    run = db.get(Run, run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+def _get_process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:
+    phase = db.get(ProcessPhase, phase_id)
+    if phase is None or phase.run_id != run_id:
+        raise HTTPException(404, "Process phase not found")
+    return phase
+
+
+def _validate_phase_event(
+    db: Session,
+    run_id: UUID,
+    event_id: UUID | None,
+    field_name: str,
+) -> None:
+    if event_id is None:
+        return
+    event = db.get(RunEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=422, detail=f"{field_name} not found")
+    if event.run_id != run_id:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must belong to the same run",
+        )
+
+
+def _validate_phase_interval(
+    *,
+    start_event_id: UUID | None,
+    start_ts_utc: datetime | None,
+    end_ts_utc: datetime | None,
+    start_time_hours: float | None,
+    end_time_hours: float | None,
+) -> None:
+    if start_event_id is None and start_ts_utc is None and start_time_hours is None:
+        raise HTTPException(
+            status_code=422,
+            detail="process phase requires start_event_id, start_ts_utc, or start_time_hours",
+        )
+    if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
+        raise HTTPException(
+            status_code=422,
+            detail="end_ts_utc must be greater than or equal to start_ts_utc",
+        )
+    if (
+        start_time_hours is not None
+        and end_time_hours is not None
+        and end_time_hours < start_time_hours
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="end_time_hours must be greater than or equal to start_time_hours",
+        )
 
 
 @router.get("/runs", response_model=RunListResponse)
@@ -634,3 +741,132 @@ async def create_run_event(
         created_at=db_event.created_at,
         created_by=db_event.created_by,
     )
+
+
+@router.get("/runs/{run_id}/phases", response_model=ProcessPhaseListResponse)
+@limiter.limit(DATA_LIMIT)
+async def list_run_phases(
+    request: Request,
+    run_id: UUID,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """List process phases for a run."""
+    run = _get_run_or_404(db, run_id)
+    phases = (
+        db.query(ProcessPhase)
+        .filter(ProcessPhase.run_id == run.id)
+        .order_by(
+            ProcessPhase.start_time_hours.asc().nullsfirst(),
+            ProcessPhase.start_ts_utc.asc().nullsfirst(),
+            ProcessPhase.created_at.asc(),
+        )
+        .all()
+    )
+    return ProcessPhaseListResponse(
+        run_id=str(run.id),
+        phases=[_process_phase_read(phase) for phase in phases],
+        total=len(phases),
+    )
+
+
+@router.post("/runs/{run_id}/phases", response_model=ProcessPhaseRead)
+@limiter.limit(WRITE_LIMIT)
+async def create_run_phase(
+    request: Request,
+    run_id: UUID,
+    phase: ProcessPhaseCreate,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Create a process phase for a run."""
+    run = _get_run_or_404(db, run_id)
+    _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
+    _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
+
+    db_phase = ProcessPhase(
+        run_id=run.id,
+        phase_type=phase.phase_type,
+        start_event_id=phase.start_event_id,
+        end_event_id=phase.end_event_id,
+        start_ts_utc=phase.start_ts_utc,
+        end_ts_utc=phase.end_ts_utc,
+        start_time_hours=phase.start_time_hours,
+        end_time_hours=phase.end_time_hours,
+        description=phase.description,
+        phase_metadata=phase.metadata,
+    )
+    db.add(db_phase)
+    db.flush()
+
+    log_event(
+        db,
+        actor=actor.display_name,
+        action=AuditAction.CREATE,
+        target_type="process_phase",
+        target_id=str(db_phase.id),
+        after=_phase_audit_payload(db_phase),
+        request=request,
+    )
+    db.commit()
+
+    return _process_phase_read(db_phase)
+
+
+@router.put("/runs/{run_id}/phases/{phase_id}", response_model=ProcessPhaseRead)
+@limiter.limit(WRITE_LIMIT)
+async def update_run_phase(
+    request: Request,
+    run_id: UUID,
+    phase_id: UUID,
+    phase_update: ProcessPhaseUpdate,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Update a process phase for a run."""
+    run = _get_run_or_404(db, run_id)
+    phase = _get_process_phase_or_404(db, run.id, phase_id)
+    before = _phase_audit_payload(phase)
+
+    updates = phase_update.model_dump(exclude_unset=True)
+    if "metadata" in updates:
+        updates["phase_metadata"] = updates.pop("metadata")
+
+    if "start_event_id" in updates:
+        _validate_phase_event(db, run.id, updates["start_event_id"], "start_event_id")
+    if "end_event_id" in updates:
+        _validate_phase_event(db, run.id, updates["end_event_id"], "end_event_id")
+
+    candidate = {
+        "start_event_id": phase.start_event_id,
+        "start_ts_utc": phase.start_ts_utc,
+        "end_ts_utc": phase.end_ts_utc,
+        "start_time_hours": phase.start_time_hours,
+        "end_time_hours": phase.end_time_hours,
+    }
+    candidate.update(
+        {
+            key: value
+            for key, value in updates.items()
+            if key in candidate
+        }
+    )
+    _validate_phase_interval(**candidate)
+
+    for field_name, value in updates.items():
+        setattr(phase, field_name, value)
+
+    db.flush()
+    log_event(
+        db,
+        actor=actor.display_name,
+        action=AuditAction.UPDATE,
+        target_type="process_phase",
+        target_id=str(phase.id),
+        before=before,
+        after=_phase_audit_payload(phase),
+        request=request,
+    )
+    db.commit()
+
+    return _process_phase_read(phase)

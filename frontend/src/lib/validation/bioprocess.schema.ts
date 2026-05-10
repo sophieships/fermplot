@@ -10,8 +10,11 @@ export const BioreactorTypeSchema = z.enum([
 ]);
 
 export const ProcessPhaseSchema = z.enum([
+  'batch',
+  'feed',
   'inoculation',
   'growth',
+  'induction',
   'production',
   'harvest',
   'complete',

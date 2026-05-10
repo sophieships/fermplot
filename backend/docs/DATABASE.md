@@ -114,6 +114,8 @@ backend/alembic/versions/
 - **measurements**: Core time-series data with flexible value types
 - **measurements_normalized**: Resolved ingestion rows with quality flags and
   nullable metric-version lineage
+- **process_phases**: Explicit run intervals anchored by run events, absolute
+  timestamps, or relative time bounds for later comparison/analysis alignment
 - **samples**: Offline or at-line sample records with run linkage, sample
   identity, time/source provenance, optional event anchor, and phase label
 - **assay_results**: Offline assay result records linked to samples, runs,

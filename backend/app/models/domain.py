@@ -913,6 +913,78 @@ class RunEvent(Base):
     created_by = Column(String(255), nullable=True)
 
 
+class ProcessPhase(Base):
+    """Run interval anchored by events, timestamps, or relative time.
+
+    Process phases describe scientifically meaningful intervals such as batch,
+    feed, induction, production, and harvest. They are explicit user-defined
+    records; the platform does not infer phases from measurements or events.
+
+    Attributes:
+        id: Primary key UUID.
+        run_id: Reference to the run the phase belongs to.
+        phase_type: Phase category or label.
+        start_event_id: Optional run event that anchors the phase start.
+        end_event_id: Optional run event that anchors the phase end.
+        start_ts_utc: Optional absolute start timestamp in UTC.
+        end_ts_utc: Optional absolute end timestamp in UTC.
+        start_time_hours: Optional relative phase start time in hours.
+        end_time_hours: Optional relative phase end time in hours.
+        description: Optional phase notes.
+        phase_metadata: JSONB for method/source-specific phase details.
+        created_at: Record creation timestamp.
+        updated_at: Record last-modified timestamp.
+    """
+
+    __tablename__ = "process_phases"
+    __table_args__ = (
+        CheckConstraint(
+            "start_event_id IS NOT NULL OR start_ts_utc IS NOT NULL "
+            "OR start_time_hours IS NOT NULL",
+            name="chk_process_phases_start_anchor",
+        ),
+        CheckConstraint(
+            "end_ts_utc IS NULL OR start_ts_utc IS NULL OR end_ts_utc >= start_ts_utc",
+            name="chk_process_phases_ts_order",
+        ),
+        CheckConstraint(
+            "end_time_hours IS NULL OR start_time_hours IS NULL "
+            "OR end_time_hours >= start_time_hours",
+            name="chk_process_phases_time_order",
+        ),
+        Index("idx_process_phases_run_type", "run_id", "phase_type"),
+        Index("idx_process_phases_start_event_id", "start_event_id"),
+        Index("idx_process_phases_end_event_id", "end_event_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    phase_type = Column(String(50), nullable=False)
+    start_event_id = Column(
+        UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True
+    )
+    end_event_id = Column(
+        UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True
+    )
+    start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    start_time_hours = Column(Float, nullable=True)
+    end_time_hours = Column(Float, nullable=True)
+    description = Column(Text, nullable=True)
+    phase_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class DataSource(Base):
     """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
 
