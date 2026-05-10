@@ -37,6 +37,7 @@ export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute'])
 export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
+  'legacy_metric_identity',
   'series_downsampled',
   'missing_absolute_timestamps',
   'metadata_incomplete',

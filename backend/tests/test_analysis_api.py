@@ -25,6 +25,16 @@ def make_request() -> Request:
     return Request(scope)
 
 
+def measurement_rows_query(rows):
+    """Build a query double for Measurement + MeasurementType reads."""
+    query = MagicMock()
+    query.outerjoin.return_value = query
+    query.filter.return_value = query
+    query.order_by.return_value = query
+    query.all.return_value = rows
+    return query
+
+
 @pytest.mark.asyncio
 async def test_analyze_data_filters_measurements_by_quality():
     """Analysis should ignore rows outside the requested quality set."""
@@ -34,39 +44,47 @@ async def test_analyze_data_filters_measurements_by_quality():
         filename="example.csv",
     )
 
-    measurement_query = MagicMock()
-    measurement_query.filter.return_value.order_by.return_value.all.return_value = [
-        SimpleNamespace(
-            quality="good",
-            time_hours=0.0,
-            value_numeric=0.2,
-            measurement_metadata={
-                "variable_name": "biomass",
-                "variable_display_name": "Biomass",
-                "unit_symbol": "OD",
-            },
+    measurement_query = measurement_rows_query([
+        (
+            SimpleNamespace(
+                quality="good",
+                time_hours=0.0,
+                value_numeric=0.2,
+                measurement_metadata={
+                    "variable_name": "legacy_biomass",
+                    "variable_display_name": "Biomass",
+                    "unit_symbol": "OD",
+                },
+            ),
+            SimpleNamespace(code="biomass", name="Biomass"),
         ),
-        SimpleNamespace(
-            quality="bad",
-            time_hours=1.0,
-            value_numeric=0.8,
-            measurement_metadata={
-                "variable_name": "biomass",
-                "variable_display_name": "Biomass",
-                "unit_symbol": "OD",
-            },
+        (
+            SimpleNamespace(
+                quality="bad",
+                time_hours=1.0,
+                value_numeric=0.8,
+                measurement_metadata={
+                    "variable_name": "legacy_biomass",
+                    "variable_display_name": "Biomass",
+                    "unit_symbol": "OD",
+                },
+            ),
+            SimpleNamespace(code="biomass", name="Biomass"),
         ),
-        SimpleNamespace(
-            quality="good",
-            time_hours=2.0,
-            value_numeric=1.6,
-            measurement_metadata={
-                "variable_name": "biomass",
-                "variable_display_name": "Biomass",
-                "unit_symbol": "OD",
-            },
+        (
+            SimpleNamespace(
+                quality="good",
+                time_hours=2.0,
+                value_numeric=1.6,
+                measurement_metadata={
+                    "variable_name": "legacy_biomass",
+                    "variable_display_name": "Biomass",
+                    "unit_symbol": "OD",
+                },
+            ),
+            SimpleNamespace(code="biomass", name="Biomass"),
         ),
-    ]
+    ])
 
     db = MagicMock()
     db.query.side_effect = [file_query, measurement_query]

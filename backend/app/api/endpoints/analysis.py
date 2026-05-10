@@ -1,16 +1,20 @@
 """Endpoints for analysis routines on uploaded bioprocess data."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.calculations import BioprocessCalculator
+from app.core.measurement_identity import measurement_metric_identity, split_measurement_type_row
 from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Measurement, MeasurementType, UploadedFile
 from app.schemas.auth import Principal
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -41,24 +45,37 @@ def _group_measurements_by_variable(
     # TODO: Add data validation before analysis
     # Verify minimum data points, check for NaN/outliers, validate time ranges
     variables = {}
-    for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
+    for row in rows:
+        measurement, _ = split_measurement_type_row(row)
+        if not quality_matches_filter(
+            getattr(measurement, "quality", "good"),
+            allowed_qualities,
+        ):
             continue
-        if r.time_hours is None or r.value_numeric is None:
+        if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        meta = r.measurement_metadata or {}
-        var_name = meta.get('variable_name')
+        identity = measurement_metric_identity(row)
+        if identity.used_metadata_fallback:
+            logger.warning(
+                "Using legacy metadata metric identity for analysis measurement",
+                extra={
+                    "measurement_id": str(getattr(measurement, "id", "")),
+                    "file_id": str(getattr(measurement, "file_id", "")),
+                    "variable_name": identity.variable_name,
+                },
+            )
+        var_name = identity.variable_name
         if not var_name:
             continue
         if var_name not in variables:
             variables[var_name] = {
                 'times': [],
                 'values': [],
-                'display_name': meta.get('variable_display_name') or var_name,
-                'unit': meta.get('unit_symbol')
+                'display_name': identity.variable_display_name or var_name,
+                'unit': identity.unit,
             }
-        variables[var_name]['times'].append(r.time_hours)
-        variables[var_name]['values'].append(r.value_numeric)
+        variables[var_name]['times'].append(measurement.time_hours)
+        variables[var_name]['values'].append(measurement.value_numeric)
     return variables
 
 
@@ -93,9 +110,13 @@ async def analyze_data(
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = db.query(Measurement).filter(
-        *filters
-    ).order_by(Measurement.time_hours).all()
+    rows = (
+        db.query(Measurement, MeasurementType)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .filter(*filters)
+        .order_by(Measurement.time_hours)
+        .all()
+    )
 
     variables = _group_measurements_by_variable(rows, allowed_qualities)
     if not variables:

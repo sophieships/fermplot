@@ -32,6 +32,16 @@ def make_request(method: str = "GET", path: str = "/api/data/file-1/interpolated
     return Request(scope)
 
 
+def measurement_rows_query(rows):
+    """Build a query double for Measurement + MeasurementType reads."""
+    query = MagicMock()
+    query.outerjoin.return_value = query
+    query.filter.return_value = query
+    query.order_by.return_value = query
+    query.all.return_value = rows
+    return query
+
+
 def test_average_duplicate_time_points_sorts_and_averages():
     """Duplicate timestamps should be collapsed before interpolation."""
     times, values = _average_duplicate_time_points(
@@ -133,32 +143,37 @@ async def test_get_file_data_filters_by_quality():
         upload_metadata={},
     )
     rows = [
-        SimpleNamespace(
-            quality="good",
-            time_hours=0.0,
-            value_numeric=1.0,
-            measurement_metadata={
-                "variable_name": "glucose",
-                "variable_display_name": "Glucose",
-                "unit_symbol": "g/L",
-            },
+        (
+            SimpleNamespace(
+                quality="good",
+                time_hours=0.0,
+                value_numeric=1.0,
+                measurement_metadata={
+                    "variable_name": "legacy_glucose",
+                    "variable_display_name": "Glucose",
+                    "unit_symbol": "g/L",
+                },
+            ),
+            SimpleNamespace(code="glucose", name="Glucose"),
         ),
-        SimpleNamespace(
-            quality="bad",
-            time_hours=1.0,
-            value_numeric=9.0,
-            measurement_metadata={
-                "variable_name": "glucose",
-                "variable_display_name": "Glucose",
-                "unit_symbol": "g/L",
-            },
+        (
+            SimpleNamespace(
+                quality="bad",
+                time_hours=1.0,
+                value_numeric=9.0,
+                measurement_metadata={
+                    "variable_name": "legacy_glucose",
+                    "variable_display_name": "Glucose",
+                    "unit_symbol": "g/L",
+                },
+            ),
+            SimpleNamespace(code="glucose", name="Glucose"),
         ),
     ]
 
     file_query = MagicMock()
     file_query.filter.return_value.first.return_value = file_record
-    measurement_query = MagicMock()
-    measurement_query.filter.return_value.order_by.return_value.all.return_value = rows
+    measurement_query = measurement_rows_query(rows)
     db = MagicMock()
     db.query.side_effect = [file_query, measurement_query]
 

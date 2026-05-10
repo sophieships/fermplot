@@ -13,6 +13,7 @@ RunComparisonMissingReason = Literal["no_numeric_measurements"]
 RunComparisonQuality = Literal["good", "suspect", "bad"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
+    "legacy_metric_identity",
     "series_downsampled",
     "missing_absolute_timestamps",
     "metadata_incomplete",

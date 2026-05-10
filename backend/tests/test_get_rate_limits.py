@@ -48,6 +48,9 @@ class FakeQuery:
     def join(self, *args, **kwargs):
         return self
 
+    def outerjoin(self, *args, **kwargs):
+        return self
+
     def order_by(self, *args, **kwargs):
         return self
 
@@ -115,29 +118,35 @@ def _build_data_db() -> FakeDB:
         upload_metadata={"source": "test"},
     )
     rows = [
-        SimpleNamespace(
-            time_hours=0.0,
-            value_numeric=1.0,
-            measurement_metadata={
-                "variable_name": "od600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
+        (
+            SimpleNamespace(
+                time_hours=0.0,
+                value_numeric=1.0,
+                measurement_metadata={
+                    "variable_name": "legacy_od600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            SimpleNamespace(code="od600", name="OD600"),
         ),
-        SimpleNamespace(
-            time_hours=1.0,
-            value_numeric=1.5,
-            measurement_metadata={
-                "variable_name": "od600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
+        (
+            SimpleNamespace(
+                time_hours=1.0,
+                value_numeric=1.5,
+                measurement_metadata={
+                    "variable_name": "legacy_od600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            SimpleNamespace(code="od600", name="OD600"),
         ),
     ]
     return FakeDB(
         query_map={
             UploadedFile: FakeQuery(result=file_record),
-            Measurement: FakeQuery(items=rows),
+            (Measurement, MeasurementType): FakeQuery(items=rows),
         }
     )
 
@@ -159,23 +168,29 @@ def _build_runs_db() -> FakeDB:
         updated_at=now,
     )
     measurements = [
-        SimpleNamespace(
-            time_hours=0.0,
-            value_numeric=0.8,
-            measurement_metadata={
-                "variable_name": "od600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
+        (
+            SimpleNamespace(
+                time_hours=0.0,
+                value_numeric=0.8,
+                measurement_metadata={
+                    "variable_name": "legacy_od600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            SimpleNamespace(code="od600", name="OD600"),
         ),
-        SimpleNamespace(
-            time_hours=1.0,
-            value_numeric=1.2,
-            measurement_metadata={
-                "variable_name": "od600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
+        (
+            SimpleNamespace(
+                time_hours=1.0,
+                value_numeric=1.2,
+                measurement_metadata={
+                    "variable_name": "legacy_od600",
+                    "variable_display_name": "OD600",
+                    "unit_symbol": "AU",
+                },
+            ),
+            SimpleNamespace(code="od600", name="OD600"),
         ),
     ]
     events = [
@@ -192,7 +207,7 @@ def _build_runs_db() -> FakeDB:
     return FakeDB(
         query_map={
             Run: FakeQuery(result=run, items=[run]),
-            Measurement: FakeQuery(items=measurements),
+            (Measurement, MeasurementType): FakeQuery(items=measurements),
             RunEvent: FakeQuery(items=events),
         }
     )

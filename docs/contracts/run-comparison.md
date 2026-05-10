@@ -11,9 +11,9 @@ This contract covers `POST /api/runs/compare`, the backend
 
 - The endpoint compares persisted numeric `Measurement` rows for existing runs.
 - `run_ids` is required, deduplicated in request order, and capped at 12 runs.
-- `metrics` is optional. When provided, values match
-  `measurement_metadata.variable_name`; when omitted, all returned numeric metrics are
-  included.
+- `metrics` is optional. When provided, values match joined `MeasurementType.code`;
+  metadata `variable_name` is only a fallback for legacy rows that cannot be joined
+  safely. When omitted, all returned numeric metrics are included.
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
 - Returned `series` entries are sparse per run and metric. Pair each point's
   `time_hours`, `ts_utc`, and `value` from the same object.
@@ -26,8 +26,9 @@ This contract covers `POST /api/runs/compare`, the backend
 - `missing_series` lists requested or discovered run/metric pairs that have no returned
   numeric measurements after filtering.
 - Warning codes are closed contract values:
-  `unit_mismatch`, `series_downsampled`, `missing_absolute_timestamps`,
-  `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
+  `unit_mismatch`, `legacy_metric_identity`, `series_downsampled`,
+  `missing_absolute_timestamps`, `metadata_incomplete`, `missing_relative_time`,
+  and `non_numeric_skipped`.
 - Unit conversion, interpolation, statistical tests, and claims of scientific
   comparability are outside this endpoint's scope.
 

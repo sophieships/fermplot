@@ -1,10 +1,17 @@
 """Endpoints for retrieving raw and interpolated bioprocess data."""
 
+import logging
+
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.measurement_identity import (
+    measurement_metric_identity,
+    metric_code_expression,
+    split_measurement_type_row,
+)
 from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -25,7 +32,14 @@ from app.schemas.bioprocess import (
     NormalizedMeasurementsResponse,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _measurement_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
+    """Return public variable identity from metric type with metadata fallback."""
+    identity = measurement_metric_identity(row)
+    return identity.variable_name, identity.variable_display_name, identity.unit
 
 
 def _build_variables_from_rows(
@@ -36,28 +50,41 @@ def _build_variables_from_rows(
     variables_dict = {}
     time_set = set()
 
-    for r in rows:
-        if not quality_matches_filter(getattr(r, "quality", "good"), allowed_qualities):
+    for row in rows:
+        measurement, _ = split_measurement_type_row(row)
+        if not quality_matches_filter(
+            getattr(measurement, "quality", "good"),
+            allowed_qualities,
+        ):
             continue
-        if r.time_hours is None or r.value_numeric is None:
+        if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        time_set.add(r.time_hours)
+        time_set.add(measurement.time_hours)
 
-        meta = r.measurement_metadata or {}
-        var_name = meta.get('variable_name')
+        identity = measurement_metric_identity(row)
+        if identity.used_metadata_fallback:
+            logger.warning(
+                "Using legacy metadata metric identity for curated measurement",
+                extra={
+                    "measurement_id": str(getattr(measurement, "id", "")),
+                    "file_id": str(getattr(measurement, "file_id", "")),
+                    "variable_name": identity.variable_name,
+                },
+            )
+        var_name, display_name, unit = _measurement_variable_metadata(row)
         if not var_name:
             continue
 
         if var_name not in variables_dict:
             variables_dict[var_name] = {
                 'variable_name': var_name,
-                'variable_display_name': meta.get('variable_display_name') or var_name,
-                'unit': meta.get('unit_symbol'),
+                'variable_display_name': display_name or var_name,
+                'unit': unit,
                 'times': [],
                 'values': []
             }
-        variables_dict[var_name]['times'].append(r.time_hours)
-        variables_dict[var_name]['values'].append(r.value_numeric)
+        variables_dict[var_name]['times'].append(measurement.time_hours)
+        variables_dict[var_name]['values'].append(measurement.value_numeric)
 
     return list(variables_dict.values()), sorted(time_set)
 
@@ -146,12 +173,13 @@ def _get_file_data_impl(
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = db.query(Measurement).filter(
-        *filters
-    ).order_by(
-        Measurement.measurement_metadata['variable_name'].astext,
-        Measurement.time_hours
-    ).all()
+    rows = (
+        db.query(Measurement, MeasurementType)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .filter(*filters)
+        .order_by(metric_code_expression(), Measurement.time_hours)
+        .all()
+    )
 
     variables, unified_time = _build_variables_from_rows(rows, allowed_qualities)
 
