@@ -137,6 +137,24 @@ describe('CurationPanel', () => {
     });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
   });
+
+  it('rejects empty numeric value edits before calling the API', async () => {
+    const onRunDataChanged = vi.fn();
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirm Value Edit' });
+
+    await userEvent.type(within(dialog).getByLabelText('Measurement ID'), measurementId);
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
+
+    expect(curationAPI.editValue).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Measurement ID, numeric value, and reason are required.')
+    ).toBeInTheDocument();
+    expect(onRunDataChanged).not.toHaveBeenCalled();
+  });
 });
 
 describe('MappingReviewPanel', () => {

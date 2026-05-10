@@ -146,8 +146,14 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   }
 
   async function submitEditValue() {
-    const numericValue = Number(editValue);
-    if (!editMeasurementId.trim() || !editReason.trim() || Number.isNaN(numericValue)) {
+    const trimmedValue = editValue.trim();
+    const numericValue = Number(trimmedValue);
+    if (
+      !editMeasurementId.trim() ||
+      !editReason.trim() ||
+      !trimmedValue ||
+      !Number.isFinite(numericValue)
+    ) {
       setError('Measurement ID, numeric value, and reason are required.');
       return;
     }
