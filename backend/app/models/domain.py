@@ -649,12 +649,13 @@ class CurationAction(Base):
             "'restore_quality',"
             "'add_deviation_note',"
             "'edit_value',"
+            "'remap_metric',"
             "'reverse_action'"
             ")",
             name="chk_curation_actions_action_type",
         ),
         CheckConstraint(
-            "status IN ('applied','reversed')",
+            "status IN ('applied','reversed','failed')",
             name="chk_curation_actions_status",
         ),
         Index("idx_curation_actions_created_at", "created_at"),

@@ -15,12 +15,14 @@ from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
     CurationActionResponse,
+    DataSourceColumnMetricRemapRequest,
     DeviationNoteRequest,
     EditValueRequest,
     MeasurementSelectionRequest,
+    MetricRemapRequest,
     ReverseActionRequest,
 )
-from app.services.correction_service import CorrectionService
+from app.services.correction_service import CorrectionService, RemapMetricError
 
 router = APIRouter()
 
@@ -60,6 +62,19 @@ def _service_error(exc: ValueError) -> HTTPException:
         else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
     return HTTPException(status_code=status_code, detail=detail)
+
+
+def _remap_error(exc: RemapMetricError) -> HTTPException:
+    """Translate failed remap/reprocess attempts with traceable action metadata."""
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail={
+            "code": f"{exc.action.action_type}_reprocess_failed",
+            "message": str(exc),
+            "curation_action_id": str(exc.action.id),
+            "status": exc.action.status,
+        },
+    )
 
 
 @router.post("/curation/measurements/mark-invalid", response_model=CurationActionResponse)
@@ -189,6 +204,77 @@ async def edit_measurement_value(
     return _action_response(action)
 
 
+@router.post(
+    "/curation/metric-mappings/{mapping_id}/remap",
+    response_model=CurationActionResponse,
+)
+@limiter.limit(WRITE_LIMIT)
+async def remap_metric_mapping(
+    request: Request,
+    mapping_id: UUID,
+    payload: MetricRemapRequest,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Remap one persisted metric mapping through CorrectionService."""
+    try:
+        action = CorrectionService(db).remap_metric(
+            mapping_id,
+            actor=actor,
+            reason=payload.reason,
+            measurement_type_code=payload.measurement_type_code,
+            unit_id=payload.unit_id,
+            unit_symbol=payload.unit_symbol,
+            clear_unit=payload.clear_unit,
+            confirm_mapping=payload.confirm_mapping,
+            request=request,
+        )
+        db.commit()
+    except RemapMetricError as exc:
+        db.commit()
+        raise _remap_error(exc) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise _service_error(exc) from exc
+    return _action_response(action)
+
+
+@router.post(
+    "/curation/data-sources/{data_source_id}/columns/remap-metric",
+    response_model=CurationActionResponse,
+)
+@limiter.limit(WRITE_LIMIT)
+async def remap_data_source_column_metric(
+    request: Request,
+    data_source_id: UUID,
+    payload: DataSourceColumnMetricRemapRequest,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Remap the metric mapping for one data-source column."""
+    try:
+        action = CorrectionService(db).remap_data_source_column(
+            data_source_id,
+            payload.column_name,
+            actor=actor,
+            reason=payload.reason,
+            measurement_type_code=payload.measurement_type_code,
+            unit_id=payload.unit_id,
+            unit_symbol=payload.unit_symbol,
+            clear_unit=payload.clear_unit,
+            confirm_mapping=payload.confirm_mapping,
+            request=request,
+        )
+        db.commit()
+    except RemapMetricError as exc:
+        db.commit()
+        raise _remap_error(exc) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise _service_error(exc) from exc
+    return _action_response(action)
+
+
 @router.post("/curation/actions/{action_id}/reverse", response_model=CurationActionResponse)
 @limiter.limit(WRITE_LIMIT)
 async def reverse_curation_action(
@@ -207,6 +293,9 @@ async def reverse_curation_action(
             request=request,
         )
         db.commit()
+    except RemapMetricError as exc:
+        db.commit()
+        raise _remap_error(exc) from exc
     except ValueError as exc:
         db.rollback()
         raise _service_error(exc) from exc

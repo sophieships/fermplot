@@ -114,7 +114,8 @@ backend/alembic/versions/
 - **measurements**: Core time-series data with flexible value types
 - **measurements_normalized**: Resolved ingestion rows with quality flags and
   nullable metric-version lineage
-- **curation_actions**: Correction ledger for curated measurement changes
+- **curation_actions**: Correction ledger for curated measurement changes and
+  metric remaps (`remap_metric` actions reprocess affected data sources)
 
 Metric-version lineage is intentionally narrow in v0.1. New normalized and
 curated measurement rows store the `MeasurementType.current_version` used by the
