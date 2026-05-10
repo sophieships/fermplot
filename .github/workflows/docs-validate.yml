@@ -23,6 +23,11 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # The explicit sync step installs only runtime dependencies. Without this,
+    # `uv run` may re-sync the default dev group, pulling docs dependencies
+    # (`eralchemy2` -> `pygraphviz`) that need Graphviz system headers.
+    env:
+      UV_NO_SYNC: "1"
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
