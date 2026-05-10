@@ -234,6 +234,7 @@ class TestNormalizationHelpers:
             code="temperature",
             name="Temperature",
             default_unit_id=celsius.id,
+            current_version=3,
         )
         mapping = MetricMapping(
             id=uuid4(),
@@ -273,6 +274,9 @@ class TestNormalizationHelpers:
 
         assert normalized.original_value == 68.0
         assert normalized.original_unit_id == fahrenheit.id
+        assert normalized.measurement_type_version == 3
+        measurement_type.current_version = 4
+        assert normalized.measurement_type_version == 3
         assert normalized.unit_id == celsius.id
         assert normalized.value_numeric == pytest.approx(20.0, abs=1e-5)
         assert normalized.norm_metadata == {
@@ -298,6 +302,7 @@ class TestStepCurate:
             job_id=uuid4(),
             data_source_id=data_source_id,
             measurement_type_id=measurement_type_id,
+            measurement_type_version=4,
             time_hours=1.0,
             ts_utc=datetime.now(timezone.utc),
             unit_id=unit_id,
@@ -305,7 +310,7 @@ class TestStepCurate:
             quality="good",
         )
         raw = MagicMock(id=raw_id, column_name="OD 600")
-        measurement_type = MagicMock(id=measurement_type_id, code="od_600")
+        measurement_type = MagicMock(id=measurement_type_id, code="od_600", current_version=9)
         unit = MagicMock(id=unit_id, symbol="AU")
         uploaded_file_id = uuid4()
         data_source = DataSource(
@@ -347,6 +352,7 @@ class TestStepCurate:
         curated_batch = db.add_all.call_args[0][0]
         assert curated_batch[0].file_id == uploaded_file_id
         assert curated_batch[0].run_id == str(run_id)
+        assert curated_batch[0].measurement_type_version == 4
         assert job.step_details["curate"]["rows_curated"] == 1
 
     def test_curate_propagates_summary_quality_from_normalized_row(self):

@@ -77,6 +77,7 @@ class NormalizedMeasurementPoint(BaseModel):
     data_source_id: str
     raw_measurement_id: str
     measurement_type_id: str
+    measurement_type_version: Optional[int] = None
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None

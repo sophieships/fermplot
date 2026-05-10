@@ -112,7 +112,15 @@ backend/alembic/versions/
 - **measurement_types**: Standardized measurement categories  
 - **uploaded_files**: File upload tracking and metadata
 - **measurements**: Core time-series data with flexible value types
+- **measurements_normalized**: Resolved ingestion rows with quality flags and
+  nullable metric-version lineage
 - **curation_actions**: Correction ledger for curated measurement changes
+
+Metric-version lineage is intentionally narrow in v0.1. New normalized and
+curated measurement rows store the `MeasurementType.current_version` used by the
+ingestion pass in nullable `measurement_type_version` columns. Existing rows can
+remain `NULL`; `MeasurementType` plus `MetricRevision` remains the canonical
+metric identity and revision mechanism.
 
 ### Key Relationships
 ```text

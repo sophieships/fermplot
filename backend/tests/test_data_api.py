@@ -185,6 +185,7 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
                 data_source_id=uuid4(),
                 raw_measurement_id=uuid4(),
                 measurement_type_id=uuid4(),
+                measurement_type_version=3,
                 time_hours=0.0,
                 ts_utc=None,
                 value_numeric=7.5,
@@ -210,6 +211,7 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
                 data_source_id=uuid4(),
                 raw_measurement_id=uuid4(),
                 measurement_type_id=uuid4(),
+                measurement_type_version=3,
                 time_hours=1.0,
                 ts_utc=None,
                 value_numeric=3.0,
@@ -246,6 +248,7 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
 
     assert result.total == 1
     assert result.measurements[0].quality == "suspect"
+    assert result.measurements[0].measurement_type_version == 3
     assert len(result.measurements[0].validation_flags) == 1
     flag = result.measurements[0].validation_flags[0]
     assert flag.rule == "above_range"
