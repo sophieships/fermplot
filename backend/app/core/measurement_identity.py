@@ -1,0 +1,74 @@
+"""Helpers for reading curated measurements through metric identity."""
+
+from dataclasses import dataclass
+
+from sqlalchemy import and_, func, or_
+
+from app.models.domain import Measurement, MeasurementType
+
+
+@dataclass(frozen=True)
+class MeasurementMetricIdentity:
+    """Public metric identity resolved for one measurement row."""
+
+    variable_name: str | None
+    variable_display_name: str | None
+    unit: str | None
+    used_metadata_fallback: bool
+
+
+def split_measurement_type_row(row):
+    """Return a Measurement and optional joined MeasurementType from a query row."""
+    if isinstance(row, Measurement) or hasattr(row, "measurement_metadata"):
+        return row, None
+    try:
+        measurement, measurement_type = row
+    except (TypeError, ValueError) as exc:
+        raise TypeError("Expected Measurement or (Measurement, MeasurementType) row") from exc
+    return measurement, measurement_type
+
+
+def measurement_metric_identity(row) -> MeasurementMetricIdentity:
+    """Resolve public metric identity from MeasurementType with metadata fallback."""
+    measurement, measurement_type = split_measurement_type_row(row)
+    metadata = measurement.measurement_metadata or {}
+    metric_code = getattr(measurement_type, "code", None)
+    variable_name = metric_code or metadata.get("variable_name")
+    if not variable_name:
+        return MeasurementMetricIdentity(
+            variable_name=None,
+            variable_display_name=None,
+            unit=None,
+            used_metadata_fallback=False,
+        )
+
+    display_name = (
+        metadata.get("variable_display_name")
+        or getattr(measurement_type, "name", None)
+        or variable_name
+    )
+    return MeasurementMetricIdentity(
+        variable_name=variable_name,
+        variable_display_name=display_name,
+        unit=metadata.get("unit_symbol"),
+        used_metadata_fallback=not metric_code,
+    )
+
+
+def metric_code_expression():
+    """Metric code expression with metadata fallback for legacy rows."""
+    return func.coalesce(
+        MeasurementType.code,
+        Measurement.measurement_metadata["variable_name"].astext,
+    )
+
+
+def metric_filter(metric_codes: list[str]):
+    """Filter by joined metric code, falling back only when the join is absent."""
+    return or_(
+        MeasurementType.code.in_(metric_codes),
+        and_(
+            MeasurementType.id.is_(None),
+            Measurement.measurement_metadata["variable_name"].astext.in_(metric_codes),
+        ),
+    )

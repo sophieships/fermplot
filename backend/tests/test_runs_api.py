@@ -425,11 +425,26 @@ class TestRunEndpointsWithMocks:
 
     @staticmethod
     def _measurement_rows_query(rows):
+        query_rows = []
+        for row in rows:
+            if isinstance(row, tuple):
+                query_rows.append(row)
+                continue
+            metadata = row.measurement_metadata or {}
+            variable_name = metadata.get("variable_name")
+            if not variable_name:
+                query_rows.append(row)
+                continue
+            metric = MagicMock()
+            metric.code = variable_name
+            metric.name = metadata.get("variable_display_name") or variable_name
+            query_rows.append((row, metric))
+
         query = MagicMock()
         query.outerjoin.return_value = query
         query.filter.return_value = query
         query.order_by.return_value = query
-        query.all.return_value = rows
+        query.all.return_value = query_rows
         return query
 
     def _create_mock_event(self, **overrides):
@@ -1060,6 +1075,41 @@ class TestRunEndpointsWithMocks:
                 "variable_name": "OD600",
                 "reason": "no_numeric_measurements",
             }
+        ]
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):
+        """Comparison should disclose rows that fall back to metadata identity."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        measurement = self._create_mock_measurement(
+            run_id=RUN_A_ID,
+            time_hours=0.0,
+            value_numeric=0.5,
+            measurement_metadata={
+                "variable_name": "legacy_od600",
+                "variable_display_name": "Legacy OD600",
+                "unit_symbol": "AU",
+            },
+        )
+
+        measurement_query = self._measurement_rows_query([(measurement, None)])
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert result.series[0].variable_name == "legacy_od600"
+        assert [(warning.code, warning.variable_name) for warning in result.warnings] == [
+            ("legacy_metric_identity", "legacy_od600")
         ]
 
     @pytest.mark.asyncio

@@ -1,11 +1,17 @@
 """Endpoints for retrieving raw and interpolated bioprocess data."""
 
+import logging
+
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.measurement_identity import (
+    measurement_metric_identity,
+    metric_code_expression,
+    split_measurement_type_row,
+)
 from app.core.quality import parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -26,45 +32,14 @@ from app.schemas.bioprocess import (
     NormalizedMeasurementsResponse,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
-
-
-def _split_measurement_row(row):
-    """Return a Measurement and optional joined MeasurementType from a query row."""
-    if isinstance(row, Measurement):
-        return row, None
-    try:
-        measurement, measurement_type = row
-    except (TypeError, ValueError):
-        return row, None
-    return measurement, measurement_type
 
 
 def _measurement_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
     """Return public variable identity from metric type with metadata fallback."""
-    measurement, measurement_type = _split_measurement_row(row)
-    metadata = measurement.measurement_metadata or {}
-    variable_name = measurement_type.code if measurement_type is not None else None
-    if not variable_name:
-        variable_name = metadata.get("variable_name")
-    if not variable_name:
-        return None, None, None
-
-    display_name = (
-        metadata.get("variable_display_name")
-        or (measurement_type.name if measurement_type is not None else None)
-        or variable_name
-    )
-    unit = metadata.get("unit_symbol")
-    return variable_name, display_name, unit
-
-
-def _metric_code_expression():
-    """Metric code expression with metadata fallback for legacy rows."""
-    return func.coalesce(
-        MeasurementType.code,
-        Measurement.measurement_metadata["variable_name"].astext,
-    )
+    identity = measurement_metric_identity(row)
+    return identity.variable_name, identity.variable_display_name, identity.unit
 
 
 def _build_variables_from_rows(
@@ -76,7 +51,7 @@ def _build_variables_from_rows(
     time_set = set()
 
     for row in rows:
-        measurement, _ = _split_measurement_row(row)
+        measurement, _ = split_measurement_type_row(row)
         if not quality_matches_filter(
             getattr(measurement, "quality", "good"),
             allowed_qualities,
@@ -86,6 +61,16 @@ def _build_variables_from_rows(
             continue
         time_set.add(measurement.time_hours)
 
+        identity = measurement_metric_identity(row)
+        if identity.used_metadata_fallback:
+            logger.warning(
+                "Using legacy metadata metric identity for curated measurement",
+                extra={
+                    "measurement_id": str(getattr(measurement, "id", "")),
+                    "file_id": str(getattr(measurement, "file_id", "")),
+                    "variable_name": identity.variable_name,
+                },
+            )
         var_name, display_name, unit = _measurement_variable_metadata(row)
         if not var_name:
             continue
@@ -192,7 +177,7 @@ def _get_file_data_impl(
         db.query(Measurement, MeasurementType)
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .filter(*filters)
-        .order_by(_metric_code_expression(), Measurement.time_hours)
+        .order_by(metric_code_expression(), Measurement.time_hours)
         .all()
     )
 

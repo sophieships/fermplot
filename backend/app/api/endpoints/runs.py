@@ -3,10 +3,15 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.measurement_identity import (
+    measurement_metric_identity,
+    metric_code_expression,
+    metric_filter,
+    split_measurement_type_row,
+)
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -45,52 +50,13 @@ def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool]:
     return [rows[index] for index in keep_indices], True
 
 
-def _split_measurement_row(row):
-    """Return a Measurement and optional joined MeasurementType from a query row."""
-    if isinstance(row, Measurement):
-        return row, None
-    try:
-        measurement, measurement_type = row
-    except (TypeError, ValueError):
-        return row, None
-    return measurement, measurement_type
-
-
 def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
     """Return variable identity from joined metric type with metadata fallback."""
-    measurement, measurement_type = _split_measurement_row(row)
-    metadata = measurement.measurement_metadata or {}
-    variable_name = measurement_type.code if measurement_type is not None else None
-    if not variable_name:
-        variable_name = metadata.get("variable_name")
-    if not variable_name:
-        return None, None, None
-
-    display_name = (
-        metadata.get("variable_display_name")
-        or (measurement_type.name if measurement_type is not None else None)
-        or variable_name
-    )
-    unit = metadata.get("unit_symbol")
-    return variable_name, display_name, unit
-
-
-def _metric_code_expression():
-    """Metric code expression with metadata fallback for legacy rows."""
-    return func.coalesce(
-        MeasurementType.code,
-        Measurement.measurement_metadata["variable_name"].astext,
-    )
-
-
-def _metric_filter(metric_codes: list[str]):
-    """Filter by joined metric code, falling back only when the join is absent."""
-    return or_(
-        MeasurementType.code.in_(metric_codes),
-        and_(
-            MeasurementType.id.is_(None),
-            Measurement.measurement_metadata["variable_name"].astext.in_(metric_codes),
-        ),
+    identity = measurement_metric_identity(row)
+    return (
+        identity.variable_name,
+        identity.variable_display_name,
+        identity.unit,
     )
 
 
@@ -160,7 +126,7 @@ async def compare_runs(
     if comparison.quality is not None:
         filters.append(Measurement.quality.in_(comparison.quality))
     if comparison.metrics is not None:
-        filters.append(_metric_filter(comparison.metrics))
+        filters.append(metric_filter(comparison.metrics))
 
     rows = (
         db.query(Measurement, MeasurementType)
@@ -168,7 +134,7 @@ async def compare_runs(
         .filter(*filters)
         .order_by(
             Measurement.run_id,
-            _metric_code_expression(),
+            metric_code_expression(),
             Measurement.time_hours,
         )
         .all()
@@ -181,18 +147,27 @@ async def compare_runs(
     warnings: list[RunComparisonWarning] = []
     run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
     metadata_incomplete_counts: dict[str, int] = {}
+    legacy_metric_identity_counts: dict[tuple[str, str], int] = {}
     missing_time_counts: dict[tuple[str, str], int] = {}
     non_numeric_counts: dict[tuple[str, str], int] = {}
 
     for row in rows:
-        measurement, _ = _split_measurement_row(row)
+        measurement, _ = split_measurement_type_row(row)
         run_id = str(measurement.run_id)
-        variable_name, display_name, unit = _row_variable_metadata(row)
+        identity = measurement_metric_identity(row)
+        variable_name = identity.variable_name
+        display_name = identity.variable_display_name
+        unit = identity.unit
         if variable_name is None or display_name is None:
             metadata_incomplete_counts[run_id] = (
                 metadata_incomplete_counts.get(run_id, 0) + 1
             )
             continue
+        if identity.used_metadata_fallback:
+            key = (run_id, variable_name)
+            legacy_metric_identity_counts[key] = (
+                legacy_metric_identity_counts.get(key, 0) + 1
+            )
         if measurement.time_hours is None:
             key = (run_id, variable_name)
             missing_time_counts[key] = missing_time_counts.get(key, 0) + 1
@@ -228,6 +203,30 @@ async def compare_runs(
         )
 
     for (run_id, variable_name), count in sorted(
+        legacy_metric_identity_counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
+    ):
+        logger.warning(
+            "Using legacy metadata metric identity for comparison measurements",
+            extra={
+                "run_id": run_id,
+                "variable_name": variable_name,
+                "row_count": count,
+            },
+        )
+        warnings.append(
+            RunComparisonWarning(
+                code="legacy_metric_identity",
+                message=(
+                    f"Used metadata metric identity for {count} measurement row(s) "
+                    f"for '{variable_name}' because MeasurementType could not be joined."
+                ),
+                run_id=run_id,
+                variable_name=variable_name,
+            )
+        )
+
+    for (run_id, variable_name), count in sorted(
         missing_time_counts.items(),
         key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
     ):
@@ -255,6 +254,14 @@ async def compare_runs(
         non_numeric_counts.items(),
         key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
     ):
+        logger.warning(
+            "Skipping comparison measurement rows with non-numeric values",
+            extra={
+                "run_id": run_id,
+                "variable_name": variable_name,
+                "row_count": count,
+            },
+        )
         warnings.append(
             RunComparisonWarning(
                 code="non_numeric_skipped",
@@ -290,7 +297,7 @@ async def compare_runs(
     ):
         variable_rows = sorted(
             variable_rows,
-            key=lambda row: _split_measurement_row(row)[0].time_hours,
+            key=lambda row: split_measurement_type_row(row)[0].time_hours,
         )
         sampled_rows, downsampled = _downsample_rows(
             variable_rows,
@@ -312,7 +319,7 @@ async def compare_runs(
                         "quality": measurement.quality,
                     }
                     for measurement, _ in (
-                        _split_measurement_row(row) for row in sampled_rows
+                        split_measurement_type_row(row) for row in sampled_rows
                     )
                 ],
                 point_count=len(sampled_rows),
@@ -334,7 +341,7 @@ async def compare_runs(
             )
 
         if comparison.alignment == "absolute" and any(
-            _split_measurement_row(row)[0].ts_utc is None for row in sampled_rows
+            split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
         ):
             warnings.append(
                 RunComparisonWarning(
@@ -456,7 +463,7 @@ async def get_run_data(
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .filter(*filters)
         .order_by(
-            _metric_code_expression(),
+            metric_code_expression(),
             Measurement.time_hours,
         )
         .all()
@@ -466,12 +473,24 @@ async def get_run_data(
     time_set: set[float] = set()
 
     for row in rows:
-        measurement, _ = _split_measurement_row(row)
+        measurement, _ = split_measurement_type_row(row)
         if measurement.time_hours is None or measurement.value_numeric is None:
             continue
         time_set.add(measurement.time_hours)
 
-        var_name, display_name, unit = _row_variable_metadata(row)
+        identity = measurement_metric_identity(row)
+        if identity.used_metadata_fallback:
+            logger.warning(
+                "Using legacy metadata metric identity for run data measurement",
+                extra={
+                    "run_id": run_id,
+                    "measurement_id": str(getattr(measurement, "id", "")),
+                    "variable_name": identity.variable_name,
+                },
+            )
+        var_name = identity.variable_name
+        display_name = identity.variable_display_name
+        unit = identity.unit
         if not var_name:
             continue
 
