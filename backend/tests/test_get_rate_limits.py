@@ -293,7 +293,6 @@ def _build_curation_db() -> FakeDB:
     )
     return FakeDB(
         query_map={
-            Measurement.id: FakeQuery(items=[(measurement_id,)]),
             CurationAction: FakeQuery(items=[action]),
         },
         get_map={

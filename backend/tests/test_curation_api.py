@@ -13,7 +13,7 @@ from app.api.endpoints.curation import list_run_curation_actions
 from app.core.auth import require_auth
 from app.db.database import get_db
 from app.main import app
-from app.models.domain import CurationAction, Measurement, Run
+from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
 
 
@@ -213,8 +213,10 @@ class FakeQuery:
 
     def __init__(self, items):
         self.items = list(items)
+        self.filters = []
 
     def filter(self, *args, **kwargs):
+        self.filters.extend(args)
         return self
 
     def order_by(self, *args, **kwargs):
@@ -238,10 +240,10 @@ class FakeQuery:
 class FakeDB:
     """Minimal DB object for run curation action list tests."""
 
-    def __init__(self, run_id, measurement_id, action):
+    def __init__(self, run_id, action):
         self.run_id = run_id
-        self.measurement_id = measurement_id
         self.action = action
+        self.action_query = FakeQuery([self.action])
 
     def get(self, model, identifier):
         if model is Run and identifier == self.run_id:
@@ -249,10 +251,8 @@ class FakeDB:
         return None
 
     def query(self, model):
-        if model is Measurement.id:
-            return FakeQuery([(self.measurement_id,)])
         if model is CurationAction:
-            return FakeQuery([self.action])
+            return self.action_query
         raise AssertionError(f"Unexpected query for {model!r}")
 
 
@@ -262,6 +262,7 @@ async def test_list_run_curation_actions_returns_action_summaries():
     run_id = uuid4()
     measurement_id = uuid4()
     action = _action(affected_measurement_ids=[str(measurement_id)])
+    db = FakeDB(run_id, action)
 
     result = await list_run_curation_actions(
         request=_request(path=f"/api/runs/{run_id}/curation-actions"),
@@ -269,7 +270,7 @@ async def test_list_run_curation_actions_returns_action_summaries():
         limit=50,
         offset=0,
         actor=_principal(),
-        db=FakeDB(run_id, measurement_id, action),
+        db=db,
     )
 
     assert result.run_id == run_id
@@ -277,3 +278,4 @@ async def test_list_run_curation_actions_returns_action_summaries():
     assert result.actions[0].id == action.id
     assert result.actions[0].affected_count == 1
     assert result.has_more is False
+    assert len(db.action_query.filters) == 1

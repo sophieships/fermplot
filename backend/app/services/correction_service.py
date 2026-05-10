@@ -261,10 +261,22 @@ class CorrectionService:
     ) -> CurationAction:
         actor_name = resolve_audit_actor_name(actor, context="curation")
         affected_ids = [str(measurement.id) for measurement in measurements]
+        run_ids = sorted({
+            str(measurement.run_id)
+            for measurement in measurements
+            if measurement.run_id is not None
+        })
+        file_ids = sorted({
+            str(measurement.file_id)
+            for measurement in measurements
+            if measurement.file_id is not None
+        })
         audit_target_metadata = {
             "measurement_count": len(affected_ids),
             "measurement_ids": affected_ids,
             "action_type": action_type,
+            "run_ids": run_ids,
+            "file_ids": file_ids,
         }
         action = CurationAction(
             action_type=action_type,

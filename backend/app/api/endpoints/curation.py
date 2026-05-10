@@ -5,13 +5,12 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import CurationAction, Measurement, Run
+from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
@@ -229,25 +228,11 @@ async def list_run_curation_actions(
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
 
-    measurement_ids = [
-        str(row[0])
-        for row in db.query(Measurement.id)
-        .filter(Measurement.run_id == run_id)
-        .all()
-    ]
-    if not measurement_ids:
-        return CurationActionListResponse(
-            run_id=run_id,
-            total=0,
-            actions=[],
-            has_more=False,
+    query = db.query(CurationAction).filter(
+        CurationAction.audit_target_metadata.contains(
+            {"run_ids": [str(run_id)]},
         )
-
-    filters = [
-        CurationAction.affected_measurement_ids.contains([measurement_id])
-        for measurement_id in measurement_ids
-    ]
-    query = db.query(CurationAction).filter(or_(*filters))
+    )
     total = query.count()
     actions = (
         query.order_by(CurationAction.created_at.desc(), CurationAction.id.desc())
