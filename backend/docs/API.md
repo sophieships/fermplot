@@ -507,6 +507,9 @@ Run-centric views of ingested data and the events timeline.
 | `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
 | `GET` | `/api/runs/{run_id}/events` | Persisted run events |
 | `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
+| `GET` | `/api/runs/{run_id}/phases` | Explicit process phase intervals |
+| `POST` | `/api/runs/{run_id}/phases` | Create a process phase interval |
+| `PUT` | `/api/runs/{run_id}/phases/{phase_id}` | Update a process phase interval |
 | `GET` | `/api/runs/{run_id}/samples` | Samples collected for a run |
 | `GET` | `/api/runs/{run_id}/assay-results` | Offline assay results for a run |
 
@@ -526,6 +529,10 @@ warnings when points only have relative time. The endpoint does not interpolate,
 units, compute statistical comparability, or synthesize missing measurements. The
 contract and sample payloads are in
 [`docs/contracts/run-comparison.md`](../../docs/contracts/run-comparison.md).
+
+Process phases are explicit run intervals with `phase_type`, optional start/end event
+anchors, optional absolute timestamps, optional relative time bounds, description, and
+metadata. They are not inferred from measurement data or run events.
 
 ### Samples and Assay Results
 

@@ -278,3 +278,124 @@ class RunEventsResponse(BaseModel):
     run_id: str
     events: list[RunEventSummary]
     total: int
+
+
+class ProcessPhaseRead(BaseModel):
+    """Run process phase interval."""
+
+    id: UUID
+    run_id: UUID
+    phase_type: str
+    start_event_id: Optional[UUID] = None
+    end_event_id: Optional[UUID] = None
+    start_ts_utc: Optional[datetime] = None
+    end_ts_utc: Optional[datetime] = None
+    start_time_hours: Optional[float] = None
+    end_time_hours: Optional[float] = None
+    description: Optional[str] = None
+    phase_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"populate_by_name": True}
+
+
+class ProcessPhaseCreate(BaseModel):
+    """Schema for creating a process phase interval."""
+
+    phase_type: str = Field(..., min_length=1, max_length=50)
+    start_event_id: Optional[UUID] = None
+    end_event_id: Optional[UUID] = None
+    start_ts_utc: Optional[datetime] = None
+    end_ts_utc: Optional[datetime] = None
+    start_time_hours: Optional[float] = None
+    end_time_hours: Optional[float] = None
+    description: Optional[str] = None
+    metadata: Optional[dict[str, Any]] = None
+
+    @field_validator("phase_type")
+    @classmethod
+    def _normalize_phase_type(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not normalized:
+            raise ValueError("phase_type must not be empty")
+        return normalized
+
+    @model_validator(mode="after")
+    def _validate_interval(self) -> "ProcessPhaseCreate":
+        if (
+            self.start_event_id is None
+            and self.start_ts_utc is None
+            and self.start_time_hours is None
+        ):
+            raise ValueError(
+                "process phase requires start_event_id, start_ts_utc, or start_time_hours"
+            )
+        _validate_phase_range(
+            self.start_ts_utc,
+            self.end_ts_utc,
+            self.start_time_hours,
+            self.end_time_hours,
+        )
+        return self
+
+
+class ProcessPhaseUpdate(BaseModel):
+    """Schema for updating a process phase interval."""
+
+    phase_type: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    start_event_id: Optional[UUID] = None
+    end_event_id: Optional[UUID] = None
+    start_ts_utc: Optional[datetime] = None
+    end_ts_utc: Optional[datetime] = None
+    start_time_hours: Optional[float] = None
+    end_time_hours: Optional[float] = None
+    description: Optional[str] = None
+    metadata: Optional[dict[str, Any]] = None
+
+    @field_validator("phase_type")
+    @classmethod
+    def _normalize_phase_type(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        normalized = value.strip().lower()
+        if not normalized:
+            raise ValueError("phase_type must not be empty")
+        return normalized
+
+    @model_validator(mode="after")
+    def _validate_fields_present(self) -> "ProcessPhaseUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one process phase field must be provided")
+        _validate_phase_range(
+            self.start_ts_utc,
+            self.end_ts_utc,
+            self.start_time_hours,
+            self.end_time_hours,
+        )
+        return self
+
+
+class ProcessPhaseListResponse(BaseModel):
+    """List of process phases for a run."""
+
+    run_id: str
+    phases: list[ProcessPhaseRead]
+    total: int
+
+
+def _validate_phase_range(
+    start_ts_utc: Optional[datetime],
+    end_ts_utc: Optional[datetime],
+    start_time_hours: Optional[float],
+    end_time_hours: Optional[float],
+) -> None:
+    """Validate absolute and relative phase interval order."""
+    if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
+        raise ValueError("end_ts_utc must be greater than or equal to start_ts_utc")
+    if (
+        start_time_hours is not None
+        and end_time_hours is not None
+        and end_time_hours < start_time_hours
+    ):
+        raise ValueError("end_time_hours must be greater than or equal to start_time_hours")

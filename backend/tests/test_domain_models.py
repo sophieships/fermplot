@@ -9,6 +9,7 @@ from app.models.domain import (
     DataSource,
     Experiment,
     Measurement,
+    ProcessPhase,
     Run,
     RunEvent,
     RunMetric,
@@ -101,6 +102,28 @@ class TestRunEventModel:
         )
         assert event.event_ts_raw == "2025-01-15 10:30:00"
         assert event.timezone == "UTC"
+
+
+class TestProcessPhaseModel:
+    """Tests for process phase intervals."""
+
+    def test_process_phase_creation_with_event_and_time_anchors(self):
+        """Should create a phase linked to run events and relative time."""
+        phase = ProcessPhase(
+            run_id=uuid4(),
+            phase_type="feed",
+            start_event_id=uuid4(),
+            end_event_id=uuid4(),
+            start_time_hours=12.0,
+            end_time_hours=36.0,
+            description="Fed-batch interval",
+            phase_metadata={"feed": "glucose"},
+        )
+
+        assert phase.phase_type == "feed"
+        assert phase.start_time_hours == 12.0
+        assert phase.end_time_hours == 36.0
+        assert phase.phase_metadata == {"feed": "glucose"}
 
 
 class TestDataSourceModel:
