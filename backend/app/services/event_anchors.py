@@ -1,9 +1,10 @@
 """Helpers for deterministic run event anchor resolution."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal, Sequence
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.domain import RunEvent
@@ -42,18 +43,23 @@ def resolve_event_anchor_alignment_inputs(
         db.query(RunEvent)
         .filter(
             RunEvent.run_id.in_(normalized_run_ids),
-            RunEvent.event_type == normalized_event_type,
+            func.lower(RunEvent.event_type) == normalized_event_type,
         )
         .order_by(
             RunEvent.run_id,
-            RunEvent.event_ts_utc.asc().nullsfirst(),
+            RunEvent.event_ts_utc.asc().nullslast(),
             RunEvent.created_at.asc(),
         )
         .all()
     )
 
     first_event_by_run: dict[str, RunEvent] = {}
-    for event in events:
+    matching_events = [
+        event
+        for event in events
+        if event.event_type.strip().lower() == normalized_event_type
+    ]
+    for event in sorted(matching_events, key=_anchor_sort_key):
         run_id = str(event.run_id)
         first_event_by_run.setdefault(run_id, event)
 
@@ -89,3 +95,21 @@ def resolve_event_anchor_alignment_inputs(
             )
         )
     return resolved
+
+
+def _anchor_sort_key(event: RunEvent) -> tuple[str, bool, float, float]:
+    """Sort timestamped anchors before missing-timestamp candidates."""
+    return (
+        str(event.run_id),
+        event.event_ts_utc is None,
+        _datetime_sort_value(event.event_ts_utc),
+        _datetime_sort_value(event.created_at),
+    )
+
+
+def _datetime_sort_value(value: datetime | None) -> float:
+    if value is None:
+        return float("inf")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()

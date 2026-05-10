@@ -239,3 +239,49 @@ def test_event_anchor_helper_reports_missing_anchors_deterministically():
         "missing_timestamp",
     ]
     assert resolved[0].event_ts_utc == anchor_time
+
+
+def test_event_anchor_helper_prefers_timestamped_anchor_over_null_timestamp():
+    """A null timestamp event should not hide a usable event anchor."""
+    run_id = str(uuid4())
+    anchor_time = datetime.now(timezone.utc)
+    null_event = SimpleNamespace(
+        id=uuid4(),
+        run_id=run_id,
+        event_type="Induction",
+        event_ts_utc=None,
+        created_at=anchor_time - timedelta(minutes=5),
+    )
+    timestamped_event = SimpleNamespace(
+        id=uuid4(),
+        run_id=run_id,
+        event_type="Induction",
+        event_ts_utc=anchor_time,
+        created_at=anchor_time,
+    )
+    db = SimpleNamespace(query=lambda model: FakeQuery([null_event, timestamped_event]))
+
+    resolved = resolve_event_anchor_alignment_inputs(db, [run_id], "induction")
+
+    assert resolved[0].status == "found"
+    assert resolved[0].event_id == str(timestamped_event.id)
+    assert resolved[0].event_ts_utc == anchor_time
+
+
+def test_event_anchor_helper_matches_stored_event_type_case_insensitively():
+    """Mixed-case stored event types should resolve to the requested anchor."""
+    run_id = str(uuid4())
+    anchor_time = datetime.now(timezone.utc)
+    event = SimpleNamespace(
+        id=uuid4(),
+        run_id=run_id,
+        event_type="Feed_Start",
+        event_ts_utc=anchor_time,
+        created_at=anchor_time,
+    )
+    db = SimpleNamespace(query=lambda model: FakeQuery([event]))
+
+    resolved = resolve_event_anchor_alignment_inputs(db, [run_id], "feed_start")
+
+    assert resolved[0].status == "found"
+    assert resolved[0].event_id == str(event.id)
