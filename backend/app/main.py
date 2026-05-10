@@ -19,6 +19,7 @@ from app.api.endpoints import (
     data,
     docs,
     ingestion,
+    metric_mappings,
     metrics,
     runs,
     settings,
@@ -89,6 +90,7 @@ app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
+app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])

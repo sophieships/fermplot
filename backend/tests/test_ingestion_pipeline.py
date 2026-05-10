@@ -499,12 +499,19 @@ class TestReprocess:
 
         db.get.side_effect = get_side_effect
 
+        metric_mapping_query = MagicMock()
+        metric_mapping_query.filter.return_value = metric_mapping_query
+        metric_mapping_query.delete.return_value = 1
+
         def query_side_effect(model):
             query = MagicMock()
             query.filter.return_value = query
             query.order_by.return_value = query
             query.delete.return_value = 0
             query.update.return_value = 1
+
+            if model is MetricMapping:
+                return metric_mapping_query
 
             if model is IngestionJob:
                 query.first.return_value = SimpleNamespace(step_details={})
@@ -538,6 +545,13 @@ class TestReprocess:
         assert job.status == "completed"
         assert intake_calls == [str(file_path)]
         assert parse_calls == [str(file_path)]
+        metric_mapping_query.delete.assert_called_once_with(synchronize_session="fetch")
+        mapping_filters = " ".join(
+            str(arg)
+            for call in metric_mapping_query.filter.call_args_list
+            for arg in call.args
+        )
+        assert "metric_mappings.is_confirmed IS false" in mapping_filters
 
     def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path):
         db = MagicMock()

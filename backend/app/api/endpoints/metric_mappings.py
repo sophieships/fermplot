@@ -1,0 +1,516 @@
+"""Metric mapping review endpoints."""
+
+from collections import defaultdict
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from app.core.auth import get_current_actor, require_auth
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.db.database import get_db
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Run,
+    Unit,
+    UploadedFile,
+)
+from app.schemas.auth import Principal
+from app.schemas.metric_mappings import (
+    MappingConfirmationState,
+    MappingResolutionMethod,
+    MetricMappingCandidate,
+    MetricMappingConfirmRequest,
+    MetricMappingDataSourceSummary,
+    MetricMappingListResponse,
+    MetricMappingMetricSummary,
+    MetricMappingRead,
+    MetricMappingSampleValue,
+    MetricMappingSourceContext,
+    MetricMappingUnitSummary,
+    MetricMappingUpdate,
+)
+from app.services.audit import log_event, resolve_audit_actor_name
+
+router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
+    return MetricMappingMetricSummary(
+        id=metric.id,
+        code=metric.code,
+        display_name=metric.name,
+        version=metric.current_version,
+        is_reviewed=metric.is_reviewed,
+    )
+
+
+def _unit_summary(unit: Unit | None) -> MetricMappingUnitSummary | None:
+    if unit is None:
+        return None
+    return MetricMappingUnitSummary(
+        id=unit.id,
+        symbol=unit.symbol,
+        name=unit.name,
+        unit_type=unit.unit_type,
+    )
+
+
+def _data_source_summary(
+    data_source: DataSource,
+    uploaded_file: UploadedFile | None,
+) -> MetricMappingDataSourceSummary:
+    return MetricMappingDataSourceSummary(
+        id=data_source.id,
+        run_id=data_source.run_id,
+        source_type=data_source.source_type,
+        source_name=data_source.source_name,
+        uploaded_file_id=data_source.uploaded_file_id,
+        uploaded_filename=uploaded_file.filename if uploaded_file else None,
+        checksum=data_source.checksum,
+        ingested_at=data_source.ingested_at,
+    )
+
+
+def _candidate_codes(mapping: MetricMapping) -> list[str]:
+    raw_candidates = mapping.candidates_json or []
+    codes: list[str] = []
+    for candidate in raw_candidates:
+        if isinstance(candidate, str) and candidate:
+            codes.append(candidate)
+        elif isinstance(candidate, dict) and candidate.get("code"):
+            codes.append(str(candidate["code"]))
+    return codes
+
+
+def _candidate_summaries(
+    mapping: MetricMapping,
+    metrics_by_code: dict[str, MeasurementType],
+) -> list[MetricMappingCandidate]:
+    return [
+        MetricMappingCandidate(
+            code=code,
+            measurement_type_id=metric.id if (metric := metrics_by_code.get(code)) else None,
+            display_name=metric.name if metric else None,
+            is_reviewed=metric.is_reviewed if metric else None,
+        )
+        for code in _candidate_codes(mapping)
+    ]
+
+
+def _source_context(raw_rows: list[MeasurementRaw]) -> MetricMappingSourceContext:
+    numeric_values = [
+        raw.value_numeric for raw in raw_rows if raw.value_numeric is not None
+    ]
+    time_values = [raw.time_hours for raw in raw_rows if raw.time_hours is not None]
+    unit_values = sorted({raw.unit_raw for raw in raw_rows if raw.unit_raw})
+    samples = [
+        MetricMappingSampleValue(
+            row_index=raw.row_index,
+            time_hours=raw.time_hours,
+            value_raw=raw.value_raw,
+            value_numeric=raw.value_numeric,
+            unit_raw=raw.unit_raw,
+        )
+        for raw in raw_rows[:5]
+    ]
+    return MetricMappingSourceContext(
+        raw_count=len(raw_rows),
+        unit_raw_values=unit_values,
+        time_hours_min=min(time_values) if time_values else None,
+        time_hours_max=max(time_values) if time_values else None,
+        value_numeric_min=min(numeric_values) if numeric_values else None,
+        value_numeric_max=max(numeric_values) if numeric_values else None,
+        sample_values=samples,
+    )
+
+
+def _load_related(
+    db: Session,
+    mappings: list[MetricMapping],
+) -> tuple[
+    dict[UUID, DataSource],
+    dict[UUID, MeasurementType],
+    dict[UUID, Unit],
+    dict[UUID, UploadedFile],
+    dict[str, MeasurementType],
+    dict[tuple[UUID, str], MetricMappingSourceContext],
+]:
+    data_source_ids = {mapping.data_source_id for mapping in mappings}
+    metric_ids = {mapping.measurement_type_id for mapping in mappings}
+    unit_ids = {mapping.unit_id for mapping in mappings if mapping.unit_id is not None}
+    candidate_codes = {
+        code for mapping in mappings for code in _candidate_codes(mapping)
+    }
+    column_names = {mapping.column_name for mapping in mappings}
+
+    data_sources = (
+        db.query(DataSource).filter(DataSource.id.in_(data_source_ids)).all()
+        if data_source_ids
+        else []
+    )
+    data_sources_by_id = {data_source.id: data_source for data_source in data_sources}
+    uploaded_file_ids = {
+        data_source.uploaded_file_id
+        for data_source in data_sources
+        if data_source.uploaded_file_id is not None
+    }
+
+    metrics = (
+        db.query(MeasurementType).filter(MeasurementType.id.in_(metric_ids)).all()
+        if metric_ids
+        else []
+    )
+    units = db.query(Unit).filter(Unit.id.in_(unit_ids)).all() if unit_ids else []
+    uploaded_files = (
+        db.query(UploadedFile).filter(UploadedFile.id.in_(uploaded_file_ids)).all()
+        if uploaded_file_ids
+        else []
+    )
+    candidate_metrics = (
+        db.query(MeasurementType).filter(MeasurementType.code.in_(candidate_codes)).all()
+        if candidate_codes
+        else []
+    )
+    raw_rows = (
+        db.query(MeasurementRaw)
+        .filter(
+            MeasurementRaw.data_source_id.in_(data_source_ids),
+            MeasurementRaw.column_name.in_(column_names),
+        )
+        .order_by(MeasurementRaw.row_index)
+        .all()
+        if data_source_ids and column_names
+        else []
+    )
+
+    raw_rows_by_mapping: dict[tuple[UUID, str], list[MeasurementRaw]] = defaultdict(list)
+    for raw in raw_rows:
+        raw_rows_by_mapping[(raw.data_source_id, raw.column_name)].append(raw)
+
+    return (
+        data_sources_by_id,
+        {metric.id: metric for metric in metrics},
+        {unit.id: unit for unit in units},
+        {uploaded_file.id: uploaded_file for uploaded_file in uploaded_files},
+        {metric.code: metric for metric in candidate_metrics},
+        {
+            key: _source_context(rows)
+            for key, rows in raw_rows_by_mapping.items()
+        },
+    )
+
+
+def _build_mapping_response(
+    mapping: MetricMapping,
+    *,
+    data_sources_by_id: dict[UUID, DataSource],
+    metrics_by_id: dict[UUID, MeasurementType],
+    units_by_id: dict[UUID, Unit],
+    uploaded_files_by_id: dict[UUID, UploadedFile],
+    candidate_metrics_by_code: dict[str, MeasurementType],
+    contexts_by_mapping: dict[tuple[UUID, str], MetricMappingSourceContext],
+) -> MetricMappingRead:
+    data_source = data_sources_by_id.get(mapping.data_source_id)
+    metric = metrics_by_id.get(mapping.measurement_type_id)
+    if data_source is None or metric is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Metric mapping references missing source or metric data",
+        )
+    uploaded_file = (
+        uploaded_files_by_id.get(data_source.uploaded_file_id)
+        if data_source.uploaded_file_id is not None
+        else None
+    )
+    context = contexts_by_mapping.get(
+        (mapping.data_source_id, mapping.column_name),
+        MetricMappingSourceContext(raw_count=0),
+    )
+    return MetricMappingRead(
+        id=mapping.id,
+        data_source_id=mapping.data_source_id,
+        run_id=data_source.run_id,
+        original_column=mapping.column_name,
+        current_metric=_metric_summary(metric),
+        unit=_unit_summary(units_by_id.get(mapping.unit_id)),
+        resolution_method=mapping.resolution_method,
+        confidence=mapping.confidence,
+        candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
+        is_confirmed=mapping.is_confirmed,
+        data_source=_data_source_summary(data_source, uploaded_file),
+        source_data_context=context,
+        created_at=mapping.created_at,
+        updated_at=mapping.updated_at,
+    )
+
+
+def _list_mappings_for_data_sources(
+    *,
+    db: Session,
+    data_source_ids: list[UUID],
+    confirmation_state: MappingConfirmationState,
+    resolution_method: MappingResolutionMethod | None,
+    limit: int,
+    offset: int,
+) -> MetricMappingListResponse:
+    if not data_source_ids:
+        return MetricMappingListResponse(
+            mappings=[],
+            total=0,
+            limit=limit,
+            offset=offset,
+            has_more=False,
+        )
+
+    query = db.query(MetricMapping).filter(MetricMapping.data_source_id.in_(data_source_ids))
+    if confirmation_state == "confirmed":
+        query = query.filter(MetricMapping.is_confirmed.is_(True))
+    elif confirmation_state == "unconfirmed":
+        query = query.filter(MetricMapping.is_confirmed.is_(False))
+    if resolution_method is not None:
+        query = query.filter(MetricMapping.resolution_method == resolution_method)
+
+    total = query.count()
+    mappings = (
+        query.order_by(MetricMapping.data_source_id, MetricMapping.column_name)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    related = _load_related(db, mappings)
+    responses = [
+        _build_mapping_response(
+            mapping,
+            data_sources_by_id=related[0],
+            metrics_by_id=related[1],
+            units_by_id=related[2],
+            uploaded_files_by_id=related[3],
+            candidate_metrics_by_code=related[4],
+            contexts_by_mapping=related[5],
+        )
+        for mapping in mappings
+    ]
+    return MetricMappingListResponse(
+        mappings=responses,
+        total=total,
+        limit=limit,
+        offset=offset,
+        has_more=offset + len(responses) < total,
+    )
+
+
+def _mapping_snapshot(mapping: MetricMapping) -> dict[str, object]:
+    return {
+        "measurement_type_id": str(mapping.measurement_type_id),
+        "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
+        "resolution_method": mapping.resolution_method,
+        "confidence": mapping.confidence,
+        "candidates": mapping.candidates_json or [],
+        "is_confirmed": mapping.is_confirmed,
+    }
+
+
+def _get_mapping_or_404(db: Session, mapping_id: UUID) -> MetricMapping:
+    mapping = db.get(MetricMapping, mapping_id)
+    if mapping is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"MetricMapping {mapping_id} not found",
+        )
+    return mapping
+
+
+def _build_single_mapping_response(db: Session, mapping: MetricMapping) -> MetricMappingRead:
+    related = _load_related(db, [mapping])
+    return _build_mapping_response(
+        mapping,
+        data_sources_by_id=related[0],
+        metrics_by_id=related[1],
+        units_by_id=related[2],
+        uploaded_files_by_id=related[3],
+        candidate_metrics_by_code=related[4],
+        contexts_by_mapping=related[5],
+    )
+
+
+@router.get("/runs/{run_id}/metric-mappings", response_model=MetricMappingListResponse)
+@limiter.limit(DATA_LIMIT)
+def list_run_metric_mappings(
+    request: Request,
+    run_id: UUID,
+    confirmation_state: MappingConfirmationState = Query("all"),
+    resolution_method: MappingResolutionMethod | None = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """List reviewable metric mappings for every data source in a run."""
+    run = db.get(Run, run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Run {run_id} not found",
+        )
+    data_sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
+    return _list_mappings_for_data_sources(
+        db=db,
+        data_source_ids=[data_source.id for data_source in data_sources],
+        confirmation_state=confirmation_state,
+        resolution_method=resolution_method,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/data-sources/{data_source_id}/metric-mappings",
+    response_model=MetricMappingListResponse,
+)
+@limiter.limit(DATA_LIMIT)
+def list_data_source_metric_mappings(
+    request: Request,
+    data_source_id: UUID,
+    confirmation_state: MappingConfirmationState = Query("all"),
+    resolution_method: MappingResolutionMethod | None = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """List reviewable metric mappings for one data source."""
+    data_source = db.get(DataSource, data_source_id)
+    if data_source is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"DataSource {data_source_id} not found",
+        )
+    return _list_mappings_for_data_sources(
+        db=db,
+        data_source_ids=[data_source.id],
+        confirmation_state=confirmation_state,
+        resolution_method=resolution_method,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.patch("/metric-mappings/{mapping_id}", response_model=MetricMappingRead)
+@limiter.limit(WRITE_LIMIT)
+def update_metric_mapping(
+    request: Request,
+    mapping_id: UUID,
+    payload: MetricMappingUpdate,
+    actor: Principal = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+):
+    """Update a persisted mapping to existing metric/unit identities."""
+    mapping = _get_mapping_or_404(db, mapping_id)
+    before = _mapping_snapshot(mapping)
+    changed = False
+
+    if payload.measurement_type_code is not None:
+        metric = (
+            db.query(MeasurementType)
+            .filter(
+                MeasurementType.code == payload.measurement_type_code,
+                MeasurementType.is_active.is_(True),
+            )
+            .first()
+        )
+        if metric is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Active metric '{payload.measurement_type_code}' not found",
+            )
+        mapping.measurement_type_id = metric.id
+        changed = True
+
+    if payload.unit_id is not None:
+        unit = db.get(Unit, payload.unit_id)
+        if unit is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unit {payload.unit_id} not found",
+            )
+        mapping.unit_id = unit.id
+        changed = True
+    elif payload.unit_symbol is not None:
+        unit = db.query(Unit).filter(Unit.symbol == payload.unit_symbol).first()
+        if unit is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Unit '{payload.unit_symbol}' not found",
+            )
+        mapping.unit_id = unit.id
+        changed = True
+    elif payload.clear_unit:
+        mapping.unit_id = None
+        changed = True
+
+    if payload.resolution_method is not None:
+        mapping.resolution_method = payload.resolution_method
+        changed = True
+    elif changed:
+        mapping.resolution_method = "manual"
+
+    if payload.confidence is not None:
+        mapping.confidence = payload.confidence
+        changed = True
+    if payload.candidates is not None:
+        mapping.candidates_json = payload.candidates
+        changed = True
+    if payload.confirm:
+        mapping.is_confirmed = True
+        changed = True
+
+    if changed:
+        log_event(
+            db,
+            actor=resolve_audit_actor_name(actor, context="metric mapping audit"),
+            action=AuditAction.UPDATE,
+            target_type="metric_mapping",
+            target_id=str(mapping.id),
+            before=before,
+            after=_mapping_snapshot(mapping),
+            request=request,
+        )
+        db.commit()
+        db.refresh(mapping)
+
+    return _build_single_mapping_response(db, mapping)
+
+
+@router.post("/metric-mappings/{mapping_id}/confirm", response_model=MetricMappingRead)
+@limiter.limit(WRITE_LIMIT)
+def confirm_metric_mapping(
+    request: Request,
+    mapping_id: UUID,
+    payload: MetricMappingConfirmRequest | None = None,
+    actor: Principal = Depends(get_current_actor),
+    db: Session = Depends(get_db),
+):
+    """Confirm a mapping so data-source reprocess preserves it."""
+    mapping = _get_mapping_or_404(db, mapping_id)
+    before = _mapping_snapshot(mapping)
+    if not mapping.is_confirmed:
+        mapping.is_confirmed = True
+        after = _mapping_snapshot(mapping)
+        if payload and payload.note:
+            after["note"] = payload.note
+        log_event(
+            db,
+            actor=resolve_audit_actor_name(actor, context="metric mapping audit"),
+            action=AuditAction.REVIEW,
+            target_type="metric_mapping",
+            target_id=str(mapping.id),
+            before=before,
+            after=after,
+            request=request,
+        )
+        db.commit()
+        db.refresh(mapping)
+    return _build_single_mapping_response(db, mapping)
