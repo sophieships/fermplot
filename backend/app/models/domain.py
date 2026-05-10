@@ -600,6 +600,90 @@ class Measurement(Base):
         return validate_quality_value(value)
 
 
+class CurationAction(Base):
+    """Ledger entry for curated measurement corrections.
+
+    ``CurationAction`` records the intent, actor, affected curated measurements,
+    before/after state, and reversal lineage for corrections executed through
+    ``CorrectionService``. It does not replace the curated ``Measurement`` read
+    surface; it journals changes made to that surface.
+
+    Attributes:
+        id: Primary key UUID.
+        action_type: Correction action such as ``mark_invalid`` or ``edit_value``.
+        status: Action lifecycle status (applied or reversed).
+        actor: Human or service actor responsible for the action.
+        reason: Required correction reason for executable actions.
+        note: Optional deviation note or supporting context.
+        affected_measurement_ids: JSON list of curated measurement IDs.
+        selection_query: Optional structured selector used to choose rows.
+        before_state: JSON snapshot before the correction.
+        after_state: JSON snapshot after the correction.
+        audit_target_metadata: Structured metadata copied into audit context.
+        reversed_action_id: Original action reversed by this action.
+        reversed_by_action_id: Reversal action that superseded this action.
+        created_at: Timestamp of record creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "curation_actions"
+    __table_args__ = (
+        CheckConstraint(
+            "action_type IN ("
+            "'mark_invalid',"
+            "'mark_suspect',"
+            "'restore_quality',"
+            "'add_deviation_note',"
+            "'edit_value',"
+            "'reverse_action'"
+            ")",
+            name="chk_curation_actions_action_type",
+        ),
+        CheckConstraint(
+            "status IN ('applied','reversed')",
+            name="chk_curation_actions_status",
+        ),
+        Index("idx_curation_actions_created_at", "created_at"),
+        Index("idx_curation_actions_action_type", "action_type"),
+        Index("idx_curation_actions_status", "status"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    action_type = Column(String(50), nullable=False)
+    status = Column(String(20), nullable=False, server_default="applied")
+    actor = Column(String(255), nullable=False)
+    reason = Column(Text, nullable=True)
+    note = Column(Text, nullable=True)
+    affected_measurement_ids = Column(JSONB, nullable=True)
+    selection_query = Column(JSONB, nullable=True)
+    before_state = Column(JSONB, nullable=True)
+    after_state = Column(JSONB, nullable=True)
+    audit_target_metadata = Column(JSONB, nullable=True)
+    reversed_action_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("curation_actions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reversed_by_action_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("curation_actions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        "updated_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class RunMetric(Base):
     """Scalar (non-timeseries) metrics at the run level.
 
