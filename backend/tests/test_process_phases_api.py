@@ -202,6 +202,45 @@ async def test_update_run_phase_validates_event_run_scope(monkeypatch):
     assert "same run" in exc_info.value.detail
 
 
+@pytest.mark.asyncio
+async def test_update_run_phase_audits_description_and_metadata(monkeypatch):
+    """Phase update audit payloads should include descriptive fields."""
+    run = _run()
+    now = datetime.now(timezone.utc)
+    phase = ProcessPhase(
+        id=uuid4(),
+        run_id=run.id,
+        phase_type="production",
+        start_time_hours=24.0,
+        description="old note",
+        phase_metadata={"operator": "a"},
+        created_at=now,
+        updated_at=now,
+    )
+    db = FakePhaseDB(run, phases=[phase])
+    audit_calls = []
+    monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
+
+    result = await runs.update_run_phase(
+        request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
+        run_id=run.id,
+        phase_id=phase.id,
+        phase_update=ProcessPhaseUpdate(
+            description="new note",
+            metadata={"operator": "b"},
+        ),
+        actor=_principal(),
+        db=db,
+    )
+
+    assert result.description == "new note"
+    assert result.phase_metadata == {"operator": "b"}
+    assert audit_calls[0]["before"]["description"] == "old note"
+    assert audit_calls[0]["after"]["description"] == "new note"
+    assert audit_calls[0]["before"]["metadata"] == {"operator": "a"}
+    assert audit_calls[0]["after"]["metadata"] == {"operator": "b"}
+
+
 def test_event_anchor_helper_reports_missing_anchors_deterministically():
     """Event anchor helper should preserve input order and explicit missing states."""
     run_a = str(uuid4())

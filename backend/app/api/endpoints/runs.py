@@ -101,6 +101,8 @@ def _phase_audit_payload(phase: ProcessPhase) -> dict:
         "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
         "start_time_hours": phase.start_time_hours,
         "end_time_hours": phase.end_time_hours,
+        "description": phase.description,
+        "metadata": phase.phase_metadata,
     }
 
 
