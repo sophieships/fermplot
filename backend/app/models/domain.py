@@ -1203,3 +1203,159 @@ class MeasurementNormalized(Base):
     @validates("validation_flags")
     def _validate_validation_flags(self, key, value):
         return validate_validation_flags(value)
+
+
+class Sample(Base):
+    """Offline or at-line sample collected during a run.
+
+    Samples represent physical aliquots or observations taken from a run before
+    assay results are produced. They capture sample identity, time provenance,
+    source metadata, and optional event or phase context without implying any
+    automatic assay ingestion behavior.
+
+    Attributes:
+        id: Primary key UUID.
+        run_id: Reference to the run the sample belongs to.
+        data_source_id: Optional source import or file that supplied the sample.
+        sample_code: Stable sample identifier within a run.
+        sample_name: Optional display name.
+        sample_time_hours: Relative sample time in hours.
+        sample_ts_utc: Absolute sample timestamp in UTC.
+        sample_ts_raw: Raw timestamp string from the source.
+        timezone: IANA timezone used to interpret the raw timestamp.
+        time_source: Source of time data (manual, export, lims, unknown).
+        source_type: Origin of the sample record (manual, lims, csv_upload).
+        run_event_id: Optional event anchor associated with this sample.
+        phase_label: Optional phase name until ProcessPhase lands.
+        sample_metadata: JSONB for method/source-specific sample details.
+        created_at: Record creation timestamp.
+        updated_at: Record last-modified timestamp.
+    """
+
+    __tablename__ = "samples"
+    __table_args__ = (
+        UniqueConstraint("run_id", "sample_code", name="uq_samples_run_code"),
+        Index("idx_samples_run_time", "run_id", "sample_time_hours"),
+        Index("idx_samples_data_source_id", "data_source_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    data_source_id = Column(
+        UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    sample_code = Column(String(100), nullable=False)
+    sample_name = Column(String(255), nullable=True)
+    sample_time_hours = Column(Float, nullable=True)
+    sample_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    sample_ts_raw = Column(String(100), nullable=True)
+    timezone = Column(String(64), nullable=True)
+    time_source = Column(String(20), nullable=False, server_default="manual")
+    source_type = Column(String(50), nullable=True)
+    run_event_id = Column(
+        UUID(as_uuid=True), ForeignKey("run_events.id", ondelete="SET NULL"), nullable=True
+    )
+    phase_label = Column(String(100), nullable=True)
+    sample_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class AssayResult(Base):
+    """Offline assay result linked to a sample and metric identity.
+
+    Assay results store one measured output for a sample. They point at the
+    canonical ``MeasurementType`` identity and the metric version used when the
+    result was recorded. If a result is materialized into the curated
+    ``Measurement`` read surface, ``measurement_id`` preserves that lineage.
+
+    Attributes:
+        id: Primary key UUID.
+        sample_id: Reference to the source sample.
+        run_id: Denormalized run reference for efficient run-scoped reads.
+        data_source_id: Optional source import or file that supplied the result.
+        measurement_type_id: Canonical metric identity.
+        measurement_type_version: Metric definition version used for the result.
+        unit_id: Optional unit identity.
+        measurement_id: Optional curated measurement materialization.
+        value_numeric: Numeric assay value.
+        value_text: Text assay value.
+        value_json: Structured assay value.
+        method: Analytical method or instrument family.
+        preparation: Sample preparation notes.
+        dilution_factor: Dilution factor applied before reporting.
+        quality: Locked quality indicator (`good`, `suspect`, `bad`).
+        validation_flags: Validation results for the reported value.
+        result_metadata: JSONB for assay-specific metadata.
+        created_at: Record creation timestamp.
+        updated_at: Record last-modified timestamp.
+    """
+
+    __tablename__ = "assay_results"
+    __table_args__ = (
+        CheckConstraint(
+            "quality IN ('good','suspect','bad')",
+            name="chk_assay_results_quality",
+        ),
+        CheckConstraint(
+            "fermplot_validation_flags_are_valid(validation_flags)",
+            name="chk_assay_results_validation_flags",
+        ),
+        Index("idx_assay_results_sample_id", "sample_id"),
+        Index("idx_assay_results_run_type", "run_id", "measurement_type_id"),
+        Index("idx_assay_results_measurement_id", "measurement_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    sample_id = Column(
+        UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id = Column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    data_source_id = Column(
+        UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    measurement_type_id = Column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
+    )
+    measurement_type_version = Column(Integer, nullable=True)
+    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    measurement_id = Column(
+        UUID(as_uuid=True), ForeignKey("measurements.id", ondelete="SET NULL"), nullable=True
+    )
+    value_numeric = Column(Float, nullable=True)
+    value_text = Column(Text, nullable=True)
+    value_json = Column(JSONB, nullable=True)
+    method = Column(String(100), nullable=True)
+    preparation = Column(Text, nullable=True)
+    dilution_factor = Column(Float, nullable=True)
+    quality = Column(String(20), nullable=False, server_default="good")
+    validation_flags = Column(JSONB, nullable=True)
+    result_metadata = Column("metadata", JSONB, nullable=True)
+    created_at = Column(
+        "created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    updated_at = Column(
+        "updated_at",
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+    @validates("quality")
+    def _validate_quality(self, key, value):
+        return validate_quality_value(value)
+
+    @validates("validation_flags")
+    def _validate_validation_flags(self, key, value):
+        return validate_validation_flags(value)
