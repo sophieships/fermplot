@@ -114,6 +114,11 @@ backend/alembic/versions/
 - **measurements**: Core time-series data with flexible value types
 - **measurements_normalized**: Resolved ingestion rows with quality flags and
   nullable metric-version lineage
+- **samples**: Offline or at-line sample records with run linkage, sample
+  identity, time/source provenance, optional event anchor, and phase label
+- **assay_results**: Offline assay result records linked to samples, runs,
+  `MeasurementType`, units, metric-version lineage, and optional curated
+  `Measurement` materialization
 - **curation_actions**: Correction ledger for curated measurement changes and
   metric remaps (`remap_metric` actions reprocess affected data sources)
 

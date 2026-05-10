@@ -5,12 +5,14 @@ from uuid import uuid4
 
 from app.models.domain import (
     AuditLog,
+    AssayResult,
     DataSource,
     Experiment,
     Measurement,
     Run,
     RunEvent,
     RunMetric,
+    Sample,
 )
 
 
@@ -243,3 +245,84 @@ class TestMeasurementTimeFields:
             value_numeric=50.0,
         )
         assert measurement.time_source == "export"
+
+
+class TestSampleModel:
+    """Tests for offline sample records."""
+
+    def test_sample_creation_with_time_and_source_provenance(self):
+        """Should create a sample linked to a run with source metadata."""
+        now = datetime.now(timezone.utc)
+        sample = Sample(
+            run_id=uuid4(),
+            data_source_id=uuid4(),
+            sample_code="S-001",
+            sample_name="Feed sample 1",
+            sample_time_hours=12.5,
+            sample_ts_utc=now,
+            sample_ts_raw="2026-05-10 12:30",
+            timezone="UTC",
+            time_source="lims",
+            source_type="lims",
+            run_event_id=uuid4(),
+            phase_label="feed",
+            sample_metadata={"vessel": "A1"},
+        )
+
+        assert sample.sample_code == "S-001"
+        assert sample.sample_time_hours == 12.5
+        assert sample.time_source == "lims"
+        assert sample.phase_label == "feed"
+        assert sample.sample_metadata == {"vessel": "A1"}
+
+
+class TestAssayResultModel:
+    """Tests for offline assay results."""
+
+    def test_assay_result_links_sample_metric_unit_and_measurement_lineage(self):
+        """Should create an assay result with metric-version lineage."""
+        result = AssayResult(
+            sample_id=uuid4(),
+            run_id=uuid4(),
+            data_source_id=uuid4(),
+            measurement_type_id=uuid4(),
+            measurement_type_version=3,
+            unit_id=uuid4(),
+            measurement_id=uuid4(),
+            value_numeric=4.2,
+            method="HPLC",
+            preparation="centrifuged supernatant",
+            dilution_factor=10.0,
+            quality="good",
+            validation_flags=[
+                {
+                    "rule": "below_loq",
+                    "severity": "info",
+                    "message": "Below limit of quantification",
+                    "params": {},
+                }
+            ],
+            result_metadata={"instrument": "hplc-01"},
+        )
+
+        assert result.measurement_type_version == 3
+        assert result.measurement_id is not None
+        assert result.value_numeric == 4.2
+        assert result.method == "HPLC"
+        assert result.validation_flags[0]["rule"] == "below_loq"
+
+    def test_assay_result_validates_quality(self):
+        """Should reject values outside the locked quality vocabulary."""
+        result = AssayResult(
+            sample_id=uuid4(),
+            run_id=uuid4(),
+            measurement_type_id=uuid4(),
+            value_numeric=1.0,
+        )
+
+        try:
+            result.quality = "questionable"
+        except ValueError as exc:
+            assert "quality must be one of" in str(exc)
+        else:
+            raise AssertionError("Expected invalid assay quality to raise")

@@ -507,6 +507,8 @@ Run-centric views of ingested data and the events timeline.
 | `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
 | `GET` | `/api/runs/{run_id}/events` | Persisted run events |
 | `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
+| `GET` | `/api/runs/{run_id}/samples` | Samples collected for a run |
+| `GET` | `/api/runs/{run_id}/assay-results` | Offline assay results for a run |
 
 `GET /api/runs/{run_id}/data` accepts `max_points` (`10` to `10000`, default
 `1000`) and `quality` (comma-separated `good`, `suspect`, `bad`) query parameters.
@@ -524,6 +526,23 @@ warnings when points only have relative time. The endpoint does not interpolate,
 units, compute statistical comparability, or synthesize missing measurements. The
 contract and sample payloads are in
 [`docs/contracts/run-comparison.md`](../../docs/contracts/run-comparison.md).
+
+### Samples and Assay Results
+
+Read-only offline sample and assay result surfaces.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/runs/{run_id}/samples` | List samples with time/source provenance |
+| `GET` | `/api/samples/{sample_id}` | Sample detail record |
+| `GET` | `/api/runs/{run_id}/assay-results` | List assay results, optionally filtered by sample, metric, or quality |
+| `GET` | `/api/samples/{sample_id}/assay-results` | List assay results for one sample |
+
+Assay results identify metrics through `measurement_type_id`, `metric_code`, and
+`measurement_type_version`. If an assay result is later materialized into the curated
+`Measurement` read surface, `measurement_id` preserves that lineage. Sample phase is
+currently exposed as `phase_label`; a durable phase foreign key belongs with the
+`ProcessPhase` model work.
 
 ### Metrics
 
