@@ -15,6 +15,7 @@ from app.api.endpoints import (
     analysis,
     audit,
     auth,
+    curation,
     data,
     docs,
     ingestion,
@@ -83,6 +84,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
+app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
