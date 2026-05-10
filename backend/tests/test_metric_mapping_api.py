@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from app.api.endpoints.metric_mappings import (
+    confirm_metric_mapping,
+    list_data_source_metric_mappings,
     list_run_metric_mappings,
     update_metric_mapping,
 )
@@ -105,6 +107,7 @@ class FakeMappingDb:
         self.uploaded_file = uploaded_file
         self.commits = 0
         self.refreshed = []
+        self.queries = {}
 
     def get(self, model, identifier):
         if model is Run and identifier == self.run.id:
@@ -122,18 +125,21 @@ class FakeMappingDb:
 
     def query(self, model):
         if model is DataSource:
-            return FakeQuery([self.data_source])
-        if model is MetricMapping:
-            return FakeQuery(self.mappings)
-        if model is MeasurementType:
-            return FakeQuery(self.metrics)
-        if model is Unit:
-            return FakeQuery(self.units)
-        if model is UploadedFile:
-            return FakeQuery([self.uploaded_file] if self.uploaded_file else [])
-        if model is MeasurementRaw:
-            return FakeQuery(self.raw_rows)
-        raise AssertionError(f"Unexpected query for {model!r}")
+            query = FakeQuery([self.data_source])
+        elif model is MetricMapping:
+            query = FakeQuery(self.mappings)
+        elif model is MeasurementType:
+            query = FakeQuery(self.metrics)
+        elif model is Unit:
+            query = FakeQuery(self.units)
+        elif model is UploadedFile:
+            query = FakeQuery([self.uploaded_file] if self.uploaded_file else [])
+        elif model is MeasurementRaw:
+            query = FakeQuery(self.raw_rows)
+        else:
+            raise AssertionError(f"Unexpected query for {model!r}")
+        self.queries.setdefault(model, []).append(query)
+        return query
 
     def commit(self):
         self.commits += 1
@@ -269,6 +275,30 @@ def test_list_run_metric_mappings_returns_review_table_context():
     assert row.source_data_context.value_numeric_max == 0.5
 
 
+def test_list_data_source_metric_mappings_applies_review_filters():
+    """Data-source list should expose filterable confirmed/auto-created mappings."""
+    fixture = _mapping_fixture()
+
+    result = list_data_source_metric_mappings(
+        request=_request(
+            path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"
+        ),
+        data_source_id=fixture.data_source.id,
+        confirmation_state="confirmed",
+        resolution_method="auto_created",
+        limit=100,
+        offset=0,
+        db=fixture.db,
+    )
+
+    assert result.total == 1
+    mapping_query = fixture.db.queries[MetricMapping][0]
+    filter_text = " ".join(str(arg) for arg in mapping_query.filters)
+    assert "metric_mappings.data_source_id IN" in filter_text
+    assert "metric_mappings.is_confirmed IS true" in filter_text
+    assert "metric_mappings.resolution_method" in filter_text
+
+
 def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
     """Manual mapping updates should point at existing metric/unit rows."""
     fixture = _mapping_fixture()
@@ -317,6 +347,60 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
     assert fixture.mapping.candidates_json == []
     assert fixture.db.commits == 1
     assert audit_calls[0]["target_type"] == "metric_mapping"
+
+
+def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
+    """PATCH should not turn unchanged mappings into manual mappings."""
+    fixture = _mapping_fixture()
+    fixture.mapping.resolution_method = "exact"
+    fixture.mapping.confidence = 100.0
+    fixture.mapping.candidates_json = []
+    audit_calls = []
+    monkeypatch.setattr(
+        "app.api.endpoints.metric_mappings.log_event",
+        lambda *args, **kwargs: audit_calls.append(kwargs),
+    )
+
+    result = update_metric_mapping(
+        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        mapping_id=fixture.mapping.id,
+        payload=MetricMappingUpdate(
+            measurement_type_code="od_600",
+            unit_symbol="AU",
+            confidence=100.0,
+            candidates=[],
+        ),
+        actor=_principal(),
+        db=fixture.db,
+    )
+
+    assert result.resolution_method == "exact"
+    assert fixture.mapping.resolution_method == "exact"
+    assert fixture.db.commits == 0
+    assert audit_calls == []
+
+
+def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch):
+    """Confirm endpoint should mark the row for reprocess preservation."""
+    fixture = _mapping_fixture()
+    audit_calls = []
+    monkeypatch.setattr(
+        "app.api.endpoints.metric_mappings.log_event",
+        lambda *args, **kwargs: audit_calls.append(kwargs),
+    )
+
+    result = confirm_metric_mapping(
+        request=_request(method="POST", path=f"/api/metric-mappings/{fixture.mapping.id}/confirm"),
+        mapping_id=fixture.mapping.id,
+        payload=None,
+        actor=_principal(),
+        db=fixture.db,
+    )
+
+    assert result.is_confirmed is True
+    assert fixture.mapping.is_confirmed is True
+    assert fixture.db.commits == 1
+    assert audit_calls[0]["action"] == "review"
 
 
 def test_metric_mapping_routes_require_auth(client):

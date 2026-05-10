@@ -411,6 +411,7 @@ def update_metric_mapping(
     mapping = _get_mapping_or_404(db, mapping_id)
     before = _mapping_snapshot(mapping)
     changed = False
+    identity_changed = False
 
     if payload.measurement_type_code is not None:
         metric = (
@@ -426,8 +427,10 @@ def update_metric_mapping(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Active metric '{payload.measurement_type_code}' not found",
             )
-        mapping.measurement_type_id = metric.id
-        changed = True
+        if mapping.measurement_type_id != metric.id:
+            mapping.measurement_type_id = metric.id
+            changed = True
+            identity_changed = True
 
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
@@ -436,8 +439,10 @@ def update_metric_mapping(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unit {payload.unit_id} not found",
             )
-        mapping.unit_id = unit.id
-        changed = True
+        if mapping.unit_id != unit.id:
+            mapping.unit_id = unit.id
+            changed = True
+            identity_changed = True
     elif payload.unit_symbol is not None:
         unit = db.query(Unit).filter(Unit.symbol == payload.unit_symbol).first()
         if unit is None:
@@ -445,25 +450,32 @@ def update_metric_mapping(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unit '{payload.unit_symbol}' not found",
             )
-        mapping.unit_id = unit.id
-        changed = True
-    elif payload.clear_unit:
+        if mapping.unit_id != unit.id:
+            mapping.unit_id = unit.id
+            changed = True
+            identity_changed = True
+    elif payload.clear_unit and mapping.unit_id is not None:
         mapping.unit_id = None
         changed = True
+        identity_changed = True
 
-    if payload.resolution_method is not None:
+    if (
+        payload.resolution_method is not None
+        and mapping.resolution_method != payload.resolution_method
+    ):
         mapping.resolution_method = payload.resolution_method
         changed = True
-    elif changed:
+    elif identity_changed and mapping.resolution_method != "manual":
         mapping.resolution_method = "manual"
+        changed = True
 
-    if payload.confidence is not None:
+    if payload.confidence is not None and mapping.confidence != payload.confidence:
         mapping.confidence = payload.confidence
         changed = True
-    if payload.candidates is not None:
+    if payload.candidates is not None and payload.candidates != _candidate_codes(mapping):
         mapping.candidates_json = payload.candidates
         changed = True
-    if payload.confirm:
+    if payload.confirm and not mapping.is_confirmed:
         mapping.is_confirmed = True
         changed = True
 
