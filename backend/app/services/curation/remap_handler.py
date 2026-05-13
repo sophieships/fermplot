@@ -1,0 +1,411 @@
+"""Metric remap curation handler."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from contextlib import nullcontext
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import cast
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    AuditAction,
+    CurationAction,
+    IngestionJob,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import (
+    ErrorSnapshot,
+    JsonValue,
+    MappingSnapshot,
+    RemapAppliedAfterState,
+    RemapBeforeState,
+    RemapFailedAfterState,
+    RequestedMapping,
+    ReverseRemapAppliedAfterState,
+    ReverseRemapBeforeState,
+    ReverseRemapFailedAfterState,
+    job_snapshot,
+    mapping_counts,
+    mapping_state,
+    remap_audit_metadata,
+    restore_mapping_state,
+)
+from app.services.curation.actions import record_curation_action
+from app.services.curation_errors import (
+    CurationNotFoundError,
+    CurationValidationError,
+    RemapMetricError,
+)
+from app.services.ingestion_pipeline import IngestionPipeline
+
+
+@dataclass(frozen=True)
+class RemapTarget:
+    """Target metric/unit identity for a mapping remap."""
+
+    measurement_type_code: str
+    unit_id: str | UUID | None = None
+    unit_symbol: str | None = None
+    clear_unit: bool = False
+    confirm_mapping: bool = True
+    selection_query: Mapping[str, JsonValue] | None = None
+
+
+class RemapHandler:
+    """Apply and reverse metric remap curation actions."""
+
+    def __init__(
+        self,
+        db: Session,
+        *,
+        pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
+        log_event_fn=log_event,
+    ):
+        self._db = db
+        self._pipeline_cls = pipeline_cls
+        self._log_event = log_event_fn
+
+    def apply(
+        self,
+        mapping: MetricMapping,
+        *,
+        ctx: AuditContext,
+        target: RemapTarget,
+        reason: str,
+    ) -> CurationAction:
+        """Apply a metric remap and reprocess the affected data source."""
+        self._validate_unit_selector(target)
+        target_metric = self._load_metric_by_code(target.measurement_type_code)
+        target_unit = self._resolve_unit(target.unit_id, target.unit_symbol)
+        before_mapping = mapping_state(self._db, mapping)
+        before_counts = mapping_counts(self._db, mapping)
+        requested: RequestedMapping = {
+            "measurement_type_code": target.measurement_type_code,
+            "measurement_type_id": str(target_metric.id),
+            "unit_id": str(target_unit.id) if target_unit is not None else None,
+            "unit_symbol": target_unit.symbol if target_unit is not None else None,
+            "clear_unit": target.clear_unit,
+            "confirm_mapping": target.confirm_mapping,
+        }
+        if not target.confirm_mapping and not mapping.is_confirmed:
+            raise CurationValidationError(
+                "remap_metric requires a confirmed mapping for reprocess"
+            )
+
+        try:
+            with self._transaction():
+                self._apply_mapping_target(
+                    mapping,
+                    target_metric=target_metric,
+                    target_unit=target_unit,
+                    clear_unit=target.clear_unit,
+                    confirm_mapping=target.confirm_mapping,
+                )
+                self._db.flush()
+                job = self._pipeline_cls(self._db).reprocess(
+                    str(mapping.data_source_id),
+                    actor=ctx.actor_name,
+                    ctx=ctx,
+                )
+                after_mapping = mapping_state(self._db, mapping)
+                after_counts = mapping_counts(self._db, mapping)
+                before_state: RemapBeforeState = {
+                    "mapping": before_mapping,
+                    "affected_counts": before_counts,
+                }
+                after_state: RemapAppliedAfterState = {
+                    "mapping": after_mapping,
+                    "requested_mapping": requested,
+                    "affected_counts": after_counts,
+                    "reprocess_job": job_snapshot(job),
+                }
+                return record_curation_action(
+                    self._db,
+                    action_type="remap_metric",
+                    ctx=ctx,
+                    reason=reason,
+                    note=None,
+                    measurements=[],
+                    before_state=before_state,
+                    after_state=after_state,
+                    selection_query=target.selection_query,
+                    audit_metadata_extra=remap_audit_metadata(
+                        self._db,
+                        mapping,
+                        job_id=str(job.id),
+                        job_status=job.status,
+                        affected_counts=after_counts,
+                    ),
+                    log_event_fn=self._log_event,
+                )
+        except Exception as exc:
+            self._db.rollback()
+            restore_mapping_state(mapping, before_mapping)
+            failed_job = self._record_failed_reprocess_job(
+                mapping,
+                ctx=ctx,
+                error=exc,
+            )
+            error: ErrorSnapshot = {
+                "type": type(exc).__name__,
+                "message": str(exc),
+            }
+            failed_before_state: RemapBeforeState = {
+                "mapping": before_mapping,
+                "affected_counts": before_counts,
+            }
+            failed_after_state: RemapFailedAfterState = {
+                "mapping": before_mapping,
+                "requested_mapping": requested,
+                "reprocess_job": job_snapshot(failed_job),
+                "error": error,
+            }
+            failed_action = record_curation_action(
+                self._db,
+                action_type="remap_metric",
+                status="failed",
+                ctx=ctx,
+                reason=reason,
+                note=None,
+                measurements=[],
+                before_state=failed_before_state,
+                after_state=failed_after_state,
+                selection_query=target.selection_query,
+                audit_metadata_extra=remap_audit_metadata(
+                    self._db,
+                    mapping,
+                    job_id=str(failed_job.id),
+                    job_status=failed_job.status,
+                    affected_counts=before_counts,
+                ),
+                log_event_fn=self._log_event,
+            )
+            raise RemapMetricError(
+                f"remap_metric failed during reprocess: {exc}",
+                failed_action,
+            ) from exc
+
+    def reverse(
+        self,
+        action: CurationAction,
+        *,
+        ctx: AuditContext,
+        reason: str,
+    ) -> CurationAction:
+        """Reverse a prior metric remap by replaying its recorded mapping state."""
+        before_mapping = cast(
+            MappingSnapshot | None,
+            (action.before_state or {}).get("mapping"),
+        )
+        if not before_mapping:
+            raise CurationValidationError(
+                f"CurationAction {action.id} has no reversible mapping state"
+            )
+        mapping = self._load_mapping(before_mapping["id"])
+
+        current_mapping = mapping_state(self._db, mapping)
+        try:
+            with self._transaction():
+                restore_mapping_state(mapping, before_mapping)
+                self._db.flush()
+                job = self._pipeline_cls(self._db).reprocess(
+                    str(mapping.data_source_id),
+                    actor=ctx.actor_name,
+                    ctx=ctx,
+                )
+                restored_mapping = mapping_state(self._db, mapping)
+                after_counts = mapping_counts(self._db, mapping)
+                before_state: ReverseRemapBeforeState = {"mapping": current_mapping}
+                after_state: ReverseRemapAppliedAfterState = {
+                    "mapping": restored_mapping,
+                    "affected_counts": after_counts,
+                    "reprocess_job": job_snapshot(job),
+                }
+                reversal = record_curation_action(
+                    self._db,
+                    action_type="reverse_action",
+                    ctx=ctx,
+                    reason=reason,
+                    note=None,
+                    measurements=[],
+                    before_state=before_state,
+                    after_state=after_state,
+                    reversed_action_id=action.id,
+                    audit_metadata_extra=remap_audit_metadata(
+                        self._db,
+                        mapping,
+                        job_id=str(job.id),
+                        job_status=job.status,
+                        affected_counts=after_counts,
+                    ),
+                    log_event_fn=self._log_event,
+                )
+                action.status = "reversed"
+                action.reversed_by_action_id = reversal.id
+                self._db.flush()
+                return reversal
+        except Exception as exc:
+            self._db.rollback()
+            restore_mapping_state(mapping, current_mapping)
+            failed_job = self._record_failed_reprocess_job(
+                mapping,
+                ctx=ctx,
+                error=exc,
+            )
+            error: ErrorSnapshot = {
+                "type": type(exc).__name__,
+                "message": str(exc),
+            }
+            failed_before_state: ReverseRemapBeforeState = {"mapping": current_mapping}
+            failed_after_state: ReverseRemapFailedAfterState = {
+                "mapping": current_mapping,
+                "target_mapping": before_mapping,
+                "reprocess_job": job_snapshot(failed_job),
+                "error": error,
+            }
+            failed_reversal = record_curation_action(
+                self._db,
+                action_type="reverse_action",
+                status="failed",
+                ctx=ctx,
+                reason=reason,
+                note=None,
+                measurements=[],
+                before_state=failed_before_state,
+                after_state=failed_after_state,
+                reversed_action_id=action.id,
+                audit_metadata_extra=remap_audit_metadata(
+                    self._db,
+                    mapping,
+                    job_id=str(failed_job.id),
+                    job_status=failed_job.status,
+                    affected_counts=mapping_counts(self._db, mapping),
+                ),
+                log_event_fn=self._log_event,
+            )
+            raise RemapMetricError(
+                f"reverse remap_metric failed during reprocess: {exc}",
+                failed_reversal,
+            ) from exc
+
+    def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
+        mapping = self._db.get(MetricMapping, self._coerce_uuid(mapping_id))
+        if mapping is None:
+            raise CurationNotFoundError("MetricMapping", str(mapping_id))
+        return mapping
+
+    def _load_metric_by_code(self, code: str) -> MeasurementType:
+        metric = (
+            self._db.query(MeasurementType)
+            .filter(
+                MeasurementType.code == code,
+                MeasurementType.is_active.is_(True),
+            )
+            .first()
+        )
+        if metric is None:
+            raise CurationNotFoundError("Active metric", repr(code))
+        return metric
+
+    def _resolve_unit(
+        self,
+        unit_id: str | UUID | None,
+        unit_symbol: str | None,
+    ) -> Unit | None:
+        if unit_id is not None:
+            unit = self._db.get(Unit, self._coerce_uuid(unit_id))
+            if unit is None:
+                raise CurationNotFoundError("Unit", str(unit_id))
+            return unit
+        if unit_symbol is not None:
+            unit = self._db.query(Unit).filter(Unit.symbol == unit_symbol).first()
+            if unit is None:
+                raise CurationNotFoundError("Unit", repr(unit_symbol))
+            return unit
+        return None
+
+    def _validate_unit_selector(self, target: RemapTarget) -> None:
+        unit_selectors = [
+            target.unit_id is not None,
+            target.unit_symbol is not None,
+            target.clear_unit,
+        ]
+        if sum(unit_selectors) > 1:
+            raise CurationValidationError(
+                "Use only one of unit_id, unit_symbol, or clear_unit"
+            )
+
+    def _apply_mapping_target(
+        self,
+        mapping: MetricMapping,
+        *,
+        target_metric: MeasurementType,
+        target_unit: Unit | None,
+        clear_unit: bool,
+        confirm_mapping: bool,
+    ) -> None:
+        mapping.measurement_type_id = target_metric.id
+        if clear_unit:
+            mapping.unit_id = None
+        elif target_unit is not None:
+            mapping.unit_id = target_unit.id
+        mapping.resolution_method = "manual"
+        mapping.confidence = 100.0
+        mapping.candidates_json = []
+        if confirm_mapping:
+            mapping.is_confirmed = True
+        if not mapping.is_confirmed:
+            raise CurationValidationError(
+                "remap_metric requires a confirmed mapping for reprocess"
+            )
+
+    def _record_failed_reprocess_job(
+        self,
+        mapping: MetricMapping,
+        *,
+        ctx: AuditContext,
+        error: Exception,
+    ) -> IngestionJob:
+        now = datetime.now(timezone.utc)
+        job = IngestionJob(
+            data_source_id=mapping.data_source_id,
+            status="failed",
+            current_step="remap_metric",
+            error_message=str(error),
+            error_detail={
+                "code": "remap_metric_reprocess_failed",
+                "mapping_id": str(mapping.id),
+                "data_source_id": str(mapping.data_source_id),
+                "column_name": mapping.column_name,
+            },
+            started_at=now,
+            completed_at=now,
+            actor=ctx.actor_name,
+        )
+        self._db.add(job)
+        self._db.flush()
+        self._log_event(
+            self._db,
+            ctx=ctx,
+            action=AuditAction.CREATE,
+            target_type="ingestion_job",
+            target_id=str(job.id),
+            after=job_snapshot(job),
+        )
+        return job
+
+    def _transaction(self):
+        if hasattr(self._db, "begin_nested"):
+            return self._db.begin_nested()
+        return nullcontext()
+
+    def _coerce_uuid(self, value: str | UUID) -> UUID:
+        return value if isinstance(value, UUID) else UUID(str(value))
