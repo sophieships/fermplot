@@ -22,6 +22,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
+from app.workers.ingestion import IngestionWorker
 
 
 class FakeQuery:
@@ -138,16 +139,22 @@ class FakePipeline:
     def __init__(self, db):
         self.db = db
 
-    def reprocess(self, data_source_id, actor, ctx=None):
+    def reprocess(self, data_source_id, actor, ctx=None, job=None):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,
                 "actor": actor,
                 "ctx": ctx,
+                "job": job,
             }
         )
         if FakePipeline.should_fail:
             raise RuntimeError("source file missing")
+        if job is not None:
+            job.status = "completed"
+            job.current_step = "curate"
+            job.error_message = None
+            return job
         return SimpleNamespace(
             id=uuid4(),
             data_source_id=UUID(str(data_source_id)),
@@ -331,6 +338,28 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         "curated_rows": 3,
     }
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
+
+
+def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
+    """A completed remap worker job should be idempotent if invoked again."""
+    fixture = _fixture()
+
+    action = CorrectionService(fixture.db).remap_metric(
+        fixture.mapping.id,
+        ctx=AuditContext(actor_name="curator", source="test"),
+        reason="Column was OD 600",
+        measurement_type_code="new_metric",
+    )
+    job = next(iter(fixture.db.jobs.values()))
+
+    result = IngestionWorker(fixture.db, pipeline_cls=FakePipeline).run_job(
+        job,
+        actor="curator",
+    )
+
+    assert result is job
+    assert len(fixture.db.actions) == 1
+    assert next(iter(fixture.db.actions.values())) is action
 
 
 def test_remap_data_source_column_selects_mapping_by_source_column():

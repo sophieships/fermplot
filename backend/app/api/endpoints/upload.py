@@ -41,6 +41,11 @@ from app.schemas.bioprocess import (
 from app.services.audit import log_event, resolve_audit_actor_name
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.workers.ingestion import (
+    IngestionWorker,
+    enqueue_ingestion_job,
+    enqueue_reprocess_job,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -603,7 +608,6 @@ async def upload_file(
 
         if existing_duplicate is not None and force_reprocess:
             existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
-            pipeline = IngestionPipeline(db)
             logger.info(
                 "Force reprocessing duplicate upload for run %s; "
                 "reusing data source %s for checksum %s (actor=%s)",
@@ -613,10 +617,14 @@ async def upload_file(
                 actor,
             )
             try:
-                job = pipeline.reprocess(
+                job = enqueue_reprocess_job(
+                    db,
                     data_source_id=str(existing_duplicate.id),
                     actor=actor_name,
-                    ctx=ctx,
+                )
+                IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
+                    job,
+                    actor=actor_name,
                 )
             except ValueError as exc:
                 raise HTTPException(
@@ -748,16 +756,18 @@ async def upload_file(
         db_file.file_path = f"{db_data_source.id}/{safe_name}"
         db_file.file_size = stored_file_path.stat().st_size
 
-        # Run the staged ingestion pipeline
-        pipeline = IngestionPipeline(db)
         try:
-            job = pipeline.run(
+            job = enqueue_ingestion_job(
+                db,
                 file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
-                timezone=effective_timezone,
+                timezone_name=effective_timezone,
                 actor=actor_name,
-                ctx=ctx,
+            )
+            IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
+                job,
+                actor=actor_name,
             )
         except Exception as exc:
             logger.exception(

@@ -1142,6 +1142,10 @@ class IngestionJob(Base):
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.
         error_detail: Structured error detail on failure.
+        job_attempt: Number of worker claims attempted for this job.
+        last_error_at: Most recent worker failure timestamp.
+        last_error_type: Exception class name from the latest failure.
+        last_error_message: Human-readable latest failure message.
         actor: Authenticated user/API key that triggered the job.
         started_at: When the job began execution.
         completed_at: When the job finished (success or failure).
@@ -1163,6 +1167,10 @@ class IngestionJob(Base):
     step_details = Column(JSONB, nullable=True)
     error_message = Column(Text, nullable=True)
     error_detail = Column(JSONB, nullable=True)
+    job_attempt = Column(Integer, nullable=False, server_default="0")
+    last_error_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    last_error_type = Column(String(100), nullable=True)
+    last_error_message = Column(Text, nullable=True)
     started_at = Column(TIMESTAMP(timezone=True), nullable=True)
     completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
     actor = Column(String(255), nullable=True)

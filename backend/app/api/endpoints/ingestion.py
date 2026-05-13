@@ -17,6 +17,7 @@ from app.schemas.ingestion import (
 )
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -87,6 +88,10 @@ def get_ingestion_job(
         step_details=job.step_details or {},
         error_message=job.error_message,
         error_detail=job.error_detail,
+        job_attempt=getattr(job, "job_attempt", 0) or 0,
+        last_error_at=getattr(job, "last_error_at", None),
+        last_error_type=getattr(job, "last_error_type", None),
+        last_error_message=getattr(job, "last_error_message", None),
         started_at=job.started_at,
         completed_at=job.completed_at,
         created_at=job.created_at,
@@ -110,13 +115,16 @@ def reprocess_data_source(
     if data_source is None:
         raise HTTPException(404, f"DataSource {data_source_id} not found")
 
-    pipeline = IngestionPipeline(db)
     ctx = AuditContext.from_request(request, actor)
     try:
-        job = pipeline.reprocess(
+        job = enqueue_reprocess_job(
+            db,
             data_source_id=data_source_id,
             actor=actor.display_name,
-            ctx=ctx,
+        )
+        IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
+            job,
+            actor=ctx.actor_name,
         )
         db.commit()
     except ValueError as exc:
@@ -154,6 +162,10 @@ def reprocess_data_source(
         step_details=job.step_details or {},
         error_message=job.error_message,
         error_detail=job.error_detail,
+        job_attempt=getattr(job, "job_attempt", 0) or 0,
+        last_error_at=getattr(job, "last_error_at", None),
+        last_error_type=getattr(job, "last_error_type", None),
+        last_error_message=getattr(job, "last_error_message", None),
         started_at=job.started_at,
         completed_at=job.completed_at,
         created_at=job.created_at,

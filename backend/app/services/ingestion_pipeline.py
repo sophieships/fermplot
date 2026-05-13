@@ -57,6 +57,7 @@ class IngestionPipeline:
         timezone: str,
         actor: str,
         ctx: AuditContext | None = None,
+        job: IngestionJob | None = None,
     ) -> IngestionJob:
         """Execute the full pipeline for a data source.
 
@@ -67,6 +68,7 @@ class IngestionPipeline:
             timezone: IANA timezone for time interpretation.
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
+            job: Optional pending job row claimed by a worker.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -88,22 +90,35 @@ class IngestionPipeline:
             )
             return existing_job
 
-        job = IngestionJob(
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-            started_at=datetime.now(tz.utc),
-            actor=actor,
-        )
-        self._db.add(job)
+        before_snapshot = None
+        if job is None:
+            job = IngestionJob(
+                data_source_id=data_source_id,
+                status="running",
+                step_details={},
+                started_at=datetime.now(tz.utc),
+                actor=actor,
+            )
+            self._db.add(job)
+        else:
+            before_snapshot = self._job_audit_snapshot(job)
+            job.status = "running"
+            job.started_at = job.started_at or datetime.now(tz.utc)
+            job.completed_at = None
+            job.actor = actor
+            job.error_message = None
+            job.error_detail = None
+            if job.step_details is None:
+                job.step_details = {}
         self._db.flush()
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
             ctx=ctx,
-            action=AuditAction.CREATE,
+            action=AuditAction.UPDATE if before_snapshot is not None else AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
+            before=before_snapshot,
             after=running_snapshot,
         )
 
@@ -717,6 +732,7 @@ class IngestionPipeline:
         data_source_id: str,
         actor: str,
         ctx: AuditContext | None = None,
+        job: IngestionJob | None = None,
     ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
@@ -729,6 +745,7 @@ class IngestionPipeline:
             data_source_id: UUID of the DataSource to reprocess.
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
+            job: Optional pending job row claimed by a worker.
 
         Returns:
             The new IngestionJob record.
@@ -747,22 +764,35 @@ class IngestionPipeline:
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 
-        job = IngestionJob(
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-            started_at=datetime.now(tz.utc),
-            actor=actor,
-        )
-        self._db.add(job)
+        before_snapshot = None
+        if job is None:
+            job = IngestionJob(
+                data_source_id=data_source_id,
+                status="running",
+                step_details={},
+                started_at=datetime.now(tz.utc),
+                actor=actor,
+            )
+            self._db.add(job)
+        else:
+            before_snapshot = self._job_audit_snapshot(job)
+            job.status = "running"
+            job.started_at = job.started_at or datetime.now(tz.utc)
+            job.completed_at = None
+            job.actor = actor
+            job.error_message = None
+            job.error_detail = None
+            if job.step_details is None:
+                job.step_details = {}
         self._db.flush()
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
             ctx=ctx,
-            action=AuditAction.CREATE,
+            action=AuditAction.UPDATE if before_snapshot is not None else AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
+            before=before_snapshot,
             after=running_snapshot,
         )
 

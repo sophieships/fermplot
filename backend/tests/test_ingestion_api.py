@@ -66,11 +66,20 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
     class _FakeDB:
         committed = False
         rolled_back = False
+        added = []
 
         def get(self, model, identifier):
             if model is DataSource and identifier == data_source_id:
                 return data_source
             return None
+
+        def add(self, obj):
+            self.added.append(obj)
+
+        def flush(self):
+            for obj in self.added:
+                if getattr(obj, "id", None) is None:
+                    obj.id = uuid4()
 
         def commit(self):
             self.committed = True
@@ -82,7 +91,7 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def __init__(self, db):
             self.db = db
 
-        def reprocess(self, data_source_id: str, actor: str, ctx=None):
+        def reprocess(self, **kwargs):
             raise FileNotFoundError("/uploads/source/missing.csv")
 
     monkeypatch.setattr(

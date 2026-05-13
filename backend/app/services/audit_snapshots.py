@@ -96,6 +96,17 @@ class ErrorSnapshot(TypedDict):
     message: str
 
 
+class WorkerFailureSnapshot(TypedDict):
+    """Structured worker failure payload stored on ingestion jobs."""
+
+    code: str
+    error_type: str
+    message: str
+    job_id: str
+    data_source_id: str
+    attempt: int
+
+
 class AnalysisVariableState(TypedDict):
     """In-memory grouped measurements for analysis calculations."""
 
@@ -324,6 +335,21 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
         "status": job.status,
         "current_step": getattr(job, "current_step", None),
         "error_message": getattr(job, "error_message", None),
+    }
+
+
+def worker_failure_snapshot(
+    job: IngestionJob,
+    exc: Exception,
+) -> WorkerFailureSnapshot:
+    """Build the canonical worker failure payload for an ingestion job."""
+    return {
+        "code": "ingestion_worker_failed",
+        "error_type": type(exc).__name__,
+        "message": str(exc),
+        "job_id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "attempt": getattr(job, "job_attempt", 0) or 0,
     }
 
 

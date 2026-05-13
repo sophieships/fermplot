@@ -631,7 +631,7 @@ async def test_force_reprocess_maps_expected_exceptions(
         def __init__(self, db):
             self.db = db
 
-        def reprocess(self, data_source_id: str, actor: str, ctx=None):
+        def reprocess(self, **kwargs):
             raise exc
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FailingPipeline)

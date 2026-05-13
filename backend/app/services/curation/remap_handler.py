@@ -80,6 +80,7 @@ class RemapHandler:
         ctx: AuditContext,
         target: RemapTarget,
         reason: str,
+        job: IngestionJob | None = None,
     ) -> CurationAction:
         """Apply a metric remap and reprocess the affected data source."""
         self._validate_unit_selector(target)
@@ -114,6 +115,7 @@ class RemapHandler:
                     str(mapping.data_source_id),
                     actor=ctx.actor_name,
                     ctx=ctx,
+                    job=job,
                 )
                 after_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)
@@ -199,6 +201,7 @@ class RemapHandler:
         *,
         ctx: AuditContext,
         reason: str,
+        job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
         before_mapping = cast(
@@ -220,6 +223,7 @@ class RemapHandler:
                     str(mapping.data_source_id),
                     actor=ctx.actor_name,
                     ctx=ctx,
+                    job=job,
                 )
                 restored_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)

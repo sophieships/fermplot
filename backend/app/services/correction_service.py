@@ -25,7 +25,7 @@ from app.services.audit_snapshots import (
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation.remap_handler import RemapHandler
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
@@ -33,6 +33,11 @@ from app.services.curation_errors import (
     RemapMetricError,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.workers.ingestion import (
+    IngestionWorker,
+    enqueue_remap_metric_job,
+    enqueue_reverse_remap_job,
+)
 
 _UNSET = object()
 _MUTATING_ACTIONS = frozenset(
@@ -199,7 +204,11 @@ class CorrectionService:
     ) -> CurationAction:
         """Remap one persisted MetricMapping and reprocess its data source."""
         mapping = self._load_mapping(mapping_id)
-        target = RemapTarget(
+        job = enqueue_remap_metric_job(
+            self._db,
+            mapping=mapping,
+            actor=ctx.actor_name,
+            reason=reason,
             measurement_type_code=measurement_type_code,
             unit_id=unit_id,
             unit_symbol=unit_symbol,
@@ -207,12 +216,11 @@ class CorrectionService:
             confirm_mapping=confirm_mapping,
             selection_query={"metric_mapping_id": str(mapping.id)},
         )
-        return self._remap_handler().apply(
-            mapping,
-            ctx=ctx,
-            target=target,
-            reason=reason,
+        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+            job,
+            actor=ctx.actor_name,
         )
+        return cast(CurationAction, action)
 
     def remap_data_source_column(
         self,
@@ -229,7 +237,11 @@ class CorrectionService:
     ) -> CurationAction:
         """Remap the persisted MetricMapping for a data-source column."""
         mapping = self._load_mapping_for_column(data_source_id, column_name)
-        target = RemapTarget(
+        job = enqueue_remap_metric_job(
+            self._db,
+            mapping=mapping,
+            actor=ctx.actor_name,
+            reason=reason,
             measurement_type_code=measurement_type_code,
             unit_id=unit_id,
             unit_symbol=unit_symbol,
@@ -240,12 +252,11 @@ class CorrectionService:
                 "column_name": mapping.column_name,
             },
         )
-        return self._remap_handler().apply(
-            mapping,
-            ctx=ctx,
-            target=target,
-            reason=reason,
+        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+            job,
+            actor=ctx.actor_name,
         )
+        return cast(CurationAction, action)
 
     def reverse_action(
         self,
@@ -263,11 +274,17 @@ class CorrectionService:
         if action.status != "applied":
             raise CurationConflictError(f"CurationAction {action_id} is not applied")
         if action.action_type == "remap_metric":
-            return self._remap_handler().reverse(
-                action,
-                ctx=ctx,
+            job = enqueue_reverse_remap_job(
+                self._db,
+                action=action,
+                actor=ctx.actor_name,
                 reason=reason,
             )
+            reversal = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+                job,
+                actor=ctx.actor_name,
+            )
+            return cast(CurationAction, reversal)
 
         snapshots = cast(
             list[MeasurementSnapshot],

@@ -158,6 +158,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
         run_id: str,
         timezone: str,
         actor: str,
+        **kwargs,
     ):
         raise RuntimeError("pipeline exploded")
 
