@@ -18,6 +18,9 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend unit tests | `frontend` | `npm run test:run` | Vitest tests in CI mode |
 | Frontend build | `frontend` | `npm run build` | Next.js production build |
 | Frontend Biome check | `frontend` | `npm run check` | Repo-wide Biome formatting and lint checks |
+| Local CI | repo root | `make ci` | Backend unit/style/doc checks, frontend checks, and docs build |
+| Local integration CI | repo root | `make ci-integration` | Postgres-backed backend migration and integration tests |
+| Local security CI | repo root | `make ci-security` | Backend dependency audit |
 
 `npm run check` currently exits successfully with non-blocking warnings in legacy UI and
 performance-helper files. Treat new Biome errors as blockers; warning cleanup can be
@@ -41,3 +44,7 @@ handled as normal code-quality work.
 | `.github/workflows/docs-build.yml` | `uv run --project ../.. python generate_diagram.py`, `uv run --project ../.. make html` |
 | `.github/workflows/backend-docstyle.yml` | `uvx ruff check app/` |
 | `.github/workflows/docs-validate.yml` | Inline model docstring validation under `uv run python` |
+
+From the repo root, `make ci` runs the local equivalents that do not require a
+service container. Use `make ci-integration` when a local Postgres instance is
+available with `DATABASE_URL` set appropriately.

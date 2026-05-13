@@ -1,0 +1,53 @@
+.PHONY: help ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security
+
+help:
+	@echo "Local CI targets:"
+	@echo "  make ci                    Run local CI without services"
+	@echo "  make ci-backend            Run backend unit/style/doc validation"
+	@echo "  make ci-backend-unit       Run backend non-integration tests"
+	@echo "  make ci-backend-docstyle   Run backend ruff checks"
+	@echo "  make ci-backend-docs-validate Validate model docstrings"
+	@echo "  make ci-frontend           Run frontend lint/typecheck/tests/build"
+	@echo "  make ci-docs               Build Sphinx docs"
+	@echo "  make ci-integration        Run Postgres-backed backend checks"
+	@echo "  make ci-security           Run backend dependency audit"
+
+ci: ci-backend ci-frontend ci-docs
+
+ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
+
+ci-backend-unit:
+	cd backend && uv sync --locked --no-dev --group test
+	cd backend && UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+
+ci-backend-docstyle:
+	cd backend && uvx ruff check app/
+
+ci-backend-docs-validate:
+	cd backend && uv sync --locked --no-dev
+	cd backend && UV_NO_SYNC=1 uv run python -c "import inspect, sys; from app.models import domain, base; errors=[]; min_len=50; [errors.append(f'{name}: Missing docstring') if not (doc := obj.__doc__) else errors.append(f'{name}: Docstring too short ({len(doc.strip())} chars, min {min_len})') if len(doc.strip()) < min_len else None for module in [domain, base] for name, obj in inspect.getmembers(module) if inspect.isclass(obj) and hasattr(obj, '__tablename__')]; print('\\n'.join(errors) if errors else 'All models have adequate docstrings'); sys.exit(1 if errors else 0)"
+
+ci-frontend:
+	cd frontend && bun install --frozen-lockfile
+	cd frontend && bun run lint
+	cd frontend && bun run typecheck
+	cd frontend && bun run test:run
+	cd frontend && bun run build
+
+ci-docs:
+	cd backend && uv sync --locked --no-dev --group docs
+	cd backend/docs/sphinx && uv run --project ../.. python generate_diagram.py
+	cd backend/docs/sphinx && uv run --project ../.. make html
+	test -f backend/docs/sphinx/_build/html/index.html
+	test -f backend/docs/sphinx/_build/html/database/models.html
+	test -f backend/docs/sphinx/_build/html/database/index.html
+	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
+
+ci-integration:
+	cd backend && uv sync --locked --no-dev --group test
+	cd backend && UV_NO_SYNC=1 uv run alembic upgrade head
+	cd backend && UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+
+ci-security:
+	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
+	uvx pip-audit -r /tmp/fermplot-redesign-requirements.txt
