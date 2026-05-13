@@ -16,7 +16,7 @@ from app.api.endpoints.ingestion import (
     router,
 )
 from app.core.auth import require_auth
-from app.models.domain import DataSource
+from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal
 
 
@@ -71,6 +71,10 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def get(self, model, identifier):
             if model is DataSource and identifier == data_source_id:
                 return data_source
+            if model is IngestionJob:
+                for obj in self.added:
+                    if isinstance(obj, IngestionJob) and obj.id == identifier:
+                        return obj
             return None
 
         def add(self, obj):
@@ -122,4 +126,4 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         "file_path": "/uploads/source/missing.csv",
     }
     assert db.committed is True
-    assert db.rolled_back is False
+    assert db.rolled_back is True

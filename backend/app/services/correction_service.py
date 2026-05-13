@@ -219,6 +219,7 @@ class CorrectionService:
         action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
             job,
             actor=ctx.actor_name,
+            ctx=ctx,
         )
         return cast(CurationAction, action)
 
@@ -255,6 +256,7 @@ class CorrectionService:
         action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
             job,
             actor=ctx.actor_name,
+            ctx=ctx,
         )
         return cast(CurationAction, action)
 
@@ -283,6 +285,7 @@ class CorrectionService:
             reversal = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
                 job,
                 actor=ctx.actor_name,
+                ctx=ctx,
             )
             return cast(CurationAction, reversal)
 

@@ -622,9 +622,12 @@ async def upload_file(
                     data_source_id=str(existing_duplicate.id),
                     actor=actor_name,
                 )
+                db.commit()
                 IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
                     job,
                     actor=actor_name,
+                    ctx=ctx,
+                    persist_failure=True,
                 )
             except ValueError as exc:
                 raise HTTPException(
@@ -765,9 +768,12 @@ async def upload_file(
                 timezone_name=effective_timezone,
                 actor=actor_name,
             )
+            db.commit()
             IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
                 job,
                 actor=actor_name,
+                ctx=ctx,
+                persist_failure=True,
             )
         except Exception as exc:
             logger.exception(

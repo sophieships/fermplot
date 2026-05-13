@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import IngestionJob
+from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers.ingestion import (
     IngestionWorker,
@@ -144,6 +145,16 @@ def test_worker_loop_preserves_queued_actor():
 
     assert job.actor == "curator@example.com"
     assert _RecordingPipeline.calls[0][1]["actor"] == "curator@example.com"
+
+
+def test_run_job_preserves_supplied_audit_context():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
+
+    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job, ctx=ctx)
+
+    assert _RecordingPipeline.calls[0][1]["ctx"] is ctx
 
 
 def test_worker_records_structured_failure_detail():

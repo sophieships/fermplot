@@ -404,8 +404,9 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
     failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
     assert fixture.db.jobs[failed_job_id].status == "failed"
+    assert len(fixture.db.jobs) == 1
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
-    assert fixture.db.rollback_count == 1
+    assert fixture.db.rollback_count == 0
 
 
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():

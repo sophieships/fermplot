@@ -122,9 +122,12 @@ def reprocess_data_source(
             data_source_id=data_source_id,
             actor=actor.display_name,
         )
+        db.commit()
         IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
             job,
             actor=ctx.actor_name,
+            ctx=ctx,
+            persist_failure=True,
         )
         db.commit()
     except ValueError as exc:

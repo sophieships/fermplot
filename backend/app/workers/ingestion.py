@@ -261,18 +261,21 @@ class IngestionWorker:
         self,
         *,
         actor: str | None = None,
+        ctx: AuditContext | None = None,
     ) -> IngestionJob | CurationAction | None:
         """Claim and execute one pending job, returning the job if one existed."""
         job = self.claim_next()
         if job is None:
             return None
-        return self.run_job(job, actor=actor)
+        return self.run_job(job, actor=actor, ctx=ctx)
 
     def run_job(
         self,
         job: IngestionJob,
         *,
         actor: str | None = None,
+        ctx: AuditContext | None = None,
+        persist_failure: bool = False,
     ) -> IngestionJob | CurationAction:
         """Execute a claimed job through the ingestion pipeline."""
         if job.status == "completed":
@@ -285,11 +288,12 @@ class IngestionWorker:
             )
         if job.status == "failed" or job.current_step != "claimed":
             self._record_claim(job)
+        attempt = job.job_attempt or 0
         worker_actor = actor or job.actor or "ingestion-worker"
         pipeline_actor = job.actor or worker_actor
         try:
             payload = _worker_payload(job)
-            ctx = AuditContext.from_worker(worker_actor, job_id=job.id)
+            ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
             pipeline = self._pipeline_cls(self._db)
             if payload.kind == "ingest":
                 if not payload.file_path or not payload.run_id or not payload.timezone:
@@ -321,7 +325,10 @@ class IngestionWorker:
                     f"Unsupported ingestion job kind {payload.kind!r}"
                 )
         except Exception as exc:
-            self._record_failure(job, exc)
+            if persist_failure:
+                self._record_persistent_failure(job, exc, attempt=attempt)
+            else:
+                self._record_failure(job, exc)
             raise
         return job
 
@@ -400,3 +407,23 @@ class IngestionWorker:
         job.error_detail = worker_failure_snapshot(job, exc)
         job.completed_at = now
         self._db.flush()
+
+    def _record_persistent_failure(
+        self,
+        job: IngestionJob,
+        exc: Exception,
+        *,
+        attempt: int,
+    ) -> None:
+        job_id = job.id
+        self._db.rollback()
+        persistent_job = self._db.get(IngestionJob, job_id)
+        if persistent_job is None:
+            logger.error(
+                "Cannot persist failure for ingestion job %s after rollback; row missing",
+                job_id,
+            )
+            return
+        persistent_job.job_attempt = attempt
+        self._record_failure(persistent_job, exc)
+        self._db.commit()
