@@ -399,12 +399,17 @@ class IngestionWorker:
 
     def _record_failure(self, job: IngestionJob, exc: Exception) -> None:
         now = datetime.now(timezone.utc)
+        existing_detail = job.error_detail if isinstance(job.error_detail, dict) else None
+        failure_detail = worker_failure_snapshot(job, exc)
         job.status = "failed"
         job.last_error_at = now
         job.last_error_type = type(exc).__name__
         job.last_error_message = str(exc)
         job.error_message = str(exc)
-        job.error_detail = worker_failure_snapshot(job, exc)
+        if existing_detail:
+            job.error_detail = {**existing_detail, "worker_failure": failure_detail}
+        else:
+            job.error_detail = failure_detail
         job.completed_at = now
         self._db.flush()
 

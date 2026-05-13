@@ -77,6 +77,25 @@ class IngestionPipeline:
         # Duplicate detection: if a completed job exists with matching checksum, return it
         existing_job = self._find_completed_job(data_source)
         if existing_job is not None:
+            if job is not None:
+                before_snapshot = self._job_audit_snapshot(job)
+                job.status = "superseded"
+                job.current_step = "deduplicated"
+                job.actor = actor
+                job.error_message = None
+                job.error_detail = None
+                job.completed_at = datetime.now(tz.utc)
+                self._db.flush()
+                log_event(
+                    self._db,
+                    ctx=ctx,
+                    action=AuditAction.UPDATE,
+                    target_type="ingestion_job",
+                    target_id=str(job.id),
+                    before=before_snapshot,
+                    after=self._job_audit_snapshot(job),
+                )
+                return job
             logger.info(
                 "Returning existing completed job %s for data_source %s",
                 existing_job.id,

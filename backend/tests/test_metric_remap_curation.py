@@ -403,7 +403,11 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     assert action.after_state["error"]["message"] == "source file missing"
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
     failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
-    assert fixture.db.jobs[failed_job_id].status == "failed"
+    failed_job = fixture.db.jobs[failed_job_id]
+    assert failed_job.status == "failed"
+    assert failed_job.error_detail["mapping_id"] == str(fixture.mapping.id)
+    assert failed_job.error_detail["column_name"] == fixture.mapping.column_name
+    assert failed_job.error_detail["worker_failure"]["error_type"] == "RemapMetricError"
     assert len(fixture.db.jobs) == 1
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.db.rollback_count == 0
