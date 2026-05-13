@@ -11,13 +11,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
-import {
-  IconArrowsJoin,
-  IconChartLine,
-  IconClock,
-  IconRefresh,
-  IconX,
-} from '@tabler/icons-react';
+import { IconArrowsJoin, IconChartLine, IconClock, IconRefresh, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -113,10 +107,7 @@ function metricLabel(metric: RunComparisonMetric): string {
     : metric.variable_display_name;
 }
 
-function seriesLabel(
-  series: RunComparisonSeries,
-  runNames: Map<string, string>,
-): string {
+function seriesLabel(series: RunComparisonSeries, runNames: Map<string, string>): string {
   const runName = runNames.get(series.run_id) ?? series.run_id;
   const unit = series.unit ? ` (${series.unit})` : '';
   return `${runName} - ${series.variable_display_name}${unit}`;
@@ -124,7 +115,7 @@ function seriesLabel(
 
 function latestPoint(
   series: RunComparisonSeries,
-  xField: RunComparisonResponse['alignment']['x_field'],
+  xField: RunComparisonResponse['alignment']['x_field']
 ) {
   const points =
     xField === 'ts_utc' ? series.points.filter((point) => point.ts_utc) : series.points;
@@ -142,7 +133,7 @@ function formatValue(value: number | null | undefined): string {
 
 export function buildComparisonChartOption(
   comparison: RunComparisonResponse,
-  isDark: boolean,
+  isDark: boolean
 ): echarts.EChartsCoreOption {
   const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
   const axisColor = isDark ? '#e5e7eb' : '#333333';
@@ -220,7 +211,7 @@ function ComparisonChart({ comparison }: { comparison: RunComparisonResponse }) 
   const { resolvedTheme } = useTheme();
   const option = useMemo(
     () => buildComparisonChartOption(comparison, resolvedTheme === 'dark'),
-    [comparison, resolvedTheme],
+    [comparison, resolvedTheme]
   );
 
   const plottedPointCount = comparison.series.reduce((total, series) => {
@@ -269,6 +260,10 @@ export default function ComparisonView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonError, setComparisonError] = useState<string | null>(null);
+  const [eventAnchor, setEventAnchor] = useState('');
+  const [phaseFilter, setPhaseFilter] = useState('');
+  const [requestedUnit, setRequestedUnit] = useState('');
+  const [compatibilityMode, setCompatibilityMode] = useState<'warn' | 'strict'>('warn');
   const comparisonRequestSeq = useRef(0);
 
   const loadRuns = useCallback(async () => {
@@ -303,6 +298,12 @@ export default function ComparisonView() {
 
     setComparisonLoading(true);
     setComparisonError(null);
+    const comparisonContext = {
+      ...(eventAnchor.trim() ? { event_anchor: eventAnchor.trim() } : {}),
+      ...(phaseFilter.trim() ? { phase_filter: phaseFilter.trim() } : {}),
+      ...(requestedUnit.trim() ? { requested_unit: requestedUnit.trim() } : {}),
+      ...(compatibilityMode === 'strict' ? { compatibility_mode: compatibilityMode } : {}),
+    };
 
     try {
       if (selectedMetrics.length > 0) {
@@ -310,11 +311,13 @@ export default function ComparisonView() {
           runsAPI.compare({
             run_ids: selectedRunIds,
             alignment: alignmentMode,
+            ...comparisonContext,
           }),
           runsAPI.compare({
             run_ids: selectedRunIds,
             metrics: selectedMetrics,
             alignment: alignmentMode,
+            ...comparisonContext,
           }),
         ]);
 
@@ -340,6 +343,7 @@ export default function ComparisonView() {
         const response = await runsAPI.compare({
           run_ids: selectedRunIds,
           alignment: alignmentMode,
+          ...comparisonContext,
         });
         if (comparisonRequestSeq.current !== requestId) return;
         setAvailableMetrics(response.metrics);
@@ -355,7 +359,15 @@ export default function ComparisonView() {
         setComparisonLoading(false);
       }
     }
-  }, [selectedRunIds, selectedMetrics, alignmentMode]);
+  }, [
+    selectedRunIds,
+    selectedMetrics,
+    alignmentMode,
+    eventAnchor,
+    phaseFilter,
+    requestedUnit,
+    compatibilityMode,
+  ]);
 
   useEffect(() => {
     loadComparison();
@@ -388,9 +400,7 @@ export default function ComparisonView() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Compare Runs</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Backend-backed sparse measurements
-          </p>
+          <p className="text-sm text-muted-foreground mt-1">Backend-backed sparse measurements</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -416,6 +426,27 @@ export default function ComparisonView() {
             >
               <IconArrowsJoin className="h-4 w-4 mr-1" />
               Relative
+            </Toggle>
+          </div>
+          <div
+            className="flex items-center gap-1 border rounded-md p-0.5"
+            data-testid="compatibility-toggle"
+          >
+            <Toggle
+              pressed={compatibilityMode === 'warn'}
+              onPressedChange={() => setCompatibilityMode('warn')}
+              size="sm"
+              aria-label="Warn compatibility mode"
+            >
+              Warn
+            </Toggle>
+            <Toggle
+              pressed={compatibilityMode === 'strict'}
+              onPressedChange={() => setCompatibilityMode('strict')}
+              size="sm"
+              aria-label="Strict compatibility mode"
+            >
+              Strict
             </Toggle>
           </div>
         </div>
@@ -506,6 +537,36 @@ export default function ComparisonView() {
           {selectedRunIds.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
+                <CardTitle className="text-base">Context</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <Input
+                    placeholder="Event anchor"
+                    value={eventAnchor}
+                    onChange={(event) => setEventAnchor(event.target.value)}
+                    data-testid="event-anchor-input"
+                  />
+                  <Input
+                    placeholder="Phase filter"
+                    value={phaseFilter}
+                    onChange={(event) => setPhaseFilter(event.target.value)}
+                    data-testid="phase-filter-input"
+                  />
+                  <Input
+                    placeholder="Requested unit"
+                    value={requestedUnit}
+                    onChange={(event) => setRequestedUnit(event.target.value)}
+                    data-testid="requested-unit-input"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {selectedRunIds.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base">Metrics</CardTitle>
                   {selectedMetrics.length > 0 && (
@@ -577,14 +638,18 @@ export default function ComparisonView() {
                 <div className="space-y-4">
                   {comparison.warnings.length > 0 && (
                     <div className="space-y-2" data-testid="comparison-warnings">
-                      {comparison.warnings.map((warning, index) => (
-                        <div
-                          key={`${warning.code}-${warning.run_id ?? 'all'}-${warning.variable_name ?? index}`}
-                          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-                        >
-                          {warning.message}
-                        </div>
-                      ))}
+                      {comparison.warnings.map((warning, index) => {
+                        const detail = warning.detail ?? {};
+                        return (
+                          <div
+                            key={`${warning.code}-${String(detail.run_id ?? 'all')}-${String(detail.variable_name ?? index)}`}
+                            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                          >
+                            <div className="font-medium">{warning.code}</div>
+                            <div>{warning.message}</div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 

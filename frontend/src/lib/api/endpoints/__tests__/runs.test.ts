@@ -20,6 +20,7 @@ const comparisonResponse = {
     metrics: ['OD600'],
     alignment: 'relative',
     max_points_per_series: 1000,
+    compatibility_mode: 'warn',
   },
   alignment: {
     mode: 'relative',
@@ -97,7 +98,7 @@ describe('runsAPI.compare', () => {
       'http://localhost:3100/api/runs/compare',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify(request),
+        body: JSON.stringify({ ...request, compatibility_mode: 'warn' }),
       })
     );
     expect(result.series[0].points[0].value).toBe(0.5);
@@ -127,8 +128,6 @@ describe('runsAPI.compare', () => {
       )
     );
 
-    await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(
-      ValidationError
-    );
+    await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(ValidationError);
   });
 });

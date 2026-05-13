@@ -126,8 +126,17 @@ class AnalysisWarningCode(StrEnum):
     METHOD_MISMATCH = "method_mismatch"
     MISSING_ROLE = "missing_role"
     MISSING_CONTEXT = "missing_context"
+    MISSING_ANCHOR = "missing_anchor"
+    MISSING_PHASE = "missing_phase"
+    UNSAFE_CONVERSION = "unsafe_conversion"
     SPARSE_DATA = "sparse_data"
     LOW_QUALITY_DATA = "low_quality_data"
+    LEGACY_METRIC_IDENTITY = "legacy_metric_identity"
+    SERIES_DOWNSAMPLED = "series_downsampled"
+    MISSING_ABSOLUTE_TIMESTAMPS = "missing_absolute_timestamps"
+    METADATA_INCOMPLETE = "metadata_incomplete"
+    MISSING_RELATIVE_TIME = "missing_relative_time"
+    NON_NUMERIC_SKIPPED = "non_numeric_skipped"
 
 
 class AnalysisWarning(TypedDict):

@@ -1,6 +1,6 @@
 # Run Comparison Contract
 
-Last reviewed: 2026-05-09.
+Last reviewed: 2026-05-13.
 
 This contract covers `POST /api/runs/compare`, the backend
 `RunComparisonRequest` and `RunComparisonResponse` schemas, the frontend
@@ -15,6 +15,17 @@ This contract covers `POST /api/runs/compare`, the backend
   metadata `variable_name` is only a fallback for legacy rows that cannot be joined
   safely. When omitted, all returned numeric metrics are included.
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
+- `event_anchor` is optional. When provided, the endpoint resolves matching
+  `event_anchors` for each run and returns relative `time_hours` from the anchor
+  where persisted timestamps allow it. Runs without the requested anchor are retained
+  and emit `missing_anchor` warnings in warn mode.
+- `phase_filter` is optional. When provided, the endpoint filters measurements through
+  persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
+  missing series and emit `missing_phase` warnings in warn mode.
+- `requested_unit` is optional. The endpoint does not convert values; incompatible or
+  unhandled requested units emit `unsafe_conversion` warnings.
+- `compatibility_mode` defaults to `warn`. `strict` returns HTTP 422 when comparison
+  compatibility warnings would otherwise be emitted.
 - Returned `series` entries are sparse per run and metric. Pair each point's
   `time_hours`, `ts_utc`, and `value` from the same object.
 - `alignment=relative` sets `alignment.x_field` to `time_hours`.
@@ -25,12 +36,14 @@ This contract covers `POST /api/runs/compare`, the backend
   series include `downsampled: true` and a warning.
 - `missing_series` lists requested or discovered run/metric pairs that have no returned
   numeric measurements after filtering.
-- Warning codes are closed contract values:
-  `unit_mismatch`, `legacy_metric_identity`, `series_downsampled`,
-  `missing_absolute_timestamps`, `metadata_incomplete`, `missing_relative_time`,
-  and `non_numeric_skipped`.
-- Unit conversion, interpolation, statistical tests, and claims of scientific
-  comparability are outside this endpoint's scope.
+- Warning payloads use the canonical `AnalysisWarning` shape from the audit snapshot
+  module: `code`, `message`, and structured `detail`.
+- Warning codes are closed contract values: `unit_mismatch`, `basis_mismatch`,
+  `method_mismatch`, `missing_anchor`, `missing_phase`, `unsafe_conversion`,
+  `legacy_metric_identity`, `series_downsampled`, `missing_absolute_timestamps`,
+  `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
+- Automatic unit conversion, interpolation, statistical tests, and claims of scientific
+  comparability remain outside this endpoint's scope.
 
 ## Request Shape
 
@@ -43,7 +56,11 @@ This contract covers `POST /api/runs/compare`, the backend
   "metrics": ["OD600", "pH"],
   "alignment": "relative",
   "max_points_per_series": 1000,
-  "quality": ["good", "suspect"]
+  "quality": ["good", "suspect"],
+  "event_anchor": "inoculation",
+  "phase_filter": "production",
+  "requested_unit": "g/L",
+  "compatibility_mode": "warn"
 }
 ```
 
@@ -67,9 +84,9 @@ Use these checks from the documented working directory:
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py
-cd frontend && npm run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
-cd frontend && npm run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
-cd frontend && npm run test:run -- src/features/comparison/__tests__/comparison-view.test.tsx
+cd frontend && bun run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && bun run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
+cd frontend && bun run test:run -- src/features/comparison/__tests__/comparison-view.test.tsx
 ```
 
 Broader PR validation should also run the repository's backend and frontend check

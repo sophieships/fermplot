@@ -104,8 +104,10 @@ const mockComparison = {
     {
       code: 'missing_absolute_timestamps',
       message: 'Some returned points only have relative time_hours.',
-      run_id: runBId,
-      variable_name: 'OD600',
+      detail: {
+        run_id: runBId,
+        variable_name: 'OD600',
+      },
     },
   ],
 };
@@ -295,6 +297,33 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('sends comparison context controls with strict compatibility mode', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const user = userEvent.setup();
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-anchor-input')).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByTestId('event-anchor-input'), 'inoculation');
+    await user.type(screen.getByTestId('phase-filter-input'), 'production');
+    await user.type(screen.getByTestId('requested-unit-input'), 'g/L');
+    await user.click(screen.getByLabelText('Strict compatibility mode'));
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenLastCalledWith({
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+        event_anchor: 'inoculation',
+        phase_filter: 'production',
+        requested_unit: 'g/L',
+        compatibility_mode: 'strict',
+      });
+    });
+  });
+
   it('loads available metrics and selected sparse series for metric URLs', async () => {
     mockSearchParams = new URLSearchParams(
       `runs=${runAId},${runBId}&metrics=OD600,pH&align=absolute`
@@ -342,14 +371,16 @@ describe('ComparisonView', () => {
     let resolveSecond: (value: typeof mockComparison) => void = () => {};
     vi.mocked(runsAPI.compare)
       .mockImplementationOnce(
-        () => new Promise((resolve) => {
-          resolveFirst = resolve;
-        }) as never
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }) as never
       )
       .mockImplementationOnce(
-        () => new Promise((resolve) => {
-          resolveSecond = resolve;
-        }) as never
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }) as never
       );
 
     const { rerender } = renderWithProviders(<ComparisonView />);

@@ -9,10 +9,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.core.timezone import validate_iana_timezone
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
+RunComparisonCompatibilityMode = Literal["warn", "strict"]
 RunComparisonMissingReason = Literal["no_numeric_measurements"]
 RunComparisonQuality = Literal["good", "suspect", "bad"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
+    "basis_mismatch",
+    "method_mismatch",
+    "missing_anchor",
+    "missing_phase",
+    "unsafe_conversion",
     "legacy_metric_identity",
     "series_downsampled",
     "missing_absolute_timestamps",
@@ -70,6 +76,10 @@ class RunComparisonRequest(BaseModel):
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
     quality: Optional[list[RunComparisonQuality]] = None
+    event_anchor: Optional[str] = None
+    phase_filter: Optional[str] = None
+    requested_unit: Optional[str] = None
+    compatibility_mode: RunComparisonCompatibilityMode = "warn"
 
     @field_validator("run_ids")
     @classmethod
@@ -220,12 +230,23 @@ class RunComparisonMissingSeries(BaseModel):
 
 
 class RunComparisonWarning(BaseModel):
-    """Non-fatal comparison contract warning."""
+    """Structured comparison compatibility warning."""
 
     code: RunComparisonWarningCode
     message: str
-    run_id: Optional[str] = None
-    variable_name: Optional[str] = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def run_id(self) -> Optional[str]:
+        """Compatibility accessor for legacy backend tests and callers."""
+        value = self.detail.get("run_id")
+        return value if isinstance(value, str) else None
+
+    @property
+    def variable_name(self) -> Optional[str]:
+        """Compatibility accessor for legacy backend tests and callers."""
+        value = self.detail.get("variable_name")
+        return value if isinstance(value, str) else None
 
 
 class RunComparisonResponse(BaseModel):
