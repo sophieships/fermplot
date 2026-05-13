@@ -36,6 +36,7 @@ from app.schemas.metric_mappings import (
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import mapping_snapshot
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -305,17 +306,6 @@ def _list_mappings_for_data_sources(
     )
 
 
-def _mapping_snapshot(mapping: MetricMapping) -> dict[str, object]:
-    return {
-        "measurement_type_id": str(mapping.measurement_type_id),
-        "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
-        "resolution_method": mapping.resolution_method,
-        "confidence": mapping.confidence,
-        "candidates": mapping.candidates_json or [],
-        "is_confirmed": mapping.is_confirmed,
-    }
-
-
 def _get_mapping_or_404(db: Session, mapping_id: UUID) -> MetricMapping:
     mapping = db.get(MetricMapping, mapping_id)
     if mapping is None:
@@ -410,7 +400,11 @@ def update_metric_mapping(
 ):
     """Update a persisted mapping to existing metric/unit identities."""
     mapping = _get_mapping_or_404(db, mapping_id)
-    before = _mapping_snapshot(mapping)
+    before = mapping_snapshot(
+        mapping,
+        metric=db.get(MeasurementType, mapping.measurement_type_id),
+        unit=db.get(Unit, mapping.unit_id) if mapping.unit_id else None,
+    )
     changed = False
     identity_changed = False
 
@@ -489,7 +483,11 @@ def update_metric_mapping(
             target_type="metric_mapping",
             target_id=str(mapping.id),
             before=before,
-            after=_mapping_snapshot(mapping),
+            after=mapping_snapshot(
+                mapping,
+                metric=db.get(MeasurementType, mapping.measurement_type_id),
+                unit=db.get(Unit, mapping.unit_id) if mapping.unit_id else None,
+            ),
         )
         db.commit()
         db.refresh(mapping)
@@ -508,11 +506,21 @@ def confirm_metric_mapping(
 ):
     """Confirm a mapping so data-source reprocess preserves it."""
     mapping = _get_mapping_or_404(db, mapping_id)
-    before = _mapping_snapshot(mapping)
+    before = mapping_snapshot(
+        mapping,
+        metric=db.get(MeasurementType, mapping.measurement_type_id),
+        unit=db.get(Unit, mapping.unit_id) if mapping.unit_id else None,
+    )
     if not mapping.is_confirmed:
         ctx = AuditContext.from_request(request, actor)
         mapping.is_confirmed = True
-        after = _mapping_snapshot(mapping)
+        after: dict[str, object] = dict(
+            mapping_snapshot(
+                mapping,
+                metric=db.get(MeasurementType, mapping.measurement_type_id),
+                unit=db.get(Unit, mapping.unit_id) if mapping.unit_id else None,
+            )
+        )
         if payload and payload.note:
             after["note"] = payload.note
         log_event(
