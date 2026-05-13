@@ -21,21 +21,21 @@ const ACTIVITIES: ActivityItem[] = [
     name: 'Jackson Lee',
     initials: 'JL',
     avatar: '/avatars/02.png',
-    action: 'started a new fermentation run (Protocol A)',
+    action: 'reviewed run data quality',
     time: '1h ago',
   },
   {
     name: 'Isabella Nguyen',
     initials: 'IN',
     avatar: '/avatars/03.png',
-    action: 'exported batch report for Project X',
+    action: 'confirmed metric mappings',
     time: '3h ago',
   },
   {
     name: 'William Kim',
     initials: 'WK',
     avatar: '/avatars/04.png',
-    action: 'calibrated pH sensors for Bioreactor 3',
+    action: 'compared sparse run measurements',
     time: '5h ago',
   },
 ];
@@ -60,8 +60,10 @@ export function RecentActivity(): React.ReactElement {
   return (
     <Card className="col-span-full lg:col-span-3">
       <CardHeader>
-        <CardTitle>Recent Activity</CardTitle>
-        <CardDescription>Latest actions performed in the system</CardDescription>
+        <CardTitle>Sample Activity</CardTitle>
+        <CardDescription>
+          Illustrative activity until audit-backed dashboard feeds are promoted
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-8">

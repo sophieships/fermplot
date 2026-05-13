@@ -31,8 +31,8 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
         <h1 className="text-3xl font-bold tracking-tight">Bioprocess Analytics</h1>
         <p className="text-muted-foreground">
           {fileId
-            ? 'Real-time analysis of your uploaded bioprocess data with demo comparison'
-            : 'Monitor and analyze your bioprocess performance across all batches'}
+            ? 'Real-time analysis of your uploaded bioprocess data'
+            : 'Run file-level analysis from uploaded data or review the sample bioprocess dataset'}
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
             <Separator />
             <div className="absolute inset-0 flex items-center justify-center">
               <span className="bg-background px-4 text-sm text-muted-foreground font-medium">
-                Demo Data for Comparison
+                Example Dataset
               </span>
             </div>
           </div>
@@ -95,19 +95,19 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
             <CardTitle className="flex items-center gap-2">
               {fileId ? (
                 <>
-                  Demo: Batch Comparison
+                  Example Batch Context
                   <span className="text-sm font-normal text-muted-foreground">
-                    (Sample data for comparison)
+                    (Sample dataset)
                   </span>
                 </>
               ) : (
-                'Batch Comparison'
+                'Batch Overview'
               )}
             </CardTitle>
             <CardDescription>
               {fileId
-                ? 'Sample visualization showing synthetic bioprocess batches for comparison with your data'
-                : 'Compare key metrics across all bioprocess batches'}
+                ? 'Sample visualization shown beside the uploaded-file analysis'
+                : 'Review key metrics across the sample bioprocess dataset'}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -150,7 +150,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           <CardTitle className="flex items-center gap-2">
             {fileId ? (
               <>
-                Demo: Process Data
+                Example Process Data
                 <span className="text-sm font-normal text-muted-foreground">(Sample dataset)</span>
               </>
             ) : (
@@ -159,8 +159,8 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           </CardTitle>
           <CardDescription>
             {fileId
-              ? 'Sample bioprocess dataset with filtering and sorting capabilities for comparison'
-              : 'Detailed view of all bioprocess batches with filtering and sorting capabilities'}
+              ? 'Sample bioprocess dataset with filtering and sorting capabilities'
+              : 'Detailed view of the sample bioprocess dataset with filtering and sorting capabilities'}
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -1,6 +1,4 @@
-'use client';
-
-import { IconChartBar, IconFlask2, IconRoute2, IconUpload } from '@tabler/icons-react';
+import { IconChartBar, IconRoute2, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
@@ -14,9 +12,8 @@ interface QuickAction {
 
 const ACTIONS: QuickAction[] = [
   { href: '/upload', icon: IconUpload, label: 'Upload Data' },
-  { href: '/runs', icon: IconRoute2, label: 'New Run' },
+  { href: '/runs', icon: IconRoute2, label: 'Runs' },
   { href: '/analytics', icon: IconChartBar, label: 'Analytics' },
-  { href: '/equipment', icon: IconFlask2, label: 'Equipment' },
 ];
 
 export function QuickActions(): React.ReactElement {
@@ -26,7 +23,7 @@ export function QuickActions(): React.ReactElement {
         <CardTitle>Quick Actions</CardTitle>
         <CardDescription>Common tasks and operations</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <CardContent className="grid gap-4 md:grid-cols-3">
         {ACTIONS.map(({ href, icon: Icon, label }) => (
           <Button key={href} asChild variant="outline" className="h-20 flex-col gap-2">
             <Link href={href}>

@@ -3,7 +3,6 @@
 import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
-  IconChecklist,
   IconDatabase,
   IconFlask2,
   IconFolder,
@@ -33,6 +32,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { HelpModal } from './modals/help-modal';
 import { SettingsModal } from './modals/settings-modal';
@@ -105,11 +105,6 @@ const data = {
       icon: IconLayoutDashboard,
     },
     {
-      title: 'Projects',
-      url: '/projects',
-      icon: IconFolder,
-    },
-    {
       title: 'Runs',
       url: '/runs',
       isActive: false,
@@ -119,43 +114,7 @@ const data = {
           title: 'Run Viewer',
           url: '/runs',
         },
-        {
-          title: 'Run Builder',
-          url: '#',
-        },
-        {
-          title: 'Run Templates',
-          url: '#',
-        },
       ],
-    },
-    {
-      title: 'Protocols',
-      url: '#',
-      icon: IconChecklist,
-      items: [
-        {
-          title: 'Unit Operations',
-          url: '#',
-        },
-        {
-          title: 'Assays',
-          url: '#',
-        },
-        {
-          title: 'Batch Recipes',
-          url: '#',
-        },
-        {
-          title: 'Media Recipes',
-          url: '#',
-        },
-      ],
-    },
-    {
-      title: 'Equipment',
-      url: '/equipment',
-      icon: IconFlask2,
     },
     {
       title: 'Analytics',
@@ -172,11 +131,25 @@ const data = {
         },
       ],
     },
-    {
-      title: 'Team',
-      url: '/team',
-      icon: IconUsers,
-    },
+    ...(featureFlags.showPlannedSurfaces
+      ? [
+          {
+            title: 'Projects',
+            url: '/projects',
+            icon: IconFolder,
+          },
+          {
+            title: 'Equipment',
+            url: '/equipment',
+            icon: IconFlask2,
+          },
+          {
+            title: 'Team',
+            url: '/team',
+            icon: IconUsers,
+          },
+        ]
+      : []),
   ],
   navSecondary: [
     {
@@ -208,11 +181,15 @@ const data = {
       url: '/data-library',
       icon: IconDatabase,
     },
-    {
-      name: 'Reports',
-      url: '/reports',
-      icon: IconReport,
-    },
+    ...(featureFlags.showPlannedSurfaces
+      ? [
+          {
+            name: 'Reports',
+            url: '/reports',
+            icon: IconReport,
+          },
+        ]
+      : []),
   ],
 };
 

@@ -1,4 +1,4 @@
-import { IconActivity, IconDatabase, IconFlask2, IconFolder } from '@tabler/icons-react';
+import { IconChartLine, IconDatabase, IconRoute2, IconUpload } from '@tabler/icons-react';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -11,27 +11,27 @@ interface StatCardProps {
 
 const STATS: StatCardProps[] = [
   {
-    title: 'Active Projects',
-    value: '12',
-    description: '+2 from last month',
-    icon: IconFolder,
+    title: 'Upload Flow',
+    value: 'Live',
+    description: 'CSV ingestion and run attach',
+    icon: IconUpload,
   },
   {
-    title: 'Total Runs',
-    value: '145',
-    description: '+18% from last month',
-    icon: IconFlask2,
+    title: 'Runs',
+    value: 'Live',
+    description: 'List, detail, data, and events',
+    icon: IconRoute2,
   },
   {
-    title: 'System Status',
-    value: 'Healthy',
-    description: 'All systems operational',
-    icon: IconActivity,
+    title: 'Comparison',
+    value: 'Live',
+    description: 'Sparse run comparison',
+    icon: IconChartLine,
   },
   {
-    title: 'Storage Used',
-    value: '45%',
-    description: '+2% since last week',
+    title: 'Metric Library',
+    value: 'Live',
+    description: 'Metric identity and review',
     icon: IconDatabase,
   },
 ];

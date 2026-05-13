@@ -62,8 +62,10 @@ export function UsageChart(): React.ReactElement {
   return (
     <Card className="col-span-full lg:col-span-4">
       <CardHeader>
-        <CardTitle>System Usage</CardTitle>
-        <CardDescription>Weekly runs and data uploads</CardDescription>
+        <CardTitle>Sample Usage</CardTitle>
+        <CardDescription>
+          Illustrative weekly runs and uploads until dashboard metrics are promoted
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <ReactECharts option={option} style={{ height: '350px', width: '100%' }} />
