@@ -14,8 +14,12 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
 )
-from app.services.correction_service import CorrectionService
 from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationValidationError,
+)
 
 
 class FakeSession:
@@ -198,7 +202,7 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
     assert reversal.before_state["measurements"][0]["value_numeric"] == 2.5
     assert reversal.after_state["measurements"][0]["value_numeric"] == 1.0
 
-    with pytest.raises(ValueError, match="cannot be reversed"):
+    with pytest.raises(CurationConflictError, match="cannot be reversed"):
         service.reverse_action(
             reversal.id,
             ctx=_ctx(),
@@ -223,7 +227,7 @@ def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatc
         lambda *args, **kwargs: True,
     )
 
-    with pytest.raises(ValueError, match="no reversible measurement state"):
+    with pytest.raises(CurationValidationError, match="no reversible measurement state"):
         CorrectionService(db).reverse_action(
             action.id,
             ctx=_ctx(),
@@ -303,7 +307,7 @@ def test_reverse_action_rejects_non_applied_action(monkeypatch):
         reason="Undo",
     )
 
-    with pytest.raises(ValueError, match="not applied"):
+    with pytest.raises(CurationConflictError, match="not applied"):
         service.reverse_action(
             action.id,
             ctx=_ctx(),

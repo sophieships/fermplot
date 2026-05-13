@@ -15,6 +15,7 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
+from app.services.curation_errors import CurationNotFoundError
 
 
 def _principal() -> Principal:
@@ -185,7 +186,7 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
     client, db = curation_client
 
     def fail_reverse(self, action_id, **kwargs):
-        raise ValueError(f"CurationAction {action_id} not found")
+        raise CurationNotFoundError("CurationAction", str(action_id))
 
     monkeypatch.setattr(FakeCorrectionService, "reverse_action", fail_reverse)
     action_id = uuid4()
