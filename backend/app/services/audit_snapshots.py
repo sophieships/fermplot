@@ -4,10 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import TypeAlias, TypedDict, cast
+from uuid import UUID
 
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Null
 
-from app.models.domain import Measurement, MeasurementType, MetricMapping, Unit
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -186,3 +197,85 @@ def mapping_snapshot(
         "candidates": cast(Sequence[JsonValue], mapping.candidates_json or []),
         "is_confirmed": mapping.is_confirmed,
     }
+
+
+def mapping_state(db: Session, mapping: MetricMapping) -> MappingSnapshot:
+    """Build a mapping snapshot with related metric and unit labels loaded."""
+    metric = db.get(MeasurementType, mapping.measurement_type_id)
+    unit = db.get(Unit, mapping.unit_id) if mapping.unit_id else None
+    return mapping_snapshot(mapping, metric=metric, unit=unit)
+
+
+def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> None:
+    """Restore mutable mapping fields from a recorded mapping state."""
+    mapping.measurement_type_id = _coerce_uuid(snapshot["measurement_type_id"])
+    unit_id = snapshot.get("unit_id")
+    mapping.unit_id = _coerce_uuid(unit_id) if unit_id else None
+    mapping.resolution_method = snapshot["resolution_method"]
+    mapping.confidence = snapshot["confidence"]
+    mapping.candidates_json = snapshot.get("candidates") or []
+    mapping.is_confirmed = snapshot["is_confirmed"]
+
+
+def mapping_counts(db: Session, mapping: MetricMapping) -> MappingCounts:
+    """Count raw and curated rows affected by a metric mapping."""
+    raw_count = (
+        db.query(MeasurementRaw)
+        .filter(
+            MeasurementRaw.data_source_id == mapping.data_source_id,
+            MeasurementRaw.column_name == mapping.column_name,
+        )
+        .count()
+    )
+    curated_count = (
+        db.query(Measurement)
+        .join(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        )
+        .filter(MeasurementNormalized.metric_mapping_id == mapping.id)
+        .count()
+    )
+    return {
+        "raw_rows": raw_count,
+        "curated_rows": curated_count,
+    }
+
+
+def job_snapshot(job: IngestionJob) -> JobSnapshot:
+    """Build the canonical ingestion job state embedded in curation payloads."""
+    return {
+        "id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "status": job.status,
+        "current_step": getattr(job, "current_step", None),
+        "error_message": getattr(job, "error_message", None),
+    }
+
+
+def remap_audit_metadata(
+    db: Session,
+    mapping: MetricMapping,
+    *,
+    job_id: str | None,
+    job_status: str,
+    affected_counts: MappingCounts,
+) -> Mapping[str, JsonValue]:
+    """Build audit target metadata for a remap action."""
+    data_source = db.get(DataSource, mapping.data_source_id)
+    return {
+        "mapping_id": str(mapping.id),
+        "data_source_id": str(mapping.data_source_id),
+        "column_name": mapping.column_name,
+        "run_ids": [str(data_source.run_id)] if data_source else [],
+        "reprocess_job_id": job_id,
+        "reprocess_job_status": job_status,
+        "affected_counts": {
+            "raw_rows": affected_counts["raw_rows"],
+            "curated_rows": affected_counts["curated_rows"],
+        },
+    }
+
+
+def _coerce_uuid(value: str | UUID) -> UUID:
+    return value if isinstance(value, UUID) else UUID(str(value))
