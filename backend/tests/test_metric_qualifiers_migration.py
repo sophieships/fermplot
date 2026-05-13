@@ -8,13 +8,11 @@ import psycopg.sql
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-QUALIFIER_REVISION = "6f1f0b739f7b"
-QUALIFIER_DOWN_REVISION = "3df859b3ee6e"
 QUALIFIER_COLUMNS = {"method", "basis", "wavelength", "assay_type"}
 
 
@@ -79,24 +77,22 @@ def _measurement_type_columns(engine) -> set[str]:
         )
 
 
-def test_metric_qualifier_migration_upgrade_and_downgrade(
+def test_metric_qualifier_baseline_upgrade_and_downgrade(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should add and remove the qualifier columns cleanly."""
+    """Should include qualifier columns in the v0.1 baseline."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), QUALIFIER_DOWN_REVISION)
-        assert QUALIFIER_COLUMNS.isdisjoint(_measurement_type_columns(engine))
-
-        command.upgrade(_alembic_config(db_url), QUALIFIER_REVISION)
+        command.upgrade(_alembic_config(db_url), "head")
         assert QUALIFIER_COLUMNS.issubset(_measurement_type_columns(engine))
 
-        command.downgrade(_alembic_config(db_url), QUALIFIER_DOWN_REVISION)
-        assert QUALIFIER_COLUMNS.isdisjoint(_measurement_type_columns(engine))
+        command.downgrade(_alembic_config(db_url), "base")
+        inspector = inspect(engine)
+        assert "measurement_types" not in inspector.get_table_names()
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)

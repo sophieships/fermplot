@@ -19,6 +19,8 @@ if str(ROOT) not in sys.path:
 # Import metadata from models (single Base shared across modules)
 from app.models.base import Base  # noqa: E402
 import app.models.domain  # noqa: E402,F401
+import app.models.settings  # noqa: E402,F401
+
 # this is the Alembic Config object, which provides access to values in use.
 config = context.config
 

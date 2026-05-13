@@ -63,15 +63,15 @@ def _alembic_config(db_url: str) -> Config:
     return config
 
 
-def test_identity_migration_runs_cleanly(monkeypatch: pytest.MonkeyPatch):
-    """Should apply the identity migration on a fresh database."""
+def test_identity_baseline_runs_cleanly(monkeypatch: pytest.MonkeyPatch):
+    """Should apply the v0.1 baseline with identity tables."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), "87e844d44a9f")
+        command.upgrade(_alembic_config(db_url), "head")
 
         inspector = inspect(engine)
         assert {
@@ -84,15 +84,15 @@ def test_identity_migration_runs_cleanly(monkeypatch: pytest.MonkeyPatch):
         _drop_temp_database(db_name)
 
 
-def test_identity_roles_seeded(monkeypatch: pytest.MonkeyPatch):
-    """Should seed the locked identity roles during migration."""
+def test_identity_roles_seeded_by_baseline(monkeypatch: pytest.MonkeyPatch):
+    """Should seed the locked identity roles during the v0.1 baseline."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), "87e844d44a9f")
+        command.upgrade(_alembic_config(db_url), "head")
 
         with engine.connect() as conn:
             roles = conn.execute(text("SELECT name FROM roles ORDER BY name")).scalars().all()

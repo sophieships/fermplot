@@ -336,16 +336,16 @@ health_check() {
     # Check if development servers are running
     if command_exists curl; then
         # Frontend check
-        if curl -f http://localhost:3100 >/dev/null 2>&1; then
+        if curl --max-time 5 -f http://localhost:3100 >/dev/null 2>&1; then
             print_success "Frontend running on port 3100"
         else
             echo "Frontend not running on port 3100"
         fi
         
         # Backend checks: Docker dev publishes 8100; local uvicorn commonly uses 8000.
-        if curl -f http://localhost:8100/health >/dev/null 2>&1; then
+        if curl --max-time 5 -f http://localhost:8100/health >/dev/null 2>&1; then
             print_success "Backend running on port 8100"
-        elif curl -f http://localhost:8000/health >/dev/null 2>&1; then
+        elif curl --max-time 5 -f http://localhost:8000/health >/dev/null 2>&1; then
             print_success "Backend running on port 8000"
         else
             echo "Backend not running on port 8100 or 8000"
