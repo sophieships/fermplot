@@ -1,6 +1,6 @@
 # API Inventory
 
-Last reviewed: 2026-05-08.
+Last reviewed: 2026-05-13.
 
 This is a current-state orientation document, not a replacement for source inspection. For a live route scan, run:
 
@@ -14,7 +14,7 @@ When the backend is running, the generated OpenAPI docs are available at `/docs`
 
 - `implemented`: backed by a FastAPI route in `backend/app/api/endpoints/`.
 - `frontend-backed`: used by a promoted frontend API client or feature flow.
-- `placeholder`: frontend-only planned surface with no matching backend route. Placeholder clients are intentionally excluded from `frontend/src/lib/api/index.ts`.
+- `planned/unavailable`: frontend-only surface with no matching backend route. Planned pages are hidden from navigation by default and do not have API clients.
 
 ## Backend Route Families
 
@@ -43,9 +43,8 @@ When the backend is running, the generated OpenAPI docs are available at `/docs`
 | `frontend/src/lib/api/endpoints/auth.ts` | no | yes | Used directly where current-principal data is needed. |
 | `frontend/src/lib/api/endpoints/runs.ts` | yes | yes | Runs list/detail/data/events and sparse run comparison. |
 | `frontend/src/lib/api/endpoints/metrics.ts` | yes | yes | Metric library CRUD, review, history, and resolution. |
-| `frontend/src/lib/api/endpoints/analytics.ts` | no | no | Placeholder for absent `/api/analytics*` routes. Do not extend without adding backend routes first. |
-| `frontend/src/lib/api/endpoints/bioprocess.ts` | no | no | Placeholder batch-oriented client with no backend route family. |
-| `frontend/src/lib/api/endpoints/equipment.ts` | no | no | Placeholder equipment client with no backend route family. |
+| `frontend/src/lib/api/endpoints/curation.ts` | yes | yes | Curation actions for measurement quality, notes, value edits, remaps, and reversals. |
+| `frontend/src/lib/api/endpoints/metric-mappings.ts` | yes | yes | Mapping review list/update/confirm clients. |
 
 ## Direct Frontend API Usage
 
@@ -54,8 +53,12 @@ Some implemented backend routes are still called directly through the shared `ap
 - Upload flow: `GET /api/settings/timezone/default`, `POST /api/upload`
 - Analytics flow: `GET /api/data/{file_id}`, `GET /api/data/{file_id}/interpolated`, `POST /api/analyze/{file_id}`
 
+## Planned/Unavailable Frontend Surfaces
+
+- Projects, equipment, reports, and team have direct Coming Soon pages. They are hidden from promoted navigation unless `NEXT_PUBLIC_SHOW_PLANNED_SURFACES=true`.
+- There are no placeholder API clients in `frontend/src/lib/api/endpoints/`; add backend routes before adding clients for planned surfaces.
+
 ## Known Gaps
 
-- Comparison UI chart/table views are backend-backed for run measurements, but advanced analysis workflows remain outside the current comparison scope.
-- Placeholder frontend endpoint modules remain quarantined outside the public API barrel.
+- Advanced analysis workflows remain outside the current sparse run-comparison scope.
 - Static inventories can drift; route-level claims should be checked against `backend/app/main.py`, `backend/app/api/endpoints/`, and `bash scripts/discover.sh api`.

@@ -17,9 +17,9 @@ A web-based platform for analyzing bioprocess data from fermentation experiments
 - **Dashboard Layout**: Sidebar navigation, responsive layout, and dark mode support.
 - **Runs**: Backend-backed runs table, run detail page, run data chart, events tab, export, and compare entry points.
 - **Upload**: Backend-backed upload flow with timezone and metric-resolution support.
-- **Analytics**: File-level analytics can use uploaded data; broader comparison visualization is still in progress.
+- **Analytics and Comparison**: File-level analytics can use uploaded data. Run comparison is backend-backed through the sparse `/api/runs/compare` contract.
 - **Data Library**: Metric-library management is implemented inside the data-library area.
-- **Placeholders**: Projects, equipment, reports, team, and the comparison chart area are present as UI shells only.
+- **Planned Surfaces**: Projects, equipment, reports, and team remain unavailable unless `NEXT_PUBLIC_SHOW_PLANNED_SURFACES=true`; their direct routes render clear planned/unavailable pages and do not call backend routes.
 
 #### Developer Features
 - **Performance Tooling**: Bundle/network/performance scripts for regression checks. Current scripts are useful engineering signals, not formal Core Web Vitals conformance evidence.

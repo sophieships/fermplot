@@ -178,9 +178,9 @@ try {
 
 ## Current Product Surface
 
-The frontend has backend-backed upload, runs list/detail/data/events, metric-library management, and file-level analytics flows. The comparison route and URL-state management exist, but the comparison chart area is still a shell. Projects, equipment, reports, and team pages are placeholder UI surfaces.
+The frontend has backend-backed upload, runs list/detail/data/events, metric-library management, file-level analytics flows, curation panels, mapping review, and sparse run comparison.
 
-Endpoint clients exported from `src/lib/api/index.ts` are backend-backed. Some endpoint modules remain in `src/lib/api/endpoints/` with file-level placeholder warnings because they model planned surfaces without backend routes.
+Endpoint clients exported from `src/lib/api/index.ts` and files in `src/lib/api/endpoints/` are backend-backed. Projects, equipment, reports, and team are planned/unavailable surfaces hidden from navigation by default; setting `NEXT_PUBLIC_SHOW_PLANNED_SURFACES=true` exposes their direct Coming Soon pages without adding fake backend actions.
 
 ## Development Workflow
 
