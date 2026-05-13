@@ -155,6 +155,38 @@ class BioprocessCalculator:
         }
 
     @staticmethod
+    def calculate_productivity(product: list[float], time: list[float]) -> dict:
+        """Calculate average product formation rate over observed endpoints."""
+        valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
+
+        if len(valid_product) < 2:
+            return {
+                'productivity': None,
+                'product_formed': None,
+                'elapsed_time_hours': None,
+                'error': 'Insufficient product data points'
+            }
+
+        initial_time, product_initial = min(valid_product, key=lambda x: x[0])
+        final_time, product_final = max(valid_product, key=lambda x: x[0])
+        elapsed_time = final_time - initial_time
+
+        if elapsed_time <= 0:
+            return {
+                'productivity': None,
+                'product_formed': None,
+                'elapsed_time_hours': elapsed_time,
+                'error': 'Elapsed time must be positive'
+            }
+
+        product_formed = product_final - product_initial
+        return {
+            'productivity': product_formed / elapsed_time,
+            'product_formed': product_formed,
+            'elapsed_time_hours': elapsed_time
+        }
+
+    @staticmethod
     def detect_peaks(time: list[float], values: list[float]) -> dict:
         """Detect peaks in sparse time-series data using scipy.signal.find_peaks."""
         valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]

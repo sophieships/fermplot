@@ -108,6 +108,27 @@ def test_yield_calculation_with_none_values():
     # Should handle None values by using available data points
     assert result['yield'] is not None or result['error'] is not None
 
+def test_productivity_calculation_with_sparse_product_data():
+    """Test productivity calculation over observed sparse endpoints."""
+    time = [0, 8, 16]
+    product = [0.0, 1.2, 3.2]
+
+    calc = BioprocessCalculator()
+    result = calc.calculate_productivity(product, time)
+
+    assert result['productivity'] == 0.2
+    assert result['product_formed'] == 3.2
+    assert result['elapsed_time_hours'] == 16
+
+
+def test_productivity_calculation_requires_two_points():
+    """Test productivity diagnostic for insufficient product data."""
+    calc = BioprocessCalculator()
+    result = calc.calculate_productivity([1.0], [0])
+
+    assert result['productivity'] is None
+    assert result['error'] == 'Insufficient product data points'
+
 def test_peak_detection_simple_case():
     """Test peak detection with a simple pattern"""
     time = [0, 1, 2, 3, 4, 5, 6, 7, 8]

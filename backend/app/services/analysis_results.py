@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import logging
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import numpy as np
 from sqlalchemy.orm import Session
@@ -17,6 +17,7 @@ from app.models.domain import (
     AnalysisRun,
     Measurement,
     MeasurementType,
+    Run,
     UploadedFile,
 )
 from app.services.audit_context import AuditContext
@@ -24,13 +25,21 @@ from app.services.audit_snapshots import (
     AnalysisResultSpec,
     AnalysisVariableSnapshot,
     AnalysisVariableState,
+    AnalysisWarning,
+    AnalysisMethodVersion,
     JsonValue,
-    analysis_variable_snapshot,
+)
+from app.services.analysis_methods import (
+    GrowthMethod,
+    PeakMethod,
+    ProductivityMethod,
+    YieldMethod,
 )
 from app.services.analysis_errors import AnalysisValidationError
 
-METHOD_VERSION = "bioprocess-calculator:v1"
-ANALYSIS_TYPE = "growth_yield_peak"
+METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
+ANALYSIS_TYPE = "growth_yield_productivity_peak"
+DEFAULT_QUALITY_FILTER = ("good", "suspect")
 logger = logging.getLogger(__name__)
 
 
@@ -55,13 +64,58 @@ class AnalysisService:
         ctx: AuditContext,
     ) -> AnalysisExecution:
         """Run current file-level analyses and persist their reproducible outputs."""
-        rows = self._measurement_rows(db, str(file_record.id), quality_filter)
-        variables = self._group_measurements_by_variable(rows, quality_filter)
+        return self._run_analysis(
+            db,
+            file_record=file_record,
+            run_id=None,
+            quality_filter=quality_filter,
+            parameters=parameters,
+            ctx=ctx,
+        )
+
+    def run_run_analysis(
+        self,
+        db: Session,
+        *,
+        run_record: Run,
+        quality_filter: tuple[str, ...] | None,
+        parameters: Mapping[str, JsonValue] | None,
+        ctx: AuditContext,
+    ) -> AnalysisExecution:
+        """Run current analyses against one run's curated measurements."""
+        return self._run_analysis(
+            db,
+            file_record=None,
+            run_id=run_record.id,
+            quality_filter=quality_filter,
+            parameters=parameters,
+            ctx=ctx,
+        )
+
+    def _run_analysis(
+        self,
+        db: Session,
+        *,
+        file_record: UploadedFile | None,
+        run_id: UUID | None,
+        quality_filter: tuple[str, ...] | None,
+        parameters: Mapping[str, JsonValue] | None,
+        ctx: AuditContext,
+    ) -> AnalysisExecution:
+        """Run current analyses and persist their reproducible outputs."""
+        effective_quality_filter = quality_filter or DEFAULT_QUALITY_FILTER
+        rows = self._measurement_rows(
+            db,
+            file_id=str(file_record.id) if file_record is not None else None,
+            run_id=run_id,
+            quality_filter=effective_quality_filter,
+        )
+        variables = self._group_measurements_by_variable(rows, effective_quality_filter)
         if not variables:
-            raise AnalysisValidationError("No measurement data found for file")
+            raise AnalysisValidationError("No measurement data found for analysis input")
 
         selected_variables: dict[str, AnalysisVariableSnapshot] = {}
-        warnings: list[str] = []
+        warnings: list[AnalysisWarning] = []
         calculator = BioprocessCalculator()
         analyses: dict[str, JsonValue] = {}
         result_specs: list[AnalysisResultSpec] = []
@@ -71,88 +125,44 @@ class AnalysisService:
         substrate_codes = self._variable_codes_by_role(db, "substrate")
         peak_codes = self._variable_codes_by_role(db, "peak")
 
-        biomass_var = self._find_first_match(variables, biomass_codes)
-        if biomass_var:
-            growth = _json_object(
-                calculator.calculate_growth_rate(
-                    biomass_var["times"],
-                    biomass_var["values"],
-                )
-            )
-            growth["variable_used"] = biomass_var["display_name"]
-            analyses["growth_rate"] = growth
-            selected_variables["biomass"] = analysis_variable_snapshot(biomass_var)
-            result_specs.append(
-                {
-                    "result_type": "growth_rate",
-                    "measurement_type_id": biomass_var.get("measurement_type_id"),
-                    "variable_code": biomass_var["code"],
-                    "variable_display_name": biomass_var["display_name"],
-                    "scalar_outputs": {
-                        key: value
-                        for key, value in growth.items()
-                        if key not in {"exponential_phase"}
-                    },
-                    "window_outputs": {"exponential_phase": growth.get("exponential_phase")},
-                }
-            )
-            _append_error_warning(warnings, "growth_rate", growth)
+        role_variables = {
+            "biomass": self._find_first_match(variables, biomass_codes),
+            "product": self._find_first_match(variables, product_codes),
+            "substrate": self._find_first_match(variables, substrate_codes),
+            "peak": self._find_first_match(variables, peak_codes),
+        }
+        available_roles = {
+            role: variable
+            for role, variable in role_variables.items()
+            if variable is not None
+        }
 
-        product_var = self._find_first_match(variables, product_codes)
-        substrate_var = self._find_first_match(variables, substrate_codes)
-        if product_var and substrate_var:
-            yield_result = _json_object(
-                calculator.calculate_yield(
-                    product_var["values"],
-                    substrate_var["values"],
-                    product_var["times"],
-                )
-            )
-            yield_result["product_variable"] = product_var["display_name"]
-            yield_result["substrate_variable"] = substrate_var["display_name"]
-            analyses["yield"] = yield_result
-            selected_variables["product"] = analysis_variable_snapshot(product_var)
-            selected_variables["substrate"] = analysis_variable_snapshot(substrate_var)
-            result_specs.append(
-                {
-                    "result_type": "yield",
-                    "measurement_type_id": product_var.get("measurement_type_id"),
-                    "variable_code": product_var["code"],
-                    "variable_display_name": product_var["display_name"],
-                    "scalar_outputs": yield_result,
-                }
-            )
-            _append_error_warning(warnings, "yield", yield_result)
-
-        peaks_analysis: dict[str, JsonValue] = {}
-        for var_name, var_data in variables.items():
-            if var_name in peak_codes:
-                peaks = _json_object(
-                    calculator.detect_peaks(var_data["times"], var_data["values"])
-                )
-                if peaks["peak_times"]:
-                    peaks_analysis[var_data["display_name"]] = peaks
-                    result_specs.append(
-                        {
-                            "result_type": "peaks",
-                            "measurement_type_id": var_data.get("measurement_type_id"),
-                            "variable_code": var_data["code"],
-                            "variable_display_name": var_data["display_name"],
-                            "series_outputs": peaks,
-                        }
-                    )
-        if peaks_analysis:
-            analyses["peaks"] = peaks_analysis
+        for method in (
+            GrowthMethod(calculator),
+            YieldMethod(calculator),
+            ProductivityMethod(calculator),
+            PeakMethod(calculator),
+        ):
+            method_result = method.run(available_roles)
+            if method_result.legacy_key and method_result.legacy_payload is not None:
+                analyses[method_result.legacy_key] = method_result.legacy_payload
+            selected_variables.update(method_result.selected_variables)
+            result_specs.extend(method_result.result_specs)
+            warnings.extend(method_result.warnings)
 
         legacy_response: dict[str, JsonValue] = {
-            "file_id": str(file_record.id),
-            "filename": str(file_record.filename),
             "analyses": analyses,
         }
+        if file_record is not None:
+            legacy_response["file_id"] = str(file_record.id)
+            legacy_response["filename"] = str(file_record.filename)
+        if run_id is not None:
+            legacy_response["run_id"] = str(run_id)
         analysis_run = self._persist(
             db,
             file_record=file_record,
-            quality_filter=quality_filter,
+            requested_run_id=run_id,
+            quality_filter=effective_quality_filter,
             parameters=parameters,
             variables=variables,
             selected_variables=selected_variables,
@@ -169,10 +179,17 @@ class AnalysisService:
     def _measurement_rows(
         self,
         db: Session,
-        file_id: str,
+        file_id: str | None,
+        run_id: UUID | None,
         quality_filter: tuple[str, ...] | None,
     ) -> Sequence[object]:
-        filters = [Measurement.file_id == file_id]
+        if file_id is None and run_id is None:
+            raise AnalysisValidationError("Analysis requires file_id or run_id")
+        filters = []
+        if file_id is not None:
+            filters.append(Measurement.file_id == file_id)
+        if run_id is not None:
+            filters.append(Measurement.run_id == run_id)
         if quality_filter is not None:
             filters.append(Measurement.quality.in_(quality_filter))
         return (
@@ -231,11 +248,15 @@ class AnalysisService:
                     "measurement_ids": [],
                     "display_name": identity.variable_display_name or var_name,
                     "unit": identity.unit,
+                    "method": getattr(metric, "method", None),
+                    "basis": getattr(metric, "basis", None),
+                    "qualities": [],
                     "measurement_type_id": getattr(metric, "id", None),
                     "run_id": getattr(measurement, "run_id", None),
                 }
             variables[var_name]["times"].append(measurement.time_hours)
             variables[var_name]["values"].append(measurement.value_numeric)
+            variables[var_name]["qualities"].append(getattr(measurement, "quality", "good"))
             measurement_id = getattr(measurement, "id", None)
             if measurement_id is not None:
                 variables[var_name]["measurement_ids"].append(str(measurement_id))
@@ -255,12 +276,13 @@ class AnalysisService:
         self,
         db: Session,
         *,
-        file_record: UploadedFile,
+        file_record: UploadedFile | None,
+        requested_run_id: UUID | None,
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
         variables: Mapping[str, AnalysisVariableState],
         selected_variables: Mapping[str, AnalysisVariableSnapshot],
-        warnings: list[str],
+        warnings: list[AnalysisWarning],
         result_specs: list[AnalysisResultSpec],
         ctx: AuditContext,
     ) -> AnalysisRun:
@@ -277,17 +299,23 @@ class AnalysisService:
             for run_id in [variable.get("run_id")]
             if run_id is not None
         ]
+        persisted_run_id = requested_run_id or (run_ids[0] if run_ids else None)
+        input_query: dict[str, JsonValue] = {
+            "source": "run" if persisted_run_id is not None else "uploaded_file",
+        }
+        if file_record is not None:
+            input_query["file_id"] = str(file_record.id)
+        if persisted_run_id is not None:
+            input_query["run_id"] = str(persisted_run_id)
+
         analysis_run = AnalysisRun(
             id=uuid4(),
-            uploaded_file_id=file_record.id,
-            run_id=run_ids[0] if run_ids else None,
+            uploaded_file_id=file_record.id if file_record is not None else None,
+            run_id=persisted_run_id,
             analysis_type=ANALYSIS_TYPE,
-            method_version=METHOD_VERSION,
+            method_version=METHOD_VERSION.value,
             parameters=_json_safe(parameters or {}),
-            input_query={
-                "file_id": str(file_record.id),
-                "source": "uploaded_file",
-            },
+            input_query=input_query,
             input_measurement_ids=measurement_ids,
             quality_filter=list(quality_filter) if quality_filter is not None else None,
             selected_variables=_json_safe(selected_variables),
@@ -330,13 +358,3 @@ def _json_safe(value: object) -> JsonValue:
 
 def _json_object(value: object) -> dict[str, JsonValue]:
     return cast(dict[str, JsonValue], _json_safe(value))
-
-
-def _append_error_warning(
-    warnings: list[str],
-    result_type: str,
-    result: Mapping[str, JsonValue],
-) -> None:
-    error = result.get("error")
-    if error:
-        warnings.append(f"{result_type}: {error}")
