@@ -22,6 +22,7 @@ from app.schemas.curation import (
     MetricRemapRequest,
     ReverseActionRequest,
 )
+from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
 
 router = APIRouter()
@@ -86,12 +87,12 @@ async def mark_measurements_invalid(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as invalid through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).mark_invalid(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
@@ -110,12 +111,12 @@ async def mark_measurements_suspect(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as suspect through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).mark_suspect(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
@@ -134,12 +135,12 @@ async def restore_measurement_quality(
     db: Session = Depends(get_db),
 ):
     """Restore curated measurements to good quality through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).restore_quality(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
@@ -158,13 +159,13 @@ async def add_deviation_note(
     db: Session = Depends(get_db),
 ):
     """Record a ledger-only deviation note through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).add_deviation_note(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             note=payload.note,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
@@ -187,15 +188,15 @@ async def edit_measurement_value(
     db: Session = Depends(get_db),
 ):
     """Edit one curated measurement value through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).edit_value(
             measurement_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,
             value_json=payload.value_json,
-            request=request,
         )
         db.commit()
     except ValueError as exc:
@@ -217,17 +218,17 @@ async def remap_metric_mapping(
     db: Session = Depends(get_db),
 ):
     """Remap one persisted metric mapping through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).remap_metric(
             mapping_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
             unit_symbol=payload.unit_symbol,
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
-            request=request,
         )
         db.commit()
     except RemapMetricError as exc:
@@ -252,18 +253,18 @@ async def remap_data_source_column_metric(
     db: Session = Depends(get_db),
 ):
     """Remap the metric mapping for one data-source column."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).remap_data_source_column(
             data_source_id,
             payload.column_name,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
             unit_symbol=payload.unit_symbol,
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
-            request=request,
         )
         db.commit()
     except RemapMetricError as exc:
@@ -285,12 +286,12 @@ async def reverse_curation_action(
     db: Session = Depends(get_db),
 ):
     """Reverse a prior correction through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).reverse_action(
             action_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
         )
         db.commit()
     except RemapMetricError as exc:

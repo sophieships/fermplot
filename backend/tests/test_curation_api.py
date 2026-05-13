@@ -155,7 +155,8 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
     call_name, measurement_ids, kwargs = service.calls[0]
     assert call_name == "mark_invalid"
     assert measurement_ids == [measurement_id]
-    assert kwargs["actor"].display_name == "curator"
+    assert kwargs["ctx"].actor_name == "curator"
+    assert kwargs["ctx"].source == "http"
     assert kwargs["reason"] == "Probe fouling"
     assert kwargs["selection_query"] == {"run_id": "run-1"}
     db.commit.assert_called_once()

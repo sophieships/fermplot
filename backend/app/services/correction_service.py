@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from fastapi import Request
 from sqlalchemy import null
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Null
@@ -26,7 +25,8 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
-from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 
 _UNSET = object()
@@ -53,9 +53,8 @@ class CorrectionService:
         self,
         measurement_ids: Iterable[str | UUID],
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
-        request: Request | None = None,
         selection_query: Mapping[str, Any] | None = None,
     ) -> CurationAction:
         """Mark curated measurements as bad."""
@@ -63,9 +62,8 @@ class CorrectionService:
             "mark_invalid",
             measurement_ids,
             quality="bad",
-            actor=actor,
+            ctx=ctx,
             reason=reason,
-            request=request,
             selection_query=selection_query,
         )
 
@@ -73,9 +71,8 @@ class CorrectionService:
         self,
         measurement_ids: Iterable[str | UUID],
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
-        request: Request | None = None,
         selection_query: Mapping[str, Any] | None = None,
     ) -> CurationAction:
         """Mark curated measurements as suspect."""
@@ -83,9 +80,8 @@ class CorrectionService:
             "mark_suspect",
             measurement_ids,
             quality="suspect",
-            actor=actor,
+            ctx=ctx,
             reason=reason,
-            request=request,
             selection_query=selection_query,
         )
 
@@ -93,10 +89,9 @@ class CorrectionService:
         self,
         measurement_ids: Iterable[str | UUID],
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
         quality: str = "good",
-        request: Request | None = None,
         selection_query: Mapping[str, Any] | None = None,
     ) -> CurationAction:
         """Restore curated measurements to a valid quality value."""
@@ -104,9 +99,8 @@ class CorrectionService:
             "restore_quality",
             measurement_ids,
             quality=quality,
-            actor=actor,
+            ctx=ctx,
             reason=reason,
-            request=request,
             selection_query=selection_query,
         )
 
@@ -114,10 +108,9 @@ class CorrectionService:
         self,
         measurement_ids: Iterable[str | UUID],
         *,
-        actor: object,
+        ctx: AuditContext,
         note: str,
         reason: str | None = None,
-        request: Request | None = None,
         selection_query: Mapping[str, Any] | None = None,
     ) -> CurationAction:
         """Record a note without mutating curated measurement values."""
@@ -126,13 +119,12 @@ class CorrectionService:
             snapshots = [self._measurement_snapshot(measurement) for measurement in measurements]
             return self._record_action(
                 action_type="add_deviation_note",
-                actor=actor,
+                ctx=ctx,
                 reason=reason,
                 note=note,
                 measurements=measurements,
                 before_state={"measurements": snapshots},
                 after_state={"measurements": snapshots},
-                request=request,
                 selection_query=selection_query,
             )
 
@@ -140,12 +132,11 @@ class CorrectionService:
         self,
         measurement_id: str | UUID,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
         value_numeric: float | None | object = _UNSET,
         value_text: str | None | object = _UNSET,
         value_json: Mapping[str, Any] | list[Any] | None | object = _UNSET,
-        request: Request | None = None,
     ) -> CurationAction:
         """Edit curated value fields while preserving before-state for reversal."""
         updates = {
@@ -177,40 +168,37 @@ class CorrectionService:
             after = [self._measurement_snapshot(measurement)]
             return self._record_action(
                 action_type="edit_value",
-                actor=actor,
+                ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=[measurement],
                 before_state={"measurements": before},
                 after_state={"measurements": after},
-                request=request,
             )
 
     def remap_metric(
         self,
         mapping_id: str | UUID,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
         measurement_type_code: str,
         unit_id: str | UUID | None = None,
         unit_symbol: str | None = None,
         clear_unit: bool = False,
         confirm_mapping: bool = True,
-        request: Request | None = None,
     ) -> CurationAction:
         """Remap one persisted MetricMapping and reprocess its data source."""
         mapping = self._load_mapping(mapping_id)
         return self._remap_loaded_mapping(
             mapping,
-            actor=actor,
+            ctx=ctx,
             reason=reason,
             measurement_type_code=measurement_type_code,
             unit_id=unit_id,
             unit_symbol=unit_symbol,
             clear_unit=clear_unit,
             confirm_mapping=confirm_mapping,
-            request=request,
             selection_query={"metric_mapping_id": str(mapping.id)},
         )
 
@@ -219,27 +207,25 @@ class CorrectionService:
         data_source_id: str | UUID,
         column_name: str,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
         measurement_type_code: str,
         unit_id: str | UUID | None = None,
         unit_symbol: str | None = None,
         clear_unit: bool = False,
         confirm_mapping: bool = True,
-        request: Request | None = None,
     ) -> CurationAction:
         """Remap the persisted MetricMapping for a data-source column."""
         mapping = self._load_mapping_for_column(data_source_id, column_name)
         return self._remap_loaded_mapping(
             mapping,
-            actor=actor,
+            ctx=ctx,
             reason=reason,
             measurement_type_code=measurement_type_code,
             unit_id=unit_id,
             unit_symbol=unit_symbol,
             clear_unit=clear_unit,
             confirm_mapping=confirm_mapping,
-            request=request,
             selection_query={
                 "data_source_id": str(mapping.data_source_id),
                 "column_name": mapping.column_name,
@@ -250,9 +236,8 @@ class CorrectionService:
         self,
         action_id: str | UUID,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
-        request: Request | None = None,
     ) -> CurationAction:
         """Reverse a prior correction by restoring its recorded before-state."""
         action = self._db.get(CurationAction, self._coerce_uuid(action_id))
@@ -265,9 +250,8 @@ class CorrectionService:
         if action.action_type == "remap_metric":
             return self._reverse_remap_metric(
                 action,
-                actor=actor,
+                ctx=ctx,
                 reason=reason,
-                request=request,
             )
 
         snapshots = (action.before_state or {}).get("measurements", [])
@@ -289,13 +273,12 @@ class CorrectionService:
             after = [self._measurement_snapshot(measurement) for measurement in measurements]
             reversal = self._record_action(
                 action_type="reverse_action",
-                actor=actor,
+                ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=measurements,
                 before_state={"measurements": before},
                 after_state={"measurements": after},
-                request=request,
                 reversed_action_id=action.id,
             )
             action.status = "reversed"
@@ -309,9 +292,8 @@ class CorrectionService:
         measurement_ids: Iterable[str | UUID],
         *,
         quality: str,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
-        request: Request | None,
         selection_query: Mapping[str, Any] | None,
     ) -> CurationAction:
         validate_quality_value(quality)
@@ -323,13 +305,12 @@ class CorrectionService:
             after = [self._measurement_snapshot(measurement) for measurement in measurements]
             return self._record_action(
                 action_type=action_type,
-                actor=actor,
+                ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=measurements,
                 before_state={"measurements": before},
                 after_state={"measurements": after},
-                request=request,
                 selection_query=selection_query,
             )
 
@@ -510,9 +491,8 @@ class CorrectionService:
         self,
         mapping: MetricMapping,
         *,
-        actor: str,
+        ctx: AuditContext,
         error: Exception,
-        request: Request | None,
     ) -> IngestionJob:
         now = datetime.now(timezone.utc)
         job = IngestionJob(
@@ -528,18 +508,17 @@ class CorrectionService:
             },
             started_at=now,
             completed_at=now,
-            actor=actor,
+            actor=ctx.actor_name,
         )
         self._db.add(job)
         self._db.flush()
         log_event(
             self._db,
-            actor=actor,
+            ctx=ctx,
             action=AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
             after=self._job_snapshot(job),
-            request=request,
         )
         return job
 
@@ -548,18 +527,16 @@ class CorrectionService:
         *,
         action_type: str,
         status: str = "applied",
-        actor: object,
+        ctx: AuditContext,
         reason: str | None,
         note: str | None,
         measurements: list[Measurement],
         before_state: dict[str, Any],
         after_state: dict[str, Any],
-        request: Request | None,
         selection_query: Mapping[str, Any] | None = None,
         reversed_action_id: UUID | None = None,
         audit_metadata_extra: Mapping[str, Any] | None = None,
     ) -> CurationAction:
-        actor_name = resolve_audit_actor_name(actor, context="curation")
         affected_ids = [str(measurement.id) for measurement in measurements]
         run_ids = sorted({
             str(measurement.run_id)
@@ -583,7 +560,7 @@ class CorrectionService:
         action = CurationAction(
             action_type=action_type,
             status=status,
-            actor=actor_name,
+            actor=ctx.actor_name,
             reason=reason,
             note=note,
             affected_measurement_ids=affected_ids,
@@ -597,7 +574,7 @@ class CorrectionService:
         self._db.flush()
         audit_written = log_event(
             self._db,
-            actor=actor_name,
+            ctx=ctx,
             action=AuditAction.CREATE,
             target_type="curation_action",
             target_id=str(action.id),
@@ -617,7 +594,6 @@ class CorrectionService:
                     ),
                 },
             },
-            request=request,
         )
         if not audit_written:
             raise RuntimeError("Curation action audit log write failed")
@@ -627,18 +603,16 @@ class CorrectionService:
         self,
         mapping: MetricMapping,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
         measurement_type_code: str,
         unit_id: str | UUID | None,
         unit_symbol: str | None,
         clear_unit: bool,
         confirm_mapping: bool,
-        request: Request | None,
         selection_query: Mapping[str, Any],
     ) -> CurationAction:
         self._validate_unit_selector(unit_id, unit_symbol, clear_unit)
-        actor_name = resolve_audit_actor_name(actor, context="curation")
         target_metric = self._load_metric_by_code(measurement_type_code)
         target_unit = self._resolve_unit(unit_id, unit_symbol)
         before_mapping = self._mapping_snapshot(mapping)
@@ -666,14 +640,14 @@ class CorrectionService:
                 self._db.flush()
                 job = IngestionPipeline(self._db).reprocess(
                     str(mapping.data_source_id),
-                    actor=actor_name,
-                    request=request,
+                    actor=ctx.actor_name,
+                    ctx=ctx,
                 )
                 after_mapping = self._mapping_snapshot(mapping)
                 after_counts = self._mapping_counts(mapping)
                 action = self._record_action(
                     action_type="remap_metric",
-                    actor=actor_name,
+                    ctx=ctx,
                     reason=reason,
                     note=None,
                     measurements=[],
@@ -687,7 +661,6 @@ class CorrectionService:
                         "affected_counts": after_counts,
                         "reprocess_job": self._job_snapshot(job),
                     },
-                    request=request,
                     selection_query=selection_query,
                     audit_metadata_extra=self._remap_audit_metadata(
                         mapping,
@@ -702,14 +675,13 @@ class CorrectionService:
             self._restore_mapping_snapshot(mapping, before_mapping)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
-                actor=actor_name,
+                ctx=ctx,
                 error=exc,
-                request=request,
             )
             failed_action = self._record_action(
                 action_type="remap_metric",
                 status="failed",
-                actor=actor_name,
+                ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=[],
@@ -726,7 +698,6 @@ class CorrectionService:
                         "message": str(exc),
                     },
                 },
-                request=request,
                 selection_query=selection_query,
                 audit_metadata_extra=self._remap_audit_metadata(
                     mapping,
@@ -744,9 +715,8 @@ class CorrectionService:
         self,
         action: CurationAction,
         *,
-        actor: object,
+        ctx: AuditContext,
         reason: str,
-        request: Request | None,
     ) -> CurationAction:
         before_mapping = (action.before_state or {}).get("mapping")
         if not before_mapping:
@@ -754,7 +724,6 @@ class CorrectionService:
                 f"CurationAction {action.id} has no reversible mapping state"
             )
         mapping = self._load_mapping(before_mapping["id"])
-        actor_name = resolve_audit_actor_name(actor, context="curation")
 
         current_mapping = self._mapping_snapshot(mapping)
         try:
@@ -763,14 +732,14 @@ class CorrectionService:
                 self._db.flush()
                 job = IngestionPipeline(self._db).reprocess(
                     str(mapping.data_source_id),
-                    actor=actor_name,
-                    request=request,
+                    actor=ctx.actor_name,
+                    ctx=ctx,
                 )
                 restored_mapping = self._mapping_snapshot(mapping)
                 after_counts = self._mapping_counts(mapping)
                 reversal = self._record_action(
                     action_type="reverse_action",
-                    actor=actor_name,
+                    ctx=ctx,
                     reason=reason,
                     note=None,
                     measurements=[],
@@ -780,7 +749,6 @@ class CorrectionService:
                         "affected_counts": after_counts,
                         "reprocess_job": self._job_snapshot(job),
                     },
-                    request=request,
                     reversed_action_id=action.id,
                     audit_metadata_extra=self._remap_audit_metadata(
                         mapping,
@@ -798,14 +766,13 @@ class CorrectionService:
             self._restore_mapping_snapshot(mapping, current_mapping)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
-                actor=actor_name,
+                ctx=ctx,
                 error=exc,
-                request=request,
             )
             failed_reversal = self._record_action(
                 action_type="reverse_action",
                 status="failed",
-                actor=actor_name,
+                ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=[],
@@ -819,7 +786,6 @@ class CorrectionService:
                         "message": str(exc),
                     },
                 },
-                request=request,
                 reversed_action_id=action.id,
                 audit_metadata_extra=self._remap_audit_metadata(
                     mapping,

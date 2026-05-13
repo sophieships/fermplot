@@ -4,25 +4,26 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
 
-from fastapi import Request
 from sqlalchemy import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.domain import AuditAction, AuditLog
+from app.services.audit_context import (
+    AuditContext,
+    is_audit_strict,
+    resolve_audit_actor_name as resolve_audit_actor_name,
+)
 
 logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 10 * 1024
 
-def _is_strict() -> bool:
-    """Read AUDIT_STRICT on each call so the escape hatch works without restart."""
-    return os.getenv("AUDIT_STRICT", "true").lower() in ("true", "1", "yes")
+_is_strict = is_audit_strict
 
 
 def _json_size_bytes(value: Any) -> int:
@@ -69,55 +70,6 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
     return truncated
 
 
-def resolve_audit_actor_name(
-    actor: object, *, context: str = "audit", strict: bool | None = None
-) -> str:
-    """Resolve an audit actor string; raises in strict mode when unresolvable.
-
-    *actor* may be a ``Principal`` (resolved via ``display_name``) or a plain
-    string.  When *strict* is ``None`` (default), the ``AUDIT_STRICT`` env var
-    governs behaviour.  Pass ``strict=True`` to always raise (e.g. for revision
-    snapshots that must never record ``"unknown"``).
-    """
-    display_name = getattr(actor, "display_name", None)
-    if isinstance(display_name, str) and display_name:
-        return display_name
-    if isinstance(actor, str) and actor:
-        return actor
-    logger.error("Falling back to unknown %s actor for %r", context, actor)
-    if strict if strict is not None else _is_strict():
-        raise ValueError(f"Cannot resolve {context} actor from {actor!r}")
-    return "unknown"
-
-
-def _request_value(request: Request | None, attribute: str, fallback: Any = None) -> Any:
-    """Read a value from request.state when available."""
-    if request is None:
-        return fallback
-    state = getattr(request, "state", None)
-    if state is None:
-        return fallback
-    return getattr(state, attribute, fallback)
-
-
-def _request_client_host(request: Request | None) -> str | None:
-    """Return the request client host when the object exposes one."""
-    if request is None:
-        return None
-    client = getattr(request, "client", None)
-    return getattr(client, "host", None)
-
-
-def _request_user_agent(request: Request | None) -> str:
-    """Return the User-Agent header or empty string if unavailable."""
-    if request is None:
-        return ""
-    headers = getattr(request, "headers", None)
-    if headers is None:
-        return ""
-    return headers.get("user-agent", "")
-
-
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert for real sessions and supported lightweight test doubles."""
     if isinstance(db, Session):
@@ -138,13 +90,12 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
 def log_event(
     db: Session,
     *,
-    actor: str,
+    ctx: AuditContext,
     action: AuditAction,
     target_type: str,
     target_id: str | None = None,
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
-    request: Request | None = None,
 ) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
@@ -161,23 +112,15 @@ def log_event(
     """
     try:
         values = {
-            "actor": actor,
+            "actor": ctx.actor_name,
             "action": action,
             "target_type": target_type,
             "target_id": target_id,
             "before_json": _normalize_json_payload(before),
             "after_json": _normalize_json_payload(after),
-            "request_id": _request_value(request, "request_id"),
-            "ip_address": _request_value(
-                request,
-                "client_ip",
-                _request_client_host(request),
-            ),
-            "user_agent": _request_value(
-                request,
-                "user_agent",
-                _request_user_agent(request),
-            ),
+            "request_id": ctx.request_id,
+            "ip_address": ctx.ip_address,
+            "user_agent": ctx.user_agent,
         }
     except Exception:
         logger.error(

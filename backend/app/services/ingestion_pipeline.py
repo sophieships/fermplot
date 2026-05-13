@@ -6,7 +6,6 @@ import time
 from datetime import datetime, timezone as tz
 from typing import Any
 
-from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
@@ -25,6 +24,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.audit import _is_strict, log_event
+from app.services.audit_context import AuditContext
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -56,7 +56,7 @@ class IngestionPipeline:
         run_id: str,
         timezone: str,
         actor: str,
-        request: Request | None = None,
+        ctx: AuditContext | None = None,
     ) -> IngestionJob:
         """Execute the full pipeline for a data source.
 
@@ -66,7 +66,7 @@ class IngestionPipeline:
             run_id: UUID of the parent Run record.
             timezone: IANA timezone for time interpretation.
             actor: Authenticated user/key identifier.
-            request: Optional HTTP request carrying audit context metadata.
+            ctx: Optional audit context carrying transport metadata.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -74,6 +74,7 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        ctx = ctx or AuditContext(actor_name=actor, source="system")
         # Ensure pending DataSource INSERTs are materialized before child writes.
         self._db.flush()
 
@@ -99,12 +100,11 @@ class IngestionPipeline:
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
-            actor=actor,
+            ctx=ctx,
             action=AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
             after=running_snapshot,
-            request=request,
         )
 
         try:
@@ -119,20 +119,19 @@ class IngestionPipeline:
             self._db.flush()
             log_event(
                 self._db,
-                actor=actor,
+                ctx=ctx,
                 action=AuditAction.UPDATE,
                 target_type="ingestion_job",
                 target_id=str(job.id),
                 before=running_snapshot,
                 after=self._job_audit_snapshot(job),
-                request=request,
             )
         except Exception as exc:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(
-                job, actor, running_snapshot, request,
+                job, ctx, running_snapshot,
             )
             raise
 
@@ -141,9 +140,8 @@ class IngestionPipeline:
     def _handle_pipeline_failure(
         self,
         job: IngestionJob,
-        actor: str,
+        ctx: AuditContext,
         running_snapshot: dict[str, Any],
-        request: Request | None,
     ) -> None:
         """Flush failure status and attempt an audit write if the session is usable."""
         flush_ok = False
@@ -168,13 +166,12 @@ class IngestionPipeline:
         try:
             log_event(
                 self._db,
-                actor=actor,
+                ctx=ctx,
                 action=AuditAction.UPDATE,
                 target_type="ingestion_job",
                 target_id=str(job.id),
                 before=running_snapshot,
                 after=self._job_audit_snapshot(job),
-                request=request,
             )
         except Exception:
             logger.error(
@@ -719,7 +716,7 @@ class IngestionPipeline:
         self,
         data_source_id: str,
         actor: str,
-        request: Request | None = None,
+        ctx: AuditContext | None = None,
     ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
@@ -731,7 +728,7 @@ class IngestionPipeline:
         Args:
             data_source_id: UUID of the DataSource to reprocess.
             actor: Authenticated user/key identifier.
-            request: Optional HTTP request carrying audit context metadata.
+            ctx: Optional audit context carrying transport metadata.
 
         Returns:
             The new IngestionJob record.
@@ -739,6 +736,7 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        ctx = ctx or AuditContext(actor_name=actor, source="system")
 
         file_path = self._resolve_file_path_for_data_source(data_source)
 
@@ -761,12 +759,11 @@ class IngestionPipeline:
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
-            actor=actor,
+            ctx=ctx,
             action=AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
             after=running_snapshot,
-            request=request,
         )
 
         try:
@@ -817,20 +814,19 @@ class IngestionPipeline:
             self._db.flush()
             log_event(
                 self._db,
-                actor=actor,
+                ctx=ctx,
                 action=AuditAction.UPDATE,
                 target_type="ingestion_job",
                 target_id=str(job.id),
                 before=running_snapshot,
                 after=self._job_audit_snapshot(job),
-                request=request,
             )
         except Exception as exc:
             job.status = "failed"
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(
-                job, actor, running_snapshot, request,
+                job, ctx, running_snapshot,
             )
             raise
 

@@ -22,6 +22,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.audit_context import AuditContext
 
 
 def _write_csv(df: pd.DataFrame) -> str:
@@ -633,12 +634,15 @@ class TestHandlePipelineFailure:
         snapshot = pipeline._job_audit_snapshot(job)
         return pipeline, job, snapshot
 
+    def _ctx(self) -> AuditContext:
+        return AuditContext(actor_name="actor", source="test")
+
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_and_audit_succeed(self, mock_log_event):
         """Should flush and write audit event on normal failure."""
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
-        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
         pipeline._db.flush.assert_called_once()
         mock_log_event.assert_called_once()
@@ -649,7 +653,7 @@ class TestHandlePipelineFailure:
         """Should swallow audit exception when strict mode is off."""
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
-        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
         mock_log_event.assert_called_once()
 
@@ -660,7 +664,7 @@ class TestHandlePipelineFailure:
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         with pytest.raises(RuntimeError, match="audit broken"):
-            pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_failure_skips_audit(self, mock_log_event):
@@ -669,6 +673,6 @@ class TestHandlePipelineFailure:
             flush_side_effect=Exception("flush broken"),
         )
 
-        pipeline._handle_pipeline_failure(job, "actor", snapshot, None)
+        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
         mock_log_event.assert_not_called()
