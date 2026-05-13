@@ -30,7 +30,7 @@ class AnalysisResultRead(BaseModel):
     scalar_outputs: Optional[dict[str, Any]] = None
     series_outputs: Optional[dict[str, Any]] = None
     window_outputs: Optional[dict[str, Any]] = None
-    warnings: Optional[list[dict[str, Any]]] = None
+    warnings: Optional[list[str]] = None
     created_at: datetime
 
 
@@ -47,7 +47,7 @@ class AnalysisRunRead(BaseModel):
     input_measurement_ids: Optional[list[str]] = None
     quality_filter: Optional[list[str]] = None
     selected_variables: Optional[dict[str, Any]] = None
-    warnings: Optional[list[dict[str, Any]]] = None
+    warnings: Optional[list[str]] = None
     status: str
     created_at: datetime
     created_by: Optional[str] = None

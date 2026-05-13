@@ -12,6 +12,7 @@ from app.models.domain import AnalysisResult, AnalysisRun, UploadedFile
 from app.schemas.analysis_results import AnalysisRunCreate
 from app.schemas.auth import Principal
 from app.services.analysis_results import AnalysisService
+from app.services.audit_context import AuditContext
 
 
 def _principal() -> Principal:
@@ -163,7 +164,7 @@ def test_analysis_service_persists_run_inputs_and_results():
         file_record=file_record,
         quality_filter=("good",),
         parameters={"window": "auto"},
-        actor_name="tester",
+        ctx=AuditContext(actor_name="tester", source="test"),
     )
 
     assert execution.legacy_response["analysis_run_id"] == str(execution.analysis_run.id)

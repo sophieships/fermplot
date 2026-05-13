@@ -17,23 +17,34 @@ from app.schemas.analysis_results import (
     AnalysisRunRead,
 )
 from app.schemas.auth import Principal
+from app.services.analysis_errors import (
+    AnalysisError,
+    AnalysisNotFoundError,
+    AnalysisValidationError,
+)
+from app.services.audit_context import AuditContext
 from app.services.analysis_results import AnalysisService
 
 router = APIRouter()
 analysis_service = AnalysisService()
 
 
-def _parse_quality_or_422(quality: str | None) -> tuple[str, ...] | None:
+def _analysis_http_error(exc: AnalysisError) -> HTTPException:
+    status_code = 404 if isinstance(exc, AnalysisNotFoundError) else 422
+    return HTTPException(status_code=status_code, detail=str(exc))
+
+
+def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
     try:
         return parse_quality_filter(quality)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise AnalysisValidationError(str(exc)) from exc
 
 
-def _get_file_or_404(db: Session, file_id: str | UUID) -> UploadedFile:
+def _get_file_or_raise(db: Session, file_id: str | UUID) -> UploadedFile:
     file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
     if not file_record:
-        raise HTTPException(404, "File not found")
+        raise AnalysisNotFoundError("File", str(file_id))
     return file_record
 
 
@@ -83,18 +94,19 @@ async def analyze_data(
     db: Session = Depends(get_db),
 ):
     """Run growth, yield, and peak analyses for an uploaded file."""
-    file_record = _get_file_or_404(db, file_id)
-    quality_filter = _parse_quality_or_422(quality)
     try:
+        file_record = _get_file_or_raise(db, file_id)
+        quality_filter = _parse_quality(quality)
+        ctx = AuditContext.from_request(request, actor)
         execution = analysis_service.run_file_analysis(
             db,
             file_record=file_record,
             quality_filter=quality_filter,
             parameters={"compatibility_endpoint": "/api/analyze/{file_id}"},
-            actor_name=actor.display_name,
+            ctx=ctx,
         )
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
     return execution.legacy_response
 
 
@@ -107,18 +119,19 @@ async def create_analysis_run(
     db: Session = Depends(get_db),
 ):
     """Run and persist analysis for an uploaded file."""
-    file_record = _get_file_or_404(db, payload.file_id)
-    quality_filter = _parse_quality_or_422(payload.quality)
     try:
+        file_record = _get_file_or_raise(db, payload.file_id)
+        quality_filter = _parse_quality(payload.quality)
+        ctx = AuditContext.from_request(request, actor)
         execution = analysis_service.run_file_analysis(
             db,
             file_record=file_record,
             quality_filter=quality_filter,
             parameters=payload.parameters,
-            actor_name=actor.display_name,
+            ctx=ctx,
         )
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
     return _analysis_run_read(execution.analysis_run)
 
 
@@ -163,5 +176,7 @@ async def get_analysis_run(
     """Get one persisted analysis run."""
     analysis_run = db.get(AnalysisRun, analysis_run_id)
     if analysis_run is None:
-        raise HTTPException(404, "Analysis run not found")
+        raise _analysis_http_error(
+            AnalysisNotFoundError("Analysis run", str(analysis_run_id))
+        )
     return _analysis_run_read(analysis_run)

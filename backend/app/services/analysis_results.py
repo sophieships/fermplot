@@ -1,8 +1,9 @@
 """Service boundary for running and persisting analysis results."""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import logging
-from typing import Any
+from typing import cast
 from uuid import uuid4
 
 import numpy as np
@@ -18,6 +19,15 @@ from app.models.domain import (
     MeasurementType,
     UploadedFile,
 )
+from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import (
+    AnalysisResultSpec,
+    AnalysisVariableSnapshot,
+    AnalysisVariableState,
+    JsonValue,
+    analysis_variable_snapshot,
+)
+from app.services.analysis_errors import AnalysisValidationError
 
 METHOD_VERSION = "bioprocess-calculator:v1"
 ANALYSIS_TYPE = "growth_yield_peak"
@@ -29,7 +39,7 @@ class AnalysisExecution:
     """Result of running and persisting a file analysis."""
 
     analysis_run: AnalysisRun
-    legacy_response: dict[str, Any]
+    legacy_response: dict[str, JsonValue]
 
 
 class AnalysisService:
@@ -41,20 +51,20 @@ class AnalysisService:
         *,
         file_record: UploadedFile,
         quality_filter: tuple[str, ...] | None,
-        parameters: dict[str, Any] | None,
-        actor_name: str | None,
+        parameters: Mapping[str, JsonValue] | None,
+        ctx: AuditContext,
     ) -> AnalysisExecution:
         """Run current file-level analyses and persist their reproducible outputs."""
         rows = self._measurement_rows(db, str(file_record.id), quality_filter)
         variables = self._group_measurements_by_variable(rows, quality_filter)
         if not variables:
-            raise ValueError("No measurement data found for file")
+            raise AnalysisValidationError("No measurement data found for file")
 
-        selected_variables: dict[str, Any] = {}
-        warnings: list[dict[str, Any]] = []
+        selected_variables: dict[str, AnalysisVariableSnapshot] = {}
+        warnings: list[str] = []
         calculator = BioprocessCalculator()
-        analyses: dict[str, Any] = {}
-        result_specs: list[dict[str, Any]] = []
+        analyses: dict[str, JsonValue] = {}
+        result_specs: list[AnalysisResultSpec] = []
 
         biomass_codes = self._variable_codes_by_role(db, "biomass")
         product_codes = self._variable_codes_by_role(db, "product")
@@ -63,7 +73,7 @@ class AnalysisService:
 
         biomass_var = self._find_first_match(variables, biomass_codes)
         if biomass_var:
-            growth = _json_safe(
+            growth = _json_object(
                 calculator.calculate_growth_rate(
                     biomass_var["times"],
                     biomass_var["values"],
@@ -71,7 +81,7 @@ class AnalysisService:
             )
             growth["variable_used"] = biomass_var["display_name"]
             analyses["growth_rate"] = growth
-            selected_variables["biomass"] = _variable_selection(biomass_var)
+            selected_variables["biomass"] = analysis_variable_snapshot(biomass_var)
             result_specs.append(
                 {
                     "result_type": "growth_rate",
@@ -91,7 +101,7 @@ class AnalysisService:
         product_var = self._find_first_match(variables, product_codes)
         substrate_var = self._find_first_match(variables, substrate_codes)
         if product_var and substrate_var:
-            yield_result = _json_safe(
+            yield_result = _json_object(
                 calculator.calculate_yield(
                     product_var["values"],
                     substrate_var["values"],
@@ -101,8 +111,8 @@ class AnalysisService:
             yield_result["product_variable"] = product_var["display_name"]
             yield_result["substrate_variable"] = substrate_var["display_name"]
             analyses["yield"] = yield_result
-            selected_variables["product"] = _variable_selection(product_var)
-            selected_variables["substrate"] = _variable_selection(substrate_var)
+            selected_variables["product"] = analysis_variable_snapshot(product_var)
+            selected_variables["substrate"] = analysis_variable_snapshot(substrate_var)
             result_specs.append(
                 {
                     "result_type": "yield",
@@ -114,10 +124,10 @@ class AnalysisService:
             )
             _append_error_warning(warnings, "yield", yield_result)
 
-        peaks_analysis = {}
+        peaks_analysis: dict[str, JsonValue] = {}
         for var_name, var_data in variables.items():
             if var_name in peak_codes:
-                peaks = _json_safe(
+                peaks = _json_object(
                     calculator.detect_peaks(var_data["times"], var_data["values"])
                 )
                 if peaks["peak_times"]:
@@ -134,9 +144,9 @@ class AnalysisService:
         if peaks_analysis:
             analyses["peaks"] = peaks_analysis
 
-        legacy_response = {
+        legacy_response: dict[str, JsonValue] = {
             "file_id": str(file_record.id),
-            "filename": file_record.filename,
+            "filename": str(file_record.filename),
             "analyses": analyses,
         }
         analysis_run = self._persist(
@@ -148,7 +158,7 @@ class AnalysisService:
             selected_variables=selected_variables,
             warnings=warnings,
             result_specs=result_specs,
-            actor_name=actor_name,
+            ctx=ctx,
         )
         legacy_response["analysis_run_id"] = str(analysis_run.id)
         return AnalysisExecution(
@@ -161,7 +171,7 @@ class AnalysisService:
         db: Session,
         file_id: str,
         quality_filter: tuple[str, ...] | None,
-    ) -> list:
+    ) -> Sequence[object]:
         filters = [Measurement.file_id == file_id]
         if quality_filter is not None:
             filters.append(Measurement.quality.in_(quality_filter))
@@ -183,14 +193,14 @@ class AnalysisService:
             .order_by(MeasurementType.name)
             .all()
         )
-        return [metric.code for metric in types]
+        return [str(metric.code) for metric in types]
 
     def _group_measurements_by_variable(
         self,
-        rows: list,
+        rows: Sequence[object],
         allowed_qualities: tuple[str, ...] | None = None,
-    ) -> dict[str, dict[str, Any]]:
-        variables: dict[str, dict[str, Any]] = {}
+    ) -> dict[str, AnalysisVariableState]:
+        variables: dict[str, AnalysisVariableState] = {}
         for row in rows:
             measurement, metric = split_measurement_type_row(row)
             if not quality_matches_filter(
@@ -231,7 +241,11 @@ class AnalysisService:
                 variables[var_name]["measurement_ids"].append(str(measurement_id))
         return variables
 
-    def _find_first_match(self, variables: dict, candidates: list[str]) -> dict | None:
+    def _find_first_match(
+        self,
+        variables: Mapping[str, AnalysisVariableState],
+        candidates: list[str],
+    ) -> AnalysisVariableState | None:
         for name in candidates:
             if name in variables:
                 return variables[name]
@@ -243,12 +257,12 @@ class AnalysisService:
         *,
         file_record: UploadedFile,
         quality_filter: tuple[str, ...] | None,
-        parameters: dict[str, Any] | None,
-        variables: dict[str, dict[str, Any]],
-        selected_variables: dict[str, Any],
-        warnings: list[dict[str, Any]],
-        result_specs: list[dict[str, Any]],
-        actor_name: str | None,
+        parameters: Mapping[str, JsonValue] | None,
+        variables: Mapping[str, AnalysisVariableState],
+        selected_variables: Mapping[str, AnalysisVariableSnapshot],
+        warnings: list[str],
+        result_specs: list[AnalysisResultSpec],
+        ctx: AuditContext,
     ) -> AnalysisRun:
         measurement_ids = sorted(
             {
@@ -279,7 +293,7 @@ class AnalysisService:
             selected_variables=_json_safe(selected_variables),
             warnings=warnings,
             status="completed",
-            created_by=actor_name,
+            created_by=ctx.actor_name,
         )
         db.add(analysis_run)
         db.flush()
@@ -304,40 +318,25 @@ class AnalysisService:
         return analysis_run
 
 
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
+def _json_safe(value: object) -> JsonValue:
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
     if isinstance(value, np.generic):
-        return value.item()
-    return value
+        return cast(JsonValue, value.item())
+    return cast(JsonValue, value)
 
 
-def _variable_selection(variable: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "code": variable["code"],
-        "display_name": variable["display_name"],
-        "unit": variable.get("unit"),
-        "measurement_type_id": (
-            str(variable["measurement_type_id"])
-            if variable.get("measurement_type_id") is not None
-            else None
-        ),
-    }
+def _json_object(value: object) -> dict[str, JsonValue]:
+    return cast(dict[str, JsonValue], _json_safe(value))
 
 
 def _append_error_warning(
-    warnings: list[dict[str, Any]],
+    warnings: list[str],
     result_type: str,
-    result: dict[str, Any],
+    result: Mapping[str, JsonValue],
 ) -> None:
     error = result.get("error")
     if error:
-        warnings.append(
-            {
-                "code": "analysis_method_warning",
-                "result_type": result_type,
-                "message": error,
-            }
-        )
+        warnings.append(f"{result_type}: {error}")
