@@ -18,7 +18,9 @@ This contract covers `POST /api/runs/compare`, the backend
 - `event_anchor` is optional. When provided, the endpoint resolves matching
   `event_anchors` for each run and returns relative `time_hours` from the anchor
   where persisted timestamps allow it. Runs without the requested anchor are retained
-  and emit `missing_anchor` warnings in warn mode.
+  and emit `missing_anchor` warnings in warn mode. Sampled points that lack
+  `ts_utc` fall back to persisted run-relative `time_hours` and emit
+  `missing_absolute_timestamps`.
 - `phase_filter` is optional. When provided, the endpoint filters measurements through
   persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
   missing series and emit `missing_phase` warnings in warn mode.
@@ -38,10 +40,14 @@ This contract covers `POST /api/runs/compare`, the backend
   numeric measurements after filtering.
 - Warning payloads use the canonical `AnalysisWarning` shape from the audit snapshot
   module: `code`, `message`, and structured `detail`.
+- Warning order is not contractual.
 - Warning codes are closed contract values: `unit_mismatch`, `basis_mismatch`,
   `method_mismatch`, `missing_anchor`, `missing_phase`, `unsafe_conversion`,
   `legacy_metric_identity`, `series_downsampled`, `missing_absolute_timestamps`,
   `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
+- `unit_mismatch` means the observed runs disagree with each other for a metric.
+  `unsafe_conversion` means `requested_unit` cannot be honored automatically,
+  including when no observed unit was recorded.
 - Automatic unit conversion, interpolation, statistical tests, and claims of scientific
   comparability remain outside this endpoint's scope.
 

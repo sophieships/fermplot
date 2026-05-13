@@ -486,7 +486,8 @@ async def compare_runs(
             )
         )
 
-    for variable_name, units in sorted(metric_units.items()):
+    for variable_name in sorted(metric_display_names):
+        units = metric_units.get(variable_name, set())
         if len(units) > 1:
             warnings.append(
                 _comparison_warning(
@@ -497,7 +498,9 @@ async def compare_runs(
                     units=sorted(units),
                 )
             )
-        if comparison.requested_unit and comparison.requested_unit not in units:
+        if comparison.requested_unit and (
+            not units or comparison.requested_unit not in units
+        ):
             warnings.append(
                 _comparison_warning(
                     AnalysisWarningCode.UNSAFE_CONVERSION,
@@ -599,6 +602,19 @@ async def compare_runs(
                     "some returned points only have relative time_hours.",
                     run_id=run_id,
                     variable_name=variable_name,
+                )
+            )
+        if comparison.event_anchor and run_id in anchor_by_run and any(
+            split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
+        ):
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
+                    "Event-anchor alignment uses persisted measurement ts_utc values; "
+                    "some returned points fell back to run-relative time_hours.",
+                    run_id=run_id,
+                    variable_name=variable_name,
+                    event_anchor=comparison.event_anchor,
                 )
             )
 

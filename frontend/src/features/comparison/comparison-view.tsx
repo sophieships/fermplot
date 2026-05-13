@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/table';
 import { Toggle } from '@/components/ui/toggle';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import type {
   RunComparisonMetric,
@@ -129,6 +130,39 @@ function formatValue(value: number | null | undefined): string {
     : value.toLocaleString(undefined, {
         maximumFractionDigits: 4,
       });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function formatStrictComparisonError(err: unknown): string | null {
+  if (!isAPIError(err) || !isRecord(err.body)) return null;
+  const detail = err.body.detail;
+  if (!isRecord(detail)) return null;
+  const message =
+    typeof detail.message === 'string' && detail.message
+      ? detail.message
+      : 'Comparison compatibility check failed';
+  const warnings = Array.isArray(detail.warnings)
+    ? detail.warnings
+        .map((warning) => {
+          if (!isRecord(warning)) return null;
+          const code = typeof warning.code === 'string' ? warning.code : null;
+          const warningMessage = typeof warning.message === 'string' ? warning.message : null;
+          if (code && warningMessage) return `${code}: ${warningMessage}`;
+          return warningMessage ?? code;
+        })
+        .filter((warning): warning is string => Boolean(warning))
+    : [];
+  return warnings.length > 0 ? `${message}: ${warnings.join('; ')}` : message;
+}
+
+function formatComparisonError(err: unknown): string {
+  return (
+    formatStrictComparisonError(err) ??
+    (err instanceof Error ? err.message : 'Failed to load comparison')
+  );
 }
 
 export function buildComparisonChartOption(
@@ -353,7 +387,7 @@ export default function ComparisonView() {
       if (comparisonRequestSeq.current !== requestId) return;
       logError(err, { context: 'ComparisonView.loadComparison' });
       setComparison(null);
-      setComparisonError(err instanceof Error ? err.message : 'Failed to load comparison');
+      setComparisonError(formatComparisonError(err));
     } finally {
       if (comparisonRequestSeq.current === requestId) {
         setComparisonLoading(false);

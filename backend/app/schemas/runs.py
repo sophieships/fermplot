@@ -109,6 +109,16 @@ class RunComparisonRequest(BaseModel):
             raise ValueError("metrics must include at least one metric when provided")
         return list(dict.fromkeys(normalized))
 
+    @field_validator("event_anchor", "phase_filter", "requested_unit")
+    @classmethod
+    def _normalize_optional_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("comparison context fields cannot be empty strings")
+        return normalized
+
     @field_validator("quality")
     @classmethod
     def _normalize_quality(

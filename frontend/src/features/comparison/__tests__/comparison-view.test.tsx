@@ -24,6 +24,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import ComparisonView, { buildComparisonChartOption } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -361,6 +362,34 @@ describe('ComparisonView', () => {
       expect(screen.getByText('Failed to load selected comparison series')).toBeInTheDocument();
       expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
       expect(screen.getByText('OD600 (AU)')).toBeInTheDocument();
+    });
+  });
+
+  it('surfaces strict compatibility warning details from API errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: {
+          message: 'Comparison compatibility check failed',
+          warnings: [
+            {
+              code: 'missing_phase',
+              message: "Run has no phase 'production'.",
+              detail: { run_id: runAId, phase_filter: 'production' },
+            },
+          ],
+        },
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'."
+        )
+      ).toBeInTheDocument();
     });
   });
 
