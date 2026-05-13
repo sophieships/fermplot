@@ -95,6 +95,41 @@ class ErrorSnapshot(TypedDict):
     message: str
 
 
+class AnalysisVariableState(TypedDict):
+    """In-memory grouped measurements for analysis calculations."""
+
+    code: str
+    times: list[float]
+    values: list[float]
+    measurement_ids: list[str]
+    display_name: str
+    unit: str | None
+    measurement_type_id: UUID | None
+    run_id: UUID | None
+
+
+class AnalysisVariableSnapshot(TypedDict):
+    """Serialized selected-variable identity for analysis runs."""
+
+    code: str
+    display_name: str
+    unit: str | None
+    measurement_type_id: str | None
+
+
+class AnalysisResultSpec(TypedDict, total=False):
+    """Typed intermediate payload for one persisted analysis result."""
+
+    result_type: str
+    measurement_type_id: UUID | None
+    variable_code: str
+    variable_display_name: str
+    scalar_outputs: JsonValue
+    series_outputs: JsonValue
+    window_outputs: JsonValue
+    warnings: list[str]
+
+
 class RemapBeforeState(TypedDict):
     """Before-state payload for remap actions."""
 
@@ -279,3 +314,18 @@ def remap_audit_metadata(
 
 def _coerce_uuid(value: str | UUID) -> UUID:
     return value if isinstance(value, UUID) else UUID(str(value))
+
+
+def analysis_variable_snapshot(
+    variable: AnalysisVariableState,
+) -> AnalysisVariableSnapshot:
+    """Build the persisted selected-variable analysis snapshot."""
+    measurement_type_id = variable.get("measurement_type_id")
+    return {
+        "code": variable["code"],
+        "display_name": variable["display_name"],
+        "unit": variable.get("unit"),
+        "measurement_type_id": (
+            str(measurement_type_id) if measurement_type_id is not None else None
+        ),
+    }

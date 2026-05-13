@@ -566,6 +566,22 @@ Canonical metric library, including versioning and CSV column resolution.
 | `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
 | `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
 
+### Analysis Runs
+
+Persisted growth, yield, and peak analysis executions.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/api/analyze/{file_id}` | Compatibility wrapper; runs analysis and returns the legacy response plus `analysis_run_id` |
+| `POST` | `/api/analysis-runs` | Run and persist analysis for an uploaded file |
+| `GET` | `/api/analysis-runs` | List persisted analysis runs |
+| `GET` | `/api/analysis-runs/{analysis_run_id}` | Fetch one analysis run with nested results |
+
+Analysis runs store method version, request parameters, input query, input measurement
+ids, quality filter, selected variables, warnings, and scalar/series/window outputs.
+They reuse the existing calculation behavior and do not introduce new statistical
+methods.
+
 ### Units
 
 Measurement units and unit conversion.

@@ -752,6 +752,109 @@ class RunMetric(Base):
     created_at = Column("created_at", nullable=False, server_default=text('CURRENT_TIMESTAMP'))
 
 
+class AnalysisRun(Base):
+    """Persisted execution record for reproducible analysis results.
+
+    Attributes:
+        id: Primary key UUID.
+        uploaded_file_id: Optional uploaded file analyzed by the run.
+        run_id: Optional run linked through analyzed measurements.
+        analysis_type: Analysis family executed.
+        method_version: Versioned calculation method identifier.
+        parameters: JSONB request parameters.
+        input_query: JSONB description of the selected input data.
+        input_measurement_ids: JSONB list of measurement ids used as inputs.
+        quality_filter: JSONB quality values included in the run.
+        selected_variables: JSONB variable selections by role.
+        warnings: JSONB non-fatal analysis warnings.
+        status: Execution status.
+        created_at: Timestamp of analysis execution.
+        created_by: Actor who created the analysis run.
+    """
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (
+        Index("idx_analysis_runs_uploaded_file_id", "uploaded_file_id"),
+        Index("idx_analysis_runs_run_id", "run_id"),
+        Index("idx_analysis_runs_created_at", "created_at"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    uploaded_file_id = Column(
+        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+    )
+    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    analysis_type = Column(String(50), nullable=False)
+    method_version = Column(String(100), nullable=False)
+    parameters = Column(JSONB, nullable=True)
+    input_query = Column(JSONB, nullable=True)
+    input_measurement_ids = Column(JSONB, nullable=True)
+    quality_filter = Column(JSONB, nullable=True)
+    selected_variables = Column(JSONB, nullable=True)
+    warnings = Column(JSONB, nullable=True)
+    status = Column(String(20), nullable=False, server_default="completed")
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    created_by = Column(String(255), nullable=True)
+
+    results = relationship(
+        "AnalysisResult",
+        back_populates="analysis_run",
+        cascade="all, delete-orphan",
+    )
+
+
+class AnalysisResult(Base):
+    """Persisted output from one analysis calculation.
+
+    Attributes:
+        id: Primary key UUID.
+        analysis_run_id: Parent analysis execution.
+        result_type: Result family (`growth_rate`, `yield`, `peaks`).
+        measurement_type_id: Optional metric identity associated with the output.
+        variable_code: Selected variable code.
+        variable_display_name: Selected variable display name.
+        scalar_outputs: JSONB scalar result values.
+        series_outputs: JSONB time-series or peak result values.
+        window_outputs: JSONB selected analysis windows.
+        warnings: JSONB result-specific warnings.
+        created_at: Timestamp of result creation.
+    """
+
+    __tablename__ = "analysis_results"
+    __table_args__ = (
+        Index("idx_analysis_results_run_id", "analysis_run_id"),
+        Index("idx_analysis_results_type", "result_type"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    analysis_run_id = Column(
+        UUID(as_uuid=True), ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    result_type = Column(String(50), nullable=False)
+    measurement_type_id = Column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="SET NULL"), nullable=True
+    )
+    variable_code = Column(String(100), nullable=True)
+    variable_display_name = Column(String(255), nullable=True)
+    scalar_outputs = Column(JSONB, nullable=True)
+    series_outputs = Column(JSONB, nullable=True)
+    window_outputs = Column(JSONB, nullable=True)
+    warnings = Column(JSONB, nullable=True)
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+    analysis_run = relationship("AnalysisRun", back_populates="results")
+
+
 class AuditLog(Base):
     """Append-only audit log for security and compliance tracking.
 

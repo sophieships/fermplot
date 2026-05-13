@@ -1,90 +1,87 @@
 """Endpoints for analysis routines on uploaded bioprocess data."""
 
-import logging
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.calculations import BioprocessCalculator
-from app.core.measurement_identity import measurement_metric_identity, split_measurement_type_row
-from app.core.quality import parse_quality_filter, quality_matches_filter
-from app.core.rate_limit import QUERY_LIMIT, limiter
+from app.core.quality import parse_quality_filter
+from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import Measurement, MeasurementType, UploadedFile
+from app.models.domain import AnalysisRun, UploadedFile
+from app.schemas.analysis_results import (
+    AnalysisResultRead,
+    AnalysisRunCreate,
+    AnalysisRunListResponse,
+    AnalysisRunRead,
+)
 from app.schemas.auth import Principal
+from app.services.analysis_errors import (
+    AnalysisError,
+    AnalysisNotFoundError,
+    AnalysisValidationError,
+)
+from app.services.audit_context import AuditContext
+from app.services.analysis_results import AnalysisService
 
-logger = logging.getLogger(__name__)
 router = APIRouter()
+analysis_service = AnalysisService()
 
 
-def _get_variable_codes_by_role(db: Session, role: str) -> list[str]:
-    """Get variable codes for an analysis role from database.
-
-    Args:
-        db: Database session.
-        role: Analysis role ('biomass', 'product', 'substrate', 'peak').
-
-    Returns:
-        List of measurement type codes with the specified analysis role.
-    """
-    # TODO: Implement priority-based selection instead of first-match semantics
-    # When multiple variables exist, should select based on data quality/quantity
-    types = db.query(MeasurementType).filter(
-        MeasurementType.analysis_role == role,
-        MeasurementType.is_active == True  # noqa: E712
-    ).order_by(MeasurementType.name).all()
-    return [t.code for t in types]
+def _analysis_http_error(exc: AnalysisError) -> HTTPException:
+    status_code = 404 if isinstance(exc, AnalysisNotFoundError) else 422
+    return HTTPException(status_code=status_code, detail=str(exc))
 
 
-def _group_measurements_by_variable(
-    rows: list,
-    allowed_qualities: tuple[str, ...] | None = None,
-) -> dict:
-    """Group measurement rows by variable name into time/value series."""
-    # TODO: Add data validation before analysis
-    # Verify minimum data points, check for NaN/outliers, validate time ranges
-    variables = {}
-    for row in rows:
-        measurement, _ = split_measurement_type_row(row)
-        if not quality_matches_filter(
-            getattr(measurement, "quality", "good"),
-            allowed_qualities,
-        ):
-            continue
-        if measurement.time_hours is None or measurement.value_numeric is None:
-            continue
-        identity = measurement_metric_identity(row)
-        if identity.used_metadata_fallback:
-            logger.warning(
-                "Using legacy metadata metric identity for analysis measurement",
-                extra={
-                    "measurement_id": str(getattr(measurement, "id", "")),
-                    "file_id": str(getattr(measurement, "file_id", "")),
-                    "variable_name": identity.variable_name,
-                },
-            )
-        var_name = identity.variable_name
-        if not var_name:
-            continue
-        if var_name not in variables:
-            variables[var_name] = {
-                'times': [],
-                'values': [],
-                'display_name': identity.variable_display_name or var_name,
-                'unit': identity.unit,
-            }
-        variables[var_name]['times'].append(measurement.time_hours)
-        variables[var_name]['values'].append(measurement.value_numeric)
-    return variables
+def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
+    try:
+        return parse_quality_filter(quality)
+    except ValueError as exc:
+        raise AnalysisValidationError(str(exc)) from exc
 
 
-def _find_first_match(variables: dict, candidates: list) -> dict | None:
-    """Return first variable matching any candidate name."""
-    for name in candidates:
-        if name in variables:
-            return variables[name]
-    return None
+def _get_file_or_raise(db: Session, file_id: str | UUID) -> UploadedFile:
+    file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+    if not file_record:
+        raise AnalysisNotFoundError("File", str(file_id))
+    return file_record
+
+
+def _analysis_result_read(result) -> AnalysisResultRead:
+    return AnalysisResultRead(
+        id=result.id,
+        analysis_run_id=result.analysis_run_id,
+        result_type=result.result_type,
+        measurement_type_id=result.measurement_type_id,
+        variable_code=result.variable_code,
+        variable_display_name=result.variable_display_name,
+        scalar_outputs=result.scalar_outputs,
+        series_outputs=result.series_outputs,
+        window_outputs=result.window_outputs,
+        warnings=result.warnings,
+        created_at=result.created_at,
+    )
+
+
+def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
+    return AnalysisRunRead(
+        id=analysis_run.id,
+        uploaded_file_id=analysis_run.uploaded_file_id,
+        run_id=analysis_run.run_id,
+        analysis_type=analysis_run.analysis_type,
+        method_version=analysis_run.method_version,
+        parameters=analysis_run.parameters,
+        input_query=analysis_run.input_query,
+        input_measurement_ids=analysis_run.input_measurement_ids,
+        quality_filter=analysis_run.quality_filter,
+        selected_variables=analysis_run.selected_variables,
+        warnings=analysis_run.warnings,
+        status=analysis_run.status,
+        created_at=analysis_run.created_at,
+        created_by=analysis_run.created_by,
+        results=[_analysis_result_read(result) for result in analysis_run.results],
+    )
 
 
 @router.post("/analyze/{file_id}")
@@ -97,78 +94,89 @@ async def analyze_data(
     db: Session = Depends(get_db),
 ):
     """Run growth, yield, and peak analyses for an uploaded file."""
-    file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
-    if not file_record:
-        raise HTTPException(404, "File not found")
-
     try:
-        allowed_qualities = parse_quality_filter(quality)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        file_record = _get_file_or_raise(db, file_id)
+        quality_filter = _parse_quality(quality)
+        ctx = AuditContext.from_request(request, actor)
+        execution = analysis_service.run_file_analysis(
+            db,
+            file_record=file_record,
+            quality_filter=quality_filter,
+            parameters={"compatibility_endpoint": "/api/analyze/{file_id}"},
+            ctx=ctx,
+        )
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
+    return execution.legacy_response
 
-    filters = [Measurement.file_id == file_id]
-    if allowed_qualities is not None:
-        filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = (
-        db.query(Measurement, MeasurementType)
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(*filters)
-        .order_by(Measurement.time_hours)
+@router.post("/analysis-runs", response_model=AnalysisRunRead)
+@limiter.limit(QUERY_LIMIT)
+async def create_analysis_run(
+    request: Request,
+    payload: AnalysisRunCreate,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Run and persist analysis for an uploaded file."""
+    try:
+        file_record = _get_file_or_raise(db, payload.file_id)
+        quality_filter = _parse_quality(payload.quality)
+        ctx = AuditContext.from_request(request, actor)
+        execution = analysis_service.run_file_analysis(
+            db,
+            file_record=file_record,
+            quality_filter=quality_filter,
+            parameters=payload.parameters,
+            ctx=ctx,
+        )
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
+    return _analysis_run_read(execution.analysis_run)
+
+
+@router.get("/analysis-runs", response_model=AnalysisRunListResponse)
+@limiter.limit(DATA_LIMIT)
+async def list_analysis_runs(
+    request: Request,
+    file_id: UUID | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """List persisted analysis runs."""
+    query = db.query(AnalysisRun)
+    if file_id is not None:
+        query = query.filter(AnalysisRun.uploaded_file_id == file_id)
+    total = query.count()
+    runs = (
+        query.order_by(AnalysisRun.created_at.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
+    return AnalysisRunListResponse(
+        analysis_runs=[_analysis_run_read(analysis_run) for analysis_run in runs],
+        total=total,
+        limit=limit,
+        offset=offset,
+        has_more=offset + len(runs) < total,
+    )
 
-    variables = _group_measurements_by_variable(rows, allowed_qualities)
-    if not variables:
-        raise HTTPException(404, "No measurement data found for file")
 
-    # Get variable codes by analysis role from database
-    biomass_codes = _get_variable_codes_by_role(db, 'biomass')
-    product_codes = _get_variable_codes_by_role(db, 'product')
-    substrate_codes = _get_variable_codes_by_role(db, 'substrate')
-    peak_codes = _get_variable_codes_by_role(db, 'peak')
-
-    calculator = BioprocessCalculator()
-    results = {
-        'file_id': file_id,
-        'filename': file_record.filename,
-        'analyses': {}
-    }
-
-    biomass_var = _find_first_match(variables, biomass_codes)
-    if biomass_var:
-        growth_analysis = calculator.calculate_growth_rate(
-            biomass_var['times'],
-            biomass_var['values']
+@router.get("/analysis-runs/{analysis_run_id}", response_model=AnalysisRunRead)
+@limiter.limit(DATA_LIMIT)
+async def get_analysis_run(
+    request: Request,
+    analysis_run_id: UUID,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Get one persisted analysis run."""
+    analysis_run = db.get(AnalysisRun, analysis_run_id)
+    if analysis_run is None:
+        raise _analysis_http_error(
+            AnalysisNotFoundError("Analysis run", str(analysis_run_id))
         )
-        results['analyses']['growth_rate'] = {
-            **growth_analysis,
-            'variable_used': biomass_var['display_name']
-        }
-
-    product_var = _find_first_match(variables, product_codes)
-    substrate_var = _find_first_match(variables, substrate_codes)
-
-    if product_var and substrate_var:
-        yield_analysis = calculator.calculate_yield(
-            product_var['values'],
-            substrate_var['values'],
-            product_var['times']
-        )
-        results['analyses']['yield'] = {
-            **yield_analysis,
-            'product_variable': product_var['display_name'],
-            'substrate_variable': substrate_var['display_name']
-        }
-
-    peaks_analysis = {}
-    for var_name, var_data in variables.items():
-        if var_name in peak_codes:
-            peaks = calculator.detect_peaks(var_data['times'], var_data['values'])
-            if peaks['peak_times']:
-                peaks_analysis[var_data['display_name']] = peaks
-
-    if peaks_analysis:
-        results['analyses']['peaks'] = peaks_analysis
-
-    return results
+    return _analysis_run_read(analysis_run)
