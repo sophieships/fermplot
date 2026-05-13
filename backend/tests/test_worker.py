@@ -157,6 +157,21 @@ def test_worker_records_structured_failure_detail():
     }
 
 
+def test_direct_job_execution_records_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(
+        job,
+        actor="worker",
+    )
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 1
+    assert _RecordingPipeline.calls[0][0] == "reprocess"
+
+
 def test_completed_job_retry_is_idempotent():
     db = _FakeDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")

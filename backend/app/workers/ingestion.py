@@ -15,6 +15,7 @@ from app.models.domain import CurationAction, IngestionJob, MetricMapping
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation_errors import CurationNotFoundError, CurationValidationError
 from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
@@ -63,10 +64,12 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
     details = job.step_details or {}
     raw_payload = details.get("worker") if isinstance(details, dict) else None
     if not isinstance(raw_payload, dict):
-        raise ValueError(f"Ingestion job {job.id} has no worker payload")
+        raise CurationValidationError(f"Ingestion job {job.id} has no worker payload")
     kind = raw_payload.get("kind")
     if kind not in {"ingest", "reprocess", "remap_metric", "reverse_remap"}:
-        raise ValueError(f"Ingestion job {job.id} has unsupported worker kind {kind!r}")
+        raise CurationValidationError(
+            f"Ingestion job {job.id} has unsupported worker kind {kind!r}"
+        )
     return WorkerJobPayload(
         kind=kind,
         file_path=raw_payload.get("file_path"),
@@ -191,7 +194,9 @@ def enqueue_reverse_remap_job(
     """Create a pending remap reversal job for worker execution."""
     data_source_id = (action.audit_target_metadata or {}).get("data_source_id")
     if not data_source_id:
-        raise ValueError(f"CurationAction {action.id} does not include data_source_id")
+        raise CurationValidationError(
+            f"CurationAction {action.id} does not include data_source_id"
+        )
     job = IngestionJob(
         data_source_id=data_source_id,
         status="pending",
@@ -236,12 +241,17 @@ class IngestionWorker:
         job = query.first()
         if job is None:
             return None
+        self._record_claim(job)
+        return job
+
+    def _record_claim(self, job: IngestionJob) -> None:
+        """Record a worker claim/attempt before executing a pending job."""
         job.job_attempt = (job.job_attempt or 0) + 1
+        job.current_step = "claimed"
         job.last_error_at = None
         job.last_error_type = None
         job.last_error_message = None
         self._db.flush()
-        return job
 
     def run_once(
         self,
@@ -263,13 +273,17 @@ class IngestionWorker:
         """Execute a claimed job through the ingestion pipeline."""
         if job.status == "completed":
             return job
+        if job.status == "pending" and job.current_step != "claimed":
+            self._record_claim(job)
         payload = _worker_payload(job)
         ctx = AuditContext.from_worker(actor, job_id=job.id)
         pipeline = self._pipeline_cls(self._db)
         try:
             if payload.kind == "ingest":
                 if not payload.file_path or not payload.run_id or not payload.timezone:
-                    raise ValueError(f"Ingestion job {job.id} has incomplete ingest payload")
+                    raise CurationValidationError(
+                        f"Ingestion job {job.id} has incomplete ingest payload"
+                    )
                 pipeline.run(
                     file_path=payload.file_path,
                     data_source_id=str(job.data_source_id),
@@ -291,7 +305,9 @@ class IngestionWorker:
             elif payload.kind == "reverse_remap":
                 return self._run_reverse_remap(job, payload, ctx)
             else:
-                raise ValueError(f"Unsupported ingestion job kind {payload.kind!r}")
+                raise CurationValidationError(
+                    f"Unsupported ingestion job kind {payload.kind!r}"
+                )
         except Exception as exc:
             self._record_failure(job, exc)
             raise
@@ -304,10 +320,12 @@ class IngestionWorker:
         ctx: AuditContext,
     ) -> CurationAction:
         if not payload.mapping_id or not payload.reason or not payload.measurement_type_code:
-            raise ValueError(f"Ingestion job {job.id} has incomplete remap payload")
+            raise CurationValidationError(
+                f"Ingestion job {job.id} has incomplete remap payload"
+            )
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
-            raise ValueError(f"MetricMapping {payload.mapping_id} not found")
+            raise CurationNotFoundError("MetricMapping", payload.mapping_id)
         target = RemapTarget(
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
@@ -333,10 +351,12 @@ class IngestionWorker:
         ctx: AuditContext,
     ) -> CurationAction:
         if not payload.action_id or not payload.reason:
-            raise ValueError(f"Ingestion job {job.id} has incomplete reverse-remap payload")
+            raise CurationValidationError(
+                f"Ingestion job {job.id} has incomplete reverse-remap payload"
+            )
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:
-            raise ValueError(f"CurationAction {payload.action_id} not found")
+            raise CurationNotFoundError("CurationAction", payload.action_id)
         reversal = RemapHandler(self._db, pipeline_cls=self._pipeline_cls).reverse(
             action,
             ctx=ctx,
