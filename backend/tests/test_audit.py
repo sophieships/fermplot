@@ -936,7 +936,7 @@ async def test_verify_returns_valid_for_empty_table(audit_db):
     """Should treat an empty audit table as a valid chain."""
     with audit_db() as db:
         result = await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -961,7 +961,7 @@ async def test_verify_returns_500_when_verification_query_fails():
 
     with pytest.raises(HTTPException) as exc_info:
         await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -1004,7 +1004,7 @@ async def test_verify_detects_tampered_payload(audit_db):
         db.commit()
 
         result = await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -1038,7 +1038,7 @@ async def test_verify_detects_broken_prev_hash_link(audit_db):
         db.commit()
 
         result = await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.15"),
             from_id=None,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -1060,7 +1060,7 @@ async def test_verify_supports_from_id(audit_db):
         third = _insert_audit_log(db, target_id="3")
 
         result = await verify_audit_logs(
-            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
+            request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.16"),
             from_id=second.id,
             limit=1000,
             actor=_make_principal(admin=True),
@@ -1082,7 +1082,7 @@ async def test_verify_requires_admin_role(audit_db):
 
         with pytest.raises(HTTPException) as exc_info:
             await verify_audit_logs(
-                request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
+                request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.17"),
                 from_id=None,
                 limit=1000,
                 actor=_make_principal(admin=False),
