@@ -15,8 +15,8 @@ from app.schemas.ingestion import (
     IngestionJobSummary,
     RunIngestionHistoryResponse,
 )
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -111,12 +111,12 @@ def reprocess_data_source(
         raise HTTPException(404, f"DataSource {data_source_id} not found")
 
     pipeline = IngestionPipeline(db)
+    ctx = AuditContext.from_request(request, actor)
     try:
-        job = call_with_optional_request(
-            pipeline.reprocess,
-            request,
+        job = pipeline.reprocess(
             data_source_id=data_source_id,
             actor=actor.display_name,
+            ctx=ctx,
         )
         db.commit()
     except ValueError as exc:

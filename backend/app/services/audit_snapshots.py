@@ -1,0 +1,281 @@
+"""Typed JSON snapshots used by curation and audit records."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import TypeAlias, TypedDict, cast
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Null
+
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
+
+JsonValue: TypeAlias = (
+    str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
+)
+
+
+class MeasurementSnapshot(TypedDict):
+    """Serialized curated measurement state for curation before/after payloads."""
+
+    id: str
+    quality: str
+    value_numeric: float | None
+    value_text: str | None
+    value_json: JsonValue | None
+    measurement_metadata: Mapping[str, JsonValue] | None
+    measurement_type_id: str | None
+    measurement_type_version: int | None
+
+
+class MappingSnapshot(TypedDict):
+    """Serialized metric mapping state for curation and mapping audit payloads."""
+
+    id: str
+    data_source_id: str
+    column_name: str
+    measurement_type_id: str
+    measurement_type_code: str | None
+    unit_id: str | None
+    unit_symbol: str | None
+    resolution_method: str
+    confidence: float | None
+    candidates: Sequence[JsonValue]
+    is_confirmed: bool
+
+
+class MeasurementListState(TypedDict):
+    """Before/after payload for measurement-only curation actions."""
+
+    measurements: list[MeasurementSnapshot]
+
+
+class MappingCounts(TypedDict):
+    """Counts of rows affected by a metric remap."""
+
+    raw_rows: int
+    curated_rows: int
+
+
+class RequestedMapping(TypedDict):
+    """User-requested target mapping values for remap_metric."""
+
+    measurement_type_code: str
+    measurement_type_id: str
+    unit_id: str | None
+    unit_symbol: str | None
+    clear_unit: bool
+    confirm_mapping: bool
+
+
+class JobSnapshot(TypedDict):
+    """Serialized ingestion job state embedded in curation action payloads."""
+
+    id: str
+    data_source_id: str
+    status: str
+    current_step: str | None
+    error_message: str | None
+
+
+class ErrorSnapshot(TypedDict):
+    """Serialized exception details for failed remap/reversal actions."""
+
+    type: str
+    message: str
+
+
+class RemapBeforeState(TypedDict):
+    """Before-state payload for remap actions."""
+
+    mapping: MappingSnapshot
+    affected_counts: MappingCounts
+
+
+class RemapAppliedAfterState(TypedDict):
+    """After-state payload for successful remap actions."""
+
+    mapping: MappingSnapshot
+    requested_mapping: RequestedMapping
+    affected_counts: MappingCounts
+    reprocess_job: JobSnapshot
+
+
+class RemapFailedAfterState(TypedDict):
+    """After-state payload for failed remap actions."""
+
+    mapping: MappingSnapshot
+    requested_mapping: RequestedMapping
+    reprocess_job: JobSnapshot
+    error: ErrorSnapshot
+
+
+class ReverseRemapBeforeState(TypedDict):
+    """Before-state payload for remap reversal actions."""
+
+    mapping: MappingSnapshot
+
+
+class ReverseRemapAppliedAfterState(TypedDict):
+    """After-state payload for successful remap reversals."""
+
+    mapping: MappingSnapshot
+    affected_counts: MappingCounts
+    reprocess_job: JobSnapshot
+
+
+class ReverseRemapFailedAfterState(TypedDict):
+    """After-state payload for failed remap reversals."""
+
+    mapping: MappingSnapshot
+    target_mapping: MappingSnapshot
+    reprocess_job: JobSnapshot
+    error: ErrorSnapshot
+
+
+CurationBeforeState: TypeAlias = (
+    MeasurementListState | RemapBeforeState | ReverseRemapBeforeState
+)
+CurationAfterState: TypeAlias = (
+    MeasurementListState
+    | RemapAppliedAfterState
+    | RemapFailedAfterState
+    | ReverseRemapAppliedAfterState
+    | ReverseRemapFailedAfterState
+)
+
+
+def measurement_snapshot(measurement: Measurement) -> MeasurementSnapshot:
+    """Build the canonical curated measurement audit snapshot."""
+    value_json = measurement.value_json
+    return {
+        "id": str(measurement.id),
+        "quality": measurement.quality,
+        "value_numeric": measurement.value_numeric,
+        "value_text": measurement.value_text,
+        "value_json": None if isinstance(value_json, Null) else cast(JsonValue, value_json),
+        "measurement_metadata": cast(
+            Mapping[str, JsonValue] | None,
+            measurement.measurement_metadata,
+        ),
+        "measurement_type_id": (
+            str(measurement.measurement_type_id)
+            if measurement.measurement_type_id is not None
+            else None
+        ),
+        "measurement_type_version": measurement.measurement_type_version,
+    }
+
+
+def mapping_snapshot(
+    mapping: MetricMapping,
+    *,
+    metric: MeasurementType | None = None,
+    unit: Unit | None = None,
+) -> MappingSnapshot:
+    """Build the canonical metric mapping audit snapshot."""
+    return {
+        "id": str(mapping.id),
+        "data_source_id": str(mapping.data_source_id),
+        "column_name": mapping.column_name,
+        "measurement_type_id": str(mapping.measurement_type_id),
+        "measurement_type_code": metric.code if metric is not None else None,
+        "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
+        "unit_symbol": unit.symbol if unit is not None else None,
+        "resolution_method": mapping.resolution_method,
+        "confidence": mapping.confidence,
+        "candidates": cast(Sequence[JsonValue], mapping.candidates_json or []),
+        "is_confirmed": mapping.is_confirmed,
+    }
+
+
+def mapping_state(db: Session, mapping: MetricMapping) -> MappingSnapshot:
+    """Build a mapping snapshot with related metric and unit labels loaded."""
+    metric = db.get(MeasurementType, mapping.measurement_type_id)
+    unit = db.get(Unit, mapping.unit_id) if mapping.unit_id else None
+    return mapping_snapshot(mapping, metric=metric, unit=unit)
+
+
+def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> None:
+    """Restore mutable mapping fields from a recorded mapping state."""
+    mapping.measurement_type_id = _coerce_uuid(snapshot["measurement_type_id"])
+    unit_id = snapshot.get("unit_id")
+    mapping.unit_id = _coerce_uuid(unit_id) if unit_id else None
+    mapping.resolution_method = snapshot["resolution_method"]
+    mapping.confidence = snapshot["confidence"]
+    mapping.candidates_json = snapshot.get("candidates") or []
+    mapping.is_confirmed = snapshot["is_confirmed"]
+
+
+def mapping_counts(db: Session, mapping: MetricMapping) -> MappingCounts:
+    """Count raw and curated rows affected by a metric mapping."""
+    raw_count = (
+        db.query(MeasurementRaw)
+        .filter(
+            MeasurementRaw.data_source_id == mapping.data_source_id,
+            MeasurementRaw.column_name == mapping.column_name,
+        )
+        .count()
+    )
+    curated_count = (
+        db.query(Measurement)
+        .join(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        )
+        .filter(MeasurementNormalized.metric_mapping_id == mapping.id)
+        .count()
+    )
+    return {
+        "raw_rows": raw_count,
+        "curated_rows": curated_count,
+    }
+
+
+def job_snapshot(job: IngestionJob) -> JobSnapshot:
+    """Build the canonical ingestion job state embedded in curation payloads."""
+    return {
+        "id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "status": job.status,
+        "current_step": getattr(job, "current_step", None),
+        "error_message": getattr(job, "error_message", None),
+    }
+
+
+def remap_audit_metadata(
+    db: Session,
+    mapping: MetricMapping,
+    *,
+    job_id: str | None,
+    job_status: str,
+    affected_counts: MappingCounts,
+) -> Mapping[str, JsonValue]:
+    """Build audit target metadata for a remap action."""
+    data_source = db.get(DataSource, mapping.data_source_id)
+    return {
+        "mapping_id": str(mapping.id),
+        "data_source_id": str(mapping.data_source_id),
+        "column_name": mapping.column_name,
+        "run_ids": [str(data_source.run_id)] if data_source else [],
+        "reprocess_job_id": job_id,
+        "reprocess_job_status": job_status,
+        "affected_counts": {
+            "raw_rows": affected_counts["raw_rows"],
+            "curated_rows": affected_counts["curated_rows"],
+        },
+    }
+
+
+def _coerce_uuid(value: str | UUID) -> UUID:
+    return value if isinstance(value, UUID) else UUID(str(value))

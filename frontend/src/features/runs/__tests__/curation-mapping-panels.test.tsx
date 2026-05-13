@@ -203,9 +203,12 @@ describe('CurationPanel', () => {
 
     await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
     expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
-      reason: 'Reversed from run detail',
+      reason: 'Entered on wrong row',
     });
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
   });

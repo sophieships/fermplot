@@ -14,7 +14,12 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
 )
+from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationValidationError,
+)
 
 
 class FakeSession:
@@ -69,6 +74,10 @@ def _measurement(**overrides):
     return Measurement(**values)
 
 
+def _ctx(actor: str = "scientist@example.test") -> AuditContext:
+    return AuditContext(actor_name=actor, source="test")
+
+
 def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatch):
     """Executable quality corrections should mutate curated rows only."""
     measurement = _measurement()
@@ -99,7 +108,7 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
 
     action = CorrectionService(db).mark_invalid(
         [measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Probe fouling confirmed",
     )
 
@@ -126,7 +135,7 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
 
     action = CorrectionService(db).mark_invalid(
         [measurement.id, measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Bad duplicate input",
     )
 
@@ -147,7 +156,7 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
 
     action = CorrectionService(db).add_deviation_note(
         [measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         note="Sample pulled during feed transition",
     )
 
@@ -170,7 +179,7 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
 
     edit_action = service.edit_value(
         measurement.id,
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Manual dilution correction",
         value_numeric=2.5,
     )
@@ -181,7 +190,7 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
 
     reversal = service.reverse_action(
         edit_action.id,
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Correction entered for wrong row",
     )
 
@@ -193,10 +202,10 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
     assert reversal.before_state["measurements"][0]["value_numeric"] == 2.5
     assert reversal.after_state["measurements"][0]["value_numeric"] == 1.0
 
-    with pytest.raises(ValueError, match="cannot be reversed"):
+    with pytest.raises(CurationConflictError, match="cannot be reversed"):
         service.reverse_action(
             reversal.id,
-            actor="scientist@example.test",
+            ctx=_ctx(),
             reason="Reverse the reversal",
         )
 
@@ -218,10 +227,10 @@ def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatc
         lambda *args, **kwargs: True,
     )
 
-    with pytest.raises(ValueError, match="no reversible measurement state"):
+    with pytest.raises(CurationValidationError, match="no reversible measurement state"):
         CorrectionService(db).reverse_action(
             action.id,
-            actor="scientist@example.test",
+            ctx=_ctx(),
             reason="Undo",
         )
 
@@ -238,7 +247,7 @@ def test_audit_failure_rejects_curated_mutation(monkeypatch):
     with pytest.raises(RuntimeError, match="audit log write failed"):
         CorrectionService(db).edit_value(
             measurement.id,
-            actor="scientist@example.test",
+            ctx=_ctx(),
             reason="Audit failure",
             value_numeric=2.0,
         )
@@ -256,14 +265,14 @@ def test_mark_suspect_and_restore_quality_use_locked_vocabulary(monkeypatch):
 
     service.mark_suspect(
         [measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Outlier pending review",
     )
     assert measurement.quality == "suspect"
 
     service.restore_quality(
         [measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Instrument log cleared the point",
     )
     assert measurement.quality == "good"
@@ -271,7 +280,7 @@ def test_mark_suspect_and_restore_quality_use_locked_vocabulary(monkeypatch):
     with pytest.raises(ValueError, match="quality must be one of"):
         service.restore_quality(
             [measurement.id],
-            actor="scientist@example.test",
+            ctx=_ctx(),
             reason="Legacy value should fail",
             quality="questionable",
         )
@@ -288,20 +297,20 @@ def test_reverse_action_rejects_non_applied_action(monkeypatch):
     service = CorrectionService(db)
     action = service.mark_invalid(
         [measurement.id],
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Bad probe",
     )
 
     service.reverse_action(
         action.id,
-        actor="scientist@example.test",
+        ctx=_ctx(),
         reason="Undo",
     )
 
-    with pytest.raises(ValueError, match="not applied"):
+    with pytest.raises(CurationConflictError, match="not applied"):
         service.reverse_action(
             action.id,
-            actor="scientist@example.test",
+            ctx=_ctx(),
             reason="Undo again",
         )
 
@@ -334,18 +343,18 @@ def test_curation_actions_persist_in_postgres(requires_postgres):
         service = CorrectionService(db)
         mark_action = service.mark_invalid(
             [measurement.id],
-            actor="integration-test",
+            ctx=_ctx("integration-test"),
             reason="Persist mark_invalid",
         )
         edit_action = service.edit_value(
             measurement.id,
-            actor="integration-test",
+            ctx=_ctx("integration-test"),
             reason="Persist edit_value",
             value_numeric=2.0,
         )
         reversal = service.reverse_action(
             edit_action.id,
-            actor="integration-test",
+            ctx=_ctx("integration-test"),
             reason="Persist reverse_action",
         )
         db.commit()

@@ -30,6 +30,7 @@ from app.schemas.metrics import (
     SubMetricResponse,
 )
 from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit_context import AuditContext
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
@@ -415,14 +416,14 @@ async def create_metric(
     if metric_data.sub_metrics:
         _apply_sub_metrics(db, metric, metric_data.sub_metrics)
 
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        ctx=ctx,
         action=AuditAction.CREATE,
         target_type="metric",
         target_id=str(metric.id),
         after=_build_metric_snapshot(metric),
-        request=request,
     )
     db.commit()
     db.refresh(metric)
@@ -485,15 +486,15 @@ async def update_metric(
     has_changes = db.is_modified(metric) or sub_metrics is not None
     if has_changes:
         _create_revision_from_snapshot(db, metric, actor, pre_change_snapshot)
+        ctx = AuditContext.from_request(request, actor)
         log_event(
             db,
-            actor=resolve_audit_actor_name(actor, context="metric audit"),
+            ctx=ctx,
             action=AuditAction.UPDATE,
             target_type="metric",
             target_id=str(metric.id),
             before=pre_change_snapshot,
             after=_build_metric_snapshot(metric),
-            request=request,
         )
 
     db.commit()
@@ -515,15 +516,15 @@ async def delete_metric(
     pre_change_snapshot = _build_metric_snapshot(metric)
     _create_revision_snapshot(db, metric, actor, change_note="Soft-deleted (is_active=False)")
     metric.is_active = False
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        ctx=ctx,
         action=AuditAction.DELETE,
         target_type="metric",
         target_id=str(metric.id),
         before=pre_change_snapshot,
         after=_build_metric_snapshot(metric),
-        request=request,
     )
     db.commit()
     return None
@@ -542,15 +543,15 @@ async def review_metric(
     pre_change_snapshot = _build_metric_snapshot(metric)
     _create_revision_snapshot(db, metric, actor, change_note="Marked as reviewed")
     metric.is_reviewed = True
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=resolve_audit_actor_name(actor, context="metric audit"),
+        ctx=ctx,
         action=AuditAction.REVIEW,
         target_type="metric",
         target_id=str(metric.id),
         before=pre_change_snapshot,
         after=_build_metric_snapshot(metric),
-        request=request,
     )
     db.commit()
     db.refresh(metric)

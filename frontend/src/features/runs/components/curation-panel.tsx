@@ -65,6 +65,93 @@ function statusVariant(status: CurationAction['status']): 'default' | 'secondary
   return 'default';
 }
 
+interface ReverseActionDialogProps {
+  action: CurationAction;
+  disabled: boolean;
+  onReverse: (actionId: string, reason: string) => Promise<boolean>;
+}
+
+function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialogProps) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+
+  async function submitReverse() {
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 3) {
+      setReasonError('Reason must be at least 3 characters.');
+      return;
+    }
+    setReasonError(null);
+    const reversed = await onReverse(action.id, trimmedReason);
+    if (reversed) {
+      setOpen(false);
+      setReason('');
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          aria-label={`Reverse ${actionLabel(action.action_type)}`}
+        >
+          <RotateCcw className="size-4" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reverse Curation Action</DialogTitle>
+          <DialogDescription>
+            Record a reason before reversing this curation action.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 text-sm">
+          <div className="grid gap-1">
+            <span className="text-muted-foreground">Action ID</span>
+            <span className="break-all font-mono">{action.id}</span>
+          </div>
+          <div className="grid gap-1">
+            <span className="text-muted-foreground">Action type</span>
+            <span>{actionLabel(action.action_type)}</span>
+          </div>
+          <div className="grid gap-1">
+            <span className="text-muted-foreground">Created</span>
+            <span>{formatTimestamp(action.created_at)}</span>
+          </div>
+          <div className="grid gap-1">
+            <span className="text-muted-foreground">Original reason</span>
+            <span>{action.reason || '--'}</span>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`reverse-reason-${action.id}`}>Reason</Label>
+            <Input
+              id={`reverse-reason-${action.id}`}
+              value={reason}
+              onChange={(event) => {
+                setReason(event.target.value);
+                if (reasonError) setReasonError(null);
+              }}
+            />
+            {reasonError && <p className="text-sm text-destructive">{reasonError}</p>}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button onClick={submitReverse} disabled={disabled}>
+            Reverse action
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [actions, setActions] = useState<CurationAction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,14 +174,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       const response = await curationAPI.listRunActions(runId);
       setActions(response.actions);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load curation actions');
+      const errorMessage = err instanceof Error ? err.message : 'Failed to load curation actions';
+      setError(errorMessage);
+      throw new Error(errorMessage);
     } finally {
       setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
-    load();
+    void load().catch(() => undefined);
   }, [load]);
 
   const finishMutation = useCallback(
@@ -103,8 +192,12 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setMeasurementIds('');
       setReason('');
       setNote('');
-      await load();
-      onRunDataChanged();
+      try {
+        await load();
+        onRunDataChanged();
+      } catch {
+        setError('Data may be stale; please refresh.');
+      }
     },
     [load, onRunDataChanged]
   );
@@ -177,14 +270,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     }
   }
 
-  async function reverseAction(actionId: string) {
+  async function reverseAction(actionId: string, reason: string): Promise<boolean> {
     try {
       setSubmitting(true);
       setError(null);
-      await curationAPI.reverseAction(actionId, { reason: 'Reversed from run detail' });
+      await curationAPI.reverseAction(actionId, { reason });
       await finishMutation('Curation action reversed.');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reverse failed');
+      return false;
     } finally {
       setSubmitting(false);
     }
@@ -337,15 +432,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     <TableCell>{formatTimestamp(action.created_at)}</TableCell>
                     <TableCell className="text-right">
                       {action.status === 'applied' && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => reverseAction(action.id)}
+                        <ReverseActionDialog
+                          action={action}
                           disabled={submitting}
-                          aria-label={`Reverse ${actionLabel(action.action_type)}`}
-                        >
-                          <RotateCcw className="size-4" />
-                        </Button>
+                          onReverse={reverseAction}
+                        />
                       )}
                     </TableCell>
                   </TableRow>

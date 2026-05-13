@@ -20,6 +20,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.auth import Principal
+from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
 
 
@@ -137,12 +138,12 @@ class FakePipeline:
     def __init__(self, db):
         self.db = db
 
-    def reprocess(self, data_source_id, actor, request=None):
+    def reprocess(self, data_source_id, actor, ctx=None):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,
                 "actor": actor,
-                "request": request,
+                "ctx": ctx,
             }
         )
         if FakePipeline.should_fail:
@@ -307,7 +308,7 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
 
     action = CorrectionService(fixture.db).remap_metric(
         fixture.mapping.id,
-        actor="curator",
+        ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column was OD 600",
         measurement_type_code="new_metric",
         unit_symbol="AU",
@@ -339,7 +340,7 @@ def test_remap_data_source_column_selects_mapping_by_source_column():
     action = CorrectionService(fixture.db).remap_data_source_column(
         fixture.data_source.id,
         "OD 600 (AU)",
-        actor="curator",
+        ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column review",
         measurement_type_code="new_metric",
     )
@@ -361,7 +362,7 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     with pytest.raises(RemapMetricError) as exc_info:
         CorrectionService(fixture.db).remap_metric(
             fixture.mapping.id,
-            actor="curator",
+            ctx=AuditContext(actor_name="curator", source="test"),
             reason="Bad remap",
             measurement_type_code="new_metric",
         )
@@ -384,7 +385,7 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     service = CorrectionService(fixture.db)
     remap_action = service.remap_metric(
         fixture.mapping.id,
-        actor="curator",
+        ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column was OD 600",
         measurement_type_code="new_metric",
         unit_symbol="AU",
@@ -392,7 +393,7 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
 
     reversal = service.reverse_action(
         remap_action.id,
-        actor="curator",
+        ctx=AuditContext(actor_name="curator", source="test"),
         reason="Wrong target metric",
     )
 
@@ -413,7 +414,7 @@ def test_reverse_remap_metric_failure_records_failed_reversal():
     service = CorrectionService(fixture.db)
     remap_action = service.remap_metric(
         fixture.mapping.id,
-        actor="curator",
+        ctx=AuditContext(actor_name="curator", source="test"),
         reason="Column was OD 600",
         measurement_type_code="new_metric",
         unit_symbol="AU",
@@ -423,7 +424,7 @@ def test_reverse_remap_metric_failure_records_failed_reversal():
     with pytest.raises(RemapMetricError) as exc_info:
         service.reverse_action(
             remap_action.id,
-            actor="curator",
+            ctx=AuditContext(actor_name="curator", source="test"),
             reason="Wrong target metric",
         )
 

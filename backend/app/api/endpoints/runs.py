@@ -48,6 +48,7 @@ from app.schemas.runs import (
     ProcessPhaseUpdate,
 )
 from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -717,9 +718,10 @@ async def create_run_event(
     db.add(db_event)
     db.flush()
 
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=actor.display_name,
+        ctx=ctx,
         action=AuditAction.CREATE,
         target_type="run_event",
         target_id=str(db_event.id),
@@ -728,7 +730,6 @@ async def create_run_event(
             "event_type": event.event_type,
             "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
         },
-        request=request,
     )
     db.commit()
 
@@ -799,14 +800,14 @@ async def create_run_phase(
     db.add(db_phase)
     db.flush()
 
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=actor.display_name,
+        ctx=ctx,
         action=AuditAction.CREATE,
         target_type="process_phase",
         target_id=str(db_phase.id),
         after=_phase_audit_payload(db_phase),
-        request=request,
     )
     db.commit()
 
@@ -857,15 +858,15 @@ async def update_run_phase(
         setattr(phase, field_name, value)
 
     db.flush()
+    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
-        actor=actor.display_name,
+        ctx=ctx,
         action=AuditAction.UPDATE,
         target_type="process_phase",
         target_id=str(phase.id),
         before=before,
         after=_phase_audit_payload(phase),
-        request=request,
     )
     db.commit()
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -22,7 +22,9 @@ from app.schemas.curation import (
     MetricRemapRequest,
     ReverseActionRequest,
 )
-from app.services.correction_service import CorrectionService, RemapMetricError
+from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService
+from app.services.curation_errors import CurationError, RemapMetricError
 
 router = APIRouter()
 
@@ -53,30 +55,6 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
     )
 
 
-def _service_error(exc: ValueError) -> HTTPException:
-    """Translate service validation errors to HTTP responses."""
-    detail = str(exc)
-    status_code = (
-        status.HTTP_404_NOT_FOUND
-        if detail.endswith("not found")
-        else status.HTTP_422_UNPROCESSABLE_CONTENT
-    )
-    return HTTPException(status_code=status_code, detail=detail)
-
-
-def _remap_error(exc: RemapMetricError) -> HTTPException:
-    """Translate failed remap/reprocess attempts with traceable action metadata."""
-    return HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail={
-            "code": f"{exc.action.action_type}_reprocess_failed",
-            "message": str(exc),
-            "curation_action_id": str(exc.action.id),
-            "status": exc.action.status,
-        },
-    )
-
-
 @router.post("/curation/measurements/mark-invalid", response_model=CurationActionResponse)
 @limiter.limit(WRITE_LIMIT)
 async def mark_measurements_invalid(
@@ -86,18 +64,18 @@ async def mark_measurements_invalid(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as invalid through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).mark_invalid(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -110,18 +88,18 @@ async def mark_measurements_suspect(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as suspect through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).mark_suspect(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -134,18 +112,18 @@ async def restore_measurement_quality(
     db: Session = Depends(get_db),
 ):
     """Restore curated measurements to good quality through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).restore_quality(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -158,19 +136,19 @@ async def add_deviation_note(
     db: Session = Depends(get_db),
 ):
     """Record a ledger-only deviation note through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).add_deviation_note(
             payload.measurement_ids,
-            actor=actor,
+            ctx=ctx,
             note=payload.note,
             reason=payload.reason,
-            request=request,
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -187,20 +165,20 @@ async def edit_measurement_value(
     db: Session = Depends(get_db),
 ):
     """Edit one curated measurement value through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).edit_value(
             measurement_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,
             value_json=payload.value_json,
-            request=request,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -217,25 +195,25 @@ async def remap_metric_mapping(
     db: Session = Depends(get_db),
 ):
     """Remap one persisted metric mapping through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).remap_metric(
             mapping_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
             unit_symbol=payload.unit_symbol,
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
-            request=request,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -252,26 +230,26 @@ async def remap_data_source_column_metric(
     db: Session = Depends(get_db),
 ):
     """Remap the metric mapping for one data-source column."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).remap_data_source_column(
             data_source_id,
             payload.column_name,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
             unit_symbol=payload.unit_symbol,
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
-            request=request,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -285,20 +263,20 @@ async def reverse_curation_action(
     db: Session = Depends(get_db),
 ):
     """Reverse a prior correction through CorrectionService."""
+    ctx = AuditContext.from_request(request, actor)
     try:
         action = CorrectionService(db).reverse_action(
             action_id,
-            actor=actor,
+            ctx=ctx,
             reason=payload.reason,
-            request=request,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 

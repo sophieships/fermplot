@@ -39,8 +39,8 @@ from app.schemas.bioprocess import (
     ResolutionStatus,
 )
 from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.request_context import call_with_optional_request
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -555,6 +555,7 @@ async def upload_file(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Cannot determine upload actor identity: {exc}",
         ) from exc
+    ctx = AuditContext.from_request(request, actor)
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
@@ -612,11 +613,10 @@ async def upload_file(
                 actor,
             )
             try:
-                job = call_with_optional_request(
-                    pipeline.reprocess,
-                    request,
+                job = pipeline.reprocess(
                     data_source_id=str(existing_duplicate.id),
                     actor=actor_name,
+                    ctx=ctx,
                 )
             except ValueError as exc:
                 raise HTTPException(
@@ -751,14 +751,13 @@ async def upload_file(
         # Run the staged ingestion pipeline
         pipeline = IngestionPipeline(db)
         try:
-            job = call_with_optional_request(
-                pipeline.run,
-                request,
+            job = pipeline.run(
                 file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
                 run_id=str(db_run.id),
                 timezone=effective_timezone,
                 actor=actor_name,
+                ctx=ctx,
             )
         except Exception as exc:
             logger.exception(
@@ -780,7 +779,7 @@ async def upload_file(
         if existing_run is None:
             log_event(
                 db,
-                actor=actor_name,
+                ctx=ctx,
                 action=AuditAction.CREATE,
                 target_type="run",
                 target_id=str(db_run.id),
@@ -790,12 +789,11 @@ async def upload_file(
                     "timezone": db_run.timezone,
                     "source_file": safe_name,
                 },
-                request=request,
             )
 
         log_event(
             db,
-            actor=actor_name,
+            ctx=ctx,
             action=AuditAction.CREATE,
             target_type="upload",
             target_id=str(db_file.id),
@@ -806,7 +804,6 @@ async def upload_file(
                 "checksum": checksum,
                 "job_id": str(job.id),
             },
-            request=request,
         )
         db.commit()
         return response_payload

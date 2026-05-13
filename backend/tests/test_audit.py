@@ -44,7 +44,7 @@ from app.services.audit import (
     log_event,
     resolve_audit_actor_name,
 )
-from app.services.request_context import call_with_optional_request
+from app.services.audit_context import AuditContext
 
 try:
     import psycopg
@@ -165,6 +165,12 @@ def _make_request(
     return request
 
 
+def _ctx(actor: str = "svc-audit", request: Request | None = None) -> AuditContext:
+    if request is not None:
+        return AuditContext.from_request(request, actor)
+    return AuditContext(actor_name=actor, source="test")
+
+
 def _make_principal(*, admin: bool) -> Principal:
     return Principal(
         id=uuid4(),
@@ -266,12 +272,11 @@ def test_log_event_creates_audit_log_row(audit_db):
         request = _make_request()
         log_event(
             db,
-            actor="svc-audit",
+            ctx=_ctx("svc-audit", request),
             action=AuditAction.CREATE,
             target_type="run_event",
             target_id="evt-1",
             after={"status": "created"},
-            request=request,
         )
         db.commit()
 
@@ -294,13 +299,12 @@ def test_log_event_truncates_large_payloads(audit_db):
     with audit_db() as db:
         log_event(
             db,
-            actor="svc-audit",
+            ctx=_ctx("svc-audit", _make_request()),
             action=AuditAction.UPDATE,
             target_type="metric",
             target_id="metric-1",
             before=oversized,
             after=oversized,
-            request=_make_request(),
         )
         db.commit()
 
@@ -340,7 +344,7 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
         monkeypatch.setattr("app.services.audit.logger.error", _capture)
         log_event(
             session,
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
@@ -374,7 +378,7 @@ def test_log_event_raises_on_db_error_when_strict():
         with pytest.raises(SQLAlchemyError, match="flush failed"):
             log_event(
                 session,
-                actor="svc-audit",
+                ctx=_ctx("svc-audit"),
                 action=AuditAction.CREATE,
                 target_type="upload",
                 target_id="upload-1",
@@ -397,7 +401,7 @@ def test_log_event_warns_for_unsupported_db_object_when_not_strict():
         monkeypatch.setattr("app.services.audit.logger.warning", _capture)
         log_event(
             UnsupportedDb(),
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
@@ -418,7 +422,7 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
         with pytest.raises(RuntimeError, match="unsupported db object"):
             log_event(
                 UnsupportedDb(),
-                actor="svc-audit",
+                ctx=_ctx("svc-audit"),
                 action=AuditAction.CREATE,
                 target_type="upload",
                 target_id="upload-1",
@@ -442,7 +446,7 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
         monkeypatch.setattr("app.services.audit.logger.error", _capture)
         log_event(
             MagicMock(),
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="test",
             target_id="t-1",
@@ -465,7 +469,7 @@ def test_log_event_raises_on_payload_serialization_error_when_strict():
         with pytest.raises(Exception):
             log_event(
                 MagicMock(),
-                actor="svc-audit",
+                ctx=_ctx("svc-audit"),
                 action=AuditAction.CREATE,
                 target_type="test",
                 target_id="t-1",
@@ -485,7 +489,7 @@ def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
         with patch.object(audit_module.logger, "error") as mock_log:
             log_event(
                 db,
-                actor="svc-test",
+                ctx=_ctx("svc-test"),
                 action=AuditAction.CREATE,
                 target_type="test",
                 target_id="t-1",
@@ -508,7 +512,7 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
         with pytest.raises(TypeError, match="unexpected column type"):
             log_event(
                 db,
-                actor="svc-test",
+                ctx=_ctx("svc-test"),
                 action=AuditAction.CREATE,
                 target_type="test",
                 target_id="t-1",
@@ -544,7 +548,7 @@ def test_log_event_returns_false_on_db_error_when_not_strict():
         monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
         result = log_event(
             session,
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
@@ -564,7 +568,7 @@ def test_log_event_returns_false_for_unsupported_db_when_not_strict():
         monkeypatch.setattr("app.services.audit.logger.warning", lambda *a, **kw: None)
         result = log_event(
             UnsupportedDb(),
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
@@ -585,7 +589,7 @@ def test_log_event_returns_false_on_payload_serialization_error_when_not_strict(
         monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
         result = log_event(
             MagicMock(),
-            actor="svc-audit",
+            ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="test",
             target_id="t-1",
@@ -606,7 +610,7 @@ def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
         monkeypatch.setenv("AUDIT_STRICT", "false")
         result = log_event(
             db,
-            actor="svc-test",
+            ctx=_ctx("svc-test"),
             action=AuditAction.CREATE,
             target_type="test",
             target_id="t-1",
@@ -623,7 +627,7 @@ def test_log_event_returns_true_on_success():
 
     result = log_event(
         db,
-        actor="svc-test",
+        ctx=_ctx("svc-test"),
         action=AuditAction.CREATE,
         target_type="test",
         target_id="t-1",
@@ -1223,30 +1227,6 @@ def test_verify_response_validates_hash_format():
         )
 
 
-def test_call_with_optional_request_logs_debug_when_context_is_dropped():
-    """Should log at debug level when a service skips request metadata."""
-
-    def _without_request(*, actor: str) -> str:
-        return actor
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        debug_messages: list[str] = []
-
-        def _capture(message, *args, **kwargs):
-            debug_messages.append(message % args)
-
-        monkeypatch.setattr("app.services.request_context.logger.debug", _capture)
-        result = call_with_optional_request(
-            _without_request,
-            _make_request("/api/upload"),
-            actor="svc-audit",
-        )
-
-    assert result == "svc-audit"
-    assert debug_messages
-    assert debug_messages[0].startswith("Skipping request context")
-
-
 def test_middleware_sets_request_context_and_header():
     """Should attach request context to state and emit X-Request-ID."""
     app = FastAPI()
@@ -1400,7 +1380,7 @@ def test_resolve_audit_actor_name_falls_back_when_not_strict():
         def _capture(message, *args, **kwargs):
             errors.append(message % args)
 
-        monkeypatch.setattr("app.services.audit.logger.error", _capture)
+        monkeypatch.setattr("app.services.audit_context.logger.error", _capture)
         actor = resolve_audit_actor_name(object(), context="upload")
 
     assert actor == "unknown"
