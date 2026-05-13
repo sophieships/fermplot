@@ -551,6 +551,23 @@ async def compare_runs(
             comparison.max_points_per_series,
         )
         _, display_name, unit = _row_variable_metadata(sampled_rows[0])
+        points = [
+            {
+                "time_hours": (
+                    (measurement.ts_utc - anchor_by_run[run_id]).total_seconds()
+                    / 3600
+                    if run_id in anchor_by_run and measurement.ts_utc is not None
+                    else measurement.time_hours
+                ),
+                "ts_utc": measurement.ts_utc,
+                "value": measurement.value_numeric,
+                "quality": measurement.quality,
+            }
+            for measurement, _ in (
+                split_measurement_type_row(row) for row in sampled_rows
+            )
+        ]
+        points.sort(key=lambda point: point["time_hours"])
 
         series.append(
             RunComparisonSeries(
@@ -558,24 +575,7 @@ async def compare_runs(
                 variable_name=variable_name,
                 variable_display_name=display_name or variable_name,
                 unit=unit,
-                points=[
-                    {
-                        "time_hours": (
-                            (
-                                measurement.ts_utc - anchor_by_run[run_id]
-                            ).total_seconds()
-                            / 3600
-                            if run_id in anchor_by_run and measurement.ts_utc is not None
-                            else measurement.time_hours
-                        ),
-                        "ts_utc": measurement.ts_utc,
-                        "value": measurement.value_numeric,
-                        "quality": measurement.quality,
-                    }
-                    for measurement, _ in (
-                        split_measurement_type_row(row) for row in sampled_rows
-                    )
-                ],
+                points=points,
                 point_count=len(sampled_rows),
                 downsampled=downsampled,
             )

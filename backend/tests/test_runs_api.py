@@ -259,7 +259,7 @@ class TestRunSchemas:
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
             event_anchor=" inoculation ",
-            phase_filter=" production ",
+            phase_filter=" Production ",
             requested_unit=" g/L ",
         )
 
@@ -1283,13 +1283,21 @@ class TestRunEndpointsWithMocks:
         event.run_id = RUN_A_ID
         event_query = MagicMock()
         event_query.filter.return_value.order_by.return_value.all.return_value = [event]
-        measurement = self._create_mock_measurement(
-            run_id=RUN_A_ID,
-            time_hours=4.0,
-            ts_utc=None,
-            value_numeric=0.5,
-        )
-        measurement_query = self._measurement_rows_query([measurement])
+        measurements = [
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=0.0,
+                ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
+                value_numeric=0.8,
+            ),
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=1.0,
+                ts_utc=None,
+                value_numeric=0.5,
+            ),
+        ]
+        measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, event_query, measurement_query]
 
         result = await compare_runs(
@@ -1303,7 +1311,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert result.series[0].points[0].time_hours == 4.0
+        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
         assert [(warning.code, warning.detail["event_anchor"]) for warning in result.warnings] == [
             ("missing_absolute_timestamps", "inoculation")
         ]

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.core.timezone import validate_iana_timezone
 
@@ -111,12 +111,18 @@ class RunComparisonRequest(BaseModel):
 
     @field_validator("event_anchor", "phase_filter", "requested_unit")
     @classmethod
-    def _normalize_optional_text(cls, value: Optional[str]) -> Optional[str]:
+    def _normalize_optional_text(
+        cls,
+        value: Optional[str],
+        info: ValidationInfo,
+    ) -> Optional[str]:
         if value is None:
             return None
         normalized = value.strip()
         if not normalized:
             raise ValueError("comparison context fields cannot be empty strings")
+        if info.field_name == "phase_filter":
+            return normalized.lower()
         return normalized
 
     @field_validator("quality")
