@@ -1,0 +1,121 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CurationPanel } from '../curation-panel';
+
+vi.mock('@/lib/api/endpoints/curation', () => ({
+  curationAPI: {
+    listRunActions: vi.fn(),
+    markInvalid: vi.fn(),
+    markSuspect: vi.fn(),
+    restoreQuality: vi.fn(),
+    addDeviationNote: vi.fn(),
+    editValue: vi.fn(),
+    reverseAction: vi.fn(),
+  },
+}));
+
+import { curationAPI } from '@/lib/api/endpoints/curation';
+
+const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+});
+
+const curationAction = {
+  id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+  action_type: 'mark_suspect',
+  status: 'applied',
+  actor: 'curator',
+  reason: 'Review point',
+  note: null,
+  affected_count: 1,
+  affected_measurement_ids: [measurementId],
+  selection_query: null,
+  before_state: { measurements: [] },
+  after_state: { measurements: [] },
+  audit_target_metadata: { run_ids: [runId] },
+  reversed_action_id: null,
+  reversed_by_action_id: null,
+  created_at: '2026-05-10T00:00:00Z',
+  updated_at: '2026-05-10T00:00:00Z',
+};
+
+describe('CurationPanel reversal UX', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+      run_id: runId,
+      total: 1,
+      actions: [curationAction],
+      has_more: false,
+    } as never);
+    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction as never);
+    vi.mocked(curationAPI.reverseAction).mockResolvedValue({
+      ...curationAction,
+      action_type: 'reverse_action',
+      status: 'reversed',
+    } as never);
+  });
+
+  it('rejects empty reversal reasons before calling the API', async () => {
+    render(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+
+    expect(curationAPI.reverseAction).not.toHaveBeenCalled();
+    expect(screen.getByText('Reason must be at least 3 characters.')).toBeInTheDocument();
+  });
+
+  it('reverses with the captured user reason', async () => {
+    const onRunDataChanged = vi.fn();
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() => expect(screen.getByText('mark suspect')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Reverse mark suspect' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reverse Curation Action' });
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
+
+    expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
+      reason: 'Entered on wrong row',
+    });
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows stale-data banner after mutation succeeds but reload fails', async () => {
+    const onRunDataChanged = vi.fn();
+    vi.mocked(curationAPI.listRunActions)
+      .mockResolvedValueOnce({
+        run_id: runId,
+        total: 0,
+        actions: [],
+        has_more: false,
+      } as never)
+      .mockRejectedValueOnce(new Error('backend unavailable'));
+
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await userEvent.type(screen.getByPlaceholderText('UUIDs separated by commas'), measurementId);
+    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(curationAPI.markSuspect).toHaveBeenCalledWith({
+      measurement_ids: [measurementId],
+      reason: 'Review point',
+    });
+    expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
+    expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();
+    expect(onRunDataChanged).not.toHaveBeenCalled();
+  });
+});
