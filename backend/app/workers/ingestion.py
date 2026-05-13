@@ -15,7 +15,11 @@ from app.models.domain import CurationAction, IngestionJob, MetricMapping
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
-from app.services.curation_errors import CurationNotFoundError, CurationValidationError
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationNotFoundError,
+    CurationValidationError,
+)
 from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
@@ -256,7 +260,7 @@ class IngestionWorker:
     def run_once(
         self,
         *,
-        actor: str = "ingestion-worker",
+        actor: str | None = None,
     ) -> IngestionJob | CurationAction | None:
         """Claim and execute one pending job, returning the job if one existed."""
         job = self.claim_next()
@@ -268,17 +272,25 @@ class IngestionWorker:
         self,
         job: IngestionJob,
         *,
-        actor: str = "ingestion-worker",
+        actor: str | None = None,
     ) -> IngestionJob | CurationAction:
         """Execute a claimed job through the ingestion pipeline."""
         if job.status == "completed":
             return job
-        if job.status == "pending" and job.current_step != "claimed":
+        if job.status == "running":
+            raise CurationConflictError(f"Ingestion job {job.id} is already running")
+        if job.status not in {"pending", "failed"}:
+            raise CurationValidationError(
+                f"Ingestion job {job.id} cannot run from status {job.status!r}"
+            )
+        if job.status == "failed" or job.current_step != "claimed":
             self._record_claim(job)
-        payload = _worker_payload(job)
-        ctx = AuditContext.from_worker(actor, job_id=job.id)
-        pipeline = self._pipeline_cls(self._db)
+        worker_actor = actor or job.actor or "ingestion-worker"
+        pipeline_actor = job.actor or worker_actor
         try:
+            payload = _worker_payload(job)
+            ctx = AuditContext.from_worker(worker_actor, job_id=job.id)
+            pipeline = self._pipeline_cls(self._db)
             if payload.kind == "ingest":
                 if not payload.file_path or not payload.run_id or not payload.timezone:
                     raise CurationValidationError(
@@ -289,14 +301,14 @@ class IngestionWorker:
                     data_source_id=str(job.data_source_id),
                     run_id=payload.run_id,
                     timezone=payload.timezone,
-                    actor=actor,
+                    actor=pipeline_actor,
                     ctx=ctx,
                     job=job,
                 )
             elif payload.kind == "reprocess":
                 pipeline.reprocess(
                     data_source_id=str(job.data_source_id),
-                    actor=actor,
+                    actor=pipeline_actor,
                     ctx=ctx,
                     job=job,
                 )

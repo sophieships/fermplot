@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import IngestionJob
+from app.services.curation_errors import CurationValidationError
 from app.workers.ingestion import (
     IngestionWorker,
     enqueue_ingestion_job,
@@ -69,6 +70,7 @@ class _RecordingPipeline:
         if self.fail:
             raise RuntimeError("pipeline boom")
         job = kwargs["job"]
+        job.actor = kwargs["actor"]
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
         self.db.flush()
@@ -79,6 +81,7 @@ class _RecordingPipeline:
         if self.fail:
             raise RuntimeError("reprocess boom")
         job = kwargs["job"]
+        job.actor = kwargs["actor"]
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
         self.db.flush()
@@ -129,6 +132,20 @@ def test_worker_claims_and_runs_queued_reprocess_job():
     assert _RecordingPipeline.calls[0][0] == "reprocess"
 
 
+def test_worker_loop_preserves_queued_actor():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(
+        db,
+        data_source_id=str(uuid4()),
+        actor="curator@example.com",
+    )
+
+    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once()
+
+    assert job.actor == "curator@example.com"
+    assert _RecordingPipeline.calls[0][1]["actor"] == "curator@example.com"
+
+
 def test_worker_records_structured_failure_detail():
     db = _FakeDB()
     job = enqueue_ingestion_job(
@@ -157,6 +174,27 @@ def test_worker_records_structured_failure_detail():
     }
 
 
+def test_worker_records_payload_parse_failure_detail():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.step_details = {"worker": {"kind": "nonsense"}}
+
+    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert job.status == "failed"
+    assert job.job_attempt == 1
+    assert job.last_error_type == "CurationValidationError"
+    assert job.error_detail == {
+        "code": "ingestion_worker_failed",
+        "error_type": "CurationValidationError",
+        "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
+        "job_id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "attempt": 1,
+    }
+
+
 def test_direct_job_execution_records_attempt():
     db = _FakeDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
@@ -169,6 +207,22 @@ def test_direct_job_execution_records_attempt():
     assert result is job
     assert job.status == "completed"
     assert job.job_attempt == 1
+    assert _RecordingPipeline.calls[0][0] == "reprocess"
+
+
+def test_failed_job_retry_records_new_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.status = "failed"
+    job.job_attempt = 1
+    job.last_error_type = "RuntimeError"
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 2
+    assert job.last_error_type is None
     assert _RecordingPipeline.calls[0][0] == "reprocess"
 
 
