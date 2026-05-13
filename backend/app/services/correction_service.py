@@ -46,20 +46,18 @@ from app.services.audit_snapshots import (
     mapping_snapshot,
     measurement_snapshot,
 )
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationNotFoundError,
+    CurationValidationError,
+    RemapMetricError,
+)
 from app.services.ingestion_pipeline import IngestionPipeline
 
 _UNSET = object()
 _MUTATING_ACTIONS = frozenset(
     {"mark_invalid", "mark_suspect", "restore_quality", "edit_value"}
 )
-
-
-class RemapMetricError(ValueError):
-    """Raised when remap_metric records a failed action."""
-
-    def __init__(self, message: str, action: CurationAction):
-        super().__init__(message)
-        self.action = action
 
 
 class CorrectionService:
@@ -169,12 +167,16 @@ class CorrectionService:
             if value is not _UNSET
         }
         if not updates:
-            raise ValueError("edit_value requires at least one value field")
+            raise CurationValidationError(
+                "edit_value requires at least one value field"
+            )
         non_null_updates = [
             field for field, value in updates.items() if value is not None
         ]
         if len(non_null_updates) != 1:
-            raise ValueError("edit_value requires exactly one non-null value field")
+            raise CurationValidationError(
+                "edit_value requires exactly one non-null value field"
+            )
 
         measurement = self._load_measurements([measurement_id])[0]
         with self._transaction():
@@ -264,11 +266,11 @@ class CorrectionService:
         """Reverse a prior correction by restoring its recorded before-state."""
         action = self._db.get(CurationAction, self._coerce_uuid(action_id))
         if action is None:
-            raise ValueError(f"CurationAction {action_id} not found")
+            raise CurationNotFoundError("CurationAction", str(action_id))
         if action.action_type == "reverse_action":
-            raise ValueError("reverse_action records cannot be reversed")
+            raise CurationConflictError("reverse_action records cannot be reversed")
         if action.status != "applied":
-            raise ValueError(f"CurationAction {action_id} is not applied")
+            raise CurationConflictError(f"CurationAction {action_id} is not applied")
         if action.action_type == "remap_metric":
             return self._reverse_remap_metric(
                 action,
@@ -281,7 +283,7 @@ class CorrectionService:
             (action.before_state or {}).get("measurements", []),
         )
         if action.action_type in _MUTATING_ACTIONS and not snapshots:
-            raise ValueError(
+            raise CurationValidationError(
                 f"CurationAction {action_id} has no reversible measurement state"
             )
         measurement_ids = [snapshot["id"] for snapshot in snapshots]
@@ -346,7 +348,7 @@ class CorrectionService:
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
         mapping = self._db.get(MetricMapping, self._coerce_uuid(mapping_id))
         if mapping is None:
-            raise ValueError(f"MetricMapping {mapping_id} not found")
+            raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
 
     def _load_mapping_for_column(
@@ -363,9 +365,9 @@ class CorrectionService:
             .first()
         )
         if mapping is None:
-            raise ValueError(
-                f"MetricMapping for data source {data_source_id} column {column_name!r}"
-                " not found"
+            raise CurationNotFoundError(
+                "MetricMapping for data source",
+                f"{data_source_id} column {column_name!r}",
             )
         return mapping
 
@@ -379,7 +381,7 @@ class CorrectionService:
             .first()
         )
         if metric is None:
-            raise ValueError(f"Active metric {code!r} not found")
+            raise CurationNotFoundError("Active metric", repr(code))
         return metric
 
     def _resolve_unit(
@@ -390,12 +392,12 @@ class CorrectionService:
         if unit_id is not None:
             unit = self._db.get(Unit, self._coerce_uuid(unit_id))
             if unit is None:
-                raise ValueError(f"Unit {unit_id} not found")
+                raise CurationNotFoundError("Unit", str(unit_id))
             return unit
         if unit_symbol is not None:
             unit = self._db.query(Unit).filter(Unit.symbol == unit_symbol).first()
             if unit is None:
-                raise ValueError(f"Unit {unit_symbol!r} not found")
+                raise CurationNotFoundError("Unit", repr(unit_symbol))
             return unit
         return None
 
@@ -411,7 +413,9 @@ class CorrectionService:
             clear_unit,
         ]
         if sum(unit_selectors) > 1:
-            raise ValueError("Use only one of unit_id, unit_symbol, or clear_unit")
+            raise CurationValidationError(
+                "Use only one of unit_id, unit_symbol, or clear_unit"
+            )
 
     def _apply_remap(
         self,
@@ -433,7 +437,9 @@ class CorrectionService:
         if confirm_mapping:
             mapping.is_confirmed = True
         if not mapping.is_confirmed:
-            raise ValueError("remap_metric requires a confirmed mapping for reprocess")
+            raise CurationValidationError(
+                "remap_metric requires a confirmed mapping for reprocess"
+            )
 
     def _mapping_state(self, mapping: MetricMapping) -> MappingSnapshot:
         metric = self._db.get(MeasurementType, mapping.measurement_type_id)
@@ -646,7 +652,9 @@ class CorrectionService:
             "confirm_mapping": confirm_mapping,
         }
         if not confirm_mapping and not mapping.is_confirmed:
-            raise ValueError("remap_metric requires a confirmed mapping for reprocess")
+            raise CurationValidationError(
+                "remap_metric requires a confirmed mapping for reprocess"
+            )
 
         try:
             with self._transaction():
@@ -748,7 +756,7 @@ class CorrectionService:
             (action.before_state or {}).get("mapping"),
         )
         if not before_mapping:
-            raise ValueError(
+            raise CurationValidationError(
                 f"CurationAction {action.id} has no reversible mapping state"
             )
         mapping = self._load_mapping(before_mapping["id"])
@@ -837,13 +845,13 @@ class CorrectionService:
             self._coerce_uuid(measurement_id) for measurement_id in measurement_ids
         ))
         if not ids:
-            raise ValueError("at least one measurement_id is required")
+            raise CurationValidationError("at least one measurement_id is required")
 
         measurements = []
         for measurement_id in ids:
             measurement = self._db.get(Measurement, measurement_id)
             if measurement is None:
-                raise ValueError(f"Measurement {measurement_id} not found")
+                raise CurationNotFoundError("Measurement", str(measurement_id))
             measurements.append(measurement)
         return measurements
 

@@ -30,6 +30,12 @@ from app.api.endpoints import (
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import AuditContextMiddleware
+from app.services.curation_errors import (
+    CurationConflictError,
+    CurationError,
+    CurationNotFoundError,
+    RemapMetricError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +62,33 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
     )
 
 
+def _curation_error_handler(request: Request, exc: CurationError) -> JSONResponse:
+    """Translate typed curation errors into stable HTTP responses."""
+    if isinstance(exc, RemapMetricError):
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": {
+                    "code": f"{exc.action.action_type}_reprocess_failed",
+                    "message": str(exc),
+                    "curation_action_id": str(exc.action.id),
+                    "status": exc.action.status,
+                }
+            },
+        )
+    if isinstance(exc, CurationNotFoundError):
+        status_code = 404
+    elif isinstance(exc, CurationConflictError):
+        status_code = 409
+    else:
+        status_code = 422
+    return JSONResponse(status_code=status_code, content={"detail": str(exc)})
+
+
 # Rate limiting
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
+app.add_exception_handler(CurationError, _curation_error_handler)
 app.add_middleware(AuditContextMiddleware)
 
 # CORS for frontend (configurable via env)

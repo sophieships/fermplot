@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -23,7 +23,8 @@ from app.schemas.curation import (
     ReverseActionRequest,
 )
 from app.services.audit_context import AuditContext
-from app.services.correction_service import CorrectionService, RemapMetricError
+from app.services.correction_service import CorrectionService
+from app.services.curation_errors import CurationError, RemapMetricError
 
 router = APIRouter()
 
@@ -54,30 +55,6 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
     )
 
 
-def _service_error(exc: ValueError) -> HTTPException:
-    """Translate service validation errors to HTTP responses."""
-    detail = str(exc)
-    status_code = (
-        status.HTTP_404_NOT_FOUND
-        if detail.endswith("not found")
-        else status.HTTP_422_UNPROCESSABLE_CONTENT
-    )
-    return HTTPException(status_code=status_code, detail=detail)
-
-
-def _remap_error(exc: RemapMetricError) -> HTTPException:
-    """Translate failed remap/reprocess attempts with traceable action metadata."""
-    return HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail={
-            "code": f"{exc.action.action_type}_reprocess_failed",
-            "message": str(exc),
-            "curation_action_id": str(exc.action.id),
-            "status": exc.action.status,
-        },
-    )
-
-
 @router.post("/curation/measurements/mark-invalid", response_model=CurationActionResponse)
 @limiter.limit(WRITE_LIMIT)
 async def mark_measurements_invalid(
@@ -96,9 +73,9 @@ async def mark_measurements_invalid(
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -120,9 +97,9 @@ async def mark_measurements_suspect(
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -144,9 +121,9 @@ async def restore_measurement_quality(
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -169,9 +146,9 @@ async def add_deviation_note(
             selection_query=payload.selection_query,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -199,9 +176,9 @@ async def edit_measurement_value(
             value_json=payload.value_json,
         )
         db.commit()
-    except ValueError as exc:
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -231,12 +208,12 @@ async def remap_metric_mapping(
             confirm_mapping=payload.confirm_mapping,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -267,12 +244,12 @@ async def remap_data_source_column_metric(
             confirm_mapping=payload.confirm_mapping,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
@@ -294,12 +271,12 @@ async def reverse_curation_action(
             reason=payload.reason,
         )
         db.commit()
-    except RemapMetricError as exc:
+    except RemapMetricError:
         db.commit()
-        raise _remap_error(exc) from exc
-    except ValueError as exc:
+        raise
+    except CurationError:
         db.rollback()
-        raise _service_error(exc) from exc
+        raise
     return _action_response(action)
 
 
