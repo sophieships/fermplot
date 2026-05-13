@@ -9,7 +9,7 @@ from app.core.auth import require_auth
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AnalysisRun, UploadedFile
+from app.models.domain import AnalysisRun, Run, UploadedFile
 from app.schemas.analysis_results import (
     AnalysisResultRead,
     AnalysisRunCreate,
@@ -46,6 +46,13 @@ def _get_file_or_raise(db: Session, file_id: str | UUID) -> UploadedFile:
     if not file_record:
         raise AnalysisNotFoundError("File", str(file_id))
     return file_record
+
+
+def _get_run_or_raise(db: Session, run_id: UUID) -> Run:
+    run_record = db.get(Run, run_id)
+    if run_record is None:
+        raise AnalysisNotFoundError("Run", str(run_id))
+    return run_record
 
 
 def _analysis_result_read(result) -> AnalysisResultRead:
@@ -120,16 +127,26 @@ async def create_analysis_run(
 ):
     """Run and persist analysis for an uploaded file."""
     try:
-        file_record = _get_file_or_raise(db, payload.file_id)
         quality_filter = _parse_quality(payload.quality)
         ctx = AuditContext.from_request(request, actor)
-        execution = analysis_service.run_file_analysis(
-            db,
-            file_record=file_record,
-            quality_filter=quality_filter,
-            parameters=payload.parameters,
-            ctx=ctx,
-        )
+        if payload.run_id is not None:
+            run_record = _get_run_or_raise(db, payload.run_id)
+            execution = analysis_service.run_run_analysis(
+                db,
+                run_record=run_record,
+                quality_filter=quality_filter,
+                parameters=payload.parameters,
+                ctx=ctx,
+            )
+        else:
+            file_record = _get_file_or_raise(db, payload.file_id)
+            execution = analysis_service.run_file_analysis(
+                db,
+                file_record=file_record,
+                quality_filter=quality_filter,
+                parameters=payload.parameters,
+                ctx=ctx,
+            )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
     return _analysis_run_read(execution.analysis_run)

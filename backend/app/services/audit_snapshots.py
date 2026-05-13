@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from typing import TypeAlias, TypedDict, cast
 from uuid import UUID
 
@@ -104,8 +105,37 @@ class AnalysisVariableState(TypedDict):
     measurement_ids: list[str]
     display_name: str
     unit: str | None
+    method: str | None
+    basis: str | None
+    qualities: list[str]
     measurement_type_id: UUID | None
     run_id: UUID | None
+
+
+class AnalysisMethodVersion(StrEnum):
+    """Stable method-version identifiers for persisted analysis artifacts."""
+
+    BIOPROCESS_CALCULATOR_V2 = "bioprocess-calculator:v2"
+
+
+class AnalysisWarningCode(StrEnum):
+    """Canonical compatibility warning codes shared by analysis and comparison."""
+
+    UNIT_MISMATCH = "unit_mismatch"
+    BASIS_MISMATCH = "basis_mismatch"
+    METHOD_MISMATCH = "method_mismatch"
+    MISSING_ROLE = "missing_role"
+    MISSING_CONTEXT = "missing_context"
+    SPARSE_DATA = "sparse_data"
+    LOW_QUALITY_DATA = "low_quality_data"
+
+
+class AnalysisWarning(TypedDict):
+    """Canonical structured warning shape for analysis compatibility diagnostics."""
+
+    code: str
+    message: str
+    detail: Mapping[str, JsonValue]
 
 
 class AnalysisVariableSnapshot(TypedDict):
@@ -127,7 +157,7 @@ class AnalysisResultSpec(TypedDict, total=False):
     scalar_outputs: JsonValue
     series_outputs: JsonValue
     window_outputs: JsonValue
-    warnings: list[str]
+    warnings: list[AnalysisWarning]
 
 
 class RemapBeforeState(TypedDict):
@@ -328,4 +358,18 @@ def analysis_variable_snapshot(
         "measurement_type_id": (
             str(measurement_type_id) if measurement_type_id is not None else None
         ),
+    }
+
+
+def analysis_warning_snapshot(
+    *,
+    code: AnalysisWarningCode,
+    message: str,
+    detail: Mapping[str, JsonValue] | None = None,
+) -> AnalysisWarning:
+    """Build the canonical structured analysis warning snapshot."""
+    return {
+        "code": code.value,
+        "message": message,
+        "detail": detail or {},
     }

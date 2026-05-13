@@ -568,19 +568,19 @@ Canonical metric library, including versioning and CSV column resolution.
 
 ### Analysis Runs
 
-Persisted growth, yield, and peak analysis executions.
+Persisted growth, yield, productivity, and peak analysis executions.
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | `POST` | `/api/analyze/{file_id}` | Compatibility wrapper; runs analysis and returns the legacy response plus `analysis_run_id` |
-| `POST` | `/api/analysis-runs` | Run and persist analysis for an uploaded file |
+| `POST` | `/api/analysis-runs` | Run and persist analysis for a `run_id` or uploaded `file_id` |
 | `GET` | `/api/analysis-runs` | List persisted analysis runs |
 | `GET` | `/api/analysis-runs/{analysis_run_id}` | Fetch one analysis run with nested results |
 
 Analysis runs store method version, request parameters, input query, input measurement
-ids, quality filter, selected variables, warnings, and scalar/series/window outputs.
-They reuse the existing calculation behavior and do not introduce new statistical
-methods.
+ids, quality filter, selected variables, structured warnings, and
+scalar/series/window outputs. Analysis excludes `bad` measurements by default unless
+callers explicitly include them in the quality filter.
 
 ### Units
 
