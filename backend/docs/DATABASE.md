@@ -137,6 +137,20 @@ ingestion pass in nullable `measurement_type_version` columns. Existing rows can
 remain `NULL`; `MeasurementType` plus `MetricRevision` remains the canonical
 metric identity and revision mechanism.
 
+### Read-Path Indexes
+
+The v0.1 read surface relies on bounded, indexed queries rather than loading raw
+measurement tables into application memory. Key composite indexes include:
+
+- `measurements(run_id, measurement_type_id, time_hours DESC)` for run data and
+  comparison reads by metric identity.
+- `measurements(file_id, measurement_type_id, time_hours DESC)` for file-scoped
+  measurement reads.
+- `measurements(run_id, quality, time_hours DESC)` for quality-filtered run reads.
+- `measurements(normalized_measurement_id)` for curated-to-normalized lineage joins.
+- `measurements_raw(data_source_id, column_name, row_index)` for bounded metric
+  mapping source samples and raw-row aggregate summaries.
+
 ### Key Relationships
 ```text
 units (1) ←--→ (∞) measurement_types ←--→ (∞) measurements
