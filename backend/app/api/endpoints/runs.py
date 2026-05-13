@@ -47,11 +47,25 @@ from app.schemas.runs import (
     ProcessPhaseRead,
     ProcessPhaseUpdate,
 )
+from app.services.audit_snapshots import (
+    AnalysisWarningCode,
+    JsonValue,
+    analysis_warning_snapshot,
+)
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+STRICT_COMPATIBILITY_WARNING_CODES = {
+    AnalysisWarningCode.UNIT_MISMATCH.value,
+    AnalysisWarningCode.BASIS_MISMATCH.value,
+    AnalysisWarningCode.METHOD_MISMATCH.value,
+    AnalysisWarningCode.MISSING_ANCHOR.value,
+    AnalysisWarningCode.MISSING_PHASE.value,
+    AnalysisWarningCode.UNSAFE_CONVERSION.value,
+}
 
 
 def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool]:
@@ -72,6 +86,47 @@ def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
         identity.variable_display_name,
         identity.unit,
     )
+
+
+def _comparison_warning(
+    code: AnalysisWarningCode,
+    message: str,
+    **detail: JsonValue,
+) -> RunComparisonWarning:
+    warning = analysis_warning_snapshot(code=code, message=message, detail=detail)
+    return RunComparisonWarning(**warning)
+
+
+def _measurement_in_phase(measurement: Measurement, phases: list[ProcessPhase]) -> bool:
+    if not phases:
+        return False
+    for phase in phases:
+        if not _value_in_phase_interval(
+            measurement.time_hours,
+            phase.start_time_hours,
+            phase.end_time_hours,
+        ):
+            continue
+        if not _value_in_phase_interval(
+            measurement.ts_utc,
+            phase.start_ts_utc,
+            phase.end_ts_utc,
+        ):
+            continue
+        return True
+    return False
+
+
+def _value_in_phase_interval(value, start, end) -> bool:
+    if start is None and end is None:
+        return True
+    if value is None:
+        return False
+    if start is not None and value < start:
+        return False
+    if end is not None and value > end:
+        return False
+    return True
 
 
 def _process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
@@ -230,6 +285,51 @@ async def compare_runs(
             detail={"message": "Run not found", "run_ids": missing_run_ids},
         )
 
+    warnings: list[RunComparisonWarning] = []
+    anchor_by_run: dict[str, datetime] = {}
+    if comparison.event_anchor:
+        for anchor in resolve_event_anchor_alignment_inputs(
+            db,
+            comparison.run_ids,
+            comparison.event_anchor,
+        ):
+            if anchor.status == "found" and anchor.event_ts_utc is not None:
+                anchor_by_run[anchor.run_id] = anchor.event_ts_utc
+                continue
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.MISSING_ANCHOR,
+                    f"Run '{anchor.run_id}' is missing event anchor '{anchor.event_type}'.",
+                    run_id=anchor.run_id,
+                    event_anchor=anchor.event_type,
+                    status=anchor.status,
+                    event_id=anchor.event_id,
+                )
+            )
+
+    phases_by_run: dict[str, list[ProcessPhase]] = {}
+    if comparison.phase_filter:
+        phases = (
+            db.query(ProcessPhase)
+            .filter(
+                ProcessPhase.run_id.in_(comparison.run_ids),
+                ProcessPhase.phase_type == comparison.phase_filter,
+            )
+            .all()
+        )
+        for phase in phases:
+            phases_by_run.setdefault(str(phase.run_id), []).append(phase)
+        for run_id in comparison.run_ids:
+            if run_id not in phases_by_run:
+                warnings.append(
+                    _comparison_warning(
+                        AnalysisWarningCode.MISSING_PHASE,
+                        f"Run '{run_id}' has no phase '{comparison.phase_filter}'.",
+                        run_id=run_id,
+                        phase_filter=comparison.phase_filter,
+                    )
+                )
+
     filters = [Measurement.run_id.in_(comparison.run_ids)]
     if comparison.quality is not None:
         filters.append(Measurement.quality.in_(comparison.quality))
@@ -252,16 +352,22 @@ async def compare_runs(
     metric_display_names: dict[str, str] = {}
     metric_units: dict[str, set[str]] = {}
     metric_run_ids: dict[str, set[str]] = {}
-    warnings: list[RunComparisonWarning] = []
     run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
     metadata_incomplete_counts: dict[str, int] = {}
     legacy_metric_identity_counts: dict[tuple[str, str], int] = {}
     missing_time_counts: dict[tuple[str, str], int] = {}
     non_numeric_counts: dict[tuple[str, str], int] = {}
+    metric_methods: dict[str, set[str]] = {}
+    metric_bases: dict[str, set[str]] = {}
 
     for row in rows:
-        measurement, _ = split_measurement_type_row(row)
+        measurement, metric = split_measurement_type_row(row)
         run_id = str(measurement.run_id)
+        if comparison.phase_filter and not _measurement_in_phase(
+            measurement,
+            phases_by_run.get(run_id, []),
+        ):
+            continue
         identity = measurement_metric_identity(row)
         variable_name = identity.variable_name
         display_name = identity.variable_display_name
@@ -291,6 +397,12 @@ async def compare_runs(
         metric_run_ids.setdefault(variable_name, set()).add(run_id)
         if unit is not None:
             metric_units.setdefault(variable_name, set()).add(unit)
+        method = getattr(metric, "method", None)
+        if isinstance(method, str) and method:
+            metric_methods.setdefault(variable_name, set()).add(method)
+        basis = getattr(metric, "basis", None)
+        if isinstance(basis, str) and basis:
+            metric_bases.setdefault(variable_name, set()).add(basis)
 
     for run_id, count in sorted(
         metadata_incomplete_counts.items(),
@@ -301,11 +413,9 @@ async def compare_runs(
             extra={"run_id": run_id, "row_count": count},
         )
         warnings.append(
-            RunComparisonWarning(
-                code="metadata_incomplete",
-                message=(
-                    f"Skipped {count} measurement row(s) without variable metadata."
-                ),
+            _comparison_warning(
+                AnalysisWarningCode.METADATA_INCOMPLETE,
+                f"Skipped {count} measurement row(s) without variable metadata.",
                 run_id=run_id,
             )
         )
@@ -323,12 +433,10 @@ async def compare_runs(
             },
         )
         warnings.append(
-            RunComparisonWarning(
-                code="legacy_metric_identity",
-                message=(
-                    f"Used metadata metric identity for {count} measurement row(s) "
-                    f"for '{variable_name}' because MeasurementType could not be joined."
-                ),
+            _comparison_warning(
+                AnalysisWarningCode.LEGACY_METRIC_IDENTITY,
+                f"Used metadata metric identity for {count} measurement row(s) "
+                f"for '{variable_name}' because MeasurementType could not be joined.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
@@ -347,12 +455,10 @@ async def compare_runs(
             },
         )
         warnings.append(
-            RunComparisonWarning(
-                code="missing_relative_time",
-                message=(
-                    f"Skipped {count} measurement row(s) for '{variable_name}' "
-                    "without time_hours."
-                ),
+            _comparison_warning(
+                AnalysisWarningCode.MISSING_RELATIVE_TIME,
+                f"Skipped {count} measurement row(s) for '{variable_name}' "
+                "without time_hours.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
@@ -371,27 +477,60 @@ async def compare_runs(
             },
         )
         warnings.append(
-            RunComparisonWarning(
-                code="non_numeric_skipped",
-                message=(
-                    f"Skipped {count} measurement row(s) for '{variable_name}' "
-                    "without numeric values."
-                ),
+            _comparison_warning(
+                AnalysisWarningCode.NON_NUMERIC_SKIPPED,
+                f"Skipped {count} measurement row(s) for '{variable_name}' "
+                "without numeric values.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
         )
 
-    for variable_name, units in sorted(metric_units.items()):
+    for variable_name in sorted(metric_display_names):
+        units = metric_units.get(variable_name, set())
         if len(units) > 1:
             warnings.append(
-                RunComparisonWarning(
-                    code="unit_mismatch",
-                    message=(
-                        f"Metric '{variable_name}' has multiple units; "
-                        "values are returned without conversion."
-                    ),
+                _comparison_warning(
+                    AnalysisWarningCode.UNIT_MISMATCH,
+                    f"Metric '{variable_name}' has multiple units; "
+                    "values are returned without conversion.",
                     variable_name=variable_name,
+                    units=sorted(units),
+                )
+            )
+        if comparison.requested_unit and (
+            not units or comparison.requested_unit not in units
+        ):
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.UNSAFE_CONVERSION,
+                    f"Metric '{variable_name}' was requested as "
+                    f"'{comparison.requested_unit}' but conversion is not automatic.",
+                    variable_name=variable_name,
+                    requested_unit=comparison.requested_unit,
+                    units=sorted(units),
+                )
+            )
+
+    for variable_name, methods in sorted(metric_methods.items()):
+        if len(methods) > 1:
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.METHOD_MISMATCH,
+                    f"Metric '{variable_name}' has multiple methods.",
+                    variable_name=variable_name,
+                    methods=sorted(methods),
+                )
+            )
+
+    for variable_name, bases in sorted(metric_bases.items()):
+        if len(bases) > 1:
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.BASIS_MISMATCH,
+                    f"Metric '{variable_name}' has multiple reporting bases.",
+                    variable_name=variable_name,
+                    bases=sorted(bases),
                 )
             )
 
@@ -412,6 +551,23 @@ async def compare_runs(
             comparison.max_points_per_series,
         )
         _, display_name, unit = _row_variable_metadata(sampled_rows[0])
+        points = [
+            {
+                "time_hours": (
+                    (measurement.ts_utc - anchor_by_run[run_id]).total_seconds()
+                    / 3600
+                    if run_id in anchor_by_run and measurement.ts_utc is not None
+                    else measurement.time_hours
+                ),
+                "ts_utc": measurement.ts_utc,
+                "value": measurement.value_numeric,
+                "quality": measurement.quality,
+            }
+            for measurement, _ in (
+                split_measurement_type_row(row) for row in sampled_rows
+            )
+        ]
+        points.sort(key=lambda point: point["time_hours"])
 
         series.append(
             RunComparisonSeries(
@@ -419,17 +575,7 @@ async def compare_runs(
                 variable_name=variable_name,
                 variable_display_name=display_name or variable_name,
                 unit=unit,
-                points=[
-                    {
-                        "time_hours": measurement.time_hours,
-                        "ts_utc": measurement.ts_utc,
-                        "value": measurement.value_numeric,
-                        "quality": measurement.quality,
-                    }
-                    for measurement, _ in (
-                        split_measurement_type_row(row) for row in sampled_rows
-                    )
-                ],
+                points=points,
                 point_count=len(sampled_rows),
                 downsampled=downsampled,
             )
@@ -437,12 +583,10 @@ async def compare_runs(
 
         if downsampled:
             warnings.append(
-                RunComparisonWarning(
-                    code="series_downsampled",
-                    message=(
-                        f"Series '{variable_name}' for run '{run_id}' was "
-                        f"downsampled to {comparison.max_points_per_series} points."
-                    ),
+                _comparison_warning(
+                    AnalysisWarningCode.SERIES_DOWNSAMPLED,
+                    f"Series '{variable_name}' for run '{run_id}' was "
+                    f"downsampled to {comparison.max_points_per_series} points.",
                     run_id=run_id,
                     variable_name=variable_name,
                 )
@@ -452,14 +596,25 @@ async def compare_runs(
             split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
         ):
             warnings.append(
-                RunComparisonWarning(
-                    code="missing_absolute_timestamps",
-                    message=(
-                        "Absolute alignment uses persisted measurement ts_utc values; "
-                        "some returned points only have relative time_hours."
-                    ),
+                _comparison_warning(
+                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
+                    "Absolute alignment uses persisted measurement ts_utc values; "
+                    "some returned points only have relative time_hours.",
                     run_id=run_id,
                     variable_name=variable_name,
+                )
+            )
+        if comparison.event_anchor and run_id in anchor_by_run and any(
+            split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
+        ):
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
+                    "Event-anchor alignment uses persisted measurement ts_utc values; "
+                    "some returned points fell back to run-relative time_hours.",
+                    run_id=run_id,
+                    variable_name=variable_name,
+                    event_anchor=comparison.event_anchor,
                 )
             )
 
@@ -474,6 +629,23 @@ async def compare_runs(
         for variable_name in metric_names
         if (run_id, variable_name) not in grouped_rows
     ]
+
+    if comparison.compatibility_mode == "strict":
+        strict_warnings = [
+            warning
+            for warning in warnings
+            if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
+        ]
+        if strict_warnings:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Comparison compatibility check failed",
+                    "warnings": [
+                        warning.model_dump(mode="json") for warning in strict_warnings
+                    ],
+                },
+            )
 
     return RunComparisonResponse(
         request=comparison,

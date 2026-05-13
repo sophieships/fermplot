@@ -24,6 +24,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import ComparisonView, { buildComparisonChartOption } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -104,8 +105,10 @@ const mockComparison = {
     {
       code: 'missing_absolute_timestamps',
       message: 'Some returned points only have relative time_hours.',
-      run_id: runBId,
-      variable_name: 'OD600',
+      detail: {
+        run_id: runBId,
+        variable_name: 'OD600',
+      },
     },
   ],
 };
@@ -295,6 +298,33 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('sends comparison context controls with strict compatibility mode', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const user = userEvent.setup();
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-anchor-input')).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByTestId('event-anchor-input'), 'inoculation');
+    await user.type(screen.getByTestId('phase-filter-input'), 'production');
+    await user.type(screen.getByTestId('requested-unit-input'), 'g/L');
+    await user.click(screen.getByLabelText('Strict compatibility mode'));
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenLastCalledWith({
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+        event_anchor: 'inoculation',
+        phase_filter: 'production',
+        requested_unit: 'g/L',
+        compatibility_mode: 'strict',
+      });
+    });
+  });
+
   it('loads available metrics and selected sparse series for metric URLs', async () => {
     mockSearchParams = new URLSearchParams(
       `runs=${runAId},${runBId}&metrics=OD600,pH&align=absolute`
@@ -335,6 +365,34 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('surfaces strict compatibility warning details from API errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: {
+          message: 'Comparison compatibility check failed',
+          warnings: [
+            {
+              code: 'missing_phase',
+              message: "Run has no phase 'production'.",
+              detail: { run_id: runAId, phase_filter: 'production' },
+            },
+          ],
+        },
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'."
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
   it('ignores stale comparison responses after params change', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
 
@@ -342,14 +400,16 @@ describe('ComparisonView', () => {
     let resolveSecond: (value: typeof mockComparison) => void = () => {};
     vi.mocked(runsAPI.compare)
       .mockImplementationOnce(
-        () => new Promise((resolve) => {
-          resolveFirst = resolve;
-        }) as never
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }) as never
       )
       .mockImplementationOnce(
-        () => new Promise((resolve) => {
-          resolveSecond = resolve;
-        }) as never
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          }) as never
       );
 
     const { rerender } = renderWithProviders(<ComparisonView />);

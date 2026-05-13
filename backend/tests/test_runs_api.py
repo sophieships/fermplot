@@ -258,11 +258,17 @@ class TestRunSchemas:
             run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID, RUN_A_ID],
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
+            event_anchor=" inoculation ",
+            phase_filter=" Production ",
+            requested_unit=" g/L ",
         )
 
         assert request.run_ids == [RUN_A_ID, RUN_B_ID]
         assert request.metrics == ["OD600", "pH"]
         assert request.quality == ["good", "suspect"]
+        assert request.event_anchor == "inoculation"
+        assert request.phase_filter == "production"
+        assert request.requested_unit == "g/L"
 
     def test_run_comparison_request_rejects_invalid_run_id(self):
         """Comparison run ids should be canonical UUID strings."""
@@ -273,6 +279,11 @@ class TestRunSchemas:
         """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):
             RunComparisonRequest(run_ids=[RUN_A_ID], metrics=[" ", ""])
+
+    def test_run_comparison_request_rejects_empty_context_fields(self):
+        """Comparison context fields should not normalize to empty strings."""
+        with pytest.raises(ValidationError, match="comparison context fields"):
+            RunComparisonRequest(run_ids=[RUN_A_ID], event_anchor=" ")
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
         """Alignment mode and x-field should stay coupled for API consumers."""
@@ -1048,6 +1059,103 @@ class TestRunEndpointsWithMocks:
         ]
 
     @pytest.mark.asyncio
+    async def test_compare_runs_warns_for_method_basis_and_requested_unit(self):
+        """Comparison should surface method, basis, and unit compatibility warnings."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run_a, run_b]
+
+        metric_a = self._create_mock_measurement_type(code="OD600", name="OD600")
+        metric_a.method = "spectrophotometer"
+        metric_a.basis = "wet"
+        metric_b = self._create_mock_measurement_type(code="OD600", name="OD600")
+        metric_b.method = "plate_reader"
+        metric_b.basis = "dry"
+        measurements = [
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_A_ID,
+                    time_hours=0.0,
+                    value_numeric=0.5,
+                    measurement_metadata={"unit_symbol": "AU"},
+                ),
+                metric_a,
+            ),
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_B_ID,
+                    time_hours=0.0,
+                    value_numeric=0.8,
+                    measurement_metadata={"unit_symbol": "AU"},
+                ),
+                metric_b,
+            ),
+        ]
+
+        measurement_query = self._measurement_rows_query(measurements)
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID, RUN_B_ID],
+                requested_unit="g/L",
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert [warning.code for warning in result.warnings] == [
+            "unsafe_conversion",
+            "method_mismatch",
+            "basis_mismatch",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_warns_for_requested_unit_without_observed_units(self):
+        """Requested units should warn when observed metric units are absent."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        metric = self._create_mock_measurement_type(code="OD600", name="OD600")
+        metric.method = None
+        metric.basis = None
+        measurements = [
+            (
+                self._create_mock_measurement(
+                    run_id=RUN_A_ID,
+                    time_hours=0.0,
+                    value_numeric=0.5,
+                    measurement_metadata={},
+                ),
+                metric,
+            )
+        ]
+
+        measurement_query = self._measurement_rows_query(measurements)
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID],
+                requested_unit="g/L",
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert [warning.code for warning in result.warnings] == ["unsafe_conversion"]
+        assert result.warnings[0].detail["units"] == []
+
+    @pytest.mark.asyncio
     async def test_compare_runs_returns_missing_series_for_empty_measurements(self):
         """Requested metrics with no rows should be explicit in missing_series."""
         from app.api.endpoints.runs import compare_runs
@@ -1111,6 +1219,184 @@ class TestRunEndpointsWithMocks:
         assert [(warning.code, warning.variable_name) for warning in result.warnings] == [
             ("legacy_metric_identity", "legacy_od600")
         ]
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_event_anchor_shifts_relative_time(self):
+        """Event anchoring should position points relative to the resolved event."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        anchor_ts = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+        event = self._create_mock_event(
+            run_id=RUN_A_ID,
+            event_type="inoculation",
+            event_ts_utc=anchor_ts,
+        )
+        event.run_id = RUN_A_ID
+        event_query = MagicMock()
+        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
+        measurement = self._create_mock_measurement(
+            run_id=RUN_A_ID,
+            time_hours=99.0,
+            ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
+            value_numeric=0.5,
+            measurement_metadata={
+                "variable_name": "OD600",
+                "variable_display_name": "OD600",
+                "unit_symbol": "AU",
+            },
+        )
+        measurement_query = self._measurement_rows_query([measurement])
+        mock_db.query.side_effect = [run_query, event_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID],
+                metrics=["OD600"],
+                event_anchor="inoculation",
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert result.series[0].points[0].time_hours == 2.0
+        assert result.warnings == []
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_warns_when_anchor_shift_falls_back_to_relative_time(self):
+        """Event anchoring should warn when sampled points lack absolute timestamps."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        event = self._create_mock_event(
+            run_id=RUN_A_ID,
+            event_type="inoculation",
+            event_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+        )
+        event.run_id = RUN_A_ID
+        event_query = MagicMock()
+        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
+        measurements = [
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=0.0,
+                ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
+                value_numeric=0.8,
+            ),
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=1.0,
+                ts_utc=None,
+                value_numeric=0.5,
+            ),
+        ]
+        measurement_query = self._measurement_rows_query(measurements)
+        mock_db.query.side_effect = [run_query, event_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID],
+                metrics=["OD600"],
+                event_anchor="inoculation",
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
+        assert [(warning.code, warning.detail["event_anchor"]) for warning in result.warnings] == [
+            ("missing_absolute_timestamps", "inoculation")
+        ]
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_strict_mode_fails_for_missing_phase(self):
+        """Strict compatibility mode should fail on missing phase context."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        phase_query = MagicMock()
+        phase_query.filter.return_value.all.return_value = []
+        measurement_query = self._measurement_rows_query([])
+        mock_db.query.side_effect = [run_query, phase_query, measurement_query]
+
+        with pytest.raises(HTTPException) as exc:
+            await compare_runs(
+                request=make_mock_request(),
+                comparison=RunComparisonRequest(
+                    run_ids=[RUN_A_ID],
+                    metrics=["OD600"],
+                    phase_filter="production",
+                    compatibility_mode="strict",
+                ),
+                actor="test",
+                db=mock_db,
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.detail["warnings"][0]["code"] == "missing_phase"
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_filters_measurements_to_phase_interval(self):
+        """Phase filters should keep only measurements inside ProcessPhase bounds."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+        phase = MagicMock()
+        phase.run_id = RUN_A_ID
+        phase.phase_type = "production"
+        phase.start_time_hours = 1.0
+        phase.end_time_hours = 2.0
+        phase.start_ts_utc = None
+        phase.end_ts_utc = None
+        phase_query = MagicMock()
+        phase_query.filter.return_value.all.return_value = [phase]
+        measurements = [
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=0.5,
+                value_numeric=0.5,
+            ),
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=1.5,
+                value_numeric=0.8,
+            ),
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=2.5,
+                value_numeric=1.0,
+            ),
+        ]
+        measurement_query = self._measurement_rows_query(measurements)
+        mock_db.query.side_effect = [run_query, phase_query, measurement_query]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID],
+                metrics=["OD600"],
+                phase_filter="production",
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert [point.time_hours for point in result.series[0].points] == [1.5]
+        assert result.warnings == []
 
     @pytest.mark.asyncio
     async def test_compare_runs_rejects_missing_run_ids(self):

@@ -1,4 +1,5 @@
 import {
+  type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
   type RunComparisonResponse,
@@ -37,7 +38,7 @@ export const runsAPI = {
     }),
 
   compare: async (request: RunComparisonRequest) => {
-    let body: RunComparisonRequest;
+    let body: ParsedRunComparisonRequest;
     try {
       body = RunComparisonRequestSchema.parse(request);
     } catch (error) {

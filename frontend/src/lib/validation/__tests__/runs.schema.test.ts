@@ -125,8 +125,10 @@ const baseComparisonResponse = {
     {
       code: 'missing_absolute_timestamps',
       message: 'Some returned points only have relative time_hours.',
-      run_id: runBId,
-      variable_name: 'OD600',
+      detail: {
+        run_id: runBId,
+        variable_name: 'OD600',
+      },
     },
   ],
 };
@@ -229,8 +231,20 @@ describe('RunComparisonRequestSchema', () => {
         alignment: 'absolute',
         max_points_per_series: 500,
         quality: ['good'],
+        event_anchor: 'inoculation',
+        phase_filter: 'production',
+        requested_unit: 'g/L',
+        compatibility_mode: 'strict',
       })
     ).not.toThrow();
+  });
+
+  it('defaults compatibility mode to warn', () => {
+    expect(
+      RunComparisonRequestSchema.parse({
+        run_ids: [runAId],
+      }).compatibility_mode
+    ).toBe('warn');
   });
 
   it('rejects invalid run ids and unsupported quality values', () => {
@@ -366,7 +380,10 @@ describe('RunComparisonResponseSchema', () => {
         warnings: [
           {
             ...baseComparisonResponse.warnings[0],
-            run_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+            detail: {
+              run_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+              variable_name: 'OD600',
+            },
           },
         ],
       })
@@ -378,7 +395,10 @@ describe('RunComparisonResponseSchema', () => {
         warnings: [
           {
             ...baseComparisonResponse.warnings[0],
-            variable_name: 'temperature',
+            detail: {
+              run_id: runBId,
+              variable_name: 'temperature',
+            },
           },
         ],
       })

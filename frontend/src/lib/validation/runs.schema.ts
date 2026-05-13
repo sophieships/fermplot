@@ -34,9 +34,15 @@ export const RunListResponseSchema = z.object({
 });
 
 export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
+export const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
 export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
+  'basis_mismatch',
+  'method_mismatch',
+  'missing_anchor',
+  'missing_phase',
+  'unsafe_conversion',
   'legacy_metric_identity',
   'series_downsampled',
   'missing_absolute_timestamps',
@@ -51,6 +57,10 @@ export const RunComparisonRequestSchema = z.object({
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
   quality: z.array(RunComparisonQualitySchema).min(1).nullable().optional(),
+  event_anchor: z.string().trim().min(1).nullable().optional(),
+  phase_filter: z.string().trim().min(1).nullable().optional(),
+  requested_unit: z.string().trim().min(1).nullable().optional(),
+  compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
 });
 
 export const RunComparisonAlignmentSchema = z
@@ -125,8 +135,7 @@ export const RunComparisonMissingSeriesSchema = z.object({
 export const RunComparisonWarningSchema = z.object({
   code: RunComparisonWarningCodeSchema,
   message: z.string().min(1),
-  run_id: z.string().uuid().nullable().optional(),
-  variable_name: z.string().min(1).nullable().optional(),
+  detail: z.record(z.string(), z.unknown()).default({}),
 });
 
 export const RunComparisonResponseSchema = z
@@ -134,6 +143,7 @@ export const RunComparisonResponseSchema = z
     request: RunComparisonRequestSchema.extend({
       alignment: RunComparisonAlignmentModeSchema,
       max_points_per_series: z.number().int().min(10).max(10000),
+      compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
     }),
     alignment: RunComparisonAlignmentSchema,
     runs: z.array(RunSummarySchema),
@@ -184,18 +194,21 @@ export const RunComparisonResponseSchema = z
     });
 
     comparison.warnings.forEach((warning, idx) => {
-      if (warning.run_id && !runIds.has(warning.run_id)) {
+      const runId = typeof warning.detail.run_id === 'string' ? warning.detail.run_id : null;
+      const variableName =
+        typeof warning.detail.variable_name === 'string' ? warning.detail.variable_name : null;
+      if (runId && !runIds.has(runId)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['warnings', idx, 'run_id'],
+          path: ['warnings', idx, 'detail', 'run_id'],
           message: 'Warning run_id must be present in runs',
         });
       }
 
-      if (warning.variable_name && !metricNames.has(warning.variable_name)) {
+      if (variableName && !metricNames.has(variableName)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['warnings', idx, 'variable_name'],
+          path: ['warnings', idx, 'detail', 'variable_name'],
           message: 'Warning variable_name must be present in metrics',
         });
       }
@@ -286,7 +299,8 @@ export type RunDetail = z.infer<typeof RunDetailSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;
 export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;
 export type RunComparisonQuality = z.infer<typeof RunComparisonQualitySchema>;
-export type RunComparisonRequest = z.infer<typeof RunComparisonRequestSchema>;
+export type RunComparisonRequest = z.input<typeof RunComparisonRequestSchema>;
+export type ParsedRunComparisonRequest = z.infer<typeof RunComparisonRequestSchema>;
 export type RunComparisonAlignment = z.infer<typeof RunComparisonAlignmentSchema>;
 export type RunComparisonPoint = z.infer<typeof RunComparisonPointSchema>;
 export type RunComparisonSeries = z.infer<typeof RunComparisonSeriesSchema>;
