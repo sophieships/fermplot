@@ -82,7 +82,7 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def __init__(self, db):
             self.db = db
 
-        def reprocess(self, data_source_id: str, actor: str):
+        def reprocess(self, data_source_id: str, actor: str, ctx=None):
             raise FileNotFoundError("/uploads/source/missing.csv")
 
     monkeypatch.setattr(

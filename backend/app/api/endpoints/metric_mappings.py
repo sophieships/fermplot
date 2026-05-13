@@ -34,7 +34,8 @@ from app.schemas.metric_mappings import (
     MetricMappingUnitSummary,
     MetricMappingUpdate,
 )
-from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -480,15 +481,15 @@ def update_metric_mapping(
         changed = True
 
     if changed:
+        ctx = AuditContext.from_request(request, actor)
         log_event(
             db,
-            actor=resolve_audit_actor_name(actor, context="metric mapping audit"),
+            ctx=ctx,
             action=AuditAction.UPDATE,
             target_type="metric_mapping",
             target_id=str(mapping.id),
             before=before,
             after=_mapping_snapshot(mapping),
-            request=request,
         )
         db.commit()
         db.refresh(mapping)
@@ -509,19 +510,19 @@ def confirm_metric_mapping(
     mapping = _get_mapping_or_404(db, mapping_id)
     before = _mapping_snapshot(mapping)
     if not mapping.is_confirmed:
+        ctx = AuditContext.from_request(request, actor)
         mapping.is_confirmed = True
         after = _mapping_snapshot(mapping)
         if payload and payload.note:
             after["note"] = payload.note
         log_event(
             db,
-            actor=resolve_audit_actor_name(actor, context="metric mapping audit"),
+            ctx=ctx,
             action=AuditAction.REVIEW,
             target_type="metric_mapping",
             target_id=str(mapping.id),
             before=before,
             after=after,
-            request=request,
         )
         db.commit()
         db.refresh(mapping)
