@@ -25,6 +25,7 @@ from app.models.domain import (
 )
 from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
@@ -38,16 +39,9 @@ class IngestionPipeline:
     def __init__(self, db: Session):
         self._db = db
 
-    def _job_audit_snapshot(self, job: IngestionJob) -> dict[str, Any]:
+    def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
         """Build the audit payload for one ingestion job state."""
-        return {
-            "data_source_id": str(job.data_source_id),
-            "status": job.status,
-            "current_step": job.current_step,
-            "started_at": job.started_at.isoformat() if job.started_at else None,
-            "completed_at": job.completed_at.isoformat() if job.completed_at else None,
-            "error_message": job.error_message,
-        }
+        return job_snapshot(job)
 
     def run(
         self,
@@ -57,6 +51,7 @@ class IngestionPipeline:
         timezone: str,
         actor: str,
         ctx: AuditContext | None = None,
+        job: IngestionJob | None = None,
     ) -> IngestionJob:
         """Execute the full pipeline for a data source.
 
@@ -67,6 +62,7 @@ class IngestionPipeline:
             timezone: IANA timezone for time interpretation.
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
+            job: Optional pending job row claimed by a worker.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -81,6 +77,25 @@ class IngestionPipeline:
         # Duplicate detection: if a completed job exists with matching checksum, return it
         existing_job = self._find_completed_job(data_source)
         if existing_job is not None:
+            if job is not None:
+                before_snapshot = self._job_audit_snapshot(job)
+                job.status = "superseded"
+                job.current_step = "deduplicated"
+                job.actor = actor
+                job.error_message = None
+                job.error_detail = None
+                job.completed_at = datetime.now(tz.utc)
+                self._db.flush()
+                log_event(
+                    self._db,
+                    ctx=ctx,
+                    action=AuditAction.UPDATE,
+                    target_type="ingestion_job",
+                    target_id=str(job.id),
+                    before=before_snapshot,
+                    after=self._job_audit_snapshot(job),
+                )
+                return job
             logger.info(
                 "Returning existing completed job %s for data_source %s",
                 existing_job.id,
@@ -88,22 +103,35 @@ class IngestionPipeline:
             )
             return existing_job
 
-        job = IngestionJob(
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-            started_at=datetime.now(tz.utc),
-            actor=actor,
-        )
-        self._db.add(job)
+        before_snapshot = None
+        if job is None:
+            job = IngestionJob(
+                data_source_id=data_source_id,
+                status="running",
+                step_details={},
+                started_at=datetime.now(tz.utc),
+                actor=actor,
+            )
+            self._db.add(job)
+        else:
+            before_snapshot = self._job_audit_snapshot(job)
+            job.status = "running"
+            job.started_at = job.started_at or datetime.now(tz.utc)
+            job.completed_at = None
+            job.actor = actor
+            job.error_message = None
+            job.error_detail = None
+            if job.step_details is None:
+                job.step_details = {}
         self._db.flush()
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
             ctx=ctx,
-            action=AuditAction.CREATE,
+            action=AuditAction.UPDATE if before_snapshot is not None else AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
+            before=before_snapshot,
             after=running_snapshot,
         )
 
@@ -141,7 +169,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         ctx: AuditContext,
-        running_snapshot: dict[str, Any],
+        running_snapshot: JobSnapshot,
     ) -> None:
         """Flush failure status and attempt an audit write if the session is usable."""
         flush_ok = False
@@ -717,6 +745,7 @@ class IngestionPipeline:
         data_source_id: str,
         actor: str,
         ctx: AuditContext | None = None,
+        job: IngestionJob | None = None,
     ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
@@ -729,6 +758,7 @@ class IngestionPipeline:
             data_source_id: UUID of the DataSource to reprocess.
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
+            job: Optional pending job row claimed by a worker.
 
         Returns:
             The new IngestionJob record.
@@ -747,22 +777,35 @@ class IngestionPipeline:
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 
-        job = IngestionJob(
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-            started_at=datetime.now(tz.utc),
-            actor=actor,
-        )
-        self._db.add(job)
+        before_snapshot = None
+        if job is None:
+            job = IngestionJob(
+                data_source_id=data_source_id,
+                status="running",
+                step_details={},
+                started_at=datetime.now(tz.utc),
+                actor=actor,
+            )
+            self._db.add(job)
+        else:
+            before_snapshot = self._job_audit_snapshot(job)
+            job.status = "running"
+            job.started_at = job.started_at or datetime.now(tz.utc)
+            job.completed_at = None
+            job.actor = actor
+            job.error_message = None
+            job.error_detail = None
+            if job.step_details is None:
+                job.step_details = {}
         self._db.flush()
         running_snapshot = self._job_audit_snapshot(job)
         log_event(
             self._db,
             ctx=ctx,
-            action=AuditAction.CREATE,
+            action=AuditAction.UPDATE if before_snapshot is not None else AuditAction.CREATE,
             target_type="ingestion_job",
             target_id=str(job.id),
+            before=before_snapshot,
             after=running_snapshot,
         )
 

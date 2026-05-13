@@ -86,6 +86,8 @@ class JobSnapshot(TypedDict):
     data_source_id: str
     status: str
     current_step: str | None
+    started_at: str | None
+    completed_at: str | None
     error_message: str | None
 
 
@@ -94,6 +96,17 @@ class ErrorSnapshot(TypedDict):
 
     type: str
     message: str
+
+
+class WorkerFailureSnapshot(TypedDict):
+    """Structured worker failure payload stored on ingestion jobs."""
+
+    code: str
+    error_type: str
+    message: str
+    job_id: str
+    data_source_id: str
+    attempt: int
 
 
 class AnalysisVariableState(TypedDict):
@@ -318,12 +331,31 @@ def mapping_counts(db: Session, mapping: MetricMapping) -> MappingCounts:
 
 def job_snapshot(job: IngestionJob) -> JobSnapshot:
     """Build the canonical ingestion job state embedded in curation payloads."""
+    started_at = getattr(job, "started_at", None)
+    completed_at = getattr(job, "completed_at", None)
     return {
         "id": str(job.id),
         "data_source_id": str(job.data_source_id),
         "status": job.status,
         "current_step": getattr(job, "current_step", None),
+        "started_at": started_at.isoformat() if started_at else None,
+        "completed_at": completed_at.isoformat() if completed_at else None,
         "error_message": getattr(job, "error_message", None),
+    }
+
+
+def worker_failure_snapshot(
+    job: IngestionJob,
+    exc: Exception,
+) -> WorkerFailureSnapshot:
+    """Build the canonical worker failure payload for an ingestion job."""
+    return {
+        "code": "ingestion_worker_failed",
+        "error_type": type(exc).__name__,
+        "message": str(exc),
+        "job_id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "attempt": getattr(job, "job_attempt", 0) or 0,
     }
 
 

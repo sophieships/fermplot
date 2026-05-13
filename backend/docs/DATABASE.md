@@ -111,6 +111,9 @@ backend/alembic/versions/
 - **units**: Measurement units with conversion factors
 - **measurement_types**: Standardized measurement categories  
 - **uploaded_files**: File upload tracking and metadata
+- **ingestion_jobs**: Queue and execution state for upload, reprocess, and
+  remap-driven ingestion work, including attempt and latest structured failure
+  metadata for worker retries
 - **measurements**: Core time-series data with flexible value types
 - **measurements_normalized**: Resolved ingestion rows with quality flags and
   nullable metric-version lineage

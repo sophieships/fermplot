@@ -158,6 +158,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
         run_id: str,
         timezone: str,
         actor: str,
+        **kwargs,
     ):
         raise RuntimeError("pipeline exploded")
 
@@ -176,24 +177,29 @@ def test_upload_pipeline_failure_preserves_durable_file(
     assert stored_files[0].read_text() == csv_content
 
     with SessionLocal() as db:
-        assert (
+        uploaded_file = (
             db.query(UploadedFile)
             .filter(UploadedFile.filename == "pipeline-failure.csv")
-            .count()
-            == 0
+            .order_by(UploadedFile.created_at.desc())
+            .first()
         )
-        assert (
-            db.query(Run)
-            .filter(Run.name == "pipeline-failure")
-            .count()
-            == 0
-        )
-        assert (
+        data_source = (
             db.query(DataSource)
-            .filter(DataSource.source_name == "pipeline-failure.csv")
-            .count()
-            == 0
+            .filter(DataSource.uploaded_file_id == uploaded_file.id)
+            .one()
         )
+        job = (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == data_source.id)
+            .one()
+        )
+
+        assert uploaded_file.id == data_source.uploaded_file_id
+        assert db.get(Run, data_source.run_id).name == "pipeline-failure"
+        assert job.status == "failed"
+        assert job.job_attempt == 1
+        assert job.last_error_type == "RuntimeError"
+        assert job.last_error_message == "pipeline exploded"
 
 
 @pytest.mark.integration

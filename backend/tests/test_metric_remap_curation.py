@@ -22,6 +22,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
+from app.workers.ingestion import IngestionWorker
 
 
 class FakeQuery:
@@ -138,16 +139,22 @@ class FakePipeline:
     def __init__(self, db):
         self.db = db
 
-    def reprocess(self, data_source_id, actor, ctx=None):
+    def reprocess(self, data_source_id, actor, ctx=None, job=None):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,
                 "actor": actor,
                 "ctx": ctx,
+                "job": job,
             }
         )
         if FakePipeline.should_fail:
             raise RuntimeError("source file missing")
+        if job is not None:
+            job.status = "completed"
+            job.current_step = "curate"
+            job.error_message = None
+            return job
         return SimpleNamespace(
             id=uuid4(),
             data_source_id=UUID(str(data_source_id)),
@@ -333,6 +340,28 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
 
 
+def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
+    """A completed remap worker job should be idempotent if invoked again."""
+    fixture = _fixture()
+
+    action = CorrectionService(fixture.db).remap_metric(
+        fixture.mapping.id,
+        ctx=AuditContext(actor_name="curator", source="test"),
+        reason="Column was OD 600",
+        measurement_type_code="new_metric",
+    )
+    job = next(iter(fixture.db.jobs.values()))
+
+    result = IngestionWorker(fixture.db, pipeline_cls=FakePipeline).run_job(
+        job,
+        actor="curator",
+    )
+
+    assert result is job
+    assert len(fixture.db.actions) == 1
+    assert next(iter(fixture.db.actions.values())) is action
+
+
 def test_remap_data_source_column_selects_mapping_by_source_column():
     """Column-based remap should use the same correction/reprocess path."""
     fixture = _fixture()
@@ -374,9 +403,14 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     assert action.after_state["error"]["message"] == "source file missing"
     assert action.after_state["mapping"]["measurement_type_code"] == "old_metric"
     failed_job_id = UUID(action.after_state["reprocess_job"]["id"])
-    assert fixture.db.jobs[failed_job_id].status == "failed"
+    failed_job = fixture.db.jobs[failed_job_id]
+    assert failed_job.status == "failed"
+    assert failed_job.error_detail["mapping_id"] == str(fixture.mapping.id)
+    assert failed_job.error_detail["column_name"] == fixture.mapping.column_name
+    assert failed_job.error_detail["worker_failure"]["error_type"] == "RemapMetricError"
+    assert len(fixture.db.jobs) == 1
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
-    assert fixture.db.rollback_count == 1
+    assert fixture.db.rollback_count == 0
 
 
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():

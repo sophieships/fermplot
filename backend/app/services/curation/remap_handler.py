@@ -80,6 +80,7 @@ class RemapHandler:
         ctx: AuditContext,
         target: RemapTarget,
         reason: str,
+        job: IngestionJob | None = None,
     ) -> CurationAction:
         """Apply a metric remap and reprocess the affected data source."""
         self._validate_unit_selector(target)
@@ -114,6 +115,7 @@ class RemapHandler:
                     str(mapping.data_source_id),
                     actor=ctx.actor_name,
                     ctx=ctx,
+                    job=job,
                 )
                 after_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)
@@ -147,12 +149,15 @@ class RemapHandler:
                     log_event_fn=self._log_event,
                 )
         except Exception as exc:
-            self._db.rollback()
+            if job is None:
+                self._db.rollback()
             restore_mapping_state(mapping, before_mapping)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
                 ctx=ctx,
                 error=exc,
+                job=job,
+                current_step="remap_metric",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
@@ -199,6 +204,7 @@ class RemapHandler:
         *,
         ctx: AuditContext,
         reason: str,
+        job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
         before_mapping = cast(
@@ -220,6 +226,7 @@ class RemapHandler:
                     str(mapping.data_source_id),
                     actor=ctx.actor_name,
                     ctx=ctx,
+                    job=job,
                 )
                 restored_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)
@@ -253,12 +260,15 @@ class RemapHandler:
                 self._db.flush()
                 return reversal
         except Exception as exc:
-            self._db.rollback()
+            if job is None:
+                self._db.rollback()
             restore_mapping_state(mapping, current_mapping)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
                 ctx=ctx,
                 error=exc,
+                job=job,
+                current_step="reverse_remap",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
@@ -373,24 +383,28 @@ class RemapHandler:
         *,
         ctx: AuditContext,
         error: Exception,
+        job: IngestionJob | None = None,
+        current_step: str = "remap_metric",
     ) -> IngestionJob:
         now = datetime.now(timezone.utc)
-        job = IngestionJob(
-            data_source_id=mapping.data_source_id,
-            status="failed",
-            current_step="remap_metric",
-            error_message=str(error),
-            error_detail={
-                "code": "remap_metric_reprocess_failed",
-                "mapping_id": str(mapping.id),
-                "data_source_id": str(mapping.data_source_id),
-                "column_name": mapping.column_name,
-            },
-            started_at=now,
-            completed_at=now,
-            actor=ctx.actor_name,
-        )
-        self._db.add(job)
+        if job is None:
+            job = IngestionJob(
+                data_source_id=mapping.data_source_id,
+                started_at=now,
+                actor=ctx.actor_name,
+            )
+            self._db.add(job)
+        job.status = "failed"
+        job.current_step = current_step
+        job.error_message = str(error)
+        job.error_detail = {
+            "code": "remap_metric_reprocess_failed",
+            "mapping_id": str(mapping.id),
+            "data_source_id": str(mapping.data_source_id),
+            "column_name": mapping.column_name,
+        }
+        job.completed_at = now
+        job.actor = ctx.actor_name
         self._db.flush()
         self._log_event(
             self._db,

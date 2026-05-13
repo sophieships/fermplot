@@ -44,6 +44,10 @@ class IngestionJobDetail(BaseModel):
     step_details: dict[str, Any] = Field(default_factory=dict)
     error_message: Optional[str] = None
     error_detail: Optional[dict[str, Any]] = None
+    job_attempt: int = 0
+    last_error_at: Optional[datetime] = None
+    last_error_type: Optional[str] = None
+    last_error_message: Optional[str] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     created_at: datetime

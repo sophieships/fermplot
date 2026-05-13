@@ -119,14 +119,20 @@ class FakePipeline:
     def __init__(self, db):
         self.db = db
 
-    def reprocess(self, data_source_id, actor, ctx=None):
+    def reprocess(self, data_source_id, actor, ctx=None, job=None):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,
                 "actor": actor,
                 "ctx": ctx,
+                "job": job,
             }
         )
+        if job is not None:
+            job.status = "completed"
+            job.current_step = "curate"
+            job.error_message = None
+            return job
         return SimpleNamespace(
             id=uuid4(),
             data_source_id=UUID(str(data_source_id)),

@@ -611,6 +611,48 @@ class TestReprocess:
         }
 
 
+class TestRunWorkerJobShortCircuit:
+    @patch("app.services.ingestion_pipeline.log_event")
+    def test_existing_completed_job_supersedes_worker_job(self, mock_log_event):
+        """A claimed worker ingest job should not stay claimed on dedupe short-circuit."""
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+        data_source_id = uuid4()
+        data_source = _make_data_source(checksum="checksum-123")
+        data_source.id = data_source_id
+        existing_job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="completed",
+            current_step="curate",
+            step_details={},
+        )
+        worker_job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="pending",
+            current_step="claimed",
+            step_details={},
+        )
+        db.get.return_value = data_source
+        pipeline._find_completed_job = MagicMock(return_value=existing_job)
+
+        result = pipeline.run(
+            file_path="/tmp/source.csv",
+            data_source_id=str(data_source_id),
+            run_id=str(data_source.run_id),
+            timezone="UTC",
+            actor="worker-user",
+            job=worker_job,
+        )
+
+        assert result is worker_job
+        assert worker_job.status == "superseded"
+        assert worker_job.current_step == "deduplicated"
+        assert worker_job.completed_at is not None
+        mock_log_event.assert_called_once()
+
+
 # ------------------------------------------------------------------
 # _handle_pipeline_failure
 # ------------------------------------------------------------------

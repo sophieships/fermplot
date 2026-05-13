@@ -1,0 +1,248 @@
+"""Tests for ingestion worker queue execution."""
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+
+from app.models.domain import IngestionJob
+from app.services.audit_context import AuditContext
+from app.services.curation_errors import CurationValidationError
+from app.workers.ingestion import (
+    IngestionWorker,
+    enqueue_ingestion_job,
+    enqueue_reprocess_job,
+)
+
+
+class _FakeQuery:
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.skip_locked = False
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def with_for_update(self, *, skip_locked=False, **kwargs):
+        self.skip_locked = skip_locked
+        return self
+
+    def first(self):
+        return next((job for job in self.jobs if job.status == "pending"), None)
+
+
+class _FakeDB:
+    def __init__(self):
+        self.jobs = []
+        self.query_obj = _FakeQuery(self.jobs)
+        self.flushed = 0
+
+    def add(self, obj):
+        if isinstance(obj, IngestionJob):
+            self.jobs.append(obj)
+
+    def flush(self):
+        self.flushed += 1
+        for job in self.jobs:
+            if job.id is None:
+                job.id = uuid4()
+            if job.created_at is None:
+                job.created_at = datetime.now(timezone.utc)
+            if job.updated_at is None:
+                job.updated_at = datetime.now(timezone.utc)
+
+    def query(self, model):
+        assert model is IngestionJob
+        return self.query_obj
+
+
+class _RecordingPipeline:
+    calls = []
+    fail = False
+
+    def __init__(self, db):
+        self.db = db
+
+    def run(self, **kwargs):
+        self.calls.append(("run", kwargs))
+        if self.fail:
+            raise RuntimeError("pipeline boom")
+        job = kwargs["job"]
+        job.actor = kwargs["actor"]
+        job.status = "completed"
+        job.completed_at = datetime.now(timezone.utc)
+        self.db.flush()
+        return job
+
+    def reprocess(self, **kwargs):
+        self.calls.append(("reprocess", kwargs))
+        if self.fail:
+            raise RuntimeError("reprocess boom")
+        job = kwargs["job"]
+        job.actor = kwargs["actor"]
+        job.status = "completed"
+        job.completed_at = datetime.now(timezone.utc)
+        self.db.flush()
+        return job
+
+
+@pytest.fixture(autouse=True)
+def _reset_pipeline():
+    _RecordingPipeline.calls = []
+    _RecordingPipeline.fail = False
+
+
+def test_worker_claims_and_runs_queued_ingestion_job():
+    db = _FakeDB()
+    job = enqueue_ingestion_job(
+        db,
+        file_path="/tmp/source.csv",
+        data_source_id=str(uuid4()),
+        run_id=str(uuid4()),
+        timezone_name="UTC",
+        actor="upload-user",
+    )
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 1
+    assert db.query_obj.skip_locked is True
+    assert _RecordingPipeline.calls[0][0] == "run"
+    assert _RecordingPipeline.calls[0][1]["job"] is job
+    assert _RecordingPipeline.calls[0][1]["file_path"] == "/tmp/source.csv"
+
+
+def test_worker_claims_and_runs_queued_reprocess_job():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(
+        db,
+        data_source_id=str(uuid4()),
+        actor="curator",
+    )
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 1
+    assert _RecordingPipeline.calls[0][0] == "reprocess"
+
+
+def test_worker_loop_preserves_queued_actor():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(
+        db,
+        data_source_id=str(uuid4()),
+        actor="curator@example.com",
+    )
+
+    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once()
+
+    assert job.actor == "curator@example.com"
+    assert _RecordingPipeline.calls[0][1]["actor"] == "curator@example.com"
+
+
+def test_run_job_preserves_supplied_audit_context():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    ctx = AuditContext(actor_name="curator", source="api", request_id="request-1")
+
+    IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job, ctx=ctx)
+
+    assert _RecordingPipeline.calls[0][1]["ctx"] is ctx
+
+
+def test_worker_records_structured_failure_detail():
+    db = _FakeDB()
+    job = enqueue_ingestion_job(
+        db,
+        file_path="/tmp/source.csv",
+        data_source_id=str(uuid4()),
+        run_id=str(uuid4()),
+        timezone_name="UTC",
+        actor="upload-user",
+    )
+    _RecordingPipeline.fail = True
+
+    with pytest.raises(RuntimeError, match="pipeline boom"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+
+    assert job.status == "failed"
+    assert job.job_attempt == 1
+    assert job.last_error_type == "RuntimeError"
+    assert job.error_detail == {
+        "code": "ingestion_worker_failed",
+        "error_type": "RuntimeError",
+        "message": "pipeline boom",
+        "job_id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "attempt": 1,
+    }
+
+
+def test_worker_records_payload_parse_failure_detail():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.step_details = {"worker": {"kind": "nonsense"}}
+
+    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert job.status == "failed"
+    assert job.job_attempt == 1
+    assert job.last_error_type == "CurationValidationError"
+    assert job.error_detail == {
+        "code": "ingestion_worker_failed",
+        "error_type": "CurationValidationError",
+        "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
+        "job_id": str(job.id),
+        "data_source_id": str(job.data_source_id),
+        "attempt": 1,
+    }
+
+
+def test_direct_job_execution_records_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(
+        job,
+        actor="worker",
+    )
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 1
+    assert _RecordingPipeline.calls[0][0] == "reprocess"
+
+
+def test_failed_job_retry_records_new_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.status = "failed"
+    job.job_attempt = 1
+    job.last_error_type = "RuntimeError"
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert result is job
+    assert job.status == "completed"
+    assert job.job_attempt == 2
+    assert job.last_error_type is None
+    assert _RecordingPipeline.calls[0][0] == "reprocess"
+
+
+def test_completed_job_retry_is_idempotent():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.status = "completed"
+
+    result = IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert result is job
+    assert _RecordingPipeline.calls == []

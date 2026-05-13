@@ -11,7 +11,12 @@ from starlette.datastructures import Headers, UploadFile
 from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints import upload as upload_endpoint
-from app.models.domain import DataSource, Run, UploadedFile as UploadedFileModel
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Run,
+    UploadedFile as UploadedFileModel,
+)
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 
@@ -46,6 +51,15 @@ class _FakeDB:
                 obj.id = uuid4()
 
     def get(self, model, identifier):
+        if model is IngestionJob:
+            return next(
+                (
+                    obj
+                    for obj in self._added
+                    if isinstance(obj, IngestionJob) and obj.id == identifier
+                ),
+                None,
+            )
         return self._objects.get((model, identifier))
 
     def commit(self):
@@ -631,7 +645,7 @@ async def test_force_reprocess_maps_expected_exceptions(
         def __init__(self, db):
             self.db = db
 
-        def reprocess(self, data_source_id: str, actor: str, ctx=None):
+        def reprocess(self, **kwargs):
             raise exc
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FailingPipeline)
@@ -664,7 +678,7 @@ async def test_force_reprocess_maps_expected_exceptions(
     else:
         assert expected_detail in caught.value.detail
     assert db.rolled_back is True
-    assert db.committed is (expected_status == 404)
+    assert db.committed is True
     if expected_status == 500:
         assert logged_messages == [
             ("Unexpected error reprocessing data source %s", existing_data_source.id)

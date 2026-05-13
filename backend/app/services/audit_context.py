@@ -75,11 +75,17 @@ class AuditContext:
         )
 
     @classmethod
-    def from_worker(cls, actor: object, *, job_id: UUID) -> AuditContext:
+    def from_worker(
+        cls,
+        actor: object,
+        *,
+        job_id: UUID,
+        source: Literal["worker"] = "worker",
+    ) -> AuditContext:
         """Build audit context for background worker execution."""
         return cls(
             actor_name=resolve_audit_actor_name(actor, context="worker"),
-            source="worker",
+            source=source,
             request_id=f"worker:{job_id}",
         )
 
