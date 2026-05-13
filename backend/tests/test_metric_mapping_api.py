@@ -66,6 +66,12 @@ class FakeQuery:
     def order_by(self, *args, **kwargs):
         return self
 
+    def group_by(self, *args, **kwargs):
+        return self
+
+    def distinct(self):
+        return self
+
     def offset(self, offset):
         self.items = self.items[offset:]
         return self
@@ -123,8 +129,47 @@ class FakeMappingDb:
             return next((unit for unit in self.units if unit.id == identifier), None)
         return None
 
-    def query(self, model):
-        if model is DataSource:
+    def query(self, *models):
+        model = models[0]
+        if len(models) == 7:
+            numeric_values = [
+                raw.value_numeric for raw in self.raw_rows if raw.value_numeric is not None
+            ]
+            time_values = [
+                raw.time_hours for raw in self.raw_rows if raw.time_hours is not None
+            ]
+            query = FakeQuery(
+                [
+                    SimpleNamespace(
+                        data_source_id=self.data_source.id,
+                        column_name=self.raw_rows[0].column_name,
+                        raw_count=len(self.raw_rows),
+                        time_hours_min=min(time_values) if time_values else None,
+                        time_hours_max=max(time_values) if time_values else None,
+                        value_numeric_min=(
+                            min(numeric_values) if numeric_values else None
+                        ),
+                        value_numeric_max=(
+                            max(numeric_values) if numeric_values else None
+                        ),
+                    )
+                ]
+                if self.raw_rows
+                else []
+            )
+        elif len(models) == 3:
+            query = FakeQuery(
+                [
+                    SimpleNamespace(
+                        data_source_id=self.data_source.id,
+                        column_name=raw.column_name,
+                        unit_raw=raw.unit_raw,
+                    )
+                    for raw in self.raw_rows
+                    if raw.unit_raw
+                ]
+            )
+        elif model is DataSource:
             query = FakeQuery([self.data_source])
         elif model is MetricMapping:
             query = FakeQuery(self.mappings)
@@ -297,6 +342,49 @@ def test_list_data_source_metric_mappings_applies_review_filters():
     assert "metric_mappings.data_source_id IN" in filter_text
     assert "metric_mappings.is_confirmed IS true" in filter_text
     assert "metric_mappings.resolution_method" in filter_text
+
+
+def test_large_raw_rows_response_bounded():
+    """Raw source context should summarize large inputs while returning five samples."""
+    fixture = _mapping_fixture()
+    job_id = uuid4()
+    fixture.db.raw_rows = [
+        MeasurementRaw(
+            id=uuid4(),
+            job_id=job_id,
+            data_source_id=fixture.data_source.id,
+            row_index=index,
+            column_name=fixture.mapping.column_name,
+            time_raw=str(index),
+            time_hours=float(index),
+            value_raw=str(index / 10),
+            value_numeric=index / 10,
+            unit_raw="AU",
+        )
+        for index in range(10_050)
+    ]
+
+    result = list_data_source_metric_mappings(
+        request=_request(
+            path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"
+        ),
+        data_source_id=fixture.data_source.id,
+        confirmation_state="all",
+        resolution_method=None,
+        limit=100,
+        offset=0,
+        db=fixture.db,
+    )
+
+    context = result.mappings[0].source_data_context
+    assert context.raw_count == 10_050
+    assert context.time_hours_min == 0.0
+    assert context.time_hours_max == 10_049.0
+    assert context.value_numeric_min == 0.0
+    assert context.value_numeric_max == 1004.9
+    assert context.unit_raw_values == ["AU"]
+    assert len(context.sample_values) == 5
+    assert [sample.row_index for sample in context.sample_values] == [0, 1, 2, 3, 4]
 
 
 def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):

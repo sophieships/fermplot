@@ -582,6 +582,13 @@ class Measurement(Base):
             "measurement_type_id",
             text("time_hours DESC"),
         ),
+        Index(
+            "idx_measurements_run_quality_time",
+            "run_id",
+            "quality",
+            text("time_hours DESC"),
+        ),
+        Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text('uuid_generate_v4()'))
@@ -1260,6 +1267,7 @@ class MeasurementRaw(Base):
         Index("idx_raw_job_id", "job_id"),
         Index("idx_raw_data_source_id", "data_source_id"),
         Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
+        Index("idx_raw_ds_col_row", "data_source_id", "column_name", "row_index"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))

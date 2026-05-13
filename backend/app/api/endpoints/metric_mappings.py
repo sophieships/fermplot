@@ -1,9 +1,10 @@
 """Metric mapping review endpoints."""
 
-from collections import defaultdict
+from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor, require_auth
@@ -39,6 +40,17 @@ from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import mapping_snapshot
 
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+@dataclass(frozen=True)
+class RawSourceAggregate:
+    """Aggregated raw source context for one data-source column."""
+
+    raw_count: int
+    time_hours_min: float | None
+    time_hours_max: float | None
+    value_numeric_min: float | None
+    value_numeric_max: float | None
 
 
 def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
@@ -104,12 +116,12 @@ def _candidate_summaries(
     ]
 
 
-def _source_context(raw_rows: list[MeasurementRaw]) -> MetricMappingSourceContext:
-    numeric_values = [
-        raw.value_numeric for raw in raw_rows if raw.value_numeric is not None
-    ]
-    time_values = [raw.time_hours for raw in raw_rows if raw.time_hours is not None]
-    unit_values = sorted({raw.unit_raw for raw in raw_rows if raw.unit_raw})
+def _source_context(
+    aggregate: RawSourceAggregate,
+    *,
+    unit_values: list[str],
+    sample_rows: list[MeasurementRaw],
+) -> MetricMappingSourceContext:
     samples = [
         MetricMappingSampleValue(
             row_index=raw.row_index,
@@ -118,17 +130,104 @@ def _source_context(raw_rows: list[MeasurementRaw]) -> MetricMappingSourceContex
             value_numeric=raw.value_numeric,
             unit_raw=raw.unit_raw,
         )
-        for raw in raw_rows[:5]
+        for raw in sample_rows
     ]
     return MetricMappingSourceContext(
-        raw_count=len(raw_rows),
+        raw_count=aggregate.raw_count,
         unit_raw_values=unit_values,
-        time_hours_min=min(time_values) if time_values else None,
-        time_hours_max=max(time_values) if time_values else None,
-        value_numeric_min=min(numeric_values) if numeric_values else None,
-        value_numeric_max=max(numeric_values) if numeric_values else None,
+        time_hours_min=aggregate.time_hours_min,
+        time_hours_max=aggregate.time_hours_max,
+        value_numeric_min=aggregate.value_numeric_min,
+        value_numeric_max=aggregate.value_numeric_max,
         sample_values=samples,
     )
+
+
+def _load_raw_source_contexts(
+    db: Session,
+    mapping_keys: set[tuple[UUID, str]],
+) -> dict[tuple[UUID, str], MetricMappingSourceContext]:
+    """Load bounded raw source context without materializing all raw rows."""
+    if not mapping_keys:
+        return {}
+
+    data_source_ids = {data_source_id for data_source_id, _ in mapping_keys}
+    column_names = {column_name for _, column_name in mapping_keys}
+    filters = (
+        MeasurementRaw.data_source_id.in_(data_source_ids),
+        MeasurementRaw.column_name.in_(column_names),
+    )
+
+    aggregate_rows = (
+        db.query(
+            MeasurementRaw.data_source_id,
+            MeasurementRaw.column_name,
+            func.count(MeasurementRaw.id).label("raw_count"),
+            func.min(MeasurementRaw.time_hours).label("time_hours_min"),
+            func.max(MeasurementRaw.time_hours).label("time_hours_max"),
+            func.min(MeasurementRaw.value_numeric).label("value_numeric_min"),
+            func.max(MeasurementRaw.value_numeric).label("value_numeric_max"),
+        )
+        .filter(*filters)
+        .group_by(MeasurementRaw.data_source_id, MeasurementRaw.column_name)
+        .all()
+    )
+    aggregates_by_key = {
+        (row.data_source_id, row.column_name): RawSourceAggregate(
+            raw_count=row.raw_count,
+            time_hours_min=row.time_hours_min,
+            time_hours_max=row.time_hours_max,
+            value_numeric_min=row.value_numeric_min,
+            value_numeric_max=row.value_numeric_max,
+        )
+        for row in aggregate_rows
+    }
+
+    unit_rows = (
+        db.query(
+            MeasurementRaw.data_source_id,
+            MeasurementRaw.column_name,
+            MeasurementRaw.unit_raw,
+        )
+        .filter(
+            *filters,
+            MeasurementRaw.unit_raw.isnot(None),
+            MeasurementRaw.unit_raw != "",
+        )
+        .distinct()
+        .all()
+    )
+    units_by_key: dict[tuple[UUID, str], set[str]] = {}
+    for row in unit_rows:
+        units_by_key.setdefault((row.data_source_id, row.column_name), set()).add(
+            row.unit_raw
+        )
+
+    sample_rows_by_key: dict[tuple[UUID, str], list[MeasurementRaw]] = {}
+    for data_source_id, column_name in sorted(
+        mapping_keys,
+        key=lambda key: (str(key[0]), key[1]),
+    ):
+        sample_rows_by_key[(data_source_id, column_name)] = (
+            db.query(MeasurementRaw)
+            .filter(
+                MeasurementRaw.data_source_id == data_source_id,
+                MeasurementRaw.column_name == column_name,
+            )
+            .order_by(MeasurementRaw.row_index)
+            .limit(5)
+            .all()
+        )
+
+    return {
+        key: _source_context(
+            aggregate,
+            unit_values=sorted(units_by_key.get(key, set())),
+            sample_rows=sample_rows_by_key.get(key, []),
+        )
+        for key, aggregate in aggregates_by_key.items()
+        if key in mapping_keys
+    }
 
 
 def _load_related(
@@ -148,7 +247,9 @@ def _load_related(
     candidate_codes = {
         code for mapping in mappings for code in _candidate_codes(mapping)
     }
-    column_names = {mapping.column_name for mapping in mappings}
+    mapping_keys = {
+        (mapping.data_source_id, mapping.column_name) for mapping in mappings
+    }
 
     data_sources = (
         db.query(DataSource).filter(DataSource.id.in_(data_source_ids)).all()
@@ -178,32 +279,13 @@ def _load_related(
         if candidate_codes
         else []
     )
-    raw_rows = (
-        db.query(MeasurementRaw)
-        .filter(
-            MeasurementRaw.data_source_id.in_(data_source_ids),
-            MeasurementRaw.column_name.in_(column_names),
-        )
-        .order_by(MeasurementRaw.row_index)
-        .all()
-        if data_source_ids and column_names
-        else []
-    )
-
-    raw_rows_by_mapping: dict[tuple[UUID, str], list[MeasurementRaw]] = defaultdict(list)
-    for raw in raw_rows:
-        raw_rows_by_mapping[(raw.data_source_id, raw.column_name)].append(raw)
-
     return (
         data_sources_by_id,
         {metric.id: metric for metric in metrics},
         {unit.id: unit for unit in units},
         {uploaded_file.id: uploaded_file for uploaded_file in uploaded_files},
         {metric.code: metric for metric in candidate_metrics},
-        {
-            key: _source_context(rows)
-            for key, rows in raw_rows_by_mapping.items()
-        },
+        _load_raw_source_contexts(db, mapping_keys),
     )
 
 
