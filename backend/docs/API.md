@@ -458,7 +458,10 @@ Get detailed status of a single ingestion job, including per-step timing and cou
 
 ### `POST /api/ingestions/{data_source_id}/reprocess`
 
-Trigger reprocessing of a data source through the full pipeline. Deletes existing raw, normalized, and curated rows while preserving confirmed metric mappings.
+Trigger reprocessing of a data source through the full pipeline. Reprocessing
+preserves immutable historical raw rows by creating a fresh ingestion job and
+fresh raw, normalized, and curated rows while preserving confirmed metric
+mappings.
 
 **Parameters:**
 
@@ -609,7 +612,8 @@ System settings exposed through the API for frontend configuration.
 
 ### Audit Logs
 
-Tamper-evident audit trail with a hash chain (see migration `3a1f2c9d4e5b`).
+Tamper-evident audit trail with a hash chain. The v0.1 baseline creates the
+partitioned audit log table, hash-chain functions, and chain-head row.
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -641,6 +645,21 @@ Live database schema introspection and hosted Sphinx docs build.
 | `GET` | `/api/data/normalized` | Query normalized measurements across runs |
 
 ---
+
+## v0.1 Happy Path
+
+The release-readiness path is:
+
+1. Upload a CSV with `POST /api/upload`.
+2. Ingestion writes immutable raw rows, normalized rows, and curated
+   `Measurement` rows.
+3. Review or confirm metric mappings through the metric-mapping endpoints.
+4. Curate values, quality, notes, or remaps through `/api/curation/*`.
+5. Run file/run analysis through `/api/analyze/{file_id}` or `/api/analysis-runs`.
+6. Compare curated run measurements through `POST /api/runs/compare`.
+
+See [`docs/v0-1-release-readiness.md`](../../docs/v0-1-release-readiness.md) for
+the release checklist.
 
 ## Data Models
 
@@ -785,12 +804,12 @@ curl -X POST -H "X-API-Key: <api-key>" \
 
 - Data is stored in PostgreSQL database
 - File metadata and individual measurements are stored separately
-- Database managed via Alembic migrations in `backend/alembic/versions/`
+- Database managed via the v0.1 Alembic baseline in `backend/alembic/versions/`
 
 ### File Storage
 
 - Uploaded files are persisted (not deleted after ingestion) and their location is
-  recorded on `uploaded_files.file_path` (see migration `0011_add_uploaded_file_path.py`).
+  recorded on `uploaded_files.file_path`.
 - The upload root is configurable via the `UPLOAD_STORAGE_DIR` env var. When unset it
   defaults to `backend/storage/uploads/` (resolved at `backend/app/api/endpoints/upload.py:49-64`).
 - Each data source gets its own subdirectory under the upload root, and source files
@@ -809,5 +828,4 @@ curl -X POST -H "X-API-Key: <api-key>" \
 - Filenames are sanitized to prevent directory traversal.
 - CORS is configured for specified origins only via `ALLOWED_ORIGINS`.
 - Authentication is required on all `/api/*` routes; see the [Authentication](#authentication) section.
-- Write operations emit audit log entries with a tamper-evident hash chain
-  (migration `3a1f2c9d4e5b_audit_log_hash_chain_and_partitioning.py`).
+- Write operations emit audit log entries with a tamper-evident hash chain.

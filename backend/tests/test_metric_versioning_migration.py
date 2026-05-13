@@ -13,12 +13,6 @@ from sqlalchemy import create_engine, inspect, text
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-METRIC_REVISION_REVISION = "a96d4ca3a8f1"
-PREVIOUS_REVISION = "3df859b3ee6e"
-CURATION_ACTION_REVISION = "5e31a2c4b8d9"
-MEASUREMENT_LINEAGE_REVISION = "9c6a2f1d4e8b"
-
-
 def _require_local_postgres() -> None:
     try:
         with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
@@ -65,17 +59,17 @@ def _alembic_config(db_url: str) -> Config:
     return config
 
 
-def test_metric_versioning_migration_upgrade_and_downgrade(
+def test_metric_versioning_baseline_upgrade_and_downgrade(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should add metric revisions and remove them cleanly on downgrade."""
+    """Should include metric revisions in the v0.1 baseline."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), PREVIOUS_REVISION)
+        command.upgrade(_alembic_config(db_url), "head")
 
         with engine.begin() as conn:
             conn.execute(
@@ -92,8 +86,6 @@ def test_metric_versioning_migration_upgrade_and_downgrade(
                     "data_type": "numeric",
                 },
             )
-
-        command.upgrade(_alembic_config(db_url), METRIC_REVISION_REVISION)
 
         inspector = inspect(engine)
         measurement_type_columns = {
@@ -127,32 +119,28 @@ def test_metric_versioning_migration_upgrade_and_downgrade(
 
         assert versions == [1]
 
-        command.downgrade(_alembic_config(db_url), PREVIOUS_REVISION)
+        command.downgrade(_alembic_config(db_url), "base")
 
         downgraded_inspector = inspect(engine)
-        downgraded_columns = {
-            column["name"] for column in downgraded_inspector.get_columns("measurement_types")
-        }
         assert "metric_revisions" not in downgraded_inspector.get_table_names()
-        assert "current_version" not in downgraded_columns
+        assert "measurement_types" not in downgraded_inspector.get_table_names()
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
         _drop_temp_database(db_name)
 
 
-def test_measurement_lineage_migration_upgrade_and_downgrade(
+def test_measurement_lineage_baseline_upgrade_and_downgrade(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should add nullable metric-version lineage columns and remove them cleanly."""
+    """Should include nullable metric-version lineage columns in the baseline."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), CURATION_ACTION_REVISION)
-        command.upgrade(_alembic_config(db_url), MEASUREMENT_LINEAGE_REVISION)
+        command.upgrade(_alembic_config(db_url), "head")
 
         inspector = inspect(engine)
         normalized_columns = {
@@ -169,18 +157,11 @@ def test_measurement_lineage_migration_upgrade_and_downgrade(
         assert normalized_columns["measurement_type_version"]["nullable"] is True
         assert curated_columns["measurement_type_version"]["nullable"] is True
 
-        command.downgrade(_alembic_config(db_url), CURATION_ACTION_REVISION)
+        command.downgrade(_alembic_config(db_url), "base")
 
         downgraded_inspector = inspect(engine)
-        downgraded_normalized_columns = {
-            column["name"]
-            for column in downgraded_inspector.get_columns("measurements_normalized")
-        }
-        downgraded_curated_columns = {
-            column["name"] for column in downgraded_inspector.get_columns("measurements")
-        }
-        assert "measurement_type_version" not in downgraded_normalized_columns
-        assert "measurement_type_version" not in downgraded_curated_columns
+        assert "measurements_normalized" not in downgraded_inspector.get_table_names()
+        assert "measurements" not in downgraded_inspector.get_table_names()
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)

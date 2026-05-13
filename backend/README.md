@@ -234,12 +234,14 @@ open http://localhost:8000/redoc
 
 ### 4. Database Management
 
-Before v0.1, prefer fast schema iteration with reproducible fresh databases over
-preserving every intermediate schema revision. Keep Alembic as the empty-database
-setup path, but use reset/reseed/reingest workflows for disposable local data and
-reserve careful data-preserving migrations for state that cannot be regenerated.
-See [`docs/DATABASE.md`](docs/DATABASE.md#pre-v01-migration-policy) for the full
-policy.
+FermPlot v0.1 builds from a single Alembic schema baseline,
+`0001_v0_1_schema_baseline.py`. The previous pre-v0.1 migration chain was
+squashed before the v0.1 tag; local pre-v0.1 databases should be reset, reseeded,
+and reingested rather than migrated forward in place. After v0.1, use append-only
+migrations for every schema change.
+
+See [`docs/DATABASE.md`](docs/DATABASE.md#v01-migration-baseline) and
+[`../docs/pre-v0-1-migration-policy.md`](../docs/pre-v0-1-migration-policy.md).
 
 ```bash
 # Initialize or update database from the canonical Alembic path
@@ -393,6 +395,5 @@ logger = logging.getLogger(__name__)
 2. Write tests for new endpoints and functions
 3. Update API documentation for changes
 4. Test with multiple CSV file formats
-5. Follow the pre-v0.1 database migration policy; require backward-compatible
-   migrations once real users or v0.1 depend on persisted data
+5. Add append-only Alembic migrations for schema changes after the v0.1 baseline
 6. Follow the commit conventions in the project README

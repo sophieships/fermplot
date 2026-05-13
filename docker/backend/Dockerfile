@@ -33,6 +33,7 @@ WORKDIR /app
 # Install development dependencies and tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libgraphviz-dev \
     libmagic1 \
     tzdata \
     && rm -rf /var/lib/apt/lists/*

@@ -160,36 +160,31 @@ uploaded_files (1) ←--→ (∞) measurements
 
 ## Development Workflow
 
-### Pre-v0.1 Migration Policy
+### v0.1 Migration Baseline
 
-FermPlot is still before a user-facing v0.1 release, so database workflow should
-optimize for schema learning speed while preserving reproducibility from a fresh
-database.
+The pre-v0.1 squash allowance has been used. New installs build the committed
+v0.1 schema from one Alembic baseline:
 
-Use this policy until the project has real users, irreplaceable staging data, or
-a tagged v0.1 schema contract:
+- `backend/alembic/versions/0001_v0_1_schema_baseline.py`
+- Revision id: `0001_v0_1`
 
-- Treat SQLAlchemy models as the current schema source of truth.
-- Keep Alembic enabled so deployments and CI can build an empty database
-  consistently.
-- Prefer a fresh reset, seed, and sample-data reingest for local development
-  when stored data can be regenerated.
-- Squash noisy experimental migrations into a clean baseline when the migration
-  history starts slowing development or review.
-- Write careful data-preserving migrations only for state that cannot be
-  regenerated, such as durable uploaded source files, curated mappings, manual
-  quality flags, identity data, or audit records.
-- Before tagging v0.1, cut a fresh baseline migration that represents the
-  committed schema for new installs.
+This baseline includes the core schema, curation ledger, metric identity and
+revision tables, samples/assay results, process phases, analysis run/results,
+ingestion worker retry metadata, performance indexes, audit hash-chain support,
+and reference rows for units, initial metric types, default timezone, roles, and
+the audit chain head.
 
-After v0.1, or as soon as external users depend on persisted data, switch back to
-append-only migrations with explicit backfills and compatibility review for every
-schema change.
+The historical Wave 1-4 migration files were intentionally removed before the
+v0.1 tag. Existing pre-v0.1 local databases should be treated as disposable:
+reset to base, upgrade to head, reseed, and reingest source files as needed.
+After v0.1, use append-only migrations with explicit backfills and compatibility
+review for every schema change. See
+`docs/pre-v0-1-migration-policy.md` for the policy record.
 
 ### Adding New Models
 
 1. **Create model** with comprehensive docstring
-2. **Decide migration mode** using the pre-v0.1 policy above
+2. **Create an append-only migration** for every schema change after v0.1
 3. **Generate migration when needed**:
    `alembic revision --autogenerate -m "description"`
 4. **Apply migration**: `alembic upgrade head`
@@ -209,17 +204,17 @@ schema change.
 # Build documentation
 cd backend/docs/sphinx && make html
 
-# Run migrations  
-cd backend && alembic upgrade head
+# Run migrations
+cd backend && uv run alembic upgrade head
 
 # Reset a disposable development database
-cd backend && alembic downgrade base && alembic upgrade head
+cd backend && uv run alembic downgrade base && uv run alembic upgrade head
 
 # Check current schema
 psql $DATABASE_URL -c "\dt"
 
 # View recent migrations
-cd backend && alembic history
+cd backend && uv run alembic history
 ```
 
 For detailed model documentation, see the generated Sphinx docs at `backend/docs/sphinx/_build/html/index.html` after running `make html`.

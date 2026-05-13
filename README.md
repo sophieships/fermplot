@@ -90,6 +90,7 @@ For development commands and workflows:
 - **Backend Development**: See [`backend/README.md`](backend/README.md) - API development and testing
 - **Docker Operations**: See [`docker/README.md`](docker/README.md) - Container management and deployment
 - **Project Discovery**: Run `bash scripts/discover.sh` to explore current project state
+- **v0.1 Release Readiness**: See [`docs/v0-1-release-readiness.md`](docs/v0-1-release-readiness.md) - Schema baseline, release checklist, and happy path
 
 ### Git Hooks
 

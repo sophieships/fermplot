@@ -15,12 +15,6 @@ from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ADMIN_DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@localhost:5532/postgres"
-QUALITY_VOCAB_REVISION = "b48bfe970d86"
-QUALITY_VOCAB_DOWN_REVISION = "0010"
-VALIDATION_FLAGS_REVISION = "d4b7818e1f2a"
-VALIDATION_FLAGS_DOWN_REVISION = "a96d4ca3a8f1"
-
-
 def _alembic_config(database_url: str) -> Config:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
@@ -359,70 +353,36 @@ def test_validation_flags_constraints_reject_invalid_shape(requires_postgres):
         engine.dispose()
 
 
-def test_quality_vocab_migration_backfills_existing_questionable_rows(requires_postgres):
+def test_quality_vocab_baseline_rejects_legacy_questionable_rows(requires_postgres):
     with _temporary_database() as database_url:
-        _upgrade(database_url, QUALITY_VOCAB_DOWN_REVISION)
+        _upgrade(database_url, "head")
         engine = sa.create_engine(database_url)
 
         with engine.begin() as conn:
             deps = _seed_measurement_dependencies(conn)
-            conn.execute(text(
-                "ALTER TABLE measurements "
-                "DROP CONSTRAINT IF EXISTS chk_measurements_quality"
-            ))
-            normalized_measurement_id = _insert_normalized_measurement(conn, deps, "questionable")
-            measurement_id = _insert_measurement(
-                conn,
-                deps,
-                "questionable",
-                normalized_measurement_id,
-            )
 
-        _upgrade(database_url, QUALITY_VOCAB_REVISION)
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                _insert_normalized_measurement(conn, deps, "questionable")
 
-        with engine.connect() as conn:
-            measurement_quality = conn.execute(
-                text("SELECT quality FROM measurements WHERE id = :id"),
-                {"id": measurement_id},
-            ).scalar_one()
-            normalized_quality = conn.execute(
-                text("SELECT quality FROM measurements_normalized WHERE id = :id"),
-                {"id": normalized_measurement_id},
-            ).scalar_one()
-
-        assert measurement_quality == "suspect"
-        assert normalized_quality == "suspect"
         engine.dispose()
 
 
-def test_validation_flags_migration_backfills_legacy_rule_dicts(requires_postgres):
+def test_validation_flags_baseline_rejects_legacy_rule_dicts(requires_postgres):
     with _temporary_database() as database_url:
-        _upgrade(database_url, VALIDATION_FLAGS_DOWN_REVISION)
+        _upgrade(database_url, "head")
         engine = sa.create_engine(database_url)
 
         with engine.begin() as conn:
             deps = _seed_measurement_dependencies(conn)
-            normalized_measurement_id = _insert_normalized_measurement(
-                conn,
-                deps,
-                "suspect",
-                {"above_range": {"value": 100.0, "max": 50.0}},
-            )
 
-        _upgrade(database_url, VALIDATION_FLAGS_REVISION)
+        with pytest.raises(IntegrityError):
+            with engine.begin() as conn:
+                _insert_normalized_measurement(
+                    conn,
+                    deps,
+                    "suspect",
+                    {"above_range": {"value": 100.0, "max": 50.0}},
+                )
 
-        with engine.connect() as conn:
-            validation_flags = conn.execute(
-                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
-                {"id": normalized_measurement_id},
-            ).scalar_one()
-
-        assert validation_flags == [
-            {
-                "rule": "above_range",
-                "severity": "warn",
-                "message": "Value exceeds the configured maximum",
-                "params": {"value": 100.0, "max": 50.0},
-            }
-        ]
         engine.dispose()

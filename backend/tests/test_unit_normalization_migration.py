@@ -13,10 +13,6 @@ from sqlalchemy import create_engine, inspect
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-UNIT_NORMALIZATION_REVISION = "f3a8c7e2d1b4"
-PREVIOUS_REVISION = "a96d4ca3a8f1"
-
-
 def _require_local_postgres() -> None:
     try:
         with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
@@ -63,18 +59,17 @@ def _alembic_config(db_url: str) -> Config:
     return config
 
 
-def test_unit_normalization_migration_upgrade_and_downgrade(
+def test_unit_normalization_baseline_upgrade_and_downgrade(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should add conversion offsets and original normalized provenance cleanly."""
+    """Should include unit normalization fields in the v0.1 baseline."""
     db_name = _create_temp_database()
     db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), PREVIOUS_REVISION)
-        command.upgrade(_alembic_config(db_url), UNIT_NORMALIZATION_REVISION)
+        command.upgrade(_alembic_config(db_url), "head")
 
         inspector = inspect(engine)
         unit_columns = {column["name"] for column in inspector.get_columns("units")}
@@ -93,20 +88,11 @@ def test_unit_normalization_migration_upgrade_and_downgrade(
             in normalized_foreign_keys
         )
 
-        command.downgrade(_alembic_config(db_url), PREVIOUS_REVISION)
+        command.downgrade(_alembic_config(db_url), "base")
 
         downgraded_inspector = inspect(engine)
-        downgraded_unit_columns = {
-            column["name"] for column in downgraded_inspector.get_columns("units")
-        }
-        downgraded_normalized_columns = {
-            column["name"]
-            for column in downgraded_inspector.get_columns("measurements_normalized")
-        }
-
-        assert "conversion_offset" not in downgraded_unit_columns
-        assert "original_value" not in downgraded_normalized_columns
-        assert "original_unit_id" not in downgraded_normalized_columns
+        assert "units" not in downgraded_inspector.get_table_names()
+        assert "measurements_normalized" not in downgraded_inspector.get_table_names()
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
