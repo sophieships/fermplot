@@ -1,5 +1,7 @@
--- Create the least-privilege application role used by the backend at runtime.
--- Migrations run as the owner role (fermplot) and grant per-table permissions.
+-- Bootstraps the least-privilege fermplot_app role on first DB init.
+-- Postgres runs scripts under /docker-entrypoint-initdb.d/ only once per
+-- fresh pgdata volume; migrations still execute as the owner role
+-- (fermplot) and grant per-table permissions to fermplot_app.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fermplot_app') THEN
