@@ -3,6 +3,8 @@ services:
     # Expose Postgres to host for pgAdmin
     ports:
       - "5532:5432"
+    volumes:
+      - ./docker/db/init-app-role.sql:/docker-entrypoint-initdb.d/01-init-app-role.sql:ro
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
     image: fermplot-backend:dev
