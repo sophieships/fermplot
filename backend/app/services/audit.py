@@ -6,7 +6,7 @@ import json
 import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from sqlalchemy import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -24,11 +24,6 @@ logger = logging.getLogger(__name__)
 MAX_PAYLOAD_BYTES = 10 * 1024
 
 _is_strict = is_audit_strict
-
-
-@runtime_checkable
-class _AuditInsertSession(Protocol):
-    def execute(self, statement: Any) -> Any: ...
 
 
 def _json_size_bytes(value: Any) -> int:
