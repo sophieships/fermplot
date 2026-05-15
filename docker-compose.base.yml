@@ -28,7 +28,7 @@ services:
     networks:
       - fermplot_network
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://fermplot:fermplot@db:5432/fermplot}
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_STORAGE_DIR=/app/storage/uploads
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:

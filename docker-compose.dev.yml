@@ -3,6 +3,8 @@ services:
     # Expose Postgres to host for pgAdmin
     ports:
       - "5532:5432"
+    volumes:
+      - ./docker/db/init-app-role.sql:/docker-entrypoint-initdb.d/01-init-app-role.sql:ro
   backend:
     # Dev: expose port and mount source; overlay data/uploads as named volumes
     image: fermplot-backend:dev
@@ -20,8 +22,8 @@ services:
       - DEBUG=1
       - ENV=development
       - AUTH_MODE=disabled
-      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot}
-      - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-postgresql+psycopg://fermplot:fermplot@db:5432/fermplot}
+      - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
+      - MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     restart: on-failure:3
 
