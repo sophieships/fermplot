@@ -61,6 +61,21 @@ class AuditAction(StrEnum):
     VERIFY = "verify"
 
 
+class TargetType(StrEnum):
+    """Allowed audit target identifiers used by log_event and API schemas."""
+
+    CURATION_ACTION = "curation_action"
+    DATA_SOURCE = "data_source"
+    INGESTION_JOB = "ingestion_job"
+    MEASUREMENT = "measurement"
+    METRIC = "metric"
+    METRIC_MAPPING = "metric_mapping"
+    PROCESS_PHASE = "process_phase"
+    RUN = "run"
+    RUN_EVENT = "run_event"
+    UPLOAD = "upload"
+
+
 class Unit(Base):
     """Measurement units with conversion factors and hierarchical relationships.
 
@@ -865,8 +880,7 @@ class AnalysisResult(Base):
 class AuditLog(Base):
     """Append-only audit log for security and compliance tracking.
 
-    Records all significant system events (create, update, delete, review,
-    upload, ingest, verify).
+    Records significant system events for all actions defined in AuditAction.
     Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
     row_hash and prev_hash are populated by a database trigger, not application code.
 

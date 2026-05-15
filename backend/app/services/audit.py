@@ -6,13 +6,13 @@ import json
 import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditAction, AuditLog
+from app.models.domain import AuditAction, AuditLog, TargetType
 from app.services.audit_context import (
     AuditContext,
     is_audit_strict,
@@ -24,6 +24,11 @@ logger = logging.getLogger(__name__)
 MAX_PAYLOAD_BYTES = 10 * 1024
 
 _is_strict = is_audit_strict
+
+
+@runtime_checkable
+class _AuditInsertSession(Protocol):
+    def execute(self, statement: Any) -> Any: ...
 
 
 def _json_size_bytes(value: Any) -> int:
@@ -45,39 +50,30 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
         "_truncated": True,
         "original_length": serialized_size,
     }
-    preview_budget = MAX_PAYLOAD_BYTES - _json_size_bytes({**truncated, "preview": ""})
-    if preview_budget <= 0:
-        return truncated
 
-    escaped_preview_size = max(_json_size_bytes(serialized) - _json_size_bytes(""), 1)
-    preview_ratio = min(preview_budget / escaped_preview_size, 1.0)
-    preview_length = max(int(len(serialized) * preview_ratio), 0)
-    preview = serialized[:preview_length]
-    truncated["preview"] = preview
-
-    final_size = _json_size_bytes(truncated)
-    if final_size > MAX_PAYLOAD_BYTES and preview:
-        overflow_ratio = (final_size - MAX_PAYLOAD_BYTES) / max(final_size, 1)
-        adjusted_length = max(int(len(preview) * (1 - overflow_ratio)) - 1, 0)
-        if adjusted_length > 0:
-            truncated["preview"] = preview[:adjusted_length]
+    low = 0
+    high = len(serialized)
+    best_preview = ""
+    while low <= high:
+        candidate_length = (low + high) // 2
+        candidate = serialized[:candidate_length]
+        candidate_size = _json_size_bytes({**truncated, "preview": candidate})
+        if candidate_size <= MAX_PAYLOAD_BYTES:
+            best_preview = candidate
+            low = candidate_length + 1
         else:
-            truncated.pop("preview", None)
+            high = candidate_length - 1
 
-    if _json_size_bytes(truncated) > MAX_PAYLOAD_BYTES:
-        truncated.pop("preview", None)
+    if best_preview:
+        truncated["preview"] = best_preview
 
     return truncated
 
 
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
-    """Stage an audit insert for real sessions and supported lightweight test doubles."""
-    if isinstance(db, Session):
+    """Stage an audit insert through the same trigger-backed path as production."""
+    if isinstance(db, _AuditInsertSession):
         db.execute(insert(AuditLog).values(**values))
-        return True
-
-    if hasattr(db, "add"):
-        db.add(AuditLog(**values))
         return True
 
     logger.warning(
@@ -87,12 +83,42 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     return False
 
 
+def warn_if_audit_not_staged(
+    result: bool | None,
+    *,
+    action: AuditAction,
+    target_type: TargetType,
+    target_id: str | None,
+    operation: str,
+    details: Mapping[str, Any] | None = None,
+) -> None:
+    """Warn at mutation call sites when non-strict audit mode drops an event."""
+    if result is not False:
+        return
+
+    target = TargetType(target_type)
+    logger.warning(
+        "Audit event was not staged for %s %s (%s) during %s",
+        action.value,
+        target.value,
+        target_id or "no-target-id",
+        operation,
+        extra={
+            "audit_action": action.value,
+            "audit_target_type": target.value,
+            "audit_target_id": target_id,
+            "audit_operation": operation,
+            "audit_drop_details": dict(details or {}),
+        },
+    )
+
+
 def log_event(
     db: Session,
     *,
     ctx: AuditContext,
     action: AuditAction,
-    target_type: str,
+    target_type: TargetType,
     target_id: str | None = None,
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
@@ -111,10 +137,11 @@ def log_event(
     failure was swallowed (non-strict mode only).
     """
     try:
+        target = TargetType(target_type)
         values = {
             "actor": ctx.actor_name,
             "action": action,
-            "target_type": target_type,
+            "target_type": target.value,
             "target_id": target_id,
             "before_json": _normalize_json_payload(before),
             "after_json": _normalize_json_payload(after),
@@ -124,7 +151,7 @@ def log_event(
         }
     except Exception:
         logger.error(
-            "Failed to serialize audit payload for %s %s (%s)",
+            "Failed to build audit payload values for %s %s (%s)",
             action,
             target_type,
             target_id or "no-target-id",

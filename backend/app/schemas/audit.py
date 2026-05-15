@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.domain import AuditAction
+from app.models.domain import AuditAction, TargetType
 
 
 class AuditLogEntry(BaseModel):
@@ -19,8 +19,8 @@ class AuditLogEntry(BaseModel):
     event_time: datetime
     actor: str = Field(min_length=1)
     action: AuditAction
-    target_type: str = Field(min_length=1)
-    target_id: str | None = None
+    target_type: TargetType
+    target_id: str | None = Field(default=None, min_length=1)
     before_json: dict[str, Any] | None = None
     after_json: dict[str, Any] | None = None
     request_id: str | None = None

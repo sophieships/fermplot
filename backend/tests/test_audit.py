@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
@@ -32,8 +33,8 @@ from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditAction, AuditLog
-from app.schemas.audit import AuditLogVerifyResponse
+from app.models.domain import AuditAction, AuditLog, TargetType
+from app.schemas.audit import AuditLogEntry, AuditLogVerifyResponse
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
@@ -43,6 +44,7 @@ from app.services.audit import (
     _normalize_json_payload,
     log_event,
     resolve_audit_actor_name,
+    warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
 
@@ -171,6 +173,27 @@ def _ctx(actor: str = "svc-audit", request: Request | None = None) -> AuditConte
     return AuditContext(actor_name=actor, source="test")
 
 
+class _ExecuteAuditDb:
+    def __init__(self, *, execute_error: Exception | None = None):
+        self.execute_error = execute_error
+        self.statement = None
+
+    def begin_nested(self):
+        @contextmanager
+        def _nested():
+            yield
+
+        return _nested()
+
+    def execute(self, statement):
+        if self.execute_error is not None:
+            raise self.execute_error
+        self.statement = statement
+
+    def flush(self):
+        return None
+
+
 def _make_principal(*, admin: bool) -> Principal:
     return Principal(
         id=uuid4(),
@@ -185,7 +208,7 @@ def _insert_audit_log(
     *,
     actor: str = "seed-actor",
     action: str = "create",
-    target_type: str = "seed",
+    target_type: str = TargetType.RUN.value,
     target_id: str | None = None,
     event_time: datetime | None = None,
     before_json: dict | None = None,
@@ -228,6 +251,22 @@ def _audit_api_client(audit_db: AuditDbHarness) -> TestClient:
 
     async def _override_require_auth() -> Principal:
         return _make_principal(admin=True)
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[require_auth] = _override_require_auth
+    return TestClient(app)
+
+
+def _audit_validation_client() -> TestClient:
+    app = FastAPI()
+    app.state.limiter = limiter
+    app.include_router(audit_endpoints.router, prefix="/api", tags=["audit"])
+
+    async def _override_require_auth() -> Principal:
+        return _make_principal(admin=True)
+
+    def _override_get_db():
+        yield MagicMock()
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[require_auth] = _override_require_auth
@@ -326,8 +365,8 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
         def begin_nested(self):
             return _nested()
 
-        def add(self, obj):
-            self.obj = obj
+        def execute(self, statement):
+            self.statement = statement
 
         def flush(self):
             raise SQLAlchemyError("flush failed")
@@ -365,8 +404,8 @@ def test_log_event_raises_on_db_error_when_strict():
         def begin_nested(self):
             return _nested()
 
-        def add(self, obj):
-            self.obj = obj
+        def execute(self, statement):
+            self.statement = statement
 
         def flush(self):
             raise SQLAlchemyError("flush failed")
@@ -448,13 +487,13 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
             MagicMock(),
             ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
-            target_type="test",
+            target_type="upload",
             target_id="t-1",
             before={"bad": UnserializableStr()},
         )
 
     assert errors
-    assert errors[0].startswith("Failed to serialize audit payload")
+    assert errors[0].startswith("Failed to build audit payload values")
 
 
 def test_log_event_raises_on_payload_serialization_error_when_strict():
@@ -471,18 +510,15 @@ def test_log_event_raises_on_payload_serialization_error_when_strict():
                 MagicMock(),
                 ctx=_ctx("svc-audit"),
                 action=AuditAction.CREATE,
-                target_type="test",
+                target_type="upload",
                 target_id="t-1",
                 before={"bad": UnserializableStr()},
             )
 
 
 def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
-    """Should log and return when db.add raises a non-SQLAlchemy error."""
-    db = MagicMock()
-    db.add.side_effect = TypeError("unexpected column type")
-    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
-    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+    """Should log and return when insert execution raises a non-SQLAlchemy error."""
+    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
@@ -491,7 +527,7 @@ def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
                 db,
                 ctx=_ctx("svc-test"),
                 action=AuditAction.CREATE,
-                target_type="test",
+                target_type="upload",
                 target_id="t-1",
             )
             assert any(
@@ -502,10 +538,7 @@ def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
 
 def test_log_event_raises_unexpected_error_in_write_path_when_strict():
     """Should re-raise non-SQLAlchemy errors from write path in strict mode."""
-    db = MagicMock()
-    db.add.side_effect = TypeError("unexpected column type")
-    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
-    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "true")
@@ -514,7 +547,7 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
                 db,
                 ctx=_ctx("svc-test"),
                 action=AuditAction.CREATE,
-                target_type="test",
+                target_type="upload",
                 target_id="t-1",
             )
 
@@ -535,8 +568,8 @@ def test_log_event_returns_false_on_db_error_when_not_strict():
         def begin_nested(self):
             return _nested()
 
-        def add(self, obj):
-            self.obj = obj
+        def execute(self, statement):
+            self.statement = statement
 
         def flush(self):
             raise SQLAlchemyError("flush failed")
@@ -591,7 +624,7 @@ def test_log_event_returns_false_on_payload_serialization_error_when_not_strict(
             MagicMock(),
             ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
-            target_type="test",
+            target_type="upload",
             target_id="t-1",
             before={"bad": UnserializableStr()},
         )
@@ -600,11 +633,8 @@ def test_log_event_returns_false_on_payload_serialization_error_when_not_strict(
 
 
 def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
-    """Should return False when db.add raises a non-SQLAlchemy error."""
-    db = MagicMock()
-    db.add.side_effect = TypeError("unexpected column type")
-    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
-    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+    """Should return False when insert execution raises a non-SQLAlchemy error."""
+    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
@@ -612,7 +642,7 @@ def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
             db,
             ctx=_ctx("svc-test"),
             action=AuditAction.CREATE,
-            target_type="test",
+            target_type="upload",
             target_id="t-1",
         )
 
@@ -621,19 +651,57 @@ def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
 
 def test_log_event_returns_true_on_success():
     """Should return True when audit row is staged successfully."""
-    db = MagicMock()
-    db.begin_nested.return_value.__enter__ = MagicMock(return_value=None)
-    db.begin_nested.return_value.__exit__ = MagicMock(return_value=False)
+    db = _ExecuteAuditDb()
 
     result = log_event(
         db,
         ctx=_ctx("svc-test"),
         action=AuditAction.CREATE,
-        target_type="test",
+        target_type="upload",
         target_id="t-1",
     )
 
     assert result is True
+
+
+def test_warn_if_audit_not_staged_logs_structured_warning():
+    """Should log dropped audit rows with target and operation context."""
+    with patch.object(audit_module.logger, "warning") as mock_warning:
+        warn_if_audit_not_staged(
+            False,
+            action=AuditAction.CREATE,
+            target_type=TargetType.UPLOAD,
+            target_id="upload-1",
+            operation="upload",
+            details={"filename": "sample.csv"},
+        )
+
+    assert mock_warning.call_count == 1
+    _, kwargs = mock_warning.call_args
+    assert kwargs["extra"]["audit_target_type"] == TargetType.UPLOAD.value
+    assert kwargs["extra"]["audit_target_id"] == "upload-1"
+    assert kwargs["extra"]["audit_drop_details"]["filename"] == "sample.csv"
+
+
+def test_warn_if_audit_not_staged_ignores_success():
+    """Should stay quiet when the audit event was staged or mocked out."""
+    with patch.object(audit_module.logger, "warning") as mock_warning:
+        warn_if_audit_not_staged(
+            True,
+            action=AuditAction.CREATE,
+            target_type=TargetType.UPLOAD,
+            target_id="upload-1",
+            operation="upload",
+        )
+        warn_if_audit_not_staged(
+            None,
+            action=AuditAction.CREATE,
+            target_type=TargetType.UPLOAD,
+            target_id="upload-1",
+            operation="upload",
+        )
+
+    mock_warning.assert_not_called()
 
 
 # ------------------------------------------------------------------
@@ -669,10 +737,20 @@ def test_audit_log_entry_rejects_empty_actor():
 
 def test_audit_log_entry_rejects_empty_target_type():
     """Should reject empty target_type string due to min_length=1."""
-    from app.schemas.audit import AuditLogEntry
-
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": ""})
+
+
+def test_audit_log_entry_rejects_unknown_target_type():
+    """Should reject target types outside the audit TargetType enum."""
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": "unknown_target"})
+
+
+def test_audit_log_entry_rejects_empty_target_id():
+    """Should reject empty target_id strings when an ID is present."""
+    with pytest.raises(ValidationError):
+        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_id": ""})
 
 
 # ------------------------------------------------------------------
@@ -820,6 +898,37 @@ def test_audit_action_rejects_invalid_values():
     assert AuditAction("create") == AuditAction.CREATE
     with pytest.raises(ValueError):
         AuditAction("bogus")
+
+
+def test_audit_action_check_matches_enum_values():
+    """Should keep migration-level action CHECK values aligned with AuditAction."""
+    migration = (
+        BACKEND_ROOT / "alembic" / "versions" / "0001_v0_1_schema_baseline.py"
+    ).read_text()
+    match = re.search(
+        r"CONSTRAINT audit_logs_action_check CHECK .*?ARRAY\[(.*?)\]",
+        migration,
+        flags=re.DOTALL,
+    )
+    assert match is not None
+    check_values = set(re.findall(r"'([^']+)'::character varying", match.group(1)))
+    assert check_values == {action.value for action in AuditAction}
+
+
+def test_get_audit_logs_rejects_invalid_action_over_http():
+    """Should let FastAPI return 422 for invalid action query values."""
+    with _audit_validation_client() as client:
+        response = client.get("/api/audit-logs?action=bogus")
+
+    assert response.status_code == 422
+
+
+def test_get_audit_logs_rejects_invalid_target_type_over_http():
+    """Should let FastAPI return 422 for invalid target_type query values."""
+    with _audit_validation_client() as client:
+        response = client.get("/api/audit-logs?target_type=bogus")
+
+    assert response.status_code == 422
 
 
 @requires_local_postgres
@@ -1175,7 +1284,7 @@ def test_audit_log_entry_validates_hash_format():
         event_time=datetime.now(),
         actor="test",
         action="create",
-        target_type="test",
+        target_type="upload",
         row_hash=valid_hash,
     )
     assert entry.row_hash == valid_hash
@@ -1187,7 +1296,7 @@ def test_audit_log_entry_validates_hash_format():
             event_time=datetime.now(),
             actor="test",
             action="create",
-            target_type="test",
+            target_type="upload",
             row_hash="abc",
         )
 
@@ -1198,7 +1307,7 @@ def test_audit_log_entry_validates_hash_format():
             event_time=datetime.now(),
             actor="test",
             action="create",
-            target_type="test",
+            target_type="upload",
             row_hash="A" * 64,
         )
 
