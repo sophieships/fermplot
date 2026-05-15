@@ -30,7 +30,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.models.domain import AuditAction, DataSource, Run, UploadedFile
+from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
@@ -38,7 +38,11 @@ from app.schemas.bioprocess import (
     FileUploadResponse,
     ResolutionStatus,
 )
-from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit import (
+    log_event,
+    resolve_audit_actor_name,
+    warn_if_audit_not_staged,
+)
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import (
@@ -793,11 +797,11 @@ async def upload_file(
         )
 
         if existing_run is None:
-            log_event(
+            run_audit_written = log_event(
                 db,
                 ctx=ctx,
                 action=AuditAction.CREATE,
-                target_type="run",
+                target_type=TargetType.RUN,
                 target_id=str(db_run.id),
                 after={
                     "name": db_run.name,
@@ -806,12 +810,24 @@ async def upload_file(
                     "source_file": safe_name,
                 },
             )
+            warn_if_audit_not_staged(
+                run_audit_written,
+                action=AuditAction.CREATE,
+                target_type=TargetType.RUN,
+                target_id=str(db_run.id),
+                operation="upload",
+                details={
+                    "filename": safe_name,
+                    "upload_id": str(db_file.id),
+                    "data_source_id": str(db_data_source.id),
+                },
+            )
 
-        log_event(
+        upload_audit_written = log_event(
             db,
             ctx=ctx,
             action=AuditAction.CREATE,
-            target_type="upload",
+            target_type=TargetType.UPLOAD,
             target_id=str(db_file.id),
             after={
                 "filename": db_file.filename,
@@ -819,6 +835,18 @@ async def upload_file(
                 "run_id": str(db_run.id),
                 "checksum": checksum,
                 "job_id": str(job.id),
+            },
+        )
+        warn_if_audit_not_staged(
+            upload_audit_written,
+            action=AuditAction.CREATE,
+            target_type=TargetType.UPLOAD,
+            target_id=str(db_file.id),
+            operation="upload",
+            details={
+                "filename": safe_name,
+                "run_id": str(db_run.id),
+                "data_source_id": str(db_data_source.id),
             },
         )
         db.commit()

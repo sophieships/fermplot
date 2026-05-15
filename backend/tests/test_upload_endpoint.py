@@ -45,6 +45,9 @@ class _FakeDB:
     def add(self, obj):
         self._added.append(obj)
 
+    def execute(self, statement):
+        self.statement = statement
+
     def flush(self):
         for obj in self._added:
             if getattr(obj, "id", None) is None:
@@ -272,6 +275,41 @@ async def test_upload_rejects_missing_filename():
 
     assert caught.value.status_code == 400
     assert caught.value.detail == "Filename is required"
+
+
+@pytest.mark.asyncio
+async def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path):
+    content = b"Time (h),OD 600\n0,0.1\n"
+    upload = UploadFile(
+        filename="actor.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+
+    def _raise_actor_error(actor, context):
+        raise ValueError("missing display name")
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "resolve_audit_actor_name", _raise_actor_error)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            actor=make_principal(),
+            db=_FakeDB(),
+        )
+
+    assert caught.value.status_code == 401
+    assert "Cannot determine upload actor identity" in caught.value.detail
+    assert list(tmp_path.rglob("*")) == []
 
 
 @pytest.mark.asyncio

@@ -18,8 +18,8 @@ class FakeAuditDb:
     def __init__(self):
         self.rows: list[AuditLog] = []
 
-    def add(self, row: AuditLog) -> None:
-        self.rows.append(row)
+    def execute(self, statement) -> None:
+        self.rows.append(AuditLog(**statement.compile().params))
 
     def flush(self) -> None:
         return None

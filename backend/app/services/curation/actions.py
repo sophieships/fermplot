@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditAction, CurationAction, Measurement
+from app.models.domain import AuditAction, CurationAction, Measurement, TargetType
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -73,7 +73,7 @@ def record_curation_action(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
-        target_type="curation_action",
+        target_type=TargetType.CURATION_ACTION,
         target_id=str(action.id),
         before=dict(before_state),
         after={

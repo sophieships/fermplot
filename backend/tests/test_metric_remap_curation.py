@@ -112,6 +112,9 @@ class FakeSession:
             self.jobs[value.id] = value
         self.added.append(value)
 
+    def execute(self, statement):
+        self.added.append(statement)
+
     def flush(self):
         self.flush_count += 1
 

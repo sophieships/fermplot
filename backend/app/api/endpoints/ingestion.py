@@ -120,7 +120,7 @@ def reprocess_data_source(
         job = enqueue_reprocess_job(
             db,
             data_source_id=data_source_id,
-            actor=actor.display_name,
+            actor=ctx.actor_name,
         )
         db.commit()
         IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
