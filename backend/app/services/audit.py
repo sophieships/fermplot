@@ -72,8 +72,9 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
 
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert through the same trigger-backed path as production."""
-    if isinstance(db, _AuditInsertSession):
-        db.execute(insert(AuditLog).values(**values))
+    execute = getattr(db, "execute", None)
+    if callable(execute):
+        execute(insert(AuditLog).values(**values))
         return True
 
     logger.warning(
