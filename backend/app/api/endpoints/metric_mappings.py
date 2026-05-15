@@ -17,6 +17,7 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
+    TargetType,
     Unit,
     UploadedFile,
 )
@@ -562,7 +563,7 @@ def update_metric_mapping(
             db,
             ctx=ctx,
             action=AuditAction.UPDATE,
-            target_type="metric_mapping",
+            target_type=TargetType.METRIC_MAPPING,
             target_id=str(mapping.id),
             before=before,
             after=mapping_snapshot(
@@ -609,7 +610,7 @@ def confirm_metric_mapping(
             db,
             ctx=ctx,
             action=AuditAction.REVIEW,
-            target_type="metric_mapping",
+            target_type=TargetType.METRIC_MAPPING,
             target_id=str(mapping.id),
             before=before,
             after=after,

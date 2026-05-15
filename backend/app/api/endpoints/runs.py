@@ -24,6 +24,7 @@ from app.models.domain import (
     ProcessPhase,
     Run,
     RunEvent,
+    TargetType,
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import (
@@ -876,6 +877,7 @@ async def create_run_event(
     if not run:
         raise HTTPException(404, "Run not found")
 
+    ctx = AuditContext.from_request(request, actor)
     db_event = RunEvent(
         run_id=run.id,
         event_type=event.event_type,
@@ -885,17 +887,16 @@ async def create_run_event(
         timezone=event.timezone,
         description=event.description,
         event_metadata=event.metadata,
-        created_by=actor.display_name,
+        created_by=ctx.actor_name,
     )
     db.add(db_event)
     db.flush()
 
-    ctx = AuditContext.from_request(request, actor)
     log_event(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
-        target_type="run_event",
+        target_type=TargetType.RUN_EVENT,
         target_id=str(db_event.id),
         after={
             "run_id": str(run_id),
@@ -977,7 +978,7 @@ async def create_run_phase(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
-        target_type="process_phase",
+        target_type=TargetType.PROCESS_PHASE,
         target_id=str(db_phase.id),
         after=_phase_audit_payload(db_phase),
     )
@@ -1035,7 +1036,7 @@ async def update_run_phase(
         db,
         ctx=ctx,
         action=AuditAction.UPDATE,
-        target_type="process_phase",
+        target_type=TargetType.PROCESS_PHASE,
         target_id=str(phase.id),
         before=before,
         after=_phase_audit_payload(phase),

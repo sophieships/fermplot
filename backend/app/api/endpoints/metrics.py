@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, MetricRevision
+from app.models.domain import (
+    AuditAction,
+    MeasurementType,
+    MetricHierarchy,
+    MetricRevision,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
     AmbiguousMetricResolution,
@@ -421,7 +427,7 @@ async def create_metric(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
-        target_type="metric",
+        target_type=TargetType.METRIC,
         target_id=str(metric.id),
         after=_build_metric_snapshot(metric),
     )
@@ -491,7 +497,7 @@ async def update_metric(
             db,
             ctx=ctx,
             action=AuditAction.UPDATE,
-            target_type="metric",
+            target_type=TargetType.METRIC,
             target_id=str(metric.id),
             before=pre_change_snapshot,
             after=_build_metric_snapshot(metric),
@@ -521,7 +527,7 @@ async def delete_metric(
         db,
         ctx=ctx,
         action=AuditAction.DELETE,
-        target_type="metric",
+        target_type=TargetType.METRIC,
         target_id=str(metric.id),
         before=pre_change_snapshot,
         after=_build_metric_snapshot(metric),
@@ -548,7 +554,7 @@ async def review_metric(
         db,
         ctx=ctx,
         action=AuditAction.REVIEW,
-        target_type="metric",
+        target_type=TargetType.METRIC,
         target_id=str(metric.id),
         before=pre_change_snapshot,
         after=_build_metric_snapshot(metric),

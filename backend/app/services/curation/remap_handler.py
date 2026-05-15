@@ -17,6 +17,7 @@ from app.models.domain import (
     IngestionJob,
     MeasurementType,
     MetricMapping,
+    TargetType,
     Unit,
 )
 from app.services.audit import log_event
@@ -410,7 +411,7 @@ class RemapHandler:
             self._db,
             ctx=ctx,
             action=AuditAction.CREATE,
-            target_type="ingestion_job",
+            target_type=TargetType.INGESTION_JOB,
             target_id=str(job.id),
             after=job_snapshot(job),
         )
