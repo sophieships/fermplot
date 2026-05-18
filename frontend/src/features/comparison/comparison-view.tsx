@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Table,
   TableBody,
@@ -915,24 +916,36 @@ export default function ComparisonView() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <Input
-                    placeholder="Event anchor"
-                    value={eventAnchor}
-                    onChange={(event) => setEventAnchor(event.target.value)}
-                    data-testid="event-anchor-input"
-                  />
-                  <Input
-                    placeholder="Phase filter"
-                    value={phaseFilter}
-                    onChange={(event) => setPhaseFilter(event.target.value)}
-                    data-testid="phase-filter-input"
-                  />
-                  <Input
-                    placeholder="Requested unit"
-                    value={requestedUnit}
-                    onChange={(event) => setRequestedUnit(event.target.value)}
-                    data-testid="requested-unit-input"
-                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-event-anchor">Event anchor</Label>
+                    <Input
+                      id="comparison-event-anchor"
+                      placeholder="inoculation"
+                      value={eventAnchor}
+                      onChange={(event) => setEventAnchor(event.target.value)}
+                      data-testid="event-anchor-input"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-phase-filter">Phase filter</Label>
+                    <Input
+                      id="comparison-phase-filter"
+                      placeholder="production"
+                      value={phaseFilter}
+                      onChange={(event) => setPhaseFilter(event.target.value)}
+                      data-testid="phase-filter-input"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-requested-unit">Requested unit</Label>
+                    <Input
+                      id="comparison-requested-unit"
+                      placeholder="g/L"
+                      value={requestedUnit}
+                      onChange={(event) => setRequestedUnit(event.target.value)}
+                      data-testid="requested-unit-input"
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>
