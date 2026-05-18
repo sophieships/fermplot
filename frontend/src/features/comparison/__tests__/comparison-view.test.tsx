@@ -284,6 +284,25 @@ describe('ComparisonView', () => {
     expect(screen.getByLabelText('Relative time')).toBeInTheDocument();
   });
 
+  it('renders view mode toggle', async () => {
+    renderWithProviders(<ComparisonView />);
+    expect(screen.getByTestId('view-toggle')).toBeInTheDocument();
+    expect(screen.getByLabelText('Overlay view')).toBeInTheDocument();
+    expect(screen.getByLabelText('Grid view')).toBeInTheDocument();
+  });
+
+  it('switches between overlay and grid views without losing selections', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+
+    renderWithProviders(<ComparisonView />);
+
+    await userEvent.click(screen.getByLabelText('Grid view'));
+
+    expect(mockReplace).toHaveBeenCalledWith(
+      `/analytics/compare?runs=${runAId}%2C${runBId}&metrics=OD600&view=grid`
+    );
+  });
+
   it('shows placeholder when no runs selected', async () => {
     renderWithProviders(<ComparisonView />);
     expect(screen.getByText('Select runs from the panel to begin comparison')).toBeInTheDocument();

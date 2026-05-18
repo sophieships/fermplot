@@ -1,6 +1,13 @@
 'use client';
 
-import { IconArrowsJoin, IconChartLine, IconClock, IconRefresh, IconX } from '@tabler/icons-react';
+import {
+  IconArrowsJoin,
+  IconChartLine,
+  IconClock,
+  IconLayoutGrid,
+  IconRefresh,
+  IconX,
+} from '@tabler/icons-react';
 import { LineChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -520,6 +527,7 @@ export default function ComparisonView() {
     removeRun,
     toggleMetric,
     setAlignmentMode,
+    setViewMode,
     updateParams,
   } = useComparisonParams();
 
@@ -675,6 +683,30 @@ export default function ComparisonView() {
         </div>
 
         <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">View:</span>
+          <div
+            className="flex items-center gap-1 border rounded-md p-0.5"
+            data-testid="view-toggle"
+          >
+            <Toggle
+              pressed={viewMode === 'overlay'}
+              onPressedChange={() => setViewMode('overlay')}
+              size="sm"
+              aria-label="Overlay view"
+            >
+              <IconChartLine className="h-4 w-4 mr-1" />
+              Overlay
+            </Toggle>
+            <Toggle
+              pressed={viewMode === 'grid'}
+              onPressedChange={() => setViewMode('grid')}
+              size="sm"
+              aria-label="Grid view"
+            >
+              <IconLayoutGrid className="h-4 w-4 mr-1" />
+              Grid
+            </Toggle>
+          </div>
           <span className="text-sm text-muted-foreground">Time axis:</span>
           <div
             className="flex items-center gap-1 border rounded-md p-0.5"

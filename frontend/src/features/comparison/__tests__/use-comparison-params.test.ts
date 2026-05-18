@@ -198,4 +198,23 @@ describe('useComparisonParams', () => {
       expect(call).not.toContain('align=');
     });
   });
+
+  describe('setViewMode', () => {
+    it('sets grid view mode', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setViewMode('grid');
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?view=grid');
+    });
+
+    it('sets overlay view mode and preserves other params', () => {
+      mockSearchParams = new URLSearchParams('runs=1,2&metrics=pH&view=grid');
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setViewMode('overlay');
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?runs=1%2C2&metrics=pH');
+    });
+  });
 });

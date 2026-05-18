@@ -101,6 +101,13 @@ export function useComparisonParams() {
     [updateParams]
   );
 
+  const setViewMode = useCallback(
+    (mode: ComparisonViewMode) => {
+      updateParams({ viewMode: mode });
+    },
+    [updateParams]
+  );
+
   return {
     ...params,
     updateParams,
@@ -108,5 +115,6 @@ export function useComparisonParams() {
     removeRun,
     toggleMetric,
     setAlignmentMode,
+    setViewMode,
   };
 }
