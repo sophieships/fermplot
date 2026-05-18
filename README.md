@@ -91,6 +91,7 @@ For development commands and workflows:
 - **Docker Operations**: See [`docker/README.md`](docker/README.md) - Container management and deployment
 - **Project Discovery**: Run `bash scripts/discover.sh` to explore current project state
 - **v0.1 Release Readiness**: See [`docs/v0-1-release-readiness.md`](docs/v0-1-release-readiness.md) - Schema baseline, release checklist, and happy path
+- **v0.2 Synthetic Data**: See [`docs/v0-2-synthetic-data.md`](docs/v0-2-synthetic-data.md) - deterministic fixtures for quality rules, derived metrics, and comparison UI
 
 ### Git Hooks
 
