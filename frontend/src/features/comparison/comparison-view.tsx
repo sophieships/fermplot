@@ -754,7 +754,7 @@ export default function ComparisonView() {
           <p className="text-sm text-muted-foreground mt-1">Backend-backed sparse measurements</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
           <span className="text-sm text-muted-foreground">View:</span>
           <div
             className="flex items-center gap-1 border rounded-md p-0.5"
