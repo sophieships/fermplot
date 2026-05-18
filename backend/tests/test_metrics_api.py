@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import MeasurementType, MetricRevision
-from app.schemas.metrics import MetricCreate, MetricUpdate
+from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigList
 from starlette.requests import Request
 
 
@@ -119,6 +119,15 @@ class TestMetricSchemas:
         assert metric.basis == "dry_weight"
         assert metric.wavelength == 600.0
         assert metric.assay_type == "offline"
+
+    def test_quality_rule_schema_rejects_unknown_rules(self):
+        """Quality rule config payloads should validate against the registry."""
+        with pytest.raises(ValueError, match="Unknown quality rule"):
+            QualityRuleConfigList(
+                quality_rules=[
+                    {"rule": "mystery", "params": {}, "severity": "warn"},
+                ]
+            )
 
 
 class TestMetricUpdateSchema:
@@ -684,6 +693,72 @@ class TestMetricsEndpointsWithMocks:
         assert metric.name == "Glucose Feed"
         assert metric.description == "Updated description"
         assert response.version == 2
+
+    @pytest.mark.asyncio
+    async def test_quality_rule_endpoints_round_trip_config(self):
+        """Quality-rule endpoints should read, replace, audit, and version config."""
+        from app.api.endpoints.metrics import (
+            get_metric_quality_rules,
+            update_metric_quality_rules,
+        )
+        from app.schemas.auth import Principal
+
+        metric = MeasurementType(
+            id=uuid4(),
+            code="temperature",
+            name="Temperature",
+            quality_rules=[],
+            current_version=1,
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+        )
+        actor = Principal(
+            id=uuid4(),
+            display_name="Quality Admin",
+            principal_type="user",
+            roles=["admin"],
+        )
+        mock_db = MagicMock()
+        metric_query = MagicMock()
+        metric_query.filter.return_value.first.return_value = metric
+        mock_db.query.return_value = metric_query
+        mock_db.is_modified.return_value = True
+
+        empty_response = await get_metric_quality_rules(
+            request=make_request(method="GET"),
+            metric_id=metric.id,
+            actor=actor,
+            db=mock_db,
+        )
+        assert empty_response.quality_rules == []
+
+        payload = QualityRuleConfigList(
+            quality_rules=[
+                {
+                    "rule": "warmup",
+                    "params": {"duration_hours": 0.5},
+                    "severity": "info",
+                }
+            ]
+        )
+        response = await update_metric_quality_rules(
+            request=make_request(method="PUT"),
+            metric_id=metric.id,
+            payload=payload,
+            actor=actor,
+            db=mock_db,
+        )
+
+        assert response.quality_rules[0].rule == "warmup"
+        assert metric.quality_rules == [
+            {
+                "rule": "warmup",
+                "params": {"duration_hours": 0.5},
+                "severity": "info",
+            }
+        ]
+        assert metric.current_version == 2
+        mock_db.commit.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_get_metric_history_returns_descending_versions(self):

@@ -109,7 +109,8 @@ backend/alembic/versions/
 
 ### Core Tables
 - **units**: Measurement units with conversion factors
-- **measurement_types**: Standardized measurement categories  
+- **measurement_types**: Standardized measurement categories with per-metric
+  `quality_rules` JSONB configuration for ingestion validation
 - **uploaded_files**: File upload tracking and metadata
 - **ingestion_jobs**: Queue and execution state for upload, reprocess, and
   remap-driven ingestion work, including attempt and latest structured failure

@@ -69,6 +69,7 @@ class TargetType(StrEnum):
     INGESTION_JOB = "ingestion_job"
     MEASUREMENT = "measurement"
     METRIC = "metric"
+    METRIC_QUALITY_RULES = "metric_quality_rules"
     METRIC_MAPPING = "metric_mapping"
     PROCESS_PHASE = "process_phase"
     RUN = "run"
@@ -165,6 +166,7 @@ class MeasurementType(Base):
         data_type: Expected data type ('numeric', 'text', 'json', 'binary').
         valid_range_min: Minimum valid value for numeric measurements.
         valid_range_max: Maximum valid value for numeric measurements.
+        quality_rules: Per-metric quality-rule configuration.
         metadata_schema: JSON schema for validating measurement metadata.
         created_at: Timestamp of measurement type creation.
         updated_at: Timestamp of last modification.
@@ -209,6 +211,7 @@ class MeasurementType(Base):
     data_type = Column(String(20), nullable=False, server_default='numeric')
     valid_range_min = Column(Numeric(15, 6), nullable=True)
     valid_range_max = Column(Numeric(15, 6), nullable=True)
+    quality_rules = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     metadata_schema = Column(JSONB, nullable=True)
     alternative_names = Column(JSONB, nullable=True, default=list)
     molar_mass = Column(Float, nullable=True)
