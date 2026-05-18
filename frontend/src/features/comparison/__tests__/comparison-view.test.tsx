@@ -1,4 +1,4 @@
-import { type RenderOptions, act, render, screen, waitFor } from '@testing-library/react';
+import { act, type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
@@ -25,7 +25,11 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import ComparisonView, { buildComparisonChartOption } from '../comparison-view';
+import ComparisonView, {
+  buildComparisonChartOption,
+  buildSmallMultipleChartOption,
+  comparisonMetricExtents,
+} from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {
@@ -184,6 +188,26 @@ describe('ComparisonView', () => {
     expect(series.data).toEqual([['2026-05-01T00:00:00Z', 0.5]]);
   });
 
+  it('computes synchronized y-axis extents per metric', () => {
+    const extents = comparisonMetricExtents(mockComparison as never);
+    expect(extents.get('OD600')).toEqual([0.5, 0.7]);
+  });
+
+  it('builds compact small-multiple options for a run and metric', () => {
+    const option = buildSmallMultipleChartOption(mockComparison as never, false, {
+      runId: runAId,
+      metricName: 'OD600',
+      yExtent: [0.4, 0.8],
+    });
+    const series = option.series as Array<{ data: Array<[number, number]> }>;
+    const yAxis = option.yAxis as { min: number; max: number };
+
+    expect(series).toHaveLength(1);
+    expect(series[0].data).toEqual([[0, 0.5]]);
+    expect(yAxis.min).toBe(0.4);
+    expect(yAxis.max).toBe(0.8);
+  });
+
   it('reports latest table value from plotted absolute points', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=absolute`);
     vi.mocked(runsAPI.compare).mockResolvedValue({
@@ -295,6 +319,17 @@ describe('ComparisonView', () => {
       expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
       expect(screen.getByTestId('missing-series-list')).toBeInTheDocument();
       expect(screen.getByTestId('comparison-warnings')).toBeInTheDocument();
+    });
+  });
+
+  it('renders temporary small-multiples grid from URL view flag', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&view=grid`);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('small-multiples-grid')).toBeInTheDocument();
+      expect(screen.getAllByTestId('small-multiple-panel')).toHaveLength(4);
     });
   });
 

@@ -24,6 +24,7 @@ describe('useComparisonParams', () => {
       expect(result.current.selectedRunIds).toEqual([]);
       expect(result.current.selectedMetrics).toEqual([]);
       expect(result.current.alignmentMode).toBe('absolute');
+      expect(result.current.viewMode).toBe('overlay');
     });
 
     it('parses run IDs from URL', () => {
@@ -51,11 +52,12 @@ describe('useComparisonParams', () => {
     });
 
     it('parses full state from URL', () => {
-      mockSearchParams = new URLSearchParams('runs=1,2&metrics=pH,DO&align=relative');
+      mockSearchParams = new URLSearchParams('runs=1,2&metrics=pH,DO&align=relative&view=grid');
       const { result } = renderHook(() => useComparisonParams());
       expect(result.current.selectedRunIds).toEqual(['1', '2']);
       expect(result.current.selectedMetrics).toEqual(['pH', 'DO']);
       expect(result.current.alignmentMode).toBe('relative');
+      expect(result.current.viewMode).toBe('grid');
     });
 
     it('handles empty runs param gracefully', () => {
@@ -98,9 +100,18 @@ describe('useComparisonParams', () => {
           selectedRunIds: [],
           selectedMetrics: [],
           alignmentMode: 'absolute',
+          viewMode: 'overlay',
         });
       });
       expect(mockReplace).toHaveBeenCalledWith('/analytics/compare');
+    });
+
+    it('serializes temporary grid view flag', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.updateParams({ viewMode: 'grid' });
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?view=grid');
     });
   });
 

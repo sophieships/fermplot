@@ -4,11 +4,13 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 
 export type AlignmentMode = 'absolute' | 'relative';
+export type ComparisonViewMode = 'overlay' | 'grid';
 
 export interface ComparisonParams {
   selectedRunIds: string[];
   selectedMetrics: string[];
   alignmentMode: AlignmentMode;
+  viewMode: ComparisonViewMode;
 }
 
 function parseIds(value: string | null): string[] {
@@ -27,11 +29,16 @@ function parseAlignmentMode(value: string | null): AlignmentMode {
   return value === 'relative' ? 'relative' : 'absolute';
 }
 
+function parseViewMode(value: string | null): ComparisonViewMode {
+  return value === 'grid' ? 'grid' : 'overlay';
+}
+
 function serializeParams(params: ComparisonParams): URLSearchParams {
   const search = new URLSearchParams();
   if (params.selectedRunIds.length > 0) search.set('runs', params.selectedRunIds.join(','));
   if (params.selectedMetrics.length > 0) search.set('metrics', params.selectedMetrics.join(','));
   if (params.alignmentMode !== 'absolute') search.set('align', params.alignmentMode);
+  if (params.viewMode !== 'overlay') search.set('view', params.viewMode);
   return search;
 }
 
@@ -44,6 +51,7 @@ export function useComparisonParams() {
       selectedRunIds: parseIds(searchParams.get('runs')),
       selectedMetrics: parseIds(searchParams.get('metrics')),
       alignmentMode: parseAlignmentMode(searchParams.get('align')),
+      viewMode: parseViewMode(searchParams.get('view')),
     }),
     [searchParams]
   );
