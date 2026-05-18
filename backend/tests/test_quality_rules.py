@@ -1,0 +1,116 @@
+"""Unit tests for configurable quality rules."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from app.models.domain import MeasurementNormalized, MeasurementType
+from app.services.quality_rules import RuleEngine, validate_rule_configs
+
+
+def _metric(**kwargs) -> MeasurementType:
+    return MeasurementType(
+        id=uuid4(),
+        code=kwargs.pop("code", "test_metric"),
+        name=kwargs.pop("name", "Test Metric"),
+        **kwargs,
+    )
+
+
+def _rows(values: list[float]) -> list[MeasurementNormalized]:
+    measurement_type_id = uuid4()
+    data_source_id = uuid4()
+    job_id = uuid4()
+    return [
+        MeasurementNormalized(
+            id=uuid4(),
+            raw_measurement_id=uuid4(),
+            job_id=job_id,
+            data_source_id=data_source_id,
+            measurement_type_id=measurement_type_id,
+            time_hours=float(index),
+            value_numeric=value,
+            quality="good",
+        )
+        for index, value in enumerate(values)
+    ]
+
+
+def _flagged_values(
+    values: list[float],
+    metric: MeasurementType,
+    configs: list[dict],
+) -> list[float]:
+    rows = _rows(values)
+    evaluations = RuleEngine().evaluate(rows, metric, configs)
+    return [evaluation["row"].value_numeric for evaluation in evaluations]
+
+
+def test_range_rule_preserves_existing_above_range_shape():
+    metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
+    rows = _rows([5.0, 11.0])
+
+    evaluations = RuleEngine().evaluate(rows, metric, [])
+
+    assert len(evaluations) == 1
+    assert evaluations[0]["row"].value_numeric == 11.0
+    assert evaluations[0]["flag"]["rule"] == "above_range"
+    assert evaluations[0]["flag"]["severity"] == "warn"
+
+
+def test_spike_rule_flags_single_outlier():
+    metric = _metric()
+
+    assert _flagged_values(
+        [10.0, 10.1, 9.9, 10.0, 10.1, 25.0, 10.2],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
+    ) == [25.0]
+
+
+def test_flatline_rule_flags_consecutive_span():
+    metric = _metric()
+
+    flagged = _flagged_values(
+        [7.0, 7.001, 7.002, 7.001, 7.0, 7.2],
+        metric,
+        [
+            {
+                "rule": "flatline",
+                "params": {"min_consecutive": 5, "epsilon": 0.01},
+            }
+        ],
+    )
+
+    assert flagged == [7.0, 7.001, 7.002, 7.001, 7.0]
+
+
+def test_warmup_rule_flags_initial_window():
+    metric = _metric()
+
+    flagged = _flagged_values(
+        [20.0, 30.0, 37.0],
+        metric,
+        [{"rule": "warmup", "params": {"duration_hours": 1.0}}],
+    )
+
+    assert flagged == [20.0, 30.0]
+
+
+def test_impossible_rule_flags_hard_bounds():
+    metric = _metric()
+
+    flagged = _flagged_values(
+        [1.0, -0.5, 2.0],
+        metric,
+        [{"rule": "impossible", "params": {"hard_min": 0.0}}],
+    )
+
+    assert flagged == [-0.5]
+
+
+def test_rule_config_validation_rejects_unknown_rules():
+    with pytest.raises(ValueError, match="Unknown quality rule"):
+        validate_rule_configs([{"rule": "mystery", "params": {}, "severity": "warn"}])

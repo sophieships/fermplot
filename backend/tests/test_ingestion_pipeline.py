@@ -209,6 +209,60 @@ class TestStepValidate:
         assert norm.validation_flags is None
         assert job.step_details["validate"]["rows_flagged"] == 0
 
+    def test_validate_uses_configured_quality_rules(self):
+        """Validate step should dispatch per-metric quality_rules."""
+        mt = MeasurementType(
+            id=uuid4(),
+            code="do_percent",
+            name="Dissolved Oxygen",
+            quality_rules=[
+                {
+                    "rule": "spike",
+                    "params": {"window": 5, "threshold_sigma": 4.0},
+                    "severity": "warn",
+                }
+            ],
+        )
+        norms = [
+            MeasurementNormalized(
+                id=uuid4(),
+                raw_measurement_id=uuid4(),
+                job_id=uuid4(),
+                data_source_id=uuid4(),
+                measurement_type_id=mt.id,
+                time_hours=float(index),
+                value_numeric=value,
+                quality="good",
+            )
+            for index, value in enumerate([10.0, 10.1, 9.9, 10.0, 10.1, 25.0])
+        ]
+        data_source_id = norms[0].data_source_id
+        job_id = norms[0].job_id
+        for norm in norms:
+            norm.data_source_id = data_source_id
+            norm.job_id = job_id
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            norms,
+            [mt],
+        ]
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=job_id,
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        pipeline._step_validate(job)
+
+        assert norms[5].quality == "suspect"
+        assert norms[5].validation_flags is not None
+        assert norms[5].validation_flags[0]["rule"] == "spike"
+        assert job.step_details["validate"]["rows_flagged"] == 1
+
 
 class TestNormalizationHelpers:
     def test_normalize_raw_measurement_preserves_original_value_and_unit(self):
