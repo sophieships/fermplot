@@ -1,10 +1,10 @@
 {
   "balance": {
-    "carbon_closure_fraction": 5e-05,
-    "gas_closure_fraction": 0.0,
-    "substrate_balance_residual_g": 0.010732,
-    "substrate_consumed_g": 222.837,
-    "substrate_uptake_integral_g": 222.848,
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.01,
+    "substrate_balance_residual_g": 3.8e-05,
+    "substrate_consumed_g": 222.771,
+    "substrate_uptake_integral_g": 222.771,
     "volume_closure_l": 0.0
   },
   "expected_validation_flags": [],
@@ -23,11 +23,11 @@
   "recipe": "comparison_run_03",
   "seed": 2003,
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 0.3563,
-    "final_product_g_per_L": 4.343,
-    "max_dcw_g_per_L": 33.81,
+    "Yxs_observed_g_per_g": 0.3147,
+    "final_product_g_per_L": 3.534,
+    "max_dcw_g_per_L": 29.894,
     "mu_max_observed_1_per_h": 0.6935,
-    "peak_OUR_mmol_per_L_per_h": 123.138,
-    "productivity_g_per_L_per_h": 0.0905
+    "peak_OUR_mmol_per_L_per_h": 117.178,
+    "productivity_g_per_L_per_h": 0.0736
   }
 }

@@ -49,9 +49,22 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         capacity_factor = max(0.02, 1.0 - x_g_l / 45.0)
         mu = monod(s_g_l, effective_mu_max, recipe.ks_g_per_l) * capacity_factor
         feed_l_h = feed_rate_l_per_h(time_h, feed_start)
-        q_o2_mmol_g_h = 3.0 + 11.0 * min(mu / max(mu_max, 1e-9), 1.0)
+        dilution = feed_l_h / max(volume_l, 1e-9)
+        growth_uptake = (mu / yxs) * x_g_l
+        maintenance_uptake = recipe.maintenance_g_per_g_h * x_g_l
+        desired_uptake = growth_uptake + maintenance_uptake
+        max_uptake = max(
+            0.0,
+            s_g_l / recipe.dt_h + feed_l_h * 500.0 / max(volume_l, 1e-9) - dilution * s_g_l,
+        )
+        substrate_uptake = min(desired_uptake, max_uptake)
+        actual_maintenance = min(maintenance_uptake, substrate_uptake)
+        actual_growth_uptake = max(0.0, substrate_uptake - actual_maintenance)
+        actual_mu = actual_growth_uptake * yxs / max(x_g_l, 1e-9)
+        product_rate = alpha * actual_mu * x_g_l + (beta * x_g_l if induced else 0.0)
+        q_o2_mmol_g_h = 3.0 + 11.0 * min(actual_mu / max(mu_max, 1e-9), 1.0)
         our = q_o2_mmol_g_h * x_g_l
-        rq = 1.0 + (0.18 if s_g_l > 2.0 and mu > 0.45 else 0.0)
+        rq = 1.0 + (0.18 if s_g_l > 2.0 and actual_mu > 0.45 else 0.0)
         cer = our * rq
         air_l_min = max(1.0, 10.0 * volume_l)
         y_o2_out, y_co2_out = gas_outlet_fractions(
@@ -60,6 +73,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             air_l_per_min=air_l_min,
             volume_l=volume_l,
         )
+        gas_noise = 0.01 * math.sin(time_h * 0.73 + recipe.seed)
+        y_o2_out = max(0.0, min(0.2095, y_o2_out + (0.2095 - y_o2_out) * gas_noise))
+        y_co2_out = max(0.0004, y_co2_out + (y_co2_out - 0.0004) * gas_noise * 0.5)
         do_uncontrolled = 100.0 - our * 0.42
         agitation = min(1200.0, 300.0 + max(0.0, 30.0 - do_uncontrolled) * 24.0)
         do_percent = max(8.0, min(105.0, do_uncontrolled + (agitation - 300.0) * 0.045))
@@ -102,13 +118,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         if idx == steps - 1:
             break
 
-        dilution = feed_l_h / max(volume_l, 1e-9)
-        desired_uptake = (mu / yxs) * x_g_l + recipe.maintenance_g_per_g_h * x_g_l
-        available_substrate_g = s_g_l * volume_l + feed_l_h * 500.0 * recipe.dt_h
-        max_uptake = available_substrate_g / max(volume_l * recipe.dt_h, 1e-9)
-        substrate_uptake = min(desired_uptake, max_uptake)
-        product_rate = alpha * mu * x_g_l + (beta * x_g_l if induced else 0.0)
-        dx = (mu * x_g_l - 0.012 * x_g_l * float(induced) - dilution * x_g_l) * recipe.dt_h
+        dx = (
+            actual_mu * x_g_l - 0.012 * x_g_l * float(induced) - dilution * x_g_l
+        ) * recipe.dt_h
         ds = (
             -substrate_uptake
             + feed_l_h * 500.0 / max(volume_l, 1e-9)
@@ -119,9 +131,14 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         substrate_uptake_g += substrate_uptake * volume_l * recipe.dt_h
         glucose_delivered_g += feed_l_h * 500.0 * recipe.dt_h
         feed_delivered_l += dv
-        x_g_l = max(0.0, x_g_l + dx)
-        s_g_l = max(0.0, s_g_l + ds)
-        p_g_l = max(0.0, p_g_l + dp)
+        next_x = x_g_l + dx
+        next_s = s_g_l + ds
+        next_p = p_g_l + dp
+        if min(next_x, next_s, next_p) < -1e-8:
+            raise RuntimeError("Synthetic simulation attempted an impossible negative state.")
+        x_g_l = max(0.0, next_x)
+        s_g_l = max(0.0, next_s)
+        p_g_l = max(0.0, next_p)
         volume_l += dv
 
     final = rows[-1]
