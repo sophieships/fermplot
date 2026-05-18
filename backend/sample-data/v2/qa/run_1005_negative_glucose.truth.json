@@ -1,0 +1,52 @@
+{
+  "balance": {
+    "biomass_substrate_equivalent_g": 4778.207,
+    "byproduct_substrate_equivalent_g": 3235.939,
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0,
+    "product_substrate_equivalent_g": 316.557,
+    "respired_substrate_equivalent_g": 0.0,
+    "substrate_consumed_g": 1858.825,
+    "volume_closure_l": 0.0
+  },
+  "expected_validation_flags": [
+    {
+      "end_h": null,
+      "metric": "Glucose (g/L)",
+      "rule": "impossible",
+      "start_h": null,
+      "time_hours": 12.0
+    }
+  ],
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.4977,
+    "alpha_g_per_g": 0.1758,
+    "beta_g_per_g_per_h": 0.0248,
+    "feed_start_h": 8.256,
+    "induction_h": 11.874,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.7021
+  },
+  "pathologies": [
+    {
+      "duration_h": 0.0,
+      "expected_rule": "impossible",
+      "kind": "impossible",
+      "magnitude": null,
+      "metric": "Glucose (g/L)",
+      "start_h": 12.0,
+      "value": -0.5
+    }
+  ],
+  "recipe": "negative_glucose",
+  "seed": 1005,
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 1.2794,
+    "final_product_g_per_L": 234.621,
+    "mu_max_observed_1_per_h": 7.6742,
+    "peak_OUR_mmol_per_L_per_h": 2574.278,
+    "productivity_g_per_L_per_h": 4.8879
+  }
+}

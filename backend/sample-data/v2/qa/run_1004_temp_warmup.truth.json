@@ -1,0 +1,52 @@
+{
+  "balance": {
+    "biomass_substrate_equivalent_g": 4768.021,
+    "byproduct_substrate_equivalent_g": 3255.749,
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0,
+    "product_substrate_equivalent_g": 344.684,
+    "respired_substrate_equivalent_g": 0.0,
+    "substrate_consumed_g": 1856.956,
+    "volume_closure_l": 0.0
+  },
+  "expected_validation_flags": [
+    {
+      "end_h": 0.25,
+      "metric": "Temperature (C)",
+      "rule": "warmup",
+      "start_h": 0.0,
+      "time_hours": null
+    }
+  ],
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.4992,
+    "alpha_g_per_g": 0.1818,
+    "beta_g_per_g_per_h": 0.0251,
+    "feed_start_h": 8.296,
+    "induction_h": 12.281,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.7203
+  },
+  "pathologies": [
+    {
+      "duration_h": 0.25,
+      "expected_rule": "warmup",
+      "kind": "warmup",
+      "magnitude": null,
+      "metric": "Temperature (C)",
+      "start_h": 0.0,
+      "value": null
+    }
+  ],
+  "recipe": "temp_warmup",
+  "seed": 1004,
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 1.2818,
+    "final_product_g_per_L": 252.282,
+    "mu_max_observed_1_per_h": 7.9573,
+    "peak_OUR_mmol_per_L_per_h": 2679.796,
+    "productivity_g_per_L_per_h": 5.2559
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "balance": {
+    "biomass_substrate_equivalent_g": 4915.45,
+    "byproduct_substrate_equivalent_g": 3287.17,
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0,
+    "product_substrate_equivalent_g": 338.724,
+    "respired_substrate_equivalent_g": 0.0,
+    "substrate_consumed_g": 1967.004,
+    "volume_closure_l": 0.0
+  },
+  "expected_validation_flags": [],
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.4841,
+    "alpha_g_per_g": 0.1809,
+    "beta_g_per_g_per_h": 0.0197,
+    "feed_start_h": 6.453,
+    "induction_h": 11.544,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.7232
+  },
+  "pathologies": [],
+  "recipe": "comparison_run_02",
+  "seed": 2002,
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 1.2098,
+    "final_product_g_per_L": 237.198,
+    "mu_max_observed_1_per_h": 8.2751,
+    "peak_OUR_mmol_per_L_per_h": 2805.589,
+    "productivity_g_per_L_per_h": 4.9416
+  }
+}
