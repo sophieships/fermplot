@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.services.quality_rules import validate_rule_configs
+
 # Shared type for measurement categories
 MeasurementCategoryType = Literal[
     "process_variable", "offline_assay", "calculated", "derived"
@@ -168,6 +170,30 @@ class MetricRevisionRead(BaseModel):
     changed_by: str = Field(..., min_length=1)
     snapshot: dict[str, Any]
     change_note: Optional[str] = None
+
+
+class QualityRuleConfig(BaseModel):
+    """Quality-rule configuration for a measurement type."""
+
+    rule: str = Field(..., min_length=1)
+    params: dict[str, Any] = Field(default_factory=dict)
+    severity: Literal["info", "warn", "error"] = "warn"
+
+
+class QualityRuleConfigList(BaseModel):
+    """Quality-rule configuration list response."""
+
+    quality_rules: list[QualityRuleConfig]
+
+    @field_validator("quality_rules")
+    @classmethod
+    def rules_must_be_registered(
+        cls,
+        value: list[QualityRuleConfig],
+    ) -> list[QualityRuleConfig]:
+        """Validate rule codes and params against the registry."""
+        validate_rule_configs([rule.model_dump() for rule in value])
+        return value
 
 
 class MetricListItem(BaseModel):

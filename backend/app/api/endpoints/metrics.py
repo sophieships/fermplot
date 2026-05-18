@@ -27,6 +27,7 @@ from app.schemas.metrics import (
     MetricCreate,
     MetricListItem,
     MetricListResponse,
+    QualityRuleConfigList,
     MetricRevisionRead,
     MetricResolveRequest,
     MetricResolveResponse,
@@ -49,6 +50,7 @@ SNAPSHOT_FIELDS = (
     "data_type",
     "valid_range_min",
     "valid_range_max",
+    "quality_rules",
     "molar_mass",
     "is_timeseries",
     "alternative_names",
@@ -106,6 +108,17 @@ def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Metric with code '{code}' not found",
+        )
+    return metric
+
+
+def _get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
+    """Retrieve metric by UUID or raise 404."""
+    metric = db.query(MeasurementType).filter(MeasurementType.id == metric_id).first()
+    if not metric:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Metric type with id '{metric_id}' not found",
         )
     return metric
 
@@ -358,6 +371,49 @@ async def get_metric_history(
         .all()
     )
     return [MetricRevisionRead.model_validate(revision) for revision in revisions]
+
+
+@router.get("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
+@limiter.limit(DATA_LIMIT)
+async def get_metric_quality_rules(
+    request: Request,
+    metric_id: UUID,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Get quality-rule configuration for a metric type."""
+    metric = _get_metric_by_id_or_404(metric_id, db)
+    return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
+
+
+@router.put("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
+@limiter.limit(WRITE_LIMIT)
+async def update_metric_quality_rules(
+    request: Request,
+    metric_id: UUID,
+    payload: QualityRuleConfigList,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Replace quality-rule configuration for a metric type."""
+    metric = _get_metric_by_id_or_404(metric_id, db)
+    before = _build_metric_snapshot(metric)
+    metric.quality_rules = [rule.model_dump() for rule in payload.quality_rules]
+    if db.is_modified(metric):
+        _create_revision_from_snapshot(db, metric, actor, before)
+        ctx = AuditContext.from_request(request, actor)
+        log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.METRIC_QUALITY_RULES,
+            target_id=str(metric.id),
+            before={"quality_rules": before.get("quality_rules")},
+            after={"quality_rules": metric.quality_rules},
+        )
+    db.commit()
+    db.refresh(metric)
+    return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
 
 
 @router.post(
