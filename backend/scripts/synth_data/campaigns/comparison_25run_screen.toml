@@ -1,0 +1,126 @@
+name = "comparison_25run_screen"
+
+[[runs]]
+name = "comparison_run_01"
+seed = 2001
+overrides = { feed_start_h = 6.0, induction_h = 11.2, beta_g_per_g_h = 0.0030 }
+
+[[runs]]
+name = "comparison_run_02"
+seed = 2002
+overrides = { feed_start_h = 6.2, induction_h = 11.4, beta_g_per_g_h = 0.0032 }
+
+[[runs]]
+name = "comparison_run_03"
+seed = 2003
+overrides = { feed_start_h = 6.4, induction_h = 11.6, beta_g_per_g_h = 0.0034 }
+
+[[runs]]
+name = "comparison_run_04"
+seed = 2004
+overrides = { feed_start_h = 6.6, induction_h = 11.8, beta_g_per_g_h = 0.0036 }
+
+[[runs]]
+name = "comparison_run_05"
+seed = 2005
+overrides = { feed_start_h = 6.8, induction_h = 12.0, beta_g_per_g_h = 0.0038 }
+
+[[runs]]
+name = "comparison_run_06"
+seed = 2006
+overrides = { feed_start_h = 7.0, induction_h = 12.2, beta_g_per_g_h = 0.0040 }
+
+[[runs]]
+name = "comparison_run_07"
+seed = 2007
+overrides = { feed_start_h = 7.2, induction_h = 12.4, beta_g_per_g_h = 0.0042 }
+
+[[runs]]
+name = "comparison_run_08"
+seed = 2008
+overrides = { feed_start_h = 7.4, induction_h = 12.6, beta_g_per_g_h = 0.0044 }
+
+[[runs]]
+name = "comparison_run_09"
+seed = 2009
+overrides = { feed_start_h = 7.6, induction_h = 12.8, beta_g_per_g_h = 0.0046 }
+
+[[runs]]
+name = "comparison_run_10"
+seed = 2010
+overrides = { feed_start_h = 7.8, induction_h = 13.0, beta_g_per_g_h = 0.0048 }
+
+[[runs]]
+name = "comparison_run_11"
+seed = 2011
+overrides = { feed_start_h = 8.0, induction_h = 13.2, beta_g_per_g_h = 0.0050 }
+
+[[runs]]
+name = "comparison_run_12"
+seed = 2012
+overrides = { feed_start_h = 8.2, induction_h = 13.4, beta_g_per_g_h = 0.0052 }
+
+[[runs]]
+name = "comparison_run_13"
+seed = 2013
+overrides = { feed_start_h = 8.4, induction_h = 13.6, beta_g_per_g_h = 0.0054 }
+
+[[runs]]
+name = "comparison_run_14"
+seed = 2014
+overrides = { feed_start_h = 8.6, induction_h = 13.8, beta_g_per_g_h = 0.0056 }
+
+[[runs]]
+name = "comparison_run_15"
+seed = 2015
+overrides = { feed_start_h = 8.8, induction_h = 14.0, beta_g_per_g_h = 0.0058 }
+
+[[runs]]
+name = "comparison_run_16"
+seed = 2016
+overrides = { feed_start_h = 9.0, induction_h = 14.2, beta_g_per_g_h = 0.0060 }
+
+[[runs]]
+name = "comparison_run_17"
+seed = 2017
+overrides = { feed_start_h = 9.2, induction_h = 14.4, beta_g_per_g_h = 0.0062 }
+
+[[runs]]
+name = "comparison_run_18"
+seed = 2018
+overrides = { feed_start_h = 9.4, induction_h = 14.6, beta_g_per_g_h = 0.0064 }
+
+[[runs]]
+name = "comparison_run_19"
+seed = 2019
+overrides = { feed_start_h = 9.6, induction_h = 14.8, beta_g_per_g_h = 0.0066 }
+
+[[runs]]
+name = "comparison_run_20"
+seed = 2020
+overrides = { feed_start_h = 9.8, induction_h = 15.0, beta_g_per_g_h = 0.0068 }
+
+[[runs]]
+name = "comparison_low_product_21"
+seed = 2021
+overrides = { feed_start_h = 7.5, induction_h = 12.5, beta_g_per_g_h = 0.0014 }
+
+[[runs]]
+name = "comparison_low_product_22"
+seed = 2022
+overrides = { feed_start_h = 8.5, induction_h = 13.5, beta_g_per_g_h = 0.0012 }
+
+[[runs]]
+name = "comparison_low_product_23"
+seed = 2023
+overrides = { feed_start_h = 9.5, induction_h = 14.5, beta_g_per_g_h = 0.0010 }
+
+[[runs]]
+name = "comparison_run_24"
+seed = 2024
+overrides = { feed_start_h = 7.1, induction_h = 12.1, beta_g_per_g_h = 0.0050 }
+
+[[runs]]
+name = "comparison_run_25"
+seed = 2025
+overrides = { feed_start_h = 8.1, induction_h = 13.1, beta_g_per_g_h = 0.0058 }

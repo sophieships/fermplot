@@ -1,0 +1,83 @@
+"""Typed recipe and artifact models for synthetic bioprocess data."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class PathologySpec(BaseModel):
+    """Deterministic sensor pathology applied after clean simulation."""
+
+    kind: Literal["spike", "flatline", "warmup", "impossible", "range_excursion", "dropout"]
+    metric: str
+    start_h: float
+    duration_h: float = 0.0
+    magnitude: float | None = None
+    value: float | None = None
+    expected_rule: str | None = None
+
+
+class RunRecipe(BaseModel):
+    """Single-run simulation recipe."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = "ecoli_glucose_baseline"
+    seed: int = 42
+    organism: str = "E. coli K-12"
+    duration_h: float = 48.0
+    dt_h: float = 0.05
+    feed_start_h: float = 8.0
+    induction_h: float = 12.0
+    mu_max_1_per_h: float = 0.72
+    ks_g_per_l: float = 0.05
+    yxs_g_per_g: float = 0.50
+    maintenance_g_per_g_h: float = 0.025
+    alpha_g_per_g: float = 0.025
+    beta_g_per_g_h: float = 0.004
+    pathologies: list[PathologySpec] = Field(default_factory=list)
+
+
+class CampaignRun(BaseModel):
+    """Run entry in a campaign recipe."""
+
+    name: str
+    seed: int
+    recipe: str = "ecoli_glucose_baseline"
+    overrides: dict[str, float] = Field(default_factory=dict)
+    pathologies: list[PathologySpec] = Field(default_factory=list)
+
+
+class CampaignRecipe(BaseModel):
+    """Collection of related runs generated together."""
+
+    name: str
+    runs: list[CampaignRun]
+
+
+class ExpectedFlag(BaseModel):
+    """Expected validation rule output for a pathological fixture."""
+
+    metric: str
+    rule: str
+    time_hours: float | None = None
+    start_h: float | None = None
+    end_h: float | None = None
+
+
+class SamplePoint(BaseModel):
+    """One sampled metric observation."""
+
+    time_h: float
+    value: float | None
+
+
+class Artifact(BaseModel):
+    """Generated artifact locations and truth metadata."""
+
+    csv_path: Path
+    truth_path: Path
+    truth: dict[str, object]

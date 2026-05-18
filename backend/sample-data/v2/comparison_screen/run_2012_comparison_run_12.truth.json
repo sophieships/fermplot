@@ -1,0 +1,33 @@
+{
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.01,
+    "substrate_balance_residual_g": 3.8e-05,
+    "substrate_consumed_g": 216.214,
+    "substrate_uptake_integral_g": 216.214,
+    "volume_closure_l": 0.0
+  },
+  "expected_validation_flags": [],
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.5036,
+    "alpha_g_per_g": 0.0243,
+    "beta_g_per_g_per_h": 0.0051,
+    "feed_start_h": 7.827,
+    "induction_h": 13.601,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.692
+  },
+  "pathologies": [],
+  "recipe": "comparison_run_12",
+  "seed": 2012,
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 0.3207,
+    "final_product_g_per_L": 4.189,
+    "max_dcw_g_per_L": 29.735,
+    "mu_max_observed_1_per_h": 0.6745,
+    "peak_OUR_mmol_per_L_per_h": 118.061,
+    "productivity_g_per_L_per_h": 0.0873
+  }
+}

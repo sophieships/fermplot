@@ -1,0 +1,51 @@
+{
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.01,
+    "substrate_balance_residual_g": 3.9e-05,
+    "substrate_consumed_g": 216.911,
+    "substrate_uptake_integral_g": 216.911,
+    "volume_closure_l": 0.0
+  },
+  "expected_validation_flags": [
+    {
+      "end_h": null,
+      "metric": "DO (%)",
+      "rule": "spike",
+      "start_h": null,
+      "time_hours": 12.5
+    }
+  ],
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.4796,
+    "alpha_g_per_g": 0.0263,
+    "beta_g_per_g_per_h": 0.004,
+    "feed_start_h": 7.706,
+    "induction_h": 12.231,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.7227
+  },
+  "pathologies": [
+    {
+      "duration_h": 0.0,
+      "expected_rule": "spike",
+      "kind": "spike",
+      "magnitude": 30.0,
+      "metric": "DO (%)",
+      "start_h": 12.5,
+      "value": null
+    }
+  ],
+  "recipe": "do_probe_spike",
+  "seed": 1002,
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 0.3076,
+    "final_product_g_per_L": 3.5,
+    "max_dcw_g_per_L": 28.6,
+    "mu_max_observed_1_per_h": 0.7039,
+    "peak_OUR_mmol_per_L_per_h": 112.503,
+    "productivity_g_per_L_per_h": 0.0729
+  }
+}
