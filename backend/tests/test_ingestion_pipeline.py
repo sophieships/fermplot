@@ -1,5 +1,6 @@
 """Unit tests for the staged ingestion pipeline steps."""
 
+import json
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from uuid import uuid4
 import pandas as pd
 import pytest
 
+from app.core.csv_processor import CSVProcessor
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -43,6 +45,31 @@ def _make_data_source(run_id=None, checksum="abc123"):
         ingested_at=datetime.now(timezone.utc),
     )
     return ds
+
+
+def _load_fixture_normalized_rows(
+    fixture_name: str,
+    column_name: str,
+    measurement_type_id,
+    data_source_id,
+    job_id,
+) -> list[MeasurementNormalized]:
+    path = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa" / fixture_name
+    raw_records = CSVProcessor(db=None, require_db=False).parse_to_raw(str(path))["raw_records"]
+    return [
+        MeasurementNormalized(
+            id=uuid4(),
+            raw_measurement_id=uuid4(),
+            job_id=job_id,
+            data_source_id=data_source_id,
+            measurement_type_id=measurement_type_id,
+            time_hours=record.get("time_hours"),
+            value_numeric=record.get("value_numeric"),
+            quality="good",
+        )
+        for record in raw_records
+        if record["column_name"] == column_name
+    ]
 
 
 class TestIngestionPipelineInit:
@@ -262,6 +289,183 @@ class TestStepValidate:
         assert norms[5].validation_flags is not None
         assert norms[5].validation_flags[0]["rule"] == "spike"
         assert job.step_details["validate"]["rows_flagged"] == 1
+
+    @pytest.mark.parametrize(
+        (
+            "fixture_name",
+            "metric_name",
+            "rule_config",
+            "expected_rule_names",
+            "valid_range",
+        ),
+        [
+            (
+                "run_1002_do_probe_spike.csv",
+                "DO (%)",
+                {"rule": "spike", "params": {"window": 13, "threshold_sigma": 4.0}},
+                {"spike"},
+                None,
+            ),
+            (
+                "run_1003_ph_probe_flatline.csv",
+                "pH",
+                {"rule": "flatline", "params": {"min_consecutive": 10, "epsilon": 0.01}},
+                {"flatline"},
+                None,
+            ),
+            (
+                "run_1004_temp_warmup.csv",
+                "Temperature (C)",
+                {"rule": "warmup", "params": {"duration_hours": 0.25}},
+                {"warmup"},
+                None,
+            ),
+            (
+                "run_1005_negative_glucose.csv",
+                "Glucose (g/L)",
+                {"rule": "impossible", "params": {"hard_min": -0.05}},
+                {"impossible"},
+                None,
+            ),
+            (
+                "run_1006_range_excursion.csv",
+                "Temperature (C)",
+                {"rule": "range", "params": {}},
+                {"above_range", "below_range"},
+                (30.0, 39.0),
+            ),
+        ],
+    )
+    def test_validate_flags_expected_v2_pathology_fixture(
+        self,
+        fixture_name,
+        metric_name,
+        rule_config,
+        expected_rule_names,
+        valid_range,
+    ):
+        """v0.2 QA fixtures should trip their declared quality rules."""
+        data_source_id = uuid4()
+        job_id = uuid4()
+        measurement_type_id = uuid4()
+        norm_rows = _load_fixture_normalized_rows(
+            fixture_name,
+            metric_name,
+            measurement_type_id,
+            data_source_id,
+            job_id,
+        )
+        truth_path = (
+            Path(__file__).resolve().parents[1]
+            / "sample-data"
+            / "v2"
+            / "qa"
+            / fixture_name.replace(".csv", ".truth.json")
+        )
+        expected = json.loads(truth_path.read_text())["expected_validation_flags"][0]
+
+        mt = MeasurementType(
+            id=measurement_type_id,
+            code=metric_name.lower().replace(" ", "_"),
+            name=metric_name,
+            quality_rules=[rule_config | {"severity": "warn"}],
+        )
+        if valid_range is not None:
+            mt.valid_range_min, mt.valid_range_max = valid_range
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            norm_rows,
+            [mt],
+        ]
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=job_id,
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        pipeline._step_validate(job)
+
+        flagged_rows = [row for row in norm_rows if row.validation_flags]
+        assert flagged_rows
+        assert all(row.quality == "suspect" for row in flagged_rows)
+        flagged_rules = {
+            flag["rule"] for row in flagged_rows for flag in row.validation_flags or []
+        }
+        assert flagged_rules & expected_rule_names
+
+        flagged_times = {round(float(row.time_hours), 2) for row in flagged_rows}
+        if expected["time_hours"] is not None:
+            assert expected["time_hours"] in flagged_times
+        else:
+            assert expected["start_h"] in flagged_times
+            assert expected["end_h"] in flagged_times
+        assert job.step_details["validate"]["rows_flagged"] == len(flagged_rows)
+
+    def test_validate_leaves_clean_v2_fixture_unflagged(self):
+        """Clean v0.2 QA fixture should not trip routine process rules."""
+        data_source_id = uuid4()
+        job_id = uuid4()
+        metric_configs = {
+            "DO (%)": {
+                "rule": "spike",
+                "params": {"window": 13, "threshold_sigma": 4.0},
+            },
+            "pH": {
+                "rule": "flatline",
+                "params": {"min_consecutive": 10, "epsilon": 0.01},
+            },
+            "Temperature (C)": {
+                "rule": "range",
+                "params": {},
+            },
+        }
+        norm_rows: list[MeasurementNormalized] = []
+        metric_types: list[MeasurementType] = []
+        for metric_name, rule_config in metric_configs.items():
+            measurement_type_id = uuid4()
+            norm_rows.extend(
+                _load_fixture_normalized_rows(
+                    "run_1001_clean.csv",
+                    metric_name,
+                    measurement_type_id,
+                    data_source_id,
+                    job_id,
+                )
+            )
+            mt = MeasurementType(
+                id=measurement_type_id,
+                code=metric_name.lower().replace(" ", "_"),
+                name=metric_name,
+                quality_rules=[rule_config | {"severity": "warn"}],
+            )
+            if metric_name == "Temperature (C)":
+                mt.valid_range_min = 30.0
+                mt.valid_range_max = 39.0
+            metric_types.append(mt)
+
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [
+            norm_rows,
+            metric_types,
+        ]
+
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=job_id,
+            data_source_id=data_source_id,
+            status="running",
+            step_details={},
+        )
+
+        pipeline._step_validate(job)
+
+        assert all(row.validation_flags is None for row in norm_rows)
+        assert all(row.quality == "good" for row in norm_rows)
+        assert job.step_details["validate"]["rows_flagged"] == 0
 
 
 class TestNormalizationHelpers:
