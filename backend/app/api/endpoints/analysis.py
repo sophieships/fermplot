@@ -15,6 +15,10 @@ from app.schemas.analysis_results import (
     AnalysisRunCreate,
     AnalysisRunListResponse,
     AnalysisRunRead,
+    DerivedMetricListResponse,
+    DerivedMetricRead,
+    DerivedMetricRecomputeRequest,
+    DerivedMetricRecomputeResponse,
 )
 from app.schemas.auth import Principal
 from app.services.analysis_errors import (
@@ -24,9 +28,14 @@ from app.services.analysis_errors import (
 )
 from app.services.audit_context import AuditContext
 from app.services.analysis_results import AnalysisService
+from app.services.derived_metrics import (
+    DerivedMetricRead as ServiceMetricRead,
+    DerivedMetricService,
+)
 
 router = APIRouter()
 analysis_service = AnalysisService()
+derived_metric_service = DerivedMetricService(analysis_service=analysis_service)
 
 
 def _analysis_http_error(exc: AnalysisError) -> HTTPException:
@@ -88,6 +97,31 @@ def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
         created_at=analysis_run.created_at,
         created_by=analysis_run.created_by,
         results=[_analysis_result_read(result) for result in analysis_run.results],
+    )
+
+
+def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
+    metric = read.metric
+    return DerivedMetricRead(
+        id=metric.id,
+        run_id=metric.run_id,
+        analysis_run_id=metric.analysis_run_id,
+        analysis_result_id=metric.analysis_result_id,
+        result_type=metric.result_type,
+        measurement_type_id=metric.measurement_type_id,
+        variable_code=metric.variable_code,
+        variable_display_name=metric.variable_display_name,
+        method_version=metric.method_version,
+        version=metric.version,
+        lineage_hash=metric.lineage_hash,
+        current_lineage_hash=read.current_lineage_hash,
+        stale=read.stale,
+        value_numeric=metric.value_numeric,
+        value_json=metric.value_json,
+        quality_filter=metric.quality_filter,
+        input_measurement_ids=metric.input_measurement_ids,
+        created_at=metric.created_at,
+        created_by=metric.created_by,
     )
 
 
@@ -197,3 +231,82 @@ async def get_analysis_run(
             AnalysisNotFoundError("Analysis run", str(analysis_run_id))
         )
     return _analysis_run_read(analysis_run)
+
+
+@router.get("/runs/{run_id}/derived-metrics", response_model=DerivedMetricListResponse)
+@limiter.limit(DATA_LIMIT)
+async def list_run_derived_metrics(
+    request: Request,
+    run_id: UUID,
+    quality: str | None = Query(None, description="Comma-separated quality values."),
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """List latest materialized derived metrics for one run."""
+    try:
+        _get_run_or_raise(db, run_id)
+        quality_filter = _parse_quality(quality)
+        reads = derived_metric_service.latest_for_run(
+            db,
+            run_id=run_id,
+            quality_filter=quality_filter,
+        )
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
+    current_hash = (
+        reads[0].current_lineage_hash
+        if reads
+        else derived_metric_service.current_lineage_hash(
+            db,
+            run_id=run_id,
+            quality_filter=quality_filter,
+        )
+    )
+    return DerivedMetricListResponse(
+        run_id=run_id,
+        current_lineage_hash=current_hash,
+        metrics=[_derived_metric_read(read) for read in reads],
+        total=len(reads),
+    )
+
+
+@router.post(
+    "/runs/{run_id}/derived-metrics/recompute",
+    response_model=DerivedMetricRecomputeResponse,
+)
+@limiter.limit(QUERY_LIMIT)
+async def recompute_run_derived_metrics(
+    request: Request,
+    run_id: UUID,
+    payload: DerivedMetricRecomputeRequest | None = None,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Recompute analysis outputs and append derived metric versions."""
+    payload = payload or DerivedMetricRecomputeRequest()
+    try:
+        run_record = _get_run_or_raise(db, run_id)
+        quality_filter = _parse_quality(payload.quality)
+        ctx = AuditContext.from_request(request, actor)
+        recompute = derived_metric_service.recompute_run(
+            db,
+            run_record=run_record,
+            quality_filter=quality_filter,
+            parameters=payload.parameters,
+            ctx=ctx,
+        )
+    except AnalysisError as exc:
+        raise _analysis_http_error(exc) from exc
+    reads = [
+        ServiceMetricRead(
+            metric=metric,
+            stale=False,
+            current_lineage_hash=recompute.current_lineage_hash,
+        )
+        for metric in recompute.metrics
+    ]
+    return DerivedMetricRecomputeResponse(
+        analysis_run=_analysis_run_read(recompute.analysis_run),
+        current_lineage_hash=recompute.current_lineage_hash,
+        metrics=[_derived_metric_read(read) for read in reads],
+    )
