@@ -588,11 +588,22 @@ Persisted growth, yield, productivity, and peak analysis executions.
 | `POST` | `/api/analysis-runs` | Run and persist analysis for a `run_id` or uploaded `file_id` |
 | `GET` | `/api/analysis-runs` | List persisted analysis runs |
 | `GET` | `/api/analysis-runs/{analysis_run_id}` | Fetch one analysis run with nested results |
+| `GET` | `/api/runs/{run_id}/derived-metrics` | List latest materialized derived metrics with freshness state |
+| `POST` | `/api/runs/{run_id}/derived-metrics/recompute` | Recompute run analysis and append derived metric versions |
 
 Analysis runs store method version, request parameters, input query, input measurement
 ids, quality filter, selected variables, structured warnings, and
 scalar/series/window outputs. Analysis excludes `bad` measurements by default unless
 callers explicitly include them in the quality filter.
+
+Derived metrics reuse the analysis-run stack and store append-only run-scoped
+materializations keyed by result type, source variable, method version, and version.
+Each row carries a lineage hash computed from the curated `Measurement` inputs used by
+the analysis. Reads compare that stored hash with current curated measurements and
+return `stale: true` when upstream curation, remaps, or reprocessing have changed the
+inputs. Run data and comparison endpoints continue to read sparse curated
+`Measurement` rows directly; cached derived metrics are not part of those public
+time-series contracts.
 
 ### Units
 
