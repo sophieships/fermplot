@@ -136,6 +136,15 @@ function formatValue(value: number | null | undefined): string {
       });
 }
 
+function formatAxisTick(value: number | string): string {
+  if (typeof value !== 'number') return String(value);
+  const abs = Math.abs(value);
+  if (abs >= 100 || (abs > 0 && abs < 0.01)) return value.toPrecision(3);
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+
 function plottedPoints(
   series: RunComparisonSeries,
   xField: RunComparisonResponse['alignment']['x_field']
@@ -266,7 +275,7 @@ export function buildComparisonChartOption(
       nameGap: 32,
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor },
+      axisLabel: { color: axisColor, formatter: formatAxisTick },
       nameTextStyle: { color: axisColor },
     },
     yAxis: {
@@ -275,7 +284,7 @@ export function buildComparisonChartOption(
       max: options.yExtent?.[1],
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor },
+      axisLabel: { color: axisColor, formatter: formatAxisTick },
     },
     series: series.map((series, index) => {
       const data = plottedPoints(series, comparison.alignment.x_field);
@@ -921,39 +930,41 @@ export default function ComparisonView() {
                     <ComparisonChart comparison={comparison} />
                   )}
 
-                  <div className="overflow-x-auto" data-testid="comparison-series-table">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Run</TableHead>
-                          <TableHead>Metric</TableHead>
-                          <TableHead>Unit</TableHead>
-                          <TableHead className="text-right">Points</TableHead>
-                          <TableHead className="text-right">Latest</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {comparison.series.map((series) => {
-                          const latest = latestPoint(series, comparison.alignment.x_field);
-                          return (
-                            <TableRow key={`${series.run_id}-${series.variable_name}`}>
-                              <TableCell className="font-medium">
-                                {runNames.get(series.run_id) ?? series.run_id}
-                              </TableCell>
-                              <TableCell>{series.variable_display_name}</TableCell>
-                              <TableCell>{series.unit ?? '--'}</TableCell>
-                              <TableCell className="text-right">{series.point_count}</TableCell>
-                              <TableCell className="text-right">
-                                {formatValue(latest?.value)}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  {viewMode !== 'grid' && (
+                    <div className="overflow-x-auto" data-testid="comparison-series-table">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Run</TableHead>
+                            <TableHead>Metric</TableHead>
+                            <TableHead>Unit</TableHead>
+                            <TableHead className="text-right">Points</TableHead>
+                            <TableHead className="text-right">Latest</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {comparison.series.map((series) => {
+                            const latest = latestPoint(series, comparison.alignment.x_field);
+                            return (
+                              <TableRow key={`${series.run_id}-${series.variable_name}`}>
+                                <TableCell className="font-medium">
+                                  {runNames.get(series.run_id) ?? series.run_id}
+                                </TableCell>
+                                <TableCell>{series.variable_display_name}</TableCell>
+                                <TableCell>{series.unit ?? '--'}</TableCell>
+                                <TableCell className="text-right">{series.point_count}</TableCell>
+                                <TableCell className="text-right">
+                                  {formatValue(latest?.value)}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
 
-                  {comparison.missing_series.length > 0 && (
+                  {viewMode !== 'grid' && comparison.missing_series.length > 0 && (
                     <div className="space-y-2" data-testid="missing-series-list">
                       <p className="text-sm font-medium">Missing series</p>
                       <div className="flex flex-wrap gap-2">
