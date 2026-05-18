@@ -1,5 +1,6 @@
 import { act, type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type * as echarts from 'echarts/core';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +30,8 @@ import ComparisonView, {
   buildComparisonChartOption,
   buildSmallMultipleChartOption,
   comparisonMetricExtents,
+  connectComparisonChart,
+  disconnectComparisonChartGroup,
 } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -156,6 +159,13 @@ describe('ComparisonView', () => {
     expect(series[1].showSymbol).toBe(true);
   });
 
+  it('enables crosshair tooltip behavior for overlay comparisons', () => {
+    const option = buildComparisonChartOption(mockComparison as never, false);
+    const tooltip = option.tooltip as { axisPointer?: { type?: string } };
+
+    expect(tooltip.axisPointer?.type).toBe('cross');
+  });
+
   it('filters absolute chart points without timestamps', () => {
     const option = buildComparisonChartOption(
       {
@@ -201,11 +211,28 @@ describe('ComparisonView', () => {
     });
     const series = option.series as Array<{ data: Array<[number, number]> }>;
     const yAxis = option.yAxis as { min: number; max: number };
+    const dataZoom = option.dataZoom as Array<{ type: string }>;
 
     expect(series).toHaveLength(1);
     expect(series[0].data).toEqual([[0, 0.5]]);
     expect(yAxis.min).toBe(0.4);
     expect(yAxis.max).toBe(0.8);
+    expect(dataZoom).toEqual([
+      { type: 'inside', xAxisIndex: 0, yAxisIndex: 'none', start: 0, end: 100 },
+    ]);
+  });
+
+  it('connects and disconnects chart groups for synchronized grid interactions', () => {
+    const connectGroup = vi.fn();
+    const disconnectGroup = vi.fn();
+    const chart = { group: undefined } as echarts.EChartsType & { group?: string };
+
+    connectComparisonChart(chart, 'comparison-grid-test', connectGroup);
+    disconnectComparisonChartGroup('comparison-grid-test', disconnectGroup);
+
+    expect(chart.group).toBe('comparison-grid-test');
+    expect(connectGroup).toHaveBeenCalledWith('comparison-grid-test');
+    expect(disconnectGroup).toHaveBeenCalledWith('comparison-grid-test');
   });
 
   it('reports latest table value from plotted absolute points', async () => {
