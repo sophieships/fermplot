@@ -1,8 +1,16 @@
 'use client';
 
-import { IconArrowsJoin, IconChartLine, IconClock, IconRefresh, IconX } from '@tabler/icons-react';
+import {
+  IconArrowsJoin,
+  IconChartLine,
+  IconClock,
+  IconLayoutGrid,
+  IconRefresh,
+  IconX,
+} from '@tabler/icons-react';
 import { LineChart } from 'echarts/charts';
 import {
+  AxisPointerComponent,
   DataZoomComponent,
   GridComponent,
   LegendComponent,
@@ -18,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Table,
   TableBody,
@@ -39,6 +48,7 @@ import type {
 import { useComparisonParams } from './hooks/use-comparison-params';
 
 echarts.use([
+  AxisPointerComponent,
   TooltipComponent,
   GridComponent,
   LegendComponent,
@@ -75,6 +85,8 @@ const SERIES_COLORS_DARK = [
 
 const GRID_PANEL_HEIGHT = 320;
 const GRID_ROW_GAP = 16;
+
+type ComparisonChartInstance = echarts.EChartsType & { group?: string };
 
 function RunSelectorRow({
   run,
@@ -224,7 +236,7 @@ export function buildComparisonChartOption(
     seriesFilter?: (series: RunComparisonSeries) => boolean;
     yExtent?: [number, number];
     showLegend?: boolean;
-    showDataZoom?: boolean;
+    dataZoomMode?: 'slider' | 'inside' | 'none';
     compact?: boolean;
   } = {}
 ): echarts.EChartsCoreOption {
@@ -234,10 +246,33 @@ export function buildComparisonChartOption(
   const runNames = new Map(comparison.runs.map((run) => [run.id, run.name]));
   const isAbsolute = comparison.alignment.x_field === 'ts_utc';
   const showLegend = options.showLegend ?? true;
-  const showDataZoom = options.showDataZoom ?? true;
+  const dataZoomMode = options.dataZoomMode ?? 'slider';
   const series = options.seriesFilter
     ? comparison.series.filter(options.seriesFilter)
     : comparison.series;
+  const dataZoom =
+    dataZoomMode === 'none'
+      ? []
+      : [
+          {
+            type: 'inside',
+            xAxisIndex: 0,
+            yAxisIndex: 'none',
+            start: 0,
+            end: 100,
+          },
+          ...(dataZoomMode === 'slider'
+            ? [
+                {
+                  type: 'slider',
+                  xAxisIndex: 0,
+                  yAxisIndex: 'none',
+                  start: 0,
+                  end: 100,
+                },
+              ]
+            : []),
+        ];
 
   return {
     backgroundColor: 'transparent',
@@ -248,6 +283,11 @@ export function buildComparisonChartOption(
       backgroundColor: isDark ? '#23272e' : '#ffffff',
       borderColor: isDark ? '#52525b' : '#d1d5db',
       borderWidth: 1,
+      axisPointer: { type: 'cross' },
+    },
+    axisPointer: {
+      link: [{ xAxisIndex: 'all' }],
+      label: { color: axisColor, backgroundColor: isDark ? '#3f3f46' : '#f4f4f5' },
     },
     legend: {
       type: 'scroll',
@@ -258,16 +298,11 @@ export function buildComparisonChartOption(
     grid: {
       left: options.compact ? 44 : '3%',
       right: options.compact ? 16 : '4%',
-      bottom: showDataZoom ? '16%' : 42,
+      bottom: dataZoomMode === 'slider' ? '16%' : 42,
       top: showLegend ? 48 : 16,
       containLabel: true,
     },
-    dataZoom: showDataZoom
-      ? [
-          { type: 'inside', start: 0, end: 100 },
-          { type: 'slider', start: 0, end: 100 },
-        ]
-      : [],
+    dataZoom,
     xAxis: {
       type: isAbsolute ? 'time' : 'value',
       name: isAbsolute ? 'Timestamp (UTC)' : 'Time (h)',
@@ -377,17 +412,35 @@ export function buildSmallMultipleChartOption(
       series.run_id === panel.runId && series.variable_name === panel.metricName,
     yExtent: panel.yExtent,
     showLegend: false,
-    showDataZoom: false,
+    dataZoomMode: 'inside',
     compact: true,
   });
+}
+
+export function connectComparisonChart(
+  chart: ComparisonChartInstance,
+  groupId: string,
+  connectGroup: (groupId: string) => void = echarts.connect
+) {
+  chart.group = groupId;
+  connectGroup(groupId);
+}
+
+export function disconnectComparisonChartGroup(
+  groupId: string,
+  disconnectGroup: (groupId: string) => void = echarts.disconnect
+) {
+  disconnectGroup(groupId);
 }
 
 function SmallMultipleChart({
   comparison,
   panel,
+  onChartReady,
 }: {
   comparison: RunComparisonResponse;
   panel: SmallMultiplePanel;
+  onChartReady: (chart: ComparisonChartInstance) => void;
 }) {
   const { resolvedTheme } = useTheme();
   const option = useMemo(
@@ -420,6 +473,7 @@ function SmallMultipleChart({
           option={option}
           notMerge={true}
           lazyUpdate={true}
+          onChartReady={onChartReady}
           style={{ height: 240, width: '100%' }}
         />
       )}
@@ -429,6 +483,15 @@ function SmallMultipleChart({
 
 function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse }) {
   const columns = useGridColumnCount();
+  const chartGroupId = useMemo(() => `comparison-grid-${Math.random().toString(36).slice(2)}`, []);
+  const chartInstances = useRef(new Set<ComparisonChartInstance>());
+  const registerChart = useCallback(
+    (chart: ComparisonChartInstance) => {
+      chartInstances.current.add(chart);
+      connectComparisonChart(chart, chartGroupId);
+    },
+    [chartGroupId]
+  );
   const metricExtents = useMemo(() => comparisonMetricExtents(comparison), [comparison]);
   const panels = useMemo<SmallMultiplePanel[]>(() => {
     const runNames = new Map(comparison.runs.map((run) => [run.id, run.name]));
@@ -462,6 +525,17 @@ function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse 
     }
     return chunked;
   }, [columns, panels]);
+
+  useEffect(
+    () => () => {
+      for (const chart of chartInstances.current) {
+        chart.group = '';
+      }
+      chartInstances.current.clear();
+      disconnectComparisonChartGroup(chartGroupId);
+    },
+    [chartGroupId]
+  );
 
   if (panels.length === 0 || comparison.metrics.length === 0) {
     return (
@@ -500,7 +574,12 @@ function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse 
               style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
             >
               {rows[index].map((panel) => (
-                <SmallMultipleChart key={panel.key} comparison={comparison} panel={panel} />
+                <SmallMultipleChart
+                  key={panel.key}
+                  comparison={comparison}
+                  panel={panel}
+                  onChartReady={registerChart}
+                />
               ))}
             </div>
           </div>
@@ -520,6 +599,7 @@ export default function ComparisonView() {
     removeRun,
     toggleMetric,
     setAlignmentMode,
+    setViewMode,
     updateParams,
   } = useComparisonParams();
 
@@ -674,7 +754,31 @@ export default function ComparisonView() {
           <p className="text-sm text-muted-foreground mt-1">Backend-backed sparse measurements</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+          <span className="text-sm text-muted-foreground">View:</span>
+          <div
+            className="flex items-center gap-1 border rounded-md p-0.5"
+            data-testid="view-toggle"
+          >
+            <Toggle
+              pressed={viewMode === 'overlay'}
+              onPressedChange={() => setViewMode('overlay')}
+              size="sm"
+              aria-label="Overlay view"
+            >
+              <IconChartLine className="h-4 w-4 mr-1" />
+              Overlay
+            </Toggle>
+            <Toggle
+              pressed={viewMode === 'grid'}
+              onPressedChange={() => setViewMode('grid')}
+              size="sm"
+              aria-label="Grid view"
+            >
+              <IconLayoutGrid className="h-4 w-4 mr-1" />
+              Grid
+            </Toggle>
+          </div>
           <span className="text-sm text-muted-foreground">Time axis:</span>
           <div
             className="flex items-center gap-1 border rounded-md p-0.5"
@@ -812,24 +916,36 @@ export default function ComparisonView() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <Input
-                    placeholder="Event anchor"
-                    value={eventAnchor}
-                    onChange={(event) => setEventAnchor(event.target.value)}
-                    data-testid="event-anchor-input"
-                  />
-                  <Input
-                    placeholder="Phase filter"
-                    value={phaseFilter}
-                    onChange={(event) => setPhaseFilter(event.target.value)}
-                    data-testid="phase-filter-input"
-                  />
-                  <Input
-                    placeholder="Requested unit"
-                    value={requestedUnit}
-                    onChange={(event) => setRequestedUnit(event.target.value)}
-                    data-testid="requested-unit-input"
-                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-event-anchor">Event anchor</Label>
+                    <Input
+                      id="comparison-event-anchor"
+                      placeholder="inoculation"
+                      value={eventAnchor}
+                      onChange={(event) => setEventAnchor(event.target.value)}
+                      data-testid="event-anchor-input"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-phase-filter">Phase filter</Label>
+                    <Input
+                      id="comparison-phase-filter"
+                      placeholder="production"
+                      value={phaseFilter}
+                      onChange={(event) => setPhaseFilter(event.target.value)}
+                      data-testid="phase-filter-input"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="comparison-requested-unit">Requested unit</Label>
+                    <Input
+                      id="comparison-requested-unit"
+                      placeholder="g/L"
+                      value={requestedUnit}
+                      onChange={(event) => setRequestedUnit(event.target.value)}
+                      data-testid="requested-unit-input"
+                    />
+                  </div>
                 </div>
               </CardContent>
             </Card>
