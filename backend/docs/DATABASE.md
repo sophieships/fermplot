@@ -124,6 +124,9 @@ backend/alembic/versions/
   query, measurement ids, quality filter, selected variables, warnings, and actor
 - **analysis_results**: Scalar, series, and window outputs linked to an
   `AnalysisRun` and optional `MeasurementType`
+- **derived_metrics**: Append-only run-scoped materializations of analysis
+  outputs with method version, input lineage hash, quality filter, and stale
+  freshness support
 - **samples**: Offline or at-line sample records with run linkage, sample
   identity, time/source provenance, optional event anchor, and phase label
 - **assay_results**: Offline assay result records linked to samples, runs,
@@ -137,6 +140,12 @@ curated measurement rows store the `MeasurementType.current_version` used by the
 ingestion pass in nullable `measurement_type_version` columns. Existing rows can
 remain `NULL`; `MeasurementType` plus `MetricRevision` remains the canonical
 metric identity and revision mechanism.
+
+Derived metrics are a cached reporting surface, not a replacement for curated
+time-series reads. Run data and comparison endpoints continue to query
+`measurements`; `derived_metrics` links back to `analysis_runs` /
+`analysis_results` and uses lineage hashes to report when cached values need
+recomputation.
 
 ### Read-Path Indexes
 

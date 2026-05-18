@@ -880,6 +880,84 @@ class AnalysisResult(Base):
     analysis_run = relationship("AnalysisRun", back_populates="results")
 
 
+class DerivedMetric(Base):
+    """Versioned scalar or structured metric materialized from analysis results.
+
+    Derived metrics cache run-scoped analysis outputs without replacing curated
+    ``Measurement`` as the public time-series read surface.
+
+    Attributes:
+        id: Primary key UUID.
+        run_id: Parent run the derived value summarizes.
+        analysis_run_id: Analysis execution that produced the value.
+        analysis_result_id: Analysis result row that produced the value.
+        result_type: Analysis output type such as ``growth_rate`` or ``yield``.
+        measurement_type_id: Optional source metric identity associated with the output.
+        variable_code: Selected source variable code.
+        method_version: Versioned calculation method identifier.
+        version: Monotonic append-only version for this run/result/method key.
+        lineage_hash: Hash of curated Measurement inputs used for freshness checks.
+        value_numeric: Primary numeric value when the output has one.
+        value_json: Full structured output payload.
+        quality_filter: Quality values included during recomputation.
+        input_measurement_ids: Curated Measurement ids used by the analysis.
+        stale: Stored freshness flag at write/read time.
+        created_by: Actor that triggered materialization.
+        created_at: Timestamp of materialization.
+    """
+
+    __tablename__ = "derived_metrics"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id",
+            "result_type",
+            "variable_code",
+            "method_version",
+            "version",
+            name="uq_derived_metrics_version",
+        ),
+        Index("idx_derived_metrics_run_created", "run_id", "created_at"),
+        Index(
+            "idx_derived_metrics_latest_key",
+            "run_id",
+            "result_type",
+            "variable_code",
+            "method_version",
+            "version",
+        ),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    analysis_run_id = Column(
+        UUID(as_uuid=True), ForeignKey("analysis_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    analysis_result_id = Column(
+        UUID(as_uuid=True), ForeignKey("analysis_results.id", ondelete="SET NULL"), nullable=True
+    )
+    result_type = Column(String(50), nullable=False)
+    measurement_type_id = Column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="SET NULL"), nullable=True
+    )
+    variable_code = Column(String(100), nullable=True)
+    variable_display_name = Column(String(255), nullable=True)
+    method_version = Column(String(100), nullable=False)
+    version = Column(Integer, nullable=False)
+    lineage_hash = Column(String(64), nullable=False)
+    value_numeric = Column(Float, nullable=True)
+    value_json = Column(JSONB, nullable=True)
+    quality_filter = Column(JSONB, nullable=True)
+    input_measurement_ids = Column(JSONB, nullable=True)
+    stale = Column(Boolean, nullable=False, server_default="false")
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class AuditLog(Base):
     """Append-only audit log for security and compliance tracking.
 

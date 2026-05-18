@@ -1,0 +1,234 @@
+"""Materialize run-scoped derived metrics from persisted analysis outputs."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+import hashlib
+import json
+from typing import cast
+from uuid import UUID, uuid4
+
+import numpy as np
+from sqlalchemy.orm import Session
+
+from app.core.quality import quality_matches_filter
+from app.models.domain import AnalysisResult, AnalysisRun, DerivedMetric, Measurement, Run
+from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
+from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import JsonValue
+
+
+PRIMARY_NUMERIC_KEYS = {
+    "growth_rate": "growth_rate",
+    "yield": "yield",
+    "productivity": "productivity",
+}
+
+
+@dataclass(frozen=True)
+class DerivedMetricRead:
+    """Latest derived metric plus computed freshness state."""
+
+    metric: DerivedMetric
+    stale: bool
+    current_lineage_hash: str
+
+
+@dataclass(frozen=True)
+class DerivedMetricRecompute:
+    """Result of recomputing and materializing derived metrics."""
+
+    analysis_run: AnalysisRun
+    metrics: list[DerivedMetric]
+    current_lineage_hash: str
+
+
+class DerivedMetricService:
+    """Read and materialize versioned derived metrics for a run."""
+
+    def __init__(self, analysis_service: AnalysisService | None = None):
+        self._analysis_service = analysis_service or AnalysisService()
+
+    def current_lineage_hash(
+        self,
+        db: Session,
+        *,
+        run_id: UUID,
+        quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
+    ) -> str:
+        """Hash current curated Measurement inputs for freshness checks."""
+        rows: Sequence[Measurement] = (
+            db.query(Measurement)
+            .filter(Measurement.run_id == run_id)
+            .order_by(Measurement.id)
+            .all()
+        )
+        payload = [
+            {
+                "id": str(row.id),
+                "measurement_type_id": str(row.measurement_type_id),
+                "measurement_type_version": row.measurement_type_version,
+                "quality": row.quality,
+                "time_hours": row.time_hours,
+                "value_numeric": row.value_numeric,
+                "value_text": row.value_text,
+                "value_json": _json_safe(row.value_json),
+            }
+            for row in rows
+            if quality_matches_filter(row.quality, quality_filter)
+        ]
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    def latest_for_run(
+        self,
+        db: Session,
+        *,
+        run_id: UUID,
+        quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
+    ) -> list[DerivedMetricRead]:
+        """Return the latest derived metric version per run/result/method key."""
+        current_hash = self.current_lineage_hash(
+            db,
+            run_id=run_id,
+            quality_filter=quality_filter,
+        )
+        rows: Sequence[DerivedMetric] = (
+            db.query(DerivedMetric)
+            .filter(DerivedMetric.run_id == run_id)
+            .order_by(DerivedMetric.version.desc(), DerivedMetric.created_at.desc())
+            .all()
+        )
+        latest: dict[tuple[str, str | None, str], DerivedMetric] = {}
+        for row in rows:
+            key = (row.result_type, row.variable_code, row.method_version)
+            if key not in latest:
+                latest[key] = row
+        return [
+            DerivedMetricRead(
+                metric=row,
+                stale=row.lineage_hash != current_hash,
+                current_lineage_hash=current_hash,
+            )
+            for row in latest.values()
+        ]
+
+    def recompute_run(
+        self,
+        db: Session,
+        *,
+        run_record: Run,
+        quality_filter: tuple[str, ...] | None,
+        parameters: Mapping[str, JsonValue] | None,
+        ctx: AuditContext,
+    ) -> DerivedMetricRecompute:
+        """Run the existing analysis stack and materialize derived metric versions."""
+        execution = self._analysis_service.run_run_analysis(
+            db,
+            run_record=run_record,
+            quality_filter=quality_filter,
+            parameters=parameters,
+            ctx=ctx,
+        )
+        current_hash = self.current_lineage_hash(
+            db,
+            run_id=run_record.id,
+            quality_filter=tuple(execution.analysis_run.quality_filter or DEFAULT_QUALITY_FILTER),
+        )
+        metrics = self.materialize_analysis_run(
+            db,
+            analysis_run=execution.analysis_run,
+            lineage_hash=current_hash,
+        )
+        return DerivedMetricRecompute(
+            analysis_run=execution.analysis_run,
+            metrics=metrics,
+            current_lineage_hash=current_hash,
+        )
+
+    def materialize_analysis_run(
+        self,
+        db: Session,
+        *,
+        analysis_run: AnalysisRun,
+        lineage_hash: str,
+    ) -> list[DerivedMetric]:
+        """Append DerivedMetric rows for each persisted analysis result."""
+        if analysis_run.run_id is None:
+            return []
+        metrics: list[DerivedMetric] = []
+        for result in analysis_run.results:
+            version = self._next_version(db, analysis_run, result)
+            derived = DerivedMetric(
+                id=uuid4(),
+                run_id=analysis_run.run_id,
+                analysis_run_id=analysis_run.id,
+                analysis_result_id=result.id,
+                result_type=result.result_type,
+                measurement_type_id=result.measurement_type_id,
+                variable_code=result.variable_code,
+                variable_display_name=result.variable_display_name,
+                method_version=analysis_run.method_version,
+                version=version,
+                lineage_hash=lineage_hash,
+                value_numeric=_primary_numeric_value(result),
+                value_json=_result_payload(result),
+                quality_filter=analysis_run.quality_filter,
+                input_measurement_ids=analysis_run.input_measurement_ids,
+                stale=False,
+                created_by=analysis_run.created_by,
+            )
+            db.add(derived)
+            metrics.append(derived)
+        db.flush()
+        db.commit()
+        return metrics
+
+    def _next_version(
+        self,
+        db: Session,
+        analysis_run: AnalysisRun,
+        result: AnalysisResult,
+    ) -> int:
+        existing: Sequence[DerivedMetric] = (
+            db.query(DerivedMetric)
+            .filter(
+                DerivedMetric.run_id == analysis_run.run_id,
+                DerivedMetric.result_type == result.result_type,
+                DerivedMetric.variable_code == result.variable_code,
+                DerivedMetric.method_version == analysis_run.method_version,
+            )
+            .all()
+        )
+        return max((metric.version for metric in existing), default=0) + 1
+
+
+def _primary_numeric_value(result: AnalysisResult) -> float | None:
+    scalar_outputs = result.scalar_outputs or {}
+    key = PRIMARY_NUMERIC_KEYS.get(result.result_type)
+    if key is None:
+        return None
+    value = scalar_outputs.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def _result_payload(result: AnalysisResult) -> dict[str, JsonValue]:
+    return {
+        "scalar_outputs": _json_safe(result.scalar_outputs or {}),
+        "series_outputs": _json_safe(result.series_outputs or {}),
+        "window_outputs": _json_safe(result.window_outputs or {}),
+        "warnings": _json_safe(result.warnings or []),
+    }
+
+
+def _json_safe(value: object) -> JsonValue:
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, np.generic):
+        return cast(JsonValue, value.item())
+    return cast(JsonValue, value)
