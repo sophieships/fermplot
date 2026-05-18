@@ -572,12 +572,20 @@ class IngestionPipeline:
             .all()
         )
         type_map = {t.id: t for t in types}
+        data_source_ids = {r.data_source_id for r in norm_rows}
+        data_sources = (
+            self._db.query(DataSource)
+            .filter(DataSource.id.in_(data_source_ids))
+            .all()
+        ) if data_source_ids else []
+        run_id_by_source_id = {source.id: source.run_id for source in data_sources}
         groups: dict[tuple[object, object], list[MeasurementNormalized]] = {}
         for norm in norm_rows:
             if norm.value_numeric is None:
                 norm.validation_flags = None
                 continue
-            key = (norm.data_source_id, norm.measurement_type_id)
+            run_group_id = run_id_by_source_id.get(norm.data_source_id, norm.data_source_id)
+            key = (run_group_id, norm.measurement_type_id)
             groups.setdefault(key, []).append(norm)
 
         flagged = 0
@@ -587,7 +595,10 @@ class IngestionPipeline:
             if mt is None:
                 continue
 
-            sorted_rows = sorted(rows, key=lambda row: row.time_hours)
+            sorted_rows = sorted(
+                rows,
+                key=lambda row: (row.time_hours is None, row.time_hours or 0.0),
+            )
             for row in sorted_rows:
                 row.validation_flags = None
             evaluations = engine.evaluate(sorted_rows, mt, mt.quality_rules)

@@ -47,6 +47,12 @@ def _make_data_source(run_id=None, checksum="abc123"):
     return ds
 
 
+def _make_data_source_for_id(data_source_id):
+    ds = _make_data_source()
+    ds.id = data_source_id
+    return ds
+
+
 def _load_fixture_normalized_rows(
     fixture_name: str,
     column_name: str,
@@ -181,6 +187,7 @@ class TestStepValidate:
         db.query.return_value.filter.return_value.all.side_effect = [
             [norm],  # First call: norm_rows
             [mt],    # Second call: types
+            [_make_data_source_for_id(norm.data_source_id)],  # Third call: data sources
         ]
 
         pipeline = IngestionPipeline(db)
@@ -223,6 +230,7 @@ class TestStepValidate:
         db.query.return_value.filter.return_value.all.side_effect = [
             [norm],
             [mt],
+            [_make_data_source_for_id(norm.data_source_id)],
         ]
 
         pipeline = IngestionPipeline(db)
@@ -273,6 +281,7 @@ class TestStepValidate:
         db.query.return_value.filter.return_value.all.side_effect = [
             norms,
             [mt],
+            [_make_data_source_for_id(data_source_id)],
         ]
 
         pipeline = IngestionPipeline(db)
@@ -377,6 +386,7 @@ class TestStepValidate:
         db.query.return_value.filter.return_value.all.side_effect = [
             norm_rows,
             [mt],
+            [_make_data_source_for_id(data_source_id)],
         ]
 
         pipeline = IngestionPipeline(db)
@@ -451,6 +461,7 @@ class TestStepValidate:
         db.query.return_value.filter.return_value.all.side_effect = [
             norm_rows,
             metric_types,
+            [_make_data_source_for_id(data_source_id)],
         ]
 
         pipeline = IngestionPipeline(db)
