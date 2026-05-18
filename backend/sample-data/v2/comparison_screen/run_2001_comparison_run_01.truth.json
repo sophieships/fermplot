@@ -1,12 +1,10 @@
 {
   "balance": {
-    "biomass_substrate_equivalent_g": 4909.476,
-    "byproduct_substrate_equivalent_g": 3242.198,
-    "carbon_closure_fraction": 0.0,
+    "carbon_closure_fraction": 6e-05,
     "gas_closure_fraction": 0.0,
-    "product_substrate_equivalent_g": 316.513,
-    "respired_substrate_equivalent_g": 0.0,
-    "substrate_consumed_g": 1983.792,
+    "substrate_balance_residual_g": 0.013564,
+    "substrate_consumed_g": 226.317,
+    "substrate_uptake_integral_g": 226.33,
     "volume_closure_l": 0.0
   },
   "expected_validation_flags": [],
@@ -14,8 +12,8 @@
   "parameters": {
     "Ks_g_per_L": 0.05,
     "Yxs_g_per_g": 0.4847,
-    "alpha_g_per_g": 0.1926,
-    "beta_g_per_g_per_h": 0.0167,
+    "alpha_g_per_g": 0.0268,
+    "beta_g_per_g_per_h": 0.0028,
     "feed_start_h": 6.178,
     "induction_h": 10.946,
     "ms_g_per_g_per_h": 0.025,
@@ -25,10 +23,11 @@
   "recipe": "comparison_run_01",
   "seed": 2001,
   "truth_metrics": {
-    "Yxs_observed_g_per_g": 1.1995,
-    "final_product_g_per_L": 219.761,
-    "mu_max_observed_1_per_h": 8.2157,
-    "peak_OUR_mmol_per_L_per_h": 2781.033,
-    "productivity_g_per_L_per_h": 4.5784
+    "Yxs_observed_g_per_g": 0.3537,
+    "final_product_g_per_L": 3.601,
+    "max_dcw_g_per_L": 33.976,
+    "mu_max_observed_1_per_h": 0.7063,
+    "peak_OUR_mmol_per_L_per_h": 125.179,
+    "productivity_g_per_L_per_h": 0.075
   }
 }

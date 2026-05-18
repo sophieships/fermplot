@@ -23,6 +23,10 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
     assert truth["balance"]["gas_closure_fraction"] <= 0.05
     assert truth["balance"]["volume_closure_l"] == 0.0
     assert truth["truth_metrics"]["final_product_g_per_L"] > 0
+    assert 0.3 <= truth["truth_metrics"]["Yxs_observed_g_per_g"] <= 0.7
+    assert 0.3 <= truth["truth_metrics"]["mu_max_observed_1_per_h"] <= 0.9
+    assert 20 <= truth["truth_metrics"]["peak_OUR_mmol_per_L_per_h"] <= 800
+    assert truth["truth_metrics"]["max_dcw_g_per_L"] <= 60
 
 
 def test_generator_is_deterministic(tmp_path):

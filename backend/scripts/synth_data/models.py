@@ -36,8 +36,8 @@ class RunRecipe(BaseModel):
     ks_g_per_l: float = 0.05
     yxs_g_per_g: float = 0.50
     maintenance_g_per_g_h: float = 0.025
-    alpha_g_per_g: float = 0.18
-    beta_g_per_g_h: float = 0.025
+    alpha_g_per_g: float = 0.025
+    beta_g_per_g_h: float = 0.004
     pathologies: list[PathologySpec] = Field(default_factory=list)
 
 

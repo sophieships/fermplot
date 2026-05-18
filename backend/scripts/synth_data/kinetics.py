@@ -13,7 +13,7 @@ def feed_rate_l_per_h(time_h: float, feed_start_h: float) -> float:
     """Return a smooth fed-batch feed profile."""
     if time_h < feed_start_h:
         return 0.0
-    return min(0.12, 0.025 + 0.004 * (time_h - feed_start_h))
+    return min(0.012, 0.0025 + 0.00035 * (time_h - feed_start_h))
 
 
 def gas_outlet_fractions(
