@@ -9,7 +9,6 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
-from app.core.quality import build_validation_flag
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -28,6 +27,7 @@ from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.metric_resolver import MetricResolver
+from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.unit_conversion import normalize_value
 
@@ -553,7 +553,7 @@ class IngestionPipeline:
         })
 
     def _step_validate(self, job: IngestionJob) -> None:
-        """Run range checks and set validation_flags on normalized rows."""
+        """Run configured quality rules and set validation_flags on normalized rows."""
         step = "validate"
         t0 = time.monotonic()
         job.current_step = step
@@ -565,7 +565,6 @@ class IngestionPipeline:
             .all()
         )
 
-        # Build type cache for range checks
         type_ids = {r.measurement_type_id for r in norm_rows}
         types = (
             self._db.query(MeasurementType)
@@ -573,44 +572,36 @@ class IngestionPipeline:
             .all()
         )
         type_map = {t.id: t for t in types}
+        groups: dict[tuple[object, object], list[MeasurementNormalized]] = {}
+        for norm in norm_rows:
+            if norm.value_numeric is None:
+                norm.validation_flags = None
+                continue
+            key = (norm.data_source_id, norm.measurement_type_id)
+            groups.setdefault(key, []).append(norm)
 
         flagged = 0
-        for norm in norm_rows:
-            mt = type_map.get(norm.measurement_type_id)
-            if mt is None or norm.value_numeric is None:
+        engine = RuleEngine()
+        for (_, measurement_type_id), rows in groups.items():
+            mt = type_map.get(measurement_type_id)
+            if mt is None:
                 continue
 
-            flags: list[dict[str, Any]] = []
-            if mt.valid_range_min is not None and norm.value_numeric < float(mt.valid_range_min):
-                flags.append(
-                    build_validation_flag(
-                        rule="below_range",
-                        severity="warn",
-                        message="Value fell below the configured minimum",
-                        params={
-                            "value": norm.value_numeric,
-                            "min": float(mt.valid_range_min),
-                        },
-                    )
-                )
-                norm.quality = "suspect"
-            if mt.valid_range_max is not None and norm.value_numeric > float(mt.valid_range_max):
-                flags.append(
-                    build_validation_flag(
-                        rule="above_range",
-                        severity="warn",
-                        message="Value exceeds the configured maximum",
-                        params={
-                            "value": norm.value_numeric,
-                            "max": float(mt.valid_range_max),
-                        },
-                    )
-                )
-                norm.quality = "suspect"
+            sorted_rows = sorted(rows, key=lambda row: row.time_hours)
+            for row in sorted_rows:
+                row.validation_flags = None
+            evaluations = engine.evaluate(sorted_rows, mt, mt.quality_rules)
+            row_flags: dict[MeasurementNormalized, list[dict[str, Any]]] = {}
+            for evaluation in evaluations:
+                row = evaluation["row"]
+                flag = evaluation["flag"]
+                row_flags.setdefault(row, []).append(flag)
+                if flag["severity"] in {"warn", "error"}:
+                    row.quality = "suspect"
 
-            norm.validation_flags = flags or None
-            if flags:
-                flagged += 1
+            for row, flags in row_flags.items():
+                row.validation_flags = flags
+            flagged += len(row_flags)
 
         self._db.flush()
         self._record_step(job, step, t0, {
