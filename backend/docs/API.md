@@ -567,11 +567,16 @@ Canonical metric library, including versioning and CSV column resolution.
 | `GET` | `/api/metrics` | **Public.** List metrics with filtering and pagination |
 | `GET` | `/api/metrics/{code}` | **Public.** Single metric with its sub-metrics |
 | `GET` | `/api/metrics/{code}/history` | **Public.** Metric revision history |
+| `GET` | `/api/metric-types/{id}/quality-rules` | List ingestion quality-rule config for a metric type |
+| `PUT` | `/api/metric-types/{id}/quality-rules` | Replace quality-rule config, audit-log the change, and create a metric revision |
 | `POST` | `/api/metrics` | Create a metric (generates its code) |
 | `PUT` | `/api/metrics/{code}` | Update metric fields and sub-metric relationships |
 | `DELETE` | `/api/metrics/{code}` | Soft-delete by marking inactive |
 | `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
 | `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
+
+Quality-rule entries use `{rule, params, severity}`. An empty list preserves the
+legacy range-only validation behavior through the default `range` rule.
 
 ### Analysis Runs
 
