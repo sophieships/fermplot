@@ -8,11 +8,19 @@ import pytest
 from starlette.requests import Request
 
 from app.api.endpoints import analysis
-from app.models.domain import AnalysisResult, AnalysisRun, Run, UploadedFile
-from app.schemas.analysis_results import AnalysisRunCreate
+from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
+    DerivedMetric,
+    Measurement,
+    Run,
+    UploadedFile,
+)
+from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecomputeRequest
 from app.schemas.auth import Principal
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
+from app.services.derived_metrics import DerivedMetricRead, DerivedMetricService
 
 
 def _principal() -> Principal:
@@ -82,11 +90,15 @@ class FakeAnalysisDB:
         file_record=None,
         run_record=None,
         analysis_runs=None,
+        derived_metrics=None,
+        measurements=None,
         query_sequence=None,
     ):
         self.file_record = file_record
         self.run_record = run_record
         self.analysis_runs = list(analysis_runs or [])
+        self.derived_metrics = list(derived_metrics or [])
+        self.measurements = list(measurements or [])
         self.query_sequence = list(query_sequence or [])
         self.added = []
         self.committed = False
@@ -98,6 +110,10 @@ class FakeAnalysisDB:
             return FakeQuery(first_item=self.file_record)
         if models == (AnalysisRun,):
             return FakeQuery(items=self.analysis_runs)
+        if models == (DerivedMetric,):
+            return FakeQuery(items=self.derived_metrics)
+        if models == (Measurement,):
+            return FakeQuery(items=self.measurements)
         return FakeQuery()
 
     def get(self, model, object_id):
@@ -111,6 +127,8 @@ class FakeAnalysisDB:
         self.added.append(value)
         if isinstance(value, AnalysisRun) and value not in self.analysis_runs:
             self.analysis_runs.append(value)
+        if isinstance(value, DerivedMetric) and value not in self.derived_metrics:
+            self.derived_metrics.append(value)
 
     def flush(self):
         now = datetime.now(timezone.utc)
@@ -144,6 +162,45 @@ def _measurement(metric, time_hours, value, quality="good", unit="g/L"):
         value_numeric=value,
         measurement_metadata={"unit_symbol": unit},
     )
+
+
+def _lineage_measurement(run_id, metric_id, value, quality="good"):
+    return SimpleNamespace(
+        id=uuid4(),
+        run_id=run_id,
+        measurement_type_id=metric_id,
+        measurement_type_version=1,
+        quality=quality,
+        time_hours=1.0,
+        value_numeric=value,
+        value_text=None,
+        value_json=None,
+    )
+
+
+def _derived_metric(run_id, **overrides):
+    now = datetime.now(timezone.utc)
+    metric = DerivedMetric(
+        id=overrides.get("id", uuid4()),
+        run_id=run_id,
+        analysis_run_id=overrides.get("analysis_run_id", uuid4()),
+        analysis_result_id=overrides.get("analysis_result_id", uuid4()),
+        result_type=overrides.get("result_type", "growth_rate"),
+        measurement_type_id=overrides.get("measurement_type_id", uuid4()),
+        variable_code=overrides.get("variable_code", "biomass"),
+        variable_display_name=overrides.get("variable_display_name", "Biomass"),
+        method_version=overrides.get("method_version", "bioprocess-calculator:v2"),
+        version=overrides.get("version", 1),
+        lineage_hash=overrides.get("lineage_hash", "stored-hash"),
+        value_numeric=overrides.get("value_numeric", 0.4),
+        value_json=overrides.get("value_json", {"scalar_outputs": {"growth_rate": 0.4}}),
+        quality_filter=overrides.get("quality_filter", ["good", "suspect"]),
+        input_measurement_ids=overrides.get("input_measurement_ids", []),
+        stale=overrides.get("stale", False),
+        created_at=overrides.get("created_at", now),
+        created_by=overrides.get("created_by", "tester"),
+    )
+    return metric
 
 
 def test_analysis_service_persists_run_inputs_and_results():
@@ -319,6 +376,86 @@ def test_analysis_service_can_run_against_run_input():
     assert execution.legacy_response["run_id"] == str(run_id)
 
 
+def test_derived_metric_service_materializes_append_only_versions():
+    """Derived service should append versions from persisted analysis results."""
+    run_id = uuid4()
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1", "m2"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42, "doubling_time": 1.65},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+    existing = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        version=1,
+    )
+    db = FakeAnalysisDB(derived_metrics=[existing])
+
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert len(metrics) == 1
+    assert metrics[0].version == 2
+    assert metrics[0].value_numeric == 0.42
+    assert metrics[0].value_json["scalar_outputs"]["doubling_time"] == 1.65
+    assert metrics[0].lineage_hash == "current-hash"
+    assert db.committed is True
+
+
+def test_derived_metric_service_marks_latest_rows_stale():
+    """Latest reads should compare stored lineage to current curated inputs."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurement = _lineage_measurement(run_id, metric_id, 1.0)
+    current_hash = DerivedMetricService().current_lineage_hash(
+        FakeAnalysisDB(measurements=[measurement]),
+        run_id=run_id,
+    )
+    stale_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        lineage_hash="old-hash",
+        version=1,
+    )
+    fresh_metric = _derived_metric(
+        run_id,
+        result_type="yield",
+        variable_code="product",
+        lineage_hash=current_hash,
+        version=1,
+    )
+    db = FakeAnalysisDB(
+        derived_metrics=[stale_metric, fresh_metric],
+        measurements=[measurement],
+    )
+
+    reads = DerivedMetricService().latest_for_run(db, run_id=run_id)
+
+    stale_by_type = {read.metric.result_type: read.stale for read in reads}
+    assert stale_by_type == {"growth_rate": True, "yield": False}
+    assert {read.current_lineage_hash for read in reads} == {current_hash}
+
+
 @pytest.mark.asyncio
 async def test_create_analysis_run_returns_persisted_results(monkeypatch):
     """Create endpoint should return persisted analysis run details."""
@@ -435,3 +572,83 @@ async def test_get_analysis_run_returns_nested_results():
 
     assert response.id == analysis_run.id
     assert response.results[0].scalar_outputs == {"yield": 0.8}
+
+
+@pytest.mark.asyncio
+async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
+    """Derived metric list endpoint should surface latest freshness state."""
+    run_record = SimpleNamespace(id=uuid4())
+    metric = _derived_metric(run_record.id, lineage_hash="stored-hash")
+    db = FakeAnalysisDB(run_record=run_record)
+    monkeypatch.setattr(
+        analysis.derived_metric_service,
+        "latest_for_run",
+        lambda *args, **kwargs: [
+            DerivedMetricRead(
+                metric=metric,
+                stale=True,
+                current_lineage_hash="current-hash",
+            )
+        ],
+    )
+
+    response = await analysis.list_run_derived_metrics(
+        request=_request(f"/api/runs/{run_record.id}/derived-metrics"),
+        run_id=run_record.id,
+        quality=None,
+        actor=_principal(),
+        db=db,
+    )
+
+    assert response.run_id == run_record.id
+    assert response.current_lineage_hash == "current-hash"
+    assert response.metrics[0].stale is True
+    assert response.metrics[0].lineage_hash == "stored-hash"
+
+
+@pytest.mark.asyncio
+async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatch):
+    """Recompute endpoint should delegate to derived service and return new rows."""
+    run_record = SimpleNamespace(id=uuid4())
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_record.id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=[],
+        quality_filter=["good", "suspect"],
+        selected_variables={},
+        warnings=[],
+        status="completed",
+        created_at=datetime.now(timezone.utc),
+        created_by="tester",
+    )
+    metric = _derived_metric(
+        run_record.id,
+        analysis_run_id=analysis_run.id,
+        lineage_hash="current-hash",
+        version=3,
+    )
+    db = FakeAnalysisDB(run_record=run_record)
+    monkeypatch.setattr(
+        analysis.derived_metric_service,
+        "recompute_run",
+        lambda *args, **kwargs: SimpleNamespace(
+            analysis_run=analysis_run,
+            metrics=[metric],
+            current_lineage_hash="current-hash",
+        ),
+    )
+
+    response = await analysis.recompute_run_derived_metrics(
+        request=_request(f"/api/runs/{run_record.id}/derived-metrics/recompute"),
+        run_id=run_record.id,
+        payload=DerivedMetricRecomputeRequest(),
+        actor=_principal(),
+        db=db,
+    )
+
+    assert response.analysis_run.id == analysis_run.id
+    assert response.current_lineage_hash == "current-hash"
+    assert response.metrics[0].version == 3
+    assert response.metrics[0].stale is False
