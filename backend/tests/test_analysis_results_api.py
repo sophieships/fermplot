@@ -105,6 +105,7 @@ class FakeAnalysisDB:
         self.query_sequence = list(query_sequence or [])
         self.added = []
         self.committed = False
+        self.commit_count = 0
 
     def query(self, *models):
         if self.query_sequence:
@@ -141,6 +142,7 @@ class FakeAnalysisDB:
 
     def commit(self):
         self.committed = True
+        self.commit_count += 1
 
     def rollback(self):
         self.committed = False
@@ -540,13 +542,16 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
             return SimpleNamespace(analysis_run=analysis_run)
 
     calls = []
-    monkeypatch.setattr(
-        "app.services.derived_metrics.log_event",
-        lambda *args, **kwargs: calls.append(kwargs) or True,
-    )
     db = FakeAnalysisDB(
         measurements=[_lineage_measurement(run_id, result.measurement_type_id, 1.0)]
     )
+
+    def capture_log_event(*args, **kwargs):
+        assert db.commit_count == 0
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr("app.services.derived_metrics.log_event", capture_log_event)
 
     recompute = DerivedMetricService(analysis_service=FakeAnalysisService()).recompute_run(
         db,
@@ -565,6 +570,7 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
     assert calls[0]["after"]["derived_metric_ids"] == [str(recompute.metrics[0].id)]
     assert calls[0]["after"]["quality_filter"] == ["good", "suspect"]
     assert calls[0]["after"]["count"] == 1
+    assert db.commit_count == 1
 
 
 def test_derived_metric_service_marks_latest_rows_stale():

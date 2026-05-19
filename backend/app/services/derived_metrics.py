@@ -171,6 +171,7 @@ class DerivedMetricService:
             db,
             analysis_run=execution.analysis_run,
             lineage_hash=current_hash,
+            commit=False,
         )
         snapshot = derived_metric_materialization_snapshot(
             metrics,
@@ -202,6 +203,7 @@ class DerivedMetricService:
         *,
         analysis_run: AnalysisRun,
         lineage_hash: str,
+        commit: bool = True,
     ) -> list[DerivedMetric]:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
@@ -214,7 +216,8 @@ class DerivedMetricService:
                     lineage_hash=lineage_hash,
                 )
                 db.flush()
-                db.commit()
+                if commit:
+                    db.commit()
                 return metrics
             except IntegrityError:
                 if hasattr(db, "rollback"):
