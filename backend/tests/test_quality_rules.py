@@ -114,3 +114,63 @@ def test_impossible_rule_flags_hard_bounds():
 def test_rule_config_validation_rejects_unknown_rules():
     with pytest.raises(ValueError, match="Unknown quality rule"):
         validate_rule_configs([{"rule": "mystery", "params": {}, "severity": "warn"}])
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"rule": "impossible", "params": {}, "severity": "warn"}, "requires hard_min"),
+        (
+            {
+                "rule": "impossible",
+                "params": {"hard_min": 10, "hard_max": 1},
+                "severity": "warn",
+            },
+            "hard_min must be <= hard_max",
+        ),
+        (
+            {"rule": "spike", "params": {"window": 0}, "severity": "warn"},
+            "spike.window must be a positive integer",
+        ),
+        (
+            {"rule": "spike", "params": {"threshold_sigma": 0}, "severity": "warn"},
+            "spike.threshold_sigma must be positive",
+        ),
+        (
+            {"rule": "flatline", "params": {"min_consecutive": 0}, "severity": "warn"},
+            "flatline.min_consecutive must be a positive integer",
+        ),
+        (
+            {"rule": "flatline", "params": {"epsilon": -0.01}, "severity": "warn"},
+            "flatline.epsilon must be >= 0",
+        ),
+        (
+            {"rule": "warmup", "params": {"duration_hours": -0.1}, "severity": "warn"},
+            "warmup.duration_hours must be >= 0",
+        ),
+        (
+            {"rule": "range", "params": {"window": 5}, "severity": "warn"},
+            "range rule does not accept params",
+        ),
+    ],
+)
+def test_rule_config_validation_rejects_invalid_semantics(config, message):
+    with pytest.raises(ValueError, match=message):
+        validate_rule_configs([config])
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"rule": "impossible", "params": {"hard_min": 0}, "severity": "warn"},
+        {"rule": "impossible", "params": {"hard_max": 100}, "severity": "warn"},
+        {"rule": "warmup", "params": {"duration_hours": 0}, "severity": "warn"},
+        {
+            "rule": "flatline",
+            "params": {"min_consecutive": 1, "epsilon": 0},
+            "severity": "warn",
+        },
+    ],
+)
+def test_rule_config_validation_accepts_semantic_edges(config):
+    assert validate_rule_configs([config]) == [config]

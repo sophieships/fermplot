@@ -116,7 +116,29 @@ def parse_quality_filter(value: str | None) -> tuple[str, ...] | None:
 
     if not qualities:
         raise ValueError("quality filter must include at least one of good, suspect, bad")
-    return tuple(qualities)
+    return normalize_quality_filter(qualities)
+
+
+def normalize_quality_filter(
+    allowed_qualities: Sequence[str] | None,
+    *,
+    default: Sequence[str] | None = None,
+) -> tuple[str, ...] | None:
+    """Return a validated quality filter in canonical vocabulary order."""
+    if allowed_qualities is None:
+        if default is None:
+            return None
+        allowed_qualities = default
+
+    qualities = []
+    for quality in allowed_qualities:
+        validate_quality_value(quality)
+        if quality not in qualities:
+            qualities.append(quality)
+
+    if not qualities:
+        raise ValueError("quality filter must include at least one of good, suspect, bad")
+    return tuple(quality for quality in QUALITY_VALUES if quality in qualities)
 
 
 def quality_matches_filter(

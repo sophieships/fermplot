@@ -2,6 +2,19 @@
 
 Drafted 2026-05-15. Follows the v0.1 coordination pattern from #286.
 
+## Status
+
+Completed via coordination issue #336 and follow-up hardening through PRs #337,
+#344, #345, and this cleanup branch. This document is retained as historical
+context for the v0.2 queue, not as an active execution plan.
+
+Closed or addressed scope includes configurable quality rules, derived metric
+materialization, comparison grid/overlay views, grid synchronization, and
+synthetic fixture hardening. Follow-up issues that may still exist or be filed
+for future milestones include independent fixture audits, quality-rule policy
+tuning, derived-metric transaction ergonomics, comparison-grid polish, and
+campaign/lab-operations workflows.
+
 ## Milestone purpose
 
 `v0.2-comparison-quality` builds on the v0.1 data-trust foundation. Three goals:

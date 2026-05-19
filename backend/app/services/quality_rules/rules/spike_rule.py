@@ -16,6 +16,25 @@ class SpikeRule:
 
     code = "spike"
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate spike detection parameters."""
+        window = params.get("window", 5)
+        if isinstance(window, bool):
+            raise ValueError("spike.window must be a positive integer")
+        try:
+            window_value = int(window)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("spike.window must be a positive integer") from exc
+        if window_value <= 0 or window_value != window:
+            raise ValueError("spike.window must be a positive integer")
+
+        try:
+            threshold_sigma = float(params.get("threshold_sigma", 4.0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("spike.threshold_sigma must be positive") from exc
+        if threshold_sigma <= 0:
+            raise ValueError("spike.threshold_sigma must be positive")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -24,6 +43,7 @@ class SpikeRule:
         severity: str,
     ) -> list[RuleEvaluation]:
         """Return spike flags."""
+        self.validate_config(params)
         window = int(params.get("window", 5))
         threshold_sigma = float(params.get("threshold_sigma", 4.0))
         numeric_rows = [row for row in rows if row.value_numeric is not None]

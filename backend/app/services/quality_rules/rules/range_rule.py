@@ -15,6 +15,12 @@ class RangeRule:
 
     code = "range"
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate range rule parameters."""
+        if params:
+            keys = ", ".join(sorted(str(key) for key in params))
+            raise ValueError(f"range rule does not accept params: {keys}")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -23,6 +29,7 @@ class RangeRule:
         severity: str,
     ) -> list[RuleEvaluation]:
         """Return below_range and above_range flags."""
+        self.validate_config(params)
         results: list[RuleEvaluation] = []
         for row in rows:
             if row.value_numeric is None:

@@ -5,15 +5,18 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
 from app.api.endpoints import analysis
 from app.models.domain import (
+    AuditAction,
     AnalysisResult,
     AnalysisRun,
     DerivedMetric,
     Measurement,
     Run,
+    TargetType,
     UploadedFile,
 )
 from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecomputeRequest
@@ -102,6 +105,7 @@ class FakeAnalysisDB:
         self.query_sequence = list(query_sequence or [])
         self.added = []
         self.committed = False
+        self.commit_count = 0
 
     def query(self, *models):
         if self.query_sequence:
@@ -138,6 +142,10 @@ class FakeAnalysisDB:
 
     def commit(self):
         self.committed = True
+        self.commit_count += 1
+
+    def rollback(self):
+        self.committed = False
 
 
 def _metric(code, name, role, **overrides):
@@ -289,6 +297,36 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
     }
 
 
+def test_analysis_service_stores_quality_filters_in_canonical_order():
+    """Analysis runs should persist quality filters in stable vocabulary order."""
+    biomass = _metric("biomass", "Biomass", "biomass")
+    rows = [
+        (_measurement(biomass, 0.0, 0.2, quality="good"), biomass),
+        (_measurement(biomass, 1.0, 0.5, quality="suspect"), biomass),
+        (_measurement(biomass, 2.0, 1.4, quality="bad"), biomass),
+    ]
+    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=rows),
+            FakeQuery(items=[biomass]),
+            FakeQuery(items=[]),
+            FakeQuery(items=[]),
+            FakeQuery(items=[]),
+        ]
+    )
+
+    execution = AnalysisService().run_file_analysis(
+        db,
+        file_record=file_record,
+        quality_filter=("suspect", "good"),
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert execution.analysis_run.quality_filter == ["good", "suspect"]
+
+
 def test_analysis_service_records_structured_warnings():
     """Service should persist structured warnings for unsafe analysis context."""
     product = _metric(
@@ -421,6 +459,120 @@ def test_derived_metric_service_materializes_append_only_versions():
     assert db.committed is True
 
 
+def test_derived_metric_service_retries_version_collision():
+    """Derived materialization should recover when another writer claims a version."""
+    run_id = uuid4()
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+
+    class CollisionDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__(
+                derived_metrics=[
+                    _derived_metric(
+                        run_id,
+                        result_type="growth_rate",
+                        variable_code="biomass",
+                        version=1,
+                    )
+                ]
+            )
+            self.fail_once = True
+
+        def flush(self):
+            super().flush()
+            if self.fail_once:
+                self.fail_once = False
+                raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+    metrics = DerivedMetricService().materialize_analysis_run(
+        CollisionDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert metrics[0].version == 3
+
+
+def test_derived_metric_recompute_logs_materialization(monkeypatch):
+    """Recompute should audit created derived metric artifacts."""
+    run_id = uuid4()
+    run_record = SimpleNamespace(id=run_id)
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good", "suspect"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+
+    class FakeAnalysisService:
+        def run_run_analysis(self, *args, **kwargs):
+            return SimpleNamespace(analysis_run=analysis_run)
+
+    calls = []
+    db = FakeAnalysisDB(
+        measurements=[_lineage_measurement(run_id, result.measurement_type_id, 1.0)]
+    )
+
+    def capture_log_event(*args, **kwargs):
+        assert db.commit_count == 0
+        calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr("app.services.derived_metrics.log_event", capture_log_event)
+
+    recompute = DerivedMetricService(analysis_service=FakeAnalysisService()).recompute_run(
+        db,
+        run_record=run_record,
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert len(recompute.metrics) == 1
+    assert calls[0]["action"] == AuditAction.CREATE
+    assert calls[0]["target_type"] == TargetType.DERIVED_METRIC
+    assert calls[0]["target_id"] == str(analysis_run.id)
+    assert calls[0]["after"]["run_id"] == str(run_id)
+    assert calls[0]["after"]["analysis_run_id"] == str(analysis_run.id)
+    assert calls[0]["after"]["derived_metric_ids"] == [str(recompute.metrics[0].id)]
+    assert calls[0]["after"]["quality_filter"] == ["good", "suspect"]
+    assert calls[0]["after"]["count"] == 1
+    assert db.commit_count == 1
+
+
 def test_derived_metric_service_marks_latest_rows_stale():
     """Latest reads should compare stored lineage to current curated inputs."""
     run_id = uuid4()
@@ -454,6 +606,98 @@ def test_derived_metric_service_marks_latest_rows_stale():
     stale_by_type = {read.metric.result_type: read.stale for read in reads}
     assert stale_by_type == {"growth_rate": True, "yield": False}
     assert {read.current_lineage_hash for read in reads} == {current_hash}
+    assert {read.requested_quality_filter for read in reads} == {("good", "suspect")}
+    assert {read.computed_quality_filter for read in reads} == {("good", "suspect")}
+
+
+def test_derived_metric_latest_uses_default_recompute_filter():
+    """Omitted derived-metric quality should match recompute's good,suspect default."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [
+        _lineage_measurement(run_id, metric_id, 1.0, quality="good"),
+        _lineage_measurement(run_id, metric_id, 2.0, quality="suspect"),
+        _lineage_measurement(run_id, metric_id, 999.0, quality="bad"),
+    ]
+    current_hash = DerivedMetricService().current_lineage_hash(
+        FakeAnalysisDB(measurements=measurements),
+        run_id=run_id,
+    )
+    metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        lineage_hash=current_hash,
+        quality_filter=["good", "suspect"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(derived_metrics=[metric], measurements=measurements),
+        run_id=run_id,
+        quality_filter=None,
+    )
+
+    assert len(reads) == 1
+    assert reads[0].stale is False
+    assert reads[0].requested_quality_filter == ("good", "suspect")
+
+
+def test_derived_metric_latest_filters_to_requested_quality():
+    """Latest reads should not present metrics computed with another quality filter."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    default_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        version=2,
+        quality_filter=["good", "suspect"],
+    )
+    good_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        version=1,
+        quality_filter=["good"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(
+            derived_metrics=[default_metric, good_metric],
+            measurements=measurements,
+        ),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert [read.metric for read in reads] == [good_metric]
+    assert reads[0].requested_quality_filter == ("good",)
+    assert reads[0].computed_quality_filter == ("good",)
+
+
+def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
+    """Reads should not mark a metric stale just because the requested filter differs."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    default_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        quality_filter=["good", "suspect"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(
+            derived_metrics=[default_metric],
+            measurements=measurements,
+        ),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert reads == []
 
 
 @pytest.mark.asyncio
@@ -588,6 +832,8 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
                 metric=metric,
                 stale=True,
                 current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
             )
         ],
     )
@@ -602,8 +848,10 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
 
     assert response.run_id == run_record.id
     assert response.current_lineage_hash == "current-hash"
+    assert response.requested_quality_filter == ["good", "suspect"]
     assert response.metrics[0].stale is True
     assert response.metrics[0].lineage_hash == "stored-hash"
+    assert response.metrics[0].computed_quality_filter == ["good", "suspect"]
 
 
 @pytest.mark.asyncio
@@ -637,6 +885,7 @@ async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatc
             analysis_run=analysis_run,
             metrics=[metric],
             current_lineage_hash="current-hash",
+            requested_quality_filter=("good", "suspect"),
         ),
     )
 
@@ -650,5 +899,6 @@ async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatc
 
     assert response.analysis_run.id == analysis_run.id
     assert response.current_lineage_hash == "current-hash"
+    assert response.requested_quality_filter == ["good", "suspect"]
     assert response.metrics[0].version == 3
     assert response.metrics[0].stale is False

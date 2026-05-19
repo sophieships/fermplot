@@ -15,6 +15,15 @@ class WarmupRule:
 
     code = "warmup"
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate warmup-window parameters."""
+        try:
+            duration_hours = float(params.get("duration_hours", 0.25))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("warmup.duration_hours must be >= 0") from exc
+        if duration_hours < 0:
+            raise ValueError("warmup.duration_hours must be >= 0")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -23,6 +32,7 @@ class WarmupRule:
         severity: str,
     ) -> list[RuleEvaluation]:
         """Return warmup flags for early numeric points."""
+        self.validate_config(params)
         duration_hours = float(params.get("duration_hours", 0.25))
         results: list[RuleEvaluation] = []
         for row in rows:

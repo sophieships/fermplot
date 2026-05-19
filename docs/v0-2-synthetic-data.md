@@ -1,6 +1,6 @@
 # v0.2 Synthetic Data
 
-Last reviewed: 2026-05-18.
+Last reviewed: 2026-05-19.
 
 The v0.2 queue uses deterministic synthetic bioprocess fixtures for quality-rule,
 derived-metric, and comparison-UI verification. The generator lives in
@@ -29,6 +29,24 @@ Each run emits:
   FermPlot sample data.
 - `run_<seed>_<recipe>.truth.json` — input parameters, balance checks, truth metrics,
   pathologies, and expected validation flags.
+
+## Balance Assumptions
+
+The E. coli glucose fixture treats glucose as C6H12O6, reports biomass carbon
+with a 0.488 g-C/g-DCW fraction, and reports product carbon with a 0.53 g-C/g
+fraction. The simulator derives CER from substrate carbon not retained in
+biomass or product, then the truth sidecar independently recomputes carbon
+closure from emitted trajectory columns:
+
+- residual substrate carbon from final glucose concentration and vessel volume
+- biomass carbon from dry-cell-weight gain
+- product carbon from final product concentration
+- off-gas CO2 carbon from integrated CER
+- soluble byproduct carbon from the simulator's modeled overflow/decay pool
+
+`balance.independent_carbon_audit.closure_fraction` must stay within 2%. Gas
+closure is checked separately by reconstructing OUR/CER from outlet gas
+fractions, with a 5% tolerance.
 
 ## Campaigns
 

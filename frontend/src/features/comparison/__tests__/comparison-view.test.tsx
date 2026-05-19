@@ -203,6 +203,34 @@ describe('ComparisonView', () => {
     expect(extents.get('OD600')).toEqual([0.5, 0.7]);
   });
 
+  it('computes absolute-mode y-axis extents from plotted points only', () => {
+    const extents = comparisonMetricExtents({
+      ...mockComparison,
+      alignment: {
+        mode: 'absolute',
+        x_field: 'ts_utc',
+        sparse: true,
+        interpolation: 'none',
+      },
+      series: [
+        {
+          ...mockComparison.series[0],
+          points: [
+            {
+              time_hours: 0,
+              ts_utc: '2026-05-01T00:00:00Z',
+              value: 0.5,
+              quality: 'good',
+            },
+            { time_hours: 1, value: 99, quality: 'good' },
+          ],
+        },
+      ],
+    } as never);
+
+    expect(extents.get('OD600')).toEqual([0.45, 0.55]);
+  });
+
   it('builds compact small-multiple options for a run and metric', () => {
     const option = buildSmallMultipleChartOption(mockComparison as never, false, {
       runId: runAId,
@@ -227,12 +255,14 @@ describe('ComparisonView', () => {
     const disconnectGroup = vi.fn();
     const chart = { group: undefined } as echarts.EChartsType & { group?: string };
 
-    connectComparisonChart(chart, 'comparison-grid-test', connectGroup);
+    const cleanupChart = connectComparisonChart(chart, 'comparison-grid-test', connectGroup);
     disconnectComparisonChartGroup('comparison-grid-test', disconnectGroup);
 
     expect(chart.group).toBe('comparison-grid-test');
     expect(connectGroup).toHaveBeenCalledWith('comparison-grid-test');
     expect(disconnectGroup).toHaveBeenCalledWith('comparison-grid-test');
+    cleanupChart();
+    expect(chart.group).toBe('');
   });
 
   it('reports latest table value from plotted absolute points', async () => {
@@ -375,6 +405,7 @@ describe('ComparisonView', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('small-multiples-grid')).toBeInTheDocument();
+      expect(screen.getByTestId('grid-missing-series-summary')).toBeInTheDocument();
       expect(screen.getAllByTestId('small-multiple-panel')).toHaveLength(4);
     });
   });
@@ -431,7 +462,7 @@ describe('ComparisonView', () => {
     });
   });
 
-  it('shows selected-series load errors separately from available metric errors', async () => {
+  it('preserves selected-series load errors while keeping available metrics', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
     vi.mocked(runsAPI.compare)
       .mockResolvedValueOnce(mockComparison as never)
@@ -440,7 +471,7 @@ describe('ComparisonView', () => {
     renderWithProviders(<ComparisonView />);
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to load selected comparison series')).toBeInTheDocument();
+      expect(screen.getByText('Series failed')).toBeInTheDocument();
       expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
       expect(screen.getByText('OD600 (AU)')).toBeInTheDocument();
     });
@@ -462,6 +493,36 @@ describe('ComparisonView', () => {
         },
       })
     );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'."
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('surfaces strict compatibility warning details for selected metrics', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce(mockComparison as never)
+      .mockRejectedValueOnce(
+        new APIError(422, 'Unprocessable Entity', {
+          detail: {
+            message: 'Comparison compatibility check failed',
+            warnings: [
+              {
+                code: 'missing_phase',
+                message: "Run has no phase 'production'.",
+                detail: { run_id: runAId, phase_filter: 'production' },
+              },
+            ],
+          },
+        })
+      );
 
     renderWithProviders(<ComparisonView />);
 

@@ -20,7 +20,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -176,13 +176,13 @@ export function comparisonMetricExtents(
 ): Map<string, [number, number]> {
   const extents = new Map<string, [number, number]>();
   for (const series of comparison.series) {
-    for (const point of series.points) {
+    for (const [, value] of plottedPoints(series, comparison.alignment.x_field)) {
       const current = extents.get(series.variable_name);
       if (!current) {
-        extents.set(series.variable_name, [point.value, point.value]);
+        extents.set(series.variable_name, [value, value]);
       } else {
-        current[0] = Math.min(current[0], point.value);
-        current[1] = Math.max(current[1], point.value);
+        current[0] = Math.min(current[0], value);
+        current[1] = Math.max(current[1], value);
       }
     }
   }
@@ -424,6 +424,9 @@ export function connectComparisonChart(
 ) {
   chart.group = groupId;
   connectGroup(groupId);
+  return () => {
+    chart.group = '';
+  };
 }
 
 export function disconnectComparisonChartGroup(
@@ -440,12 +443,27 @@ function SmallMultipleChart({
 }: {
   comparison: RunComparisonResponse;
   panel: SmallMultiplePanel;
-  onChartReady: (chart: ComparisonChartInstance) => void;
+  onChartReady: (chart: ComparisonChartInstance) => () => void;
 }) {
   const { resolvedTheme } = useTheme();
+  const cleanupRef = useRef<(() => void) | null>(null);
   const option = useMemo(
     () => buildSmallMultipleChartOption(comparison, resolvedTheme === 'dark', panel),
     [comparison, panel, resolvedTheme]
+  );
+  const handleChartReady = useCallback(
+    (chart: ComparisonChartInstance) => {
+      cleanupRef.current?.();
+      cleanupRef.current = onChartReady(chart);
+    },
+    [onChartReady]
+  );
+  useEffect(
+    () => () => {
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+    },
+    []
   );
   const pointCount = panel.series.reduce(
     (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
@@ -473,7 +491,7 @@ function SmallMultipleChart({
           option={option}
           notMerge={true}
           lazyUpdate={true}
-          onChartReady={onChartReady}
+          onChartReady={handleChartReady}
           style={{ height: 240, width: '100%' }}
         />
       )}
@@ -483,12 +501,17 @@ function SmallMultipleChart({
 
 function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse }) {
   const columns = useGridColumnCount();
-  const chartGroupId = useMemo(() => `comparison-grid-${Math.random().toString(36).slice(2)}`, []);
+  const reactId = useId();
+  const chartGroupId = useMemo(() => `comparison-grid-${reactId.replace(/:/g, '')}`, [reactId]);
   const chartInstances = useRef(new Set<ComparisonChartInstance>());
   const registerChart = useCallback(
     (chart: ComparisonChartInstance) => {
       chartInstances.current.add(chart);
-      connectComparisonChart(chart, chartGroupId);
+      const cleanupChart = connectComparisonChart(chart, chartGroupId);
+      return () => {
+        chartInstances.current.delete(chart);
+        cleanupChart();
+      };
     },
     [chartGroupId]
   );
@@ -555,6 +578,28 @@ function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse 
           Virtualized
         </Badge>
       </div>
+      {comparison.missing_series.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
+          data-testid="grid-missing-series-summary"
+        >
+          <span className="font-medium text-foreground">
+            {comparison.missing_series.length} missing series
+          </span>
+          {comparison.missing_series.slice(0, 3).map((item) => (
+            <Badge
+              key={`${item.run_id}-${item.variable_name}`}
+              variant="outline"
+              className="text-[11px]"
+            >
+              {item.variable_name}
+            </Badge>
+          ))}
+          {comparison.missing_series.length > 3 && (
+            <span>+{comparison.missing_series.length - 3} more</span>
+          )}
+        </div>
+      )}
       <FixedSizeList
         height={Math.min(760, rows.length * (GRID_PANEL_HEIGHT + GRID_ROW_GAP))}
         itemCount={rows.length}
@@ -679,14 +724,11 @@ export default function ComparisonView() {
           setAvailableMetrics([]);
         }
 
-        if (availableResult.status === 'rejected' && selectedResult.status === 'rejected') {
-          throw new Error('Failed to load available metrics and selected comparison series');
+        if (selectedResult.status === 'rejected') {
+          throw selectedResult.reason;
         }
         if (availableResult.status === 'rejected') {
           throw new Error('Failed to load available metrics');
-        }
-        if (selectedResult.status === 'rejected') {
-          throw new Error('Failed to load selected comparison series');
         }
         const selectedResponse = selectedResult.value;
         setComparison(selectedResponse);

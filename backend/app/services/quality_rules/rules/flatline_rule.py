@@ -15,6 +15,25 @@ class FlatlineRule:
 
     code = "flatline"
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate flatline detection parameters."""
+        min_consecutive = params.get("min_consecutive", 10)
+        if isinstance(min_consecutive, bool):
+            raise ValueError("flatline.min_consecutive must be a positive integer")
+        try:
+            min_consecutive_value = int(min_consecutive)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("flatline.min_consecutive must be a positive integer") from exc
+        if min_consecutive_value <= 0 or min_consecutive_value != min_consecutive:
+            raise ValueError("flatline.min_consecutive must be a positive integer")
+
+        try:
+            epsilon = float(params.get("epsilon", 0.01))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("flatline.epsilon must be >= 0") from exc
+        if epsilon < 0:
+            raise ValueError("flatline.epsilon must be >= 0")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -23,6 +42,7 @@ class FlatlineRule:
         severity: str,
     ) -> list[RuleEvaluation]:
         """Return flatline flags for rows inside long flat spans."""
+        self.validate_config(params)
         min_consecutive = int(params.get("min_consecutive", 10))
         epsilon = float(params.get("epsilon", 0.01))
         numeric_rows = [row for row in rows if row.value_numeric is not None]

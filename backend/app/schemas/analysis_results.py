@@ -91,6 +91,7 @@ class DerivedMetricRead(BaseModel):
     value_numeric: Optional[float] = None
     value_json: Optional[dict[str, Any]] = None
     quality_filter: Optional[list[str]] = None
+    computed_quality_filter: Optional[list[str]] = None
     input_measurement_ids: Optional[list[str]] = None
     created_at: datetime
     created_by: Optional[str] = None
@@ -100,6 +101,7 @@ class DerivedMetricListResponse(BaseModel):
     """Run-scoped latest derived metric response."""
 
     run_id: UUID
+    requested_quality_filter: list[str]
     current_lineage_hash: str
     metrics: list[DerivedMetricRead]
     total: int = Field(..., ge=0)
@@ -119,5 +121,6 @@ class DerivedMetricRecomputeResponse(BaseModel):
     """Derived metrics created by one recomputation."""
 
     analysis_run: AnalysisRunRead
+    requested_quality_filter: list[str]
     current_lineage_hash: str
     metrics: list[DerivedMetricRead]

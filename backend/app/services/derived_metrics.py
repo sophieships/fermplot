@@ -10,13 +10,24 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import numpy as np
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.quality import quality_matches_filter
-from app.models.domain import AnalysisResult, AnalysisRun, DerivedMetric, Measurement, Run
+from app.core.quality import normalize_quality_filter, quality_matches_filter
+from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
+    AuditAction,
+    DerivedMetric,
+    Measurement,
+    Run,
+    TargetType,
+)
 from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.audit_snapshots import JsonValue
+from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
 
 
 PRIMARY_NUMERIC_KEYS = {
@@ -33,6 +44,8 @@ class DerivedMetricRead:
     metric: DerivedMetric
     stale: bool
     current_lineage_hash: str
+    requested_quality_filter: tuple[str, ...]
+    computed_quality_filter: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
@@ -42,6 +55,7 @@ class DerivedMetricRecompute:
     analysis_run: AnalysisRun
     metrics: list[DerivedMetric]
     current_lineage_hash: str
+    requested_quality_filter: tuple[str, ...]
 
 
 class DerivedMetricService:
@@ -58,6 +72,10 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
     ) -> str:
         """Hash current curated Measurement inputs for freshness checks."""
+        effective_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         rows: Sequence[Measurement] = (
             db.query(Measurement)
             .filter(Measurement.run_id == run_id)
@@ -76,7 +94,7 @@ class DerivedMetricService:
                 "value_json": _json_safe(row.value_json),
             }
             for row in rows
-            if quality_matches_filter(row.quality, quality_filter)
+            if quality_matches_filter(row.quality, effective_quality_filter)
         ]
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(encoded).hexdigest()
@@ -89,10 +107,14 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
     ) -> list[DerivedMetricRead]:
         """Return the latest derived metric version per run/result/method key."""
+        requested_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         current_hash = self.current_lineage_hash(
             db,
             run_id=run_id,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
         )
         rows: Sequence[DerivedMetric] = (
             db.query(DerivedMetric)
@@ -102,6 +124,9 @@ class DerivedMetricService:
         )
         latest: dict[tuple[str, str | None, str], DerivedMetric] = {}
         for row in rows:
+            computed_quality_filter = normalize_quality_filter(row.quality_filter)
+            if computed_quality_filter != requested_quality_filter:
+                continue
             key = (row.result_type, row.variable_code, row.method_version)
             if key not in latest:
                 latest[key] = row
@@ -110,6 +135,8 @@ class DerivedMetricService:
                 metric=row,
                 stale=row.lineage_hash != current_hash,
                 current_lineage_hash=current_hash,
+                requested_quality_filter=requested_quality_filter,
+                computed_quality_filter=normalize_quality_filter(row.quality_filter),
             )
             for row in latest.values()
         ]
@@ -124,10 +151,14 @@ class DerivedMetricService:
         ctx: AuditContext,
     ) -> DerivedMetricRecompute:
         """Run the existing analysis stack and materialize derived metric versions."""
+        requested_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         execution = self._analysis_service.run_run_analysis(
             db,
             run_record=run_record,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
             parameters=parameters,
             ctx=ctx,
         )
@@ -140,11 +171,30 @@ class DerivedMetricService:
             db,
             analysis_run=execution.analysis_run,
             lineage_hash=current_hash,
+            commit=False,
         )
+        snapshot = derived_metric_materialization_snapshot(
+            metrics,
+            run_id=run_record.id,
+            analysis_run_id=execution.analysis_run.id,
+            method_version=execution.analysis_run.method_version,
+            quality_filter=requested_quality_filter,
+            lineage_hash=current_hash,
+        )
+        log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.CREATE,
+            target_type=TargetType.DERIVED_METRIC,
+            target_id=str(execution.analysis_run.id),
+            after=snapshot,
+        )
+        db.commit()
         return DerivedMetricRecompute(
             analysis_run=execution.analysis_run,
             metrics=metrics,
             current_lineage_hash=current_hash,
+            requested_quality_filter=requested_quality_filter,
         )
 
     def materialize_analysis_run(
@@ -153,37 +203,70 @@ class DerivedMetricService:
         *,
         analysis_run: AnalysisRun,
         lineage_hash: str,
+        commit: bool = True,
     ) -> list[DerivedMetric]:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
             return []
+        for attempt in range(2):
+            try:
+                metrics = self._stage_derived_metrics(
+                    db,
+                    analysis_run=analysis_run,
+                    lineage_hash=lineage_hash,
+                )
+                db.flush()
+                if commit:
+                    db.commit()
+                return metrics
+            except IntegrityError:
+                if hasattr(db, "rollback"):
+                    db.rollback()
+                if attempt == 1:
+                    raise
+        return []
+
+    def _stage_derived_metrics(
+        self,
+        db: Session,
+        *,
+        analysis_run: AnalysisRun,
+        lineage_hash: str,
+    ) -> list[DerivedMetric]:
         metrics: list[DerivedMetric] = []
         for result in analysis_run.results:
+            self._lock_version_key(db, analysis_run, result)
             version = self._next_version(db, analysis_run, result)
-            derived = DerivedMetric(
-                id=uuid4(),
-                run_id=analysis_run.run_id,
-                analysis_run_id=analysis_run.id,
-                analysis_result_id=result.id,
-                result_type=result.result_type,
-                measurement_type_id=result.measurement_type_id,
-                variable_code=result.variable_code,
-                variable_display_name=result.variable_display_name,
-                method_version=analysis_run.method_version,
+            derived = _derived_metric_from_result(
+                analysis_run=analysis_run,
+                result=result,
                 version=version,
                 lineage_hash=lineage_hash,
-                value_numeric=_primary_numeric_value(result),
-                value_json=_result_payload(result),
-                quality_filter=analysis_run.quality_filter,
-                input_measurement_ids=analysis_run.input_measurement_ids,
-                stale=False,
-                created_by=analysis_run.created_by,
             )
             db.add(derived)
             metrics.append(derived)
-        db.flush()
-        db.commit()
         return metrics
+
+    def _lock_version_key(
+        self,
+        db: Session,
+        analysis_run: AnalysisRun,
+        result: AnalysisResult,
+    ) -> None:
+        bind_getter = getattr(db, "get_bind", None)
+        if not callable(bind_getter):
+            return
+        bind = bind_getter()
+        dialect = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect != "postgresql":
+            return
+        lock_key = _advisory_lock_key(
+            analysis_run.run_id,
+            result.result_type,
+            result.variable_code,
+            analysis_run.method_version,
+        )
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
 
     def _next_version(
         self,
@@ -202,6 +285,40 @@ class DerivedMetricService:
             .all()
         )
         return max((metric.version for metric in existing), default=0) + 1
+
+
+def _derived_metric_from_result(
+    *,
+    analysis_run: AnalysisRun,
+    result: AnalysisResult,
+    version: int,
+    lineage_hash: str,
+) -> DerivedMetric:
+    return DerivedMetric(
+        id=uuid4(),
+        run_id=analysis_run.run_id,
+        analysis_run_id=analysis_run.id,
+        analysis_result_id=result.id,
+        result_type=result.result_type,
+        measurement_type_id=result.measurement_type_id,
+        variable_code=result.variable_code,
+        variable_display_name=result.variable_display_name,
+        method_version=analysis_run.method_version,
+        version=version,
+        lineage_hash=lineage_hash,
+        value_numeric=_primary_numeric_value(result),
+        value_json=_result_payload(result),
+        quality_filter=analysis_run.quality_filter,
+        input_measurement_ids=analysis_run.input_measurement_ids,
+        stale=False,
+        created_by=analysis_run.created_by,
+    )
+
+
+def _advisory_lock_key(*parts: object) -> int:
+    payload = "|".join(str(part) for part in parts)
+    digest = hashlib.sha256(payload.encode()).digest()
+    return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
 def _primary_numeric_value(result: AnalysisResult) -> float | None:

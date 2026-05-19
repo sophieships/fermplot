@@ -575,8 +575,13 @@ Canonical metric library, including versioning and CSV column resolution.
 | `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
 | `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
 
-Quality-rule entries use `{rule, params, severity}`. An empty list preserves the
-legacy range-only validation behavior through the default `range` rule.
+Quality-rule entries use `{rule, params, severity}`. Semantic params are
+validated at write time: `impossible` requires at least one hard bound,
+`spike.window` and `flatline.min_consecutive` must be positive integers,
+`spike.threshold_sigma` must be positive, `flatline.epsilon` and
+`warmup.duration_hours` must be non-negative, and `range` does not accept custom
+params. An empty list preserves the legacy range-only validation behavior
+through the default `range` rule.
 
 ### Analysis Runs
 
@@ -597,13 +602,23 @@ scalar/series/window outputs. Analysis excludes `bad` measurements by default un
 callers explicitly include them in the quality filter.
 
 Derived metrics reuse the analysis-run stack and store append-only run-scoped
-materializations keyed by result type, source variable, method version, and version.
-Each row carries a lineage hash computed from the curated `Measurement` inputs used by
-the analysis. Reads compare that stored hash with current curated measurements and
-return `stale: true` when upstream curation, remaps, or reprocessing have changed the
-inputs. Run data and comparison endpoints continue to read sparse curated
-`Measurement` rows directly; cached derived metrics are not part of those public
-time-series contracts.
+materializations keyed by result type, source variable, method version, and
+version. Omitted quality filters use the same default for reads and recomputes:
+`good,suspect`. List and recompute responses include
+`requested_quality_filter`; each metric includes `computed_quality_filter` so
+clients can distinguish the requested freshness context from the materialized
+artifact context. Concurrent recomputes allocate versions under a PostgreSQL
+advisory transaction lock and retry once on uniqueness collisions. Recompute
+materialization is audit-logged with run id, analysis run id, derived metric ids,
+method version, quality filter, lineage hash, and count.
+
+Each row carries a lineage hash computed from the curated `Measurement` inputs
+used by the analysis. Reads compare that stored hash with current curated
+measurements for the requested quality filter and return `stale: true` when
+upstream curation, remaps, or reprocessing have changed the inputs. Run data and
+comparison endpoints continue to read sparse curated `Measurement` rows
+directly; cached derived metrics are not part of those public time-series
+contracts.
 
 ### Units
 

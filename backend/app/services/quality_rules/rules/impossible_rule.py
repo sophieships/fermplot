@@ -15,6 +15,20 @@ class ImpossibleRule:
 
     code = "impossible"
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate hard physical bound parameters."""
+        hard_min = params.get("hard_min")
+        hard_max = params.get("hard_max")
+        if hard_min is None and hard_max is None:
+            raise ValueError("impossible rule requires hard_min or hard_max")
+        try:
+            min_value = float(hard_min) if hard_min is not None else None
+            max_value = float(hard_max) if hard_max is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("impossible hard_min and hard_max must be numeric") from exc
+        if min_value is not None and max_value is not None and min_value > max_value:
+            raise ValueError("impossible hard_min must be <= hard_max")
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],
@@ -23,10 +37,9 @@ class ImpossibleRule:
         severity: str,
     ) -> list[RuleEvaluation]:
         """Return impossible-value flags."""
+        self.validate_config(params)
         hard_min = params.get("hard_min")
         hard_max = params.get("hard_max")
-        if hard_min is None and hard_max is None:
-            raise ValueError("impossible rule requires hard_min or hard_max")
         min_value = float(hard_min) if hard_min is not None else None
         max_value = float(hard_max) if hard_max is not None else None
         results: list[RuleEvaluation] = []
