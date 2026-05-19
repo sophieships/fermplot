@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import numpy as np
 from sqlalchemy.orm import Session
 
-from app.core.quality import quality_matches_filter
+from app.core.quality import normalize_quality_filter, quality_matches_filter
 from app.models.domain import AnalysisResult, AnalysisRun, DerivedMetric, Measurement, Run
 from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
 from app.services.audit_context import AuditContext
@@ -33,6 +33,8 @@ class DerivedMetricRead:
     metric: DerivedMetric
     stale: bool
     current_lineage_hash: str
+    requested_quality_filter: tuple[str, ...]
+    computed_quality_filter: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,7 @@ class DerivedMetricRecompute:
     analysis_run: AnalysisRun
     metrics: list[DerivedMetric]
     current_lineage_hash: str
+    requested_quality_filter: tuple[str, ...]
 
 
 class DerivedMetricService:
@@ -58,6 +61,10 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
     ) -> str:
         """Hash current curated Measurement inputs for freshness checks."""
+        effective_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         rows: Sequence[Measurement] = (
             db.query(Measurement)
             .filter(Measurement.run_id == run_id)
@@ -76,7 +83,7 @@ class DerivedMetricService:
                 "value_json": _json_safe(row.value_json),
             }
             for row in rows
-            if quality_matches_filter(row.quality, quality_filter)
+            if quality_matches_filter(row.quality, effective_quality_filter)
         ]
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         return hashlib.sha256(encoded).hexdigest()
@@ -89,10 +96,14 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
     ) -> list[DerivedMetricRead]:
         """Return the latest derived metric version per run/result/method key."""
+        requested_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         current_hash = self.current_lineage_hash(
             db,
             run_id=run_id,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
         )
         rows: Sequence[DerivedMetric] = (
             db.query(DerivedMetric)
@@ -102,6 +113,9 @@ class DerivedMetricService:
         )
         latest: dict[tuple[str, str | None, str], DerivedMetric] = {}
         for row in rows:
+            computed_quality_filter = normalize_quality_filter(row.quality_filter)
+            if computed_quality_filter != requested_quality_filter:
+                continue
             key = (row.result_type, row.variable_code, row.method_version)
             if key not in latest:
                 latest[key] = row
@@ -110,6 +124,8 @@ class DerivedMetricService:
                 metric=row,
                 stale=row.lineage_hash != current_hash,
                 current_lineage_hash=current_hash,
+                requested_quality_filter=requested_quality_filter,
+                computed_quality_filter=normalize_quality_filter(row.quality_filter),
             )
             for row in latest.values()
         ]
@@ -124,10 +140,14 @@ class DerivedMetricService:
         ctx: AuditContext,
     ) -> DerivedMetricRecompute:
         """Run the existing analysis stack and materialize derived metric versions."""
+        requested_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         execution = self._analysis_service.run_run_analysis(
             db,
             run_record=run_record,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
             parameters=parameters,
             ctx=ctx,
         )
@@ -145,6 +165,7 @@ class DerivedMetricService:
             analysis_run=execution.analysis_run,
             metrics=metrics,
             current_lineage_hash=current_hash,
+            requested_quality_filter=requested_quality_filter,
         )
 
     def materialize_analysis_run(

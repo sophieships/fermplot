@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.calculations import BioprocessCalculator
 from app.core.measurement_identity import measurement_metric_identity, split_measurement_type_row
-from app.core.quality import quality_matches_filter
+from app.core.quality import normalize_quality_filter, quality_matches_filter
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -103,7 +103,10 @@ class AnalysisService:
         ctx: AuditContext,
     ) -> AnalysisExecution:
         """Run current analyses and persist their reproducible outputs."""
-        effective_quality_filter = quality_filter or DEFAULT_QUALITY_FILTER
+        effective_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         rows = self._measurement_rows(
             db,
             file_id=str(file_record.id) if file_record is not None else None,

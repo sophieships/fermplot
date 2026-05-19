@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.quality import parse_quality_filter
+from app.core.quality import normalize_quality_filter, parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AnalysisRun, Run, UploadedFile
@@ -27,7 +27,7 @@ from app.services.analysis_errors import (
     AnalysisValidationError,
 )
 from app.services.audit_context import AuditContext
-from app.services.analysis_results import AnalysisService
+from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
 from app.services.derived_metrics import (
     DerivedMetricRead as ServiceMetricRead,
     DerivedMetricService,
@@ -119,6 +119,11 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         value_numeric=metric.value_numeric,
         value_json=metric.value_json,
         quality_filter=metric.quality_filter,
+        computed_quality_filter=(
+            list(read.computed_quality_filter)
+            if read.computed_quality_filter is not None
+            else None
+        ),
         input_measurement_ids=metric.input_measurement_ids,
         created_at=metric.created_at,
         created_by=metric.created_by,
@@ -246,10 +251,14 @@ async def list_run_derived_metrics(
     try:
         _get_run_or_raise(db, run_id)
         quality_filter = _parse_quality(quality)
+        requested_quality_filter = normalize_quality_filter(
+            quality_filter,
+            default=DEFAULT_QUALITY_FILTER,
+        )
         reads = derived_metric_service.latest_for_run(
             db,
             run_id=run_id,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
         )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
@@ -259,11 +268,12 @@ async def list_run_derived_metrics(
         else derived_metric_service.current_lineage_hash(
             db,
             run_id=run_id,
-            quality_filter=quality_filter,
+            quality_filter=requested_quality_filter,
         )
     )
     return DerivedMetricListResponse(
         run_id=run_id,
+        requested_quality_filter=list(requested_quality_filter),
         current_lineage_hash=current_hash,
         metrics=[_derived_metric_read(read) for read in reads],
         total=len(reads),
@@ -302,11 +312,14 @@ async def recompute_run_derived_metrics(
             metric=metric,
             stale=False,
             current_lineage_hash=recompute.current_lineage_hash,
+            requested_quality_filter=recompute.requested_quality_filter,
+            computed_quality_filter=normalize_quality_filter(metric.quality_filter),
         )
         for metric in recompute.metrics
     ]
     return DerivedMetricRecomputeResponse(
         analysis_run=_analysis_run_read(recompute.analysis_run),
+        requested_quality_filter=list(recompute.requested_quality_filter),
         current_lineage_hash=recompute.current_lineage_hash,
         metrics=[_derived_metric_read(read) for read in reads],
     )

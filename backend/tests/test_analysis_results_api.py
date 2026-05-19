@@ -289,6 +289,36 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
     }
 
 
+def test_analysis_service_stores_quality_filters_in_canonical_order():
+    """Analysis runs should persist quality filters in stable vocabulary order."""
+    biomass = _metric("biomass", "Biomass", "biomass")
+    rows = [
+        (_measurement(biomass, 0.0, 0.2, quality="good"), biomass),
+        (_measurement(biomass, 1.0, 0.5, quality="suspect"), biomass),
+        (_measurement(biomass, 2.0, 1.4, quality="bad"), biomass),
+    ]
+    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=rows),
+            FakeQuery(items=[biomass]),
+            FakeQuery(items=[]),
+            FakeQuery(items=[]),
+            FakeQuery(items=[]),
+        ]
+    )
+
+    execution = AnalysisService().run_file_analysis(
+        db,
+        file_record=file_record,
+        quality_filter=("suspect", "good"),
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert execution.analysis_run.quality_filter == ["good", "suspect"]
+
+
 def test_analysis_service_records_structured_warnings():
     """Service should persist structured warnings for unsafe analysis context."""
     product = _metric(
@@ -454,6 +484,98 @@ def test_derived_metric_service_marks_latest_rows_stale():
     stale_by_type = {read.metric.result_type: read.stale for read in reads}
     assert stale_by_type == {"growth_rate": True, "yield": False}
     assert {read.current_lineage_hash for read in reads} == {current_hash}
+    assert {read.requested_quality_filter for read in reads} == {("good", "suspect")}
+    assert {read.computed_quality_filter for read in reads} == {("good", "suspect")}
+
+
+def test_derived_metric_latest_uses_default_recompute_filter():
+    """Omitted derived-metric quality should match recompute's good,suspect default."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [
+        _lineage_measurement(run_id, metric_id, 1.0, quality="good"),
+        _lineage_measurement(run_id, metric_id, 2.0, quality="suspect"),
+        _lineage_measurement(run_id, metric_id, 999.0, quality="bad"),
+    ]
+    current_hash = DerivedMetricService().current_lineage_hash(
+        FakeAnalysisDB(measurements=measurements),
+        run_id=run_id,
+    )
+    metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        lineage_hash=current_hash,
+        quality_filter=["good", "suspect"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(derived_metrics=[metric], measurements=measurements),
+        run_id=run_id,
+        quality_filter=None,
+    )
+
+    assert len(reads) == 1
+    assert reads[0].stale is False
+    assert reads[0].requested_quality_filter == ("good", "suspect")
+
+
+def test_derived_metric_latest_filters_to_requested_quality():
+    """Latest reads should not present metrics computed with another quality filter."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    default_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        version=2,
+        quality_filter=["good", "suspect"],
+    )
+    good_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        version=1,
+        quality_filter=["good"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(
+            derived_metrics=[default_metric, good_metric],
+            measurements=measurements,
+        ),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert [read.metric for read in reads] == [good_metric]
+    assert reads[0].requested_quality_filter == ("good",)
+    assert reads[0].computed_quality_filter == ("good",)
+
+
+def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
+    """Reads should not mark a metric stale just because the requested filter differs."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    default_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        quality_filter=["good", "suspect"],
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(
+            derived_metrics=[default_metric],
+            measurements=measurements,
+        ),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert reads == []
 
 
 @pytest.mark.asyncio
@@ -588,6 +710,8 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
                 metric=metric,
                 stale=True,
                 current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
             )
         ],
     )
@@ -602,8 +726,10 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
 
     assert response.run_id == run_record.id
     assert response.current_lineage_hash == "current-hash"
+    assert response.requested_quality_filter == ["good", "suspect"]
     assert response.metrics[0].stale is True
     assert response.metrics[0].lineage_hash == "stored-hash"
+    assert response.metrics[0].computed_quality_filter == ["good", "suspect"]
 
 
 @pytest.mark.asyncio
@@ -637,6 +763,7 @@ async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatc
             analysis_run=analysis_run,
             metrics=[metric],
             current_lineage_hash="current-hash",
+            requested_quality_filter=("good", "suspect"),
         ),
     )
 
@@ -650,5 +777,6 @@ async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatc
 
     assert response.analysis_run.id == analysis_run.id
     assert response.current_lineage_hash == "current-hash"
+    assert response.requested_quality_filter == ["good", "suspect"]
     assert response.metrics[0].version == 3
     assert response.metrics[0].stale is False
