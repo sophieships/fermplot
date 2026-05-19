@@ -45,6 +45,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     feed_delivered_l = 0.0
     base_weight_kg = 0.0
     substrate_uptake_g = 0.0
+    byproduct_carbon_mol = 0.0
     rows: list[dict[str, float]] = []
 
     steps = int(recipe.duration_h / recipe.dt_h) + 1
@@ -82,16 +83,30 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             / CARBON_MOLAR_MASS_G_PER_MOL
             * 1000.0
         )
+        biomass_decay_carbon_mmol_l_h = (
+            0.012
+            * x_g_l
+            * float(induced)
+            * BIOMASS_CARBON_FRACTION_G_PER_G
+            / CARBON_MOLAR_MASS_G_PER_MOL
+            * 1000.0
+        )
         product_carbon_mmol_l_h = (
             product_rate
             * PRODUCT_CARBON_FRACTION_G_PER_G
             / CARBON_MOLAR_MASS_G_PER_MOL
             * 1000.0
         )
-        cer = max(
+        unretained_carbon_mmol_l_h = max(
             0.0,
-            substrate_carbon_mmol_l_h - biomass_carbon_mmol_l_h - product_carbon_mmol_l_h,
+            substrate_carbon_mmol_l_h
+            + biomass_decay_carbon_mmol_l_h
+            - biomass_carbon_mmol_l_h
+            - product_carbon_mmol_l_h,
         )
+        byproduct_fraction = 0.08 + (0.04 if s_g_l > 2.0 and actual_mu > 0.45 else 0.0)
+        byproduct_carbon_mmol_l_h = unretained_carbon_mmol_l_h * byproduct_fraction
+        cer = unretained_carbon_mmol_l_h - byproduct_carbon_mmol_l_h
         our = cer / rq if rq > 0 else cer
         air_l_min = max(1.0, 10.0 * volume_l)
         y_o2_out, y_co2_out = gas_outlet_fractions(
@@ -139,6 +154,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
                 "Product Concentration (g/L)": p_g_l,
                 "Productivity (g/L/h)": productivity,
                 "Yield (%)": yield_percent,
+                "Byproduct Carbon (mol)": byproduct_carbon_mol,
             }
         )
 
@@ -156,6 +172,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         dp = (product_rate - dilution * p_g_l) * recipe.dt_h
         dv = feed_l_h * recipe.dt_h
         substrate_uptake_g += substrate_uptake * volume_l * recipe.dt_h
+        byproduct_carbon_mol += byproduct_carbon_mmol_l_h * volume_l * recipe.dt_h / 1000.0
         glucose_delivered_g += feed_l_h * 500.0 * recipe.dt_h
         feed_delivered_l += dv
         next_x = x_g_l + dx
@@ -226,7 +243,6 @@ def _independent_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
     residual_glucose_g = final["Glucose (g/L)"] * final["Vessel Volume (L)"]
     input_carbon_mol = _glucose_carbon_mol(initial_glucose_g + delivered_glucose_g)
     residual_substrate_carbon_mol = _glucose_carbon_mol(residual_glucose_g)
-    consumed_carbon_mol = input_carbon_mol - residual_substrate_carbon_mol
 
     initial_biomass_g = first["Dry Cell Weight (g/L)"] * first["Vessel Volume (L)"]
     final_biomass_g = final["Dry Cell Weight (g/L)"] * final["Vessel Volume (L)"]
@@ -239,13 +255,7 @@ def _independent_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
         PRODUCT_CARBON_FRACTION_G_PER_G,
     )
     offgas_co2_carbon_mol = _offgas_co2_carbon_mol(rows)
-    byproduct_carbon_mol = max(
-        0.0,
-        consumed_carbon_mol
-        - biomass_carbon_mol
-        - product_carbon_mol
-        - offgas_co2_carbon_mol,
-    )
+    byproduct_carbon_mol = final.get("Byproduct Carbon (mol)", 0.0)
     accounted_carbon_mol = (
         residual_substrate_carbon_mol
         + biomass_carbon_mol
@@ -282,8 +292,7 @@ def _offgas_co2_carbon_mol(rows: list[dict[str, float]]) -> float:
     for previous, current in zip(rows, rows[1:]):
         dt_h = current["Time (h)"] - previous["Time (h)"]
         previous_rate = previous["CER (mmol/L*hr)"] * previous["Vessel Volume (L)"]
-        current_rate = current["CER (mmol/L*hr)"] * current["Vessel Volume (L)"]
-        total += ((previous_rate + current_rate) / 2.0) * dt_h / 1000.0
+        total += previous_rate * dt_h / 1000.0
     return total
 
 

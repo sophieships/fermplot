@@ -42,7 +42,7 @@ closure from emitted trajectory columns:
 - biomass carbon from dry-cell-weight gain
 - product carbon from final product concentration
 - off-gas CO2 carbon from integrated CER
-- soluble byproduct carbon as the remaining non-negative carbon pool
+- soluble byproduct carbon from the simulator's modeled overflow/decay pool
 
 `balance.independent_carbon_audit.closure_fraction` must stay within 2%. Gas
 closure is checked separately by reconstructing OUR/CER from outlet gas
