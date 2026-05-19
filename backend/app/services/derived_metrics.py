@@ -10,6 +10,8 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import numpy as np
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.quality import normalize_quality_filter, quality_matches_filter
@@ -178,33 +180,64 @@ class DerivedMetricService:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
             return []
+        for attempt in range(2):
+            try:
+                metrics = self._stage_derived_metrics(
+                    db,
+                    analysis_run=analysis_run,
+                    lineage_hash=lineage_hash,
+                )
+                db.flush()
+                db.commit()
+                return metrics
+            except IntegrityError:
+                if hasattr(db, "rollback"):
+                    db.rollback()
+                if attempt == 1:
+                    raise
+        return []
+
+    def _stage_derived_metrics(
+        self,
+        db: Session,
+        *,
+        analysis_run: AnalysisRun,
+        lineage_hash: str,
+    ) -> list[DerivedMetric]:
         metrics: list[DerivedMetric] = []
         for result in analysis_run.results:
+            self._lock_version_key(db, analysis_run, result)
             version = self._next_version(db, analysis_run, result)
-            derived = DerivedMetric(
-                id=uuid4(),
-                run_id=analysis_run.run_id,
-                analysis_run_id=analysis_run.id,
-                analysis_result_id=result.id,
-                result_type=result.result_type,
-                measurement_type_id=result.measurement_type_id,
-                variable_code=result.variable_code,
-                variable_display_name=result.variable_display_name,
-                method_version=analysis_run.method_version,
+            derived = _derived_metric_from_result(
+                analysis_run=analysis_run,
+                result=result,
                 version=version,
                 lineage_hash=lineage_hash,
-                value_numeric=_primary_numeric_value(result),
-                value_json=_result_payload(result),
-                quality_filter=analysis_run.quality_filter,
-                input_measurement_ids=analysis_run.input_measurement_ids,
-                stale=False,
-                created_by=analysis_run.created_by,
             )
             db.add(derived)
             metrics.append(derived)
-        db.flush()
-        db.commit()
         return metrics
+
+    def _lock_version_key(
+        self,
+        db: Session,
+        analysis_run: AnalysisRun,
+        result: AnalysisResult,
+    ) -> None:
+        bind_getter = getattr(db, "get_bind", None)
+        if not callable(bind_getter):
+            return
+        bind = bind_getter()
+        dialect = getattr(getattr(bind, "dialect", None), "name", None)
+        if dialect != "postgresql":
+            return
+        lock_key = _advisory_lock_key(
+            analysis_run.run_id,
+            result.result_type,
+            result.variable_code,
+            analysis_run.method_version,
+        )
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_key})
 
     def _next_version(
         self,
@@ -223,6 +256,40 @@ class DerivedMetricService:
             .all()
         )
         return max((metric.version for metric in existing), default=0) + 1
+
+
+def _derived_metric_from_result(
+    *,
+    analysis_run: AnalysisRun,
+    result: AnalysisResult,
+    version: int,
+    lineage_hash: str,
+) -> DerivedMetric:
+    return DerivedMetric(
+        id=uuid4(),
+        run_id=analysis_run.run_id,
+        analysis_run_id=analysis_run.id,
+        analysis_result_id=result.id,
+        result_type=result.result_type,
+        measurement_type_id=result.measurement_type_id,
+        variable_code=result.variable_code,
+        variable_display_name=result.variable_display_name,
+        method_version=analysis_run.method_version,
+        version=version,
+        lineage_hash=lineage_hash,
+        value_numeric=_primary_numeric_value(result),
+        value_json=_result_payload(result),
+        quality_filter=analysis_run.quality_filter,
+        input_measurement_ids=analysis_run.input_measurement_ids,
+        stale=False,
+        created_by=analysis_run.created_by,
+    )
+
+
+def _advisory_lock_key(*parts: object) -> int:
+    payload = "|".join(str(part) for part in parts)
+    digest = hashlib.sha256(payload.encode()).digest()
+    return int.from_bytes(digest[:8], byteorder="big", signed=True)
 
 
 def _primary_numeric_value(result: AnalysisResult) -> float | None:

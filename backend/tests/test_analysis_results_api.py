@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
 from app.api.endpoints import analysis
@@ -138,6 +139,9 @@ class FakeAnalysisDB:
 
     def commit(self):
         self.committed = True
+
+    def rollback(self):
+        self.committed = False
 
 
 def _metric(code, name, role, **overrides):
@@ -449,6 +453,59 @@ def test_derived_metric_service_materializes_append_only_versions():
     assert metrics[0].value_json["scalar_outputs"]["doubling_time"] == 1.65
     assert metrics[0].lineage_hash == "current-hash"
     assert db.committed is True
+
+
+def test_derived_metric_service_retries_version_collision():
+    """Derived materialization should recover when another writer claims a version."""
+    run_id = uuid4()
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+
+    class CollisionDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__(
+                derived_metrics=[
+                    _derived_metric(
+                        run_id,
+                        result_type="growth_rate",
+                        variable_code="biomass",
+                        version=1,
+                    )
+                ]
+            )
+            self.fail_once = True
+
+        def flush(self):
+            super().flush()
+            if self.fail_once:
+                self.fail_once = False
+                raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+    metrics = DerivedMetricService().materialize_analysis_run(
+        CollisionDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert metrics[0].version == 3
 
 
 def test_derived_metric_service_marks_latest_rows_stale():
