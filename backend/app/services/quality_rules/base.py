@@ -29,6 +29,9 @@ class RuleProtocol(Protocol):
 
     code: str
 
+    def validate_config(self, params: Mapping[str, Any]) -> None:
+        """Validate rule-specific configuration parameters."""
+
     def evaluate(
         self,
         rows: Sequence[MeasurementNormalized],

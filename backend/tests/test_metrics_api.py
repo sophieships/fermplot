@@ -129,6 +129,15 @@ class TestMetricSchemas:
                 ]
             )
 
+    def test_quality_rule_schema_rejects_invalid_params(self):
+        """Quality rule config payloads should validate rule-specific params."""
+        with pytest.raises(ValueError, match="impossible rule requires hard_min"):
+            QualityRuleConfigList(
+                quality_rules=[
+                    {"rule": "impossible", "params": {}, "severity": "warn"},
+                ]
+            )
+
 
 class TestMetricUpdateSchema:
     """Unit tests for MetricUpdate validators."""
@@ -759,6 +768,39 @@ class TestMetricsEndpointsWithMocks:
         ]
         assert metric.current_version == 2
         mock_db.commit.assert_called_once()
+
+    def test_quality_rule_endpoint_rejects_invalid_semantic_params(self):
+        """PUT quality-rule config should return 422 for invalid rule params."""
+        from fastapi.testclient import TestClient
+
+        from app.core.auth import require_auth
+        from app.db.database import get_db
+        from app.main import app
+        from app.schemas.auth import Principal
+
+        actor = Principal(
+            id=uuid4(),
+            display_name="Quality Admin",
+            principal_type="user",
+            roles=["admin"],
+        )
+        app.dependency_overrides[require_auth] = lambda: actor
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        try:
+            with TestClient(app) as client:
+                response = client.put(
+                    f"/api/metric-types/{uuid4()}/quality-rules",
+                    json={
+                        "quality_rules": [
+                            {"rule": "spike", "params": {"window": 0}, "severity": "warn"}
+                        ]
+                    },
+                )
+        finally:
+            app.dependency_overrides.clear()
+
+        assert response.status_code == 422
+        assert "spike.window must be a positive integer" in response.text
 
     @pytest.mark.asyncio
     async def test_get_metric_history_returns_descending_versions(self):

@@ -41,10 +41,11 @@ def validate_rule_configs(configs: Sequence[Mapping[str, Any]] | None) -> list[R
         rule = config.get("rule")
         if not isinstance(rule, str) or not rule:
             raise ValueError("quality_rules[].rule must be a non-empty string")
-        get_rule(rule)
+        rule_impl = get_rule(rule)
         params = config.get("params", {})
         if not isinstance(params, dict):
             raise ValueError("quality_rules[].params must be an object")
+        rule_impl.validate_config(params)
         severity = config.get("severity", "warn")
         if severity not in VALIDATION_FLAG_SEVERITIES:
             allowed = ", ".join(VALIDATION_FLAG_SEVERITIES)
