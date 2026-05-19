@@ -544,7 +544,9 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
         "app.services.derived_metrics.log_event",
         lambda *args, **kwargs: calls.append(kwargs) or True,
     )
-    db = FakeAnalysisDB(measurements=[_lineage_measurement(run_id, result.measurement_type_id, 1.0)])
+    db = FakeAnalysisDB(
+        measurements=[_lineage_measurement(run_id, result.measurement_type_id, 1.0)]
+    )
 
     recompute = DerivedMetricService(analysis_service=FakeAnalysisService()).recompute_run(
         db,
