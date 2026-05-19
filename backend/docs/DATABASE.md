@@ -126,7 +126,8 @@ backend/alembic/versions/
   `AnalysisRun` and optional `MeasurementType`
 - **derived_metrics**: Append-only run-scoped materializations of analysis
   outputs with method version, input lineage hash, quality filter, and stale
-  freshness support
+  freshness support. Version allocation is serialized per run/result/source
+  variable/method key during PostgreSQL recomputes.
 - **samples**: Offline or at-line sample records with run linkage, sample
   identity, time/source provenance, optional event anchor, and phase label
 - **assay_results**: Offline assay result records linked to samples, runs,
