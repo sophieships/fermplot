@@ -10,11 +10,13 @@ from starlette.requests import Request
 
 from app.api.endpoints import analysis
 from app.models.domain import (
+    AuditAction,
     AnalysisResult,
     AnalysisRun,
     DerivedMetric,
     Measurement,
     Run,
+    TargetType,
     UploadedFile,
 )
 from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecomputeRequest
@@ -506,6 +508,61 @@ def test_derived_metric_service_retries_version_collision():
     )
 
     assert metrics[0].version == 3
+
+
+def test_derived_metric_recompute_logs_materialization(monkeypatch):
+    """Recompute should audit created derived metric artifacts."""
+    run_id = uuid4()
+    run_record = SimpleNamespace(id=run_id)
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good", "suspect"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+
+    class FakeAnalysisService:
+        def run_run_analysis(self, *args, **kwargs):
+            return SimpleNamespace(analysis_run=analysis_run)
+
+    calls = []
+    monkeypatch.setattr(
+        "app.services.derived_metrics.log_event",
+        lambda *args, **kwargs: calls.append(kwargs) or True,
+    )
+    db = FakeAnalysisDB(measurements=[_lineage_measurement(run_id, result.measurement_type_id, 1.0)])
+
+    recompute = DerivedMetricService(analysis_service=FakeAnalysisService()).recompute_run(
+        db,
+        run_record=run_record,
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert len(recompute.metrics) == 1
+    assert calls[0]["action"] == AuditAction.CREATE
+    assert calls[0]["target_type"] == TargetType.DERIVED_METRIC
+    assert calls[0]["target_id"] == str(analysis_run.id)
+    assert calls[0]["after"]["run_id"] == str(run_id)
+    assert calls[0]["after"]["analysis_run_id"] == str(analysis_run.id)
+    assert calls[0]["after"]["derived_metric_ids"] == [str(recompute.metrics[0].id)]
+    assert calls[0]["after"]["quality_filter"] == ["good", "suspect"]
+    assert calls[0]["after"]["count"] == 1
 
 
 def test_derived_metric_service_marks_latest_rows_stale():

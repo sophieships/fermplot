@@ -66,6 +66,7 @@ class TargetType(StrEnum):
 
     CURATION_ACTION = "curation_action"
     DATA_SOURCE = "data_source"
+    DERIVED_METRIC = "derived_metric"
     INGESTION_JOB = "ingestion_job"
     MEASUREMENT = "measurement"
     METRIC = "metric"

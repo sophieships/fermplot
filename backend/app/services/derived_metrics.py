@@ -15,10 +15,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.quality import normalize_quality_filter, quality_matches_filter
-from app.models.domain import AnalysisResult, AnalysisRun, DerivedMetric, Measurement, Run
+from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
+    AuditAction,
+    DerivedMetric,
+    Measurement,
+    Run,
+    TargetType,
+)
 from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.audit_snapshots import JsonValue
+from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
 
 
 PRIMARY_NUMERIC_KEYS = {
@@ -163,6 +172,23 @@ class DerivedMetricService:
             analysis_run=execution.analysis_run,
             lineage_hash=current_hash,
         )
+        snapshot = derived_metric_materialization_snapshot(
+            metrics,
+            run_id=run_record.id,
+            analysis_run_id=execution.analysis_run.id,
+            method_version=execution.analysis_run.method_version,
+            quality_filter=requested_quality_filter,
+            lineage_hash=current_hash,
+        )
+        log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.CREATE,
+            target_type=TargetType.DERIVED_METRIC,
+            target_id=str(execution.analysis_run.id),
+            after=snapshot,
+        )
+        db.commit()
         return DerivedMetricRecompute(
             analysis_run=execution.analysis_run,
             metrics=metrics,

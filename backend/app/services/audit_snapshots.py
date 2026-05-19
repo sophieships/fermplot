@@ -12,6 +12,7 @@ from sqlalchemy.sql.elements import Null
 
 from app.models.domain import (
     DataSource,
+    DerivedMetric,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -107,6 +108,18 @@ class WorkerFailureSnapshot(TypedDict):
     job_id: str
     data_source_id: str
     attempt: int
+
+
+class DerivedMetricMaterializationSnapshot(TypedDict):
+    """Audit payload for one derived-metric recomputation."""
+
+    run_id: str
+    analysis_run_id: str
+    derived_metric_ids: list[str]
+    method_version: str
+    quality_filter: list[str]
+    lineage_hash: str
+    count: int
 
 
 class AnalysisVariableState(TypedDict):
@@ -356,6 +369,27 @@ def worker_failure_snapshot(
         "job_id": str(job.id),
         "data_source_id": str(job.data_source_id),
         "attempt": getattr(job, "job_attempt", 0) or 0,
+    }
+
+
+def derived_metric_materialization_snapshot(
+    metrics: Sequence[DerivedMetric],
+    *,
+    run_id: UUID,
+    analysis_run_id: UUID,
+    method_version: str,
+    quality_filter: Sequence[str],
+    lineage_hash: str,
+) -> DerivedMetricMaterializationSnapshot:
+    """Build the canonical derived-metric materialization audit payload."""
+    return {
+        "run_id": str(run_id),
+        "analysis_run_id": str(analysis_run_id),
+        "derived_metric_ids": [str(metric.id) for metric in metrics],
+        "method_version": method_version,
+        "quality_filter": list(quality_filter),
+        "lineage_hash": lineage_hash,
+        "count": len(metrics),
     }
 
 
