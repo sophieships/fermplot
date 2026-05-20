@@ -152,9 +152,14 @@ describe('ComparisonView', () => {
       } as never,
       false
     );
-    const series = option.series as Array<{ smooth: boolean; showSymbol: boolean }>;
+    const series = option.series as Array<{
+      lineStyle: { width: number };
+      smooth: boolean;
+      showSymbol: boolean;
+    }>;
 
     expect(series[0].smooth).toBe(false);
+    expect(series[0].lineStyle.width).toBe(2.5);
     expect(series[1].smooth).toBe(false);
     expect(series[1].showSymbol).toBe(true);
   });

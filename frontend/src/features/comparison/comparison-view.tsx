@@ -372,6 +372,7 @@ export function buildComparisonChartOption(
         type: 'line',
         data,
         smooth: false,
+        lineStyle: { width: options.compact ? 2 : 2.5 },
         showSymbol: data.length <= 1,
         connectNulls: false,
         itemStyle: { color: colors[index % colors.length] },
