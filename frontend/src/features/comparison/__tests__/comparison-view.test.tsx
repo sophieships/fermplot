@@ -30,6 +30,7 @@ import ComparisonView, {
   buildComparisonChartOption,
   buildSmallMultipleChartOption,
   comparisonMetricExtents,
+  comparisonSeriesTableRows,
   connectComparisonChart,
   disconnectComparisonChartGroup,
 } from '../comparison-view';
@@ -206,6 +207,38 @@ describe('ComparisonView', () => {
   it('computes synchronized y-axis extents per metric', () => {
     const extents = comparisonMetricExtents(mockComparison as never);
     expect(extents.get('OD600')).toEqual([0.5, 0.7]);
+  });
+
+  it('derives dense table rows from plotted comparison points', () => {
+    const rows = comparisonSeriesTableRows(
+      {
+        ...mockComparison,
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [
+              { time_hours: 0, value: 0.5, quality: 'good' },
+              { time_hours: 1, value: 0.7, quality: 'suspect' },
+            ],
+            point_count: 2,
+          },
+        ],
+      } as never,
+      new Map([[runAId, 'Run A']])
+    );
+
+    expect(rows).toEqual([
+      {
+        key: `${runAId}-OD600`,
+        runName: 'Run A',
+        metricName: 'OD600',
+        unit: 'AU',
+        plottedPoints: 2,
+        rawPoints: 2,
+        latestValue: 0.7,
+        qualitySummary: 'good 1, suspect 1',
+      },
+    ]);
   });
 
   it('computes absolute-mode y-axis extents from plotted points only', () => {
@@ -402,6 +435,10 @@ describe('ComparisonView', () => {
       expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
       expect(screen.getByTestId('missing-series-list')).toBeInTheDocument();
       expect(screen.getByTestId('comparison-warnings')).toBeInTheDocument();
+      expect(screen.getByText('Plotted')).toBeInTheDocument();
+      expect(screen.getByText('Raw')).toBeInTheDocument();
+      expect(screen.getByText('Quality')).toBeInTheDocument();
+      expect(screen.getAllByText('good 1')).toHaveLength(2);
     });
   });
 
@@ -498,6 +535,61 @@ describe('ComparisonView', () => {
       expect(screen.getByText('Series failed')).toBeInTheDocument();
       expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
       expect(screen.getByText('OD600 (AU)')).toBeInTheDocument();
+    });
+  });
+
+  it('preserves available-metrics load errors with selected metric URLs', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockRejectedValueOnce(new Error('Available metrics failed'))
+      .mockResolvedValueOnce(mockComparison as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Available metrics failed')).toBeInTheDocument();
+    });
+  });
+
+  it('labels selected run chips from comparison data when list results omit the run', async () => {
+    const staleRunId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    mockSearchParams = new URLSearchParams(`runs=${staleRunId}`);
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [] as never,
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      request: {
+        ...mockComparison.request,
+        run_ids: [staleRunId],
+      },
+      runs: [
+        {
+          id: staleRunId,
+          name: 'Archived Run',
+          status: 'completed',
+          created_at: '2026-05-03T00:00:00Z',
+        },
+      ],
+      series: [
+        {
+          ...mockComparison.series[0],
+          run_id: staleRunId,
+        },
+      ],
+      missing_series: [],
+      warnings: [],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`selected-run-chip-${staleRunId}`)).toHaveTextContent(
+        'Archived Run'
+      );
     });
   });
 

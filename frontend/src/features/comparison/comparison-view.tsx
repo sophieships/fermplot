@@ -862,7 +862,7 @@ export default function ComparisonView() {
           throw selectedResult.reason;
         }
         if (availableResult.status === 'rejected') {
-          throw new Error('Failed to load available metrics');
+          throw availableResult.reason;
         }
         const selectedResponse = selectedResult.value;
         setComparison(selectedResponse);
@@ -904,8 +904,26 @@ export default function ComparisonView() {
     run.name.toLowerCase().includes(search.toLowerCase())
   );
 
-  const selectedRuns = allRuns.filter((run) => selectedRunIds.includes(String(run.id)));
-  const runNames = useMemo(() => new Map(allRuns.map((run) => [run.id, run.name])), [allRuns]);
+  const runLookup = useMemo(() => {
+    const lookup = new Map<string, { id: string; name: string }>();
+    for (const run of comparison?.runs ?? []) {
+      lookup.set(String(run.id), { id: String(run.id), name: run.name });
+    }
+    for (const run of allRuns) {
+      lookup.set(String(run.id), { id: String(run.id), name: run.name });
+    }
+    return lookup;
+  }, [allRuns, comparison]);
+  const selectedRuns = selectedRunIds.map(
+    (runId) => runLookup.get(runId) ?? { id: runId, name: runId }
+  );
+  const runNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const [runId, run] of runLookup) {
+      names.set(runId, run.name);
+    }
+    return names;
+  }, [runLookup]);
 
   const toggleRun = useCallback(
     (runId: string) => {
@@ -1034,7 +1052,7 @@ export default function ComparisonView() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <main
+        <div
           className={`${selectedRunIds.length > 0 ? 'order-1' : 'order-2'} min-w-0 space-y-4 xl:order-1`}
         >
           <Card className="min-h-[520px]">
@@ -1114,7 +1132,7 @@ export default function ComparisonView() {
               </CardContent>
             </Card>
           )}
-        </main>
+        </div>
 
         <aside
           className={`${selectedRunIds.length > 0 ? 'order-2' : 'order-1'} space-y-4 xl:sticky xl:top-4 xl:order-2 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto`}
