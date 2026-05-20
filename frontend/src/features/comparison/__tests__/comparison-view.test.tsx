@@ -362,7 +362,9 @@ describe('ComparisonView', () => {
 
   it('shows placeholder when no runs selected', async () => {
     renderWithProviders(<ComparisonView />);
-    expect(screen.getByText('Select runs from the panel to begin comparison')).toBeInTheDocument();
+    expect(
+      screen.getByText('Select runs from the side rail to begin comparison')
+    ).toBeInTheDocument();
   });
 
   it('shows pre-selected runs from URL params', async () => {
