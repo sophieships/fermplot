@@ -655,11 +655,11 @@ function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse 
             style={style}
             className="grid gap-4 pr-2"
             data-testid="small-multiples-row"
-            data-columns={columns}
+            data-columns={rows[index].length}
           >
             <div
               className="grid gap-4"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(${rows[index].length}, minmax(0, 1fr))` }}
             >
               {rows[index].map((panel) => (
                 <SmallMultipleChart

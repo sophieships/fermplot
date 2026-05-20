@@ -412,6 +412,23 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('does not reserve empty grid columns for sparse panel rows', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&view=grid`);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      metrics: [mockComparison.metrics[0]],
+      missing_series: [],
+      warnings: [],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('small-multiples-row')).toHaveAttribute('data-columns', '2');
+    });
+  });
+
   it('sends comparison context controls with strict compatibility mode', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
     const user = userEvent.setup();
