@@ -6,6 +6,7 @@ import argparse
 import tomllib
 from pathlib import Path
 
+from scripts.synth_data.campaign_factory import build_campaign, generated_campaign_names
 from scripts.synth_data.models import CampaignRecipe, RunRecipe
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
 
@@ -23,6 +24,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.list:
+        for name in generated_campaign_names():
+            print(name)
         for path in sorted(CAMPAIGN_DIR.glob("*.toml")):
             print(path.stem)
         return
@@ -42,6 +45,8 @@ def main() -> None:
 
 def _load_campaign(name: str) -> CampaignRecipe:
     path = CAMPAIGN_DIR / f"{name}.toml"
+    if name in generated_campaign_names():
+        return build_campaign(name)
     if not path.exists():
         raise SystemExit(f"Unknown campaign {name!r}. Use --list to inspect bundled campaigns.")
     payload = tomllib.loads(path.read_text())
