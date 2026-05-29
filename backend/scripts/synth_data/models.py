@@ -90,9 +90,9 @@ class SeriesGroup(BaseModel):
 
     name: str
     time_column: str
-    metrics: list[str]
-    interval_h: float
-    noise_fraction: float
+    metrics: list[str] = Field(min_length=1)
+    interval_h: float = Field(gt=0)
+    noise_fraction: float = Field(ge=0, le=1)
 
 
 class SyntheticRunManifest(BaseModel):

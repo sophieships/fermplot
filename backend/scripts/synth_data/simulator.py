@@ -51,6 +51,8 @@ def simulate_recipe(recipe: RunRecipe, out_dir: Path) -> Artifact:
     slug = _safe_slug(recipe.name)
     csv_path = out_dir / f"run_{recipe.seed}_{slug}.csv"
     truth_path = out_dir / f"run_{recipe.seed}_{slug}.truth.json"
+    # The legacy ecoli_glucose CleanSimulation predates phases/events, so fall
+    # back to default anchors for simulators that do not supply them.
     phases = getattr(clean, "phases", _default_phases(recipe))
     events = getattr(clean, "events", _default_events(recipe))
     truth: dict[str, object] = {
@@ -111,11 +113,16 @@ def _sample_series(
     seed: int,
     groups: list[SeriesGroup],
 ) -> dict[str, list[SamplePoint]]:
+    if not rows:
+        raise ValueError("simulator produced no rows to sample")
     series: dict[str, list[SamplePoint]] = {}
     for group in groups:
         for metric in group.metrics:
             if metric not in rows[0]:
-                continue
+                raise ValueError(
+                    f"series group {group.name!r} declares metric {metric!r} "
+                    "not produced by the simulator"
+                )
             series[metric] = sample_metric(
                 rows,
                 metric,
@@ -127,6 +134,8 @@ def _sample_series(
 
 
 def _series_groups(clean: object, recipe: RunRecipe) -> list[SeriesGroup]:
+    # Parametric simulators declare their own series_groups; the legacy
+    # ecoli_glucose-based models do not, so supply fixed layouts here.
     raw_groups = getattr(clean, "series_groups", None)
     if raw_groups is not None:
         return [SeriesGroup.model_validate(group) for group in raw_groups]
