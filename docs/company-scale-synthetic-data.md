@@ -23,16 +23,17 @@ anchors, demo tags, and relative artifact paths.
 
 ## Coverage
 
-The generated company history spans 12 fictional programs, 5 sites, 4 scale bands,
-and 24 months of synthetic run starts. It includes E. coli recombinant processes,
-CHO fed-batch mAb processes, Komagataella/Pichia methanol induction processes,
-Saccharomyces ethanol/bioproduct runs, Bacillus secreted-protein runs, and
-Penicillium penicillin-inspired long batches.
+Across the full 1,000-run corpus, the generated company history spans 12 fictional
+programs, 5 sites, 4 scale bands, and 24 months of synthetic run starts. It includes
+E. coli recombinant processes, CHO fed-batch mAb processes, Komagataella/Pichia
+methanol induction processes, Saccharomyces ethanol/bioproduct runs, Bacillus
+secreted-protein runs, and Penicillium penicillin-inspired long batches. The committed
+12-run preview exercises all six organism models but only the first site and 2 L scale.
 
 Default run mix:
 
 - 65% normal/golden-batch candidates
-- 20% process-development or tech-transfer variation
+- 20% process-development variation
 - 10% underperforming process batches
 - 5% sensor or process pathologies
 
