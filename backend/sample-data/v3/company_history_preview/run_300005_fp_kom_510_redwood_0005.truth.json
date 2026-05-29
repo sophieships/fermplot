@@ -1,0 +1,121 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 11.856
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 44.88
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 120.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "pichia_methanol",
+  "operation_mode": "fed_batch",
+  "organism": "Komagataella phaffii",
+  "parameters": {
+    "final_product_target_g_per_L": 1.628,
+    "literature_anchor": "Pichia glycerol fed-batch and methanol induction",
+    "methanol_start_h": 44.88
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 11.856,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 44.88,
+      "phase_type": "feed",
+      "start_time_hours": 11.856
+    },
+    {
+      "end_time_hours": 120.0,
+      "phase_type": "production",
+      "start_time_hours": 44.88
+    }
+  ],
+  "product": "secreted protein FP-510",
+  "program": "FP-KOM-510",
+  "recipe": "fp-kom-510_redwood_0005",
+  "scale_l": 2.0,
+  "seed": 300005,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "OD 600",
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Glycerol Delivered (kg)",
+        "Methanol Delivered (kg)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "OUR (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glycerol (g/L)",
+        "Methanol (g/L)",
+        "Foam Proxy",
+        "Productivity (g/L/h)",
+        "Yield (%)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "pichia_methanol",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "final_product_g_per_L": 1.515,
+    "max_dcw_g_per_L": 79.44,
+    "max_foam_proxy": 0.191,
+    "max_methanol_g_per_L": 0.444
+  }
+}

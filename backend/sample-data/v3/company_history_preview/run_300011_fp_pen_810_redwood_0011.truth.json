@@ -1,0 +1,119 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 30.464
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 71.28
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 220.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "penicillium_penicillin",
+  "operation_mode": "fed_batch",
+  "organism": "Penicillium chrysogenum",
+  "parameters": {
+    "literature_anchor": "IndPenSim-inspired long penicillin batch",
+    "target_penicillin_g_per_L": 24.331
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 30.464,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 30.464,
+      "phase_type": "feed",
+      "start_time_hours": 30.464
+    },
+    {
+      "end_time_hours": 220.0,
+      "phase_type": "production",
+      "start_time_hours": 30.464
+    }
+  ],
+  "product": "penicillin FP-810",
+  "program": "FP-PEN-810",
+  "recipe": "fp-pen-810_redwood_0011",
+  "scale_l": 2.0,
+  "seed": 300011,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)",
+        "Penicillin (g/L)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Feed Delivered (kg)",
+        "Glucose Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "OUR (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Lactose (g/L)",
+        "Ammonia (mM)",
+        "Broth Viscosity (cP)",
+        "Productivity (g/L/h)",
+        "Yield (%)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "penicillium_penicillin",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "final_product_g_per_L": 21.731,
+    "max_dcw_g_per_L": 34.698,
+    "max_viscosity_cP": 4.362
+  }
+}

@@ -7,6 +7,9 @@ derived-metric, and comparison-UI verification. The generator lives in
 `backend/scripts/synth_data/` and writes new artifacts under `backend/sample-data/v2/`
 so the existing v1 sample CSVs remain unchanged.
 
+For the larger generated company-history corpus, see
+[`company-scale-synthetic-data.md`](company-scale-synthetic-data.md).
+
 ## Generate Fixtures
 
 From `backend/`:
@@ -14,6 +17,8 @@ From `backend/`:
 ```bash
 uv run python -m scripts.synth_data.generate --campaign quality_rule_test_suite --out sample-data/v2/qa
 uv run python -m scripts.synth_data.generate --campaign comparison_25run_screen --out sample-data/v2/comparison_screen
+uv run python -m scripts.synth_data.generate --campaign company_history_preview --out sample-data/v3/company_history_preview
+uv run python -m scripts.synth_data.generate --campaign company_history_1k --out generated-data/company_history_1k
 ```
 
 From the repository root, the equivalent module path is:
