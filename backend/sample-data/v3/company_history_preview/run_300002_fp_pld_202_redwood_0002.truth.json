@@ -1,0 +1,132 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 6e-05,
+    "gas_closure_fraction": 0.01,
+    "independent_carbon_audit": {
+      "accounted_carbon_mol": 5.264054,
+      "biomass_carbon_mol": 2.252112,
+      "byproduct_carbon_mol": 0.241501,
+      "closure_fraction": 5.7e-05,
+      "input_carbon_mol": 5.263753,
+      "offgas_co2_carbon_mol": 2.543697,
+      "product_carbon_mol": 0.226744,
+      "residual_substrate_carbon_mol": 0.0
+    },
+    "substrate_balance_residual_g": 9e-05,
+    "substrate_consumed_g": 158.049,
+    "substrate_uptake_integral_g": 158.049,
+    "volume_closure_l": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 5.712
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 36.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "ecoli_recombinant",
+  "operation_mode": "fed_batch",
+  "organism": "E. coli K-12",
+  "parameters": {
+    "Ks_g_per_L": 0.05,
+    "Yxs_g_per_g": 0.5037,
+    "alpha_g_per_g": 0.0254,
+    "beta_g_per_g_per_h": 0.0039,
+    "feed_start_h": 5.551,
+    "induction_h": 12.971,
+    "ms_g_per_g_per_h": 0.025,
+    "mu_max_1_per_h": 0.6925
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 5.712,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 36.0,
+      "phase_type": "production",
+      "start_time_hours": 5.712
+    }
+  ],
+  "product": "plasmid DNA FP-202",
+  "program": "FP-PLD-202",
+  "recipe": "fp-pld-202_redwood_0002",
+  "scale_l": 2.0,
+  "seed": 300002,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "OD 600",
+        "Product (kg)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Glucose Delivered (kg)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)",
+        "OUR (mmol/L*hr)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)",
+        "Productivity (g/L/h)",
+        "Yield (%)",
+        "Acetate (g/L)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "ecoli_recombinant",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "Yxs_observed_g_per_g": 0.3507,
+    "final_product_g_per_L": 2.298,
+    "max_acetate_g_per_L": 0.975,
+    "max_dcw_g_per_L": 25.039,
+    "mu_max_observed_1_per_h": 0.675,
+    "peak_OUR_mmol_per_L_per_h": 119.553,
+    "productivity_g_per_L_per_h": 0.0638
+  }
+}

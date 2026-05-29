@@ -1,0 +1,125 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 70.272
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 72.72
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 312.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "cho_fed_batch",
+  "operation_mode": "fed_batch",
+  "organism": "CHO-DG44",
+  "parameters": {
+    "final_titer_target_g_per_L": 3.196,
+    "literature_anchor": "CHO fed-batch lactate switch and ammonia stress",
+    "peak_day": 8.63
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 70.272,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 70.272,
+      "phase_type": "feed",
+      "start_time_hours": 70.272
+    },
+    {
+      "end_time_hours": 312.0,
+      "phase_type": "production",
+      "start_time_hours": 70.272
+    }
+  ],
+  "product": "bispecific antibody FP-411",
+  "program": "FP-MAB-411",
+  "recipe": "fp-mab-411_redwood_0004",
+  "scale_l": 2.0,
+  "seed": 300004,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "Viable Cell Density (10^6 cells/mL)",
+        "Viability (%)",
+        "Product Concentration (g/L)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "OUR (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Lactate (g/L)",
+        "Ammonia (mM)",
+        "Glutamine (mM)",
+        "Glutamate (mM)",
+        "Osmolality (mOsm/kg)",
+        "IVCD (10^6 cell day/mL)",
+        "Cell Specific Productivity (pg/cell/day)",
+        "Cell Diameter (um)",
+        "Yield (%)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "cho_fed_batch",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "final_product_g_per_L": 2.803,
+    "final_viability_percent": 81.378,
+    "max_lactate_g_per_L": 3.433,
+    "max_osmolality_mOsm_per_kg": 381.838,
+    "max_vcd_10e6_cells_per_mL": 16.595
+  }
+}

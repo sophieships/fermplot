@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,7 +27,17 @@ class RunRecipe(BaseModel):
 
     name: str = "ecoli_glucose_baseline"
     seed: int = 42
+    model_key: str = "ecoli_glucose"
     organism: str = "E. coli K-12"
+    product: str = "recombinant protein"
+    operation_mode: str = "fed_batch"
+    program: str | None = None
+    site: str | None = None
+    scale_l: float = 2.0
+    run_start_day: int | None = None
+    anomaly_profile: str = "normal"
+    sampling_profile: str = "standard"
+    tags: list[str] = Field(default_factory=list)
     duration_h: float = 48.0
     dt_h: float = 0.05
     feed_start_h: float = 8.0
@@ -47,7 +57,7 @@ class CampaignRun(BaseModel):
     name: str
     seed: int
     recipe: str = "ecoli_glucose_baseline"
-    overrides: dict[str, float] = Field(default_factory=dict)
+    overrides: dict[str, Any] = Field(default_factory=dict)
     pathologies: list[PathologySpec] = Field(default_factory=list)
 
 
@@ -75,9 +85,42 @@ class SamplePoint(BaseModel):
     value: float | None
 
 
+class SeriesGroup(BaseModel):
+    """One group of same-frequency CSV columns."""
+
+    name: str
+    time_column: str
+    metrics: list[str] = Field(min_length=1)
+    interval_h: float = Field(gt=0)
+    noise_fraction: float = Field(ge=0, le=1)
+
+
+class SyntheticRunManifest(BaseModel):
+    """Run-level manifest entry for generated demo corpora."""
+
+    run_name: str
+    seed: int
+    model_key: str
+    organism: str
+    product: str
+    operation_mode: str
+    program: str | None
+    site: str | None
+    scale_l: float
+    anomaly_profile: str
+    run_start_day: int | None
+    csv_path: str
+    truth_path: str
+    tags: list[str]
+    phases: list[dict[str, Any]]
+    events: list[dict[str, Any]]
+    expected_demo_tags: list[str]
+
+
 class Artifact(BaseModel):
     """Generated artifact locations and truth metadata."""
 
     csv_path: Path
     truth_path: Path
     truth: dict[str, object]
+    manifest: SyntheticRunManifest | None = None

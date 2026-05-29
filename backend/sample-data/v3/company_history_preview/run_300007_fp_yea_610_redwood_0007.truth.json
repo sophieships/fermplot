@@ -1,0 +1,120 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 8.096
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 7.6
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 48.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "yeast_ethanol",
+  "operation_mode": "fed_batch",
+  "organism": "Saccharomyces cerevisiae",
+  "parameters": {
+    "final_ethanol_target_g_per_L": 142.407,
+    "literature_anchor": "Saccharomyces high-glucose fed-batch ethanol"
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 8.096,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 8.096,
+      "phase_type": "feed",
+      "start_time_hours": 8.096
+    },
+    {
+      "end_time_hours": 48.0,
+      "phase_type": "production",
+      "start_time_hours": 8.096
+    }
+  ],
+  "product": "ethanol FP-610",
+  "program": "FP-YEA-610",
+  "recipe": "fp-yea-610_redwood_0007",
+  "scale_l": 2.0,
+  "seed": 300007,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "OD 600",
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)",
+        "Viability (%)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Glucose Delivered (kg)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "OUR (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Ethanol (g/L)",
+        "Glycerol (g/L)",
+        "Productivity (g/L/h)",
+        "Yield (%)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "yeast_ethanol",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "final_ethanol_g_per_L": 133.424,
+    "final_glycerol_g_per_L": 5.753,
+    "final_product_g_per_L": 133.424,
+    "max_dcw_g_per_L": 15.5
+  }
+}

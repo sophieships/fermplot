@@ -1,0 +1,121 @@
+{
+  "anomaly_profile": "normal",
+  "balance": {
+    "carbon_closure_fraction": 0.0,
+    "gas_closure_fraction": 0.0
+  },
+  "events": [
+    {
+      "description": "Inoculation",
+      "event_type": "inoculation",
+      "time_hours": 0.0
+    },
+    {
+      "description": "Feed start",
+      "event_type": "feed_start",
+      "time_hours": 11.28
+    },
+    {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 19.6
+    },
+    {
+      "description": "Harvest",
+      "event_type": "harvest",
+      "time_hours": 84.0
+    }
+  ],
+  "expected_validation_flags": [],
+  "model_key": "bacillus_secreted",
+  "operation_mode": "fed_batch",
+  "organism": "Bacillus licheniformis",
+  "parameters": {
+    "literature_anchor": "Bacillus fed-batch extracellular protein secretion",
+    "target_titer_g_per_L": 18.047
+  },
+  "pathologies": [],
+  "phases": [
+    {
+      "end_time_hours": 11.28,
+      "phase_type": "batch",
+      "start_time_hours": 0.0
+    },
+    {
+      "end_time_hours": 11.28,
+      "phase_type": "feed",
+      "start_time_hours": 11.28
+    },
+    {
+      "end_time_hours": 84.0,
+      "phase_type": "production",
+      "start_time_hours": 11.28
+    }
+  ],
+  "product": "protease FP-720",
+  "program": "FP-BAC-720",
+  "recipe": "fp-bac-720_redwood_0010",
+  "scale_l": 2.0,
+  "seed": 300010,
+  "series_groups": [
+    {
+      "interval_h": 4.0,
+      "metrics": [
+        "OD 600",
+        "Dry Cell Weight (g/L)",
+        "Product Concentration (g/L)"
+      ],
+      "name": "offline",
+      "noise_fraction": 0.01,
+      "time_column": "Time (h)"
+    },
+    {
+      "interval_h": 0.25,
+      "metrics": [
+        "DO (%)",
+        "Glucose Delivered (kg)",
+        "Feed Delivered (kg)",
+        "CER (mmol/L*hr)",
+        "OUR (mmol/L*hr)",
+        "Vessel Weight (kg)",
+        "pH",
+        "Temperature (C)",
+        "Agitation (RPM)",
+        "Base Weight (kg)",
+        "Vessel Volume (L)"
+      ],
+      "name": "process",
+      "noise_fraction": 0.002,
+      "time_column": "Time (h).1"
+    },
+    {
+      "interval_h": 8.0,
+      "metrics": [
+        "Glucose (g/L)",
+        "Total Nitrogen (g/L)",
+        "Acetate (g/L)",
+        "Protease Activity (AU/mL)",
+        "Foam Proxy",
+        "Productivity (g/L/h)",
+        "Yield (%)"
+      ],
+      "name": "assay",
+      "noise_fraction": 0.015,
+      "time_column": "Time (h).2"
+    }
+  ],
+  "site": "Redwood City PD",
+  "tags": [
+    "company_history",
+    "bacillus_secreted",
+    "normal",
+    "scale_2l",
+    "redwood_city_pd"
+  ],
+  "truth_metrics": {
+    "final_product_g_per_L": 15.402,
+    "max_dcw_g_per_L": 37.581,
+    "max_foam_proxy": 0.331,
+    "max_protease_AU_per_mL": 1.196
+  }
+}
