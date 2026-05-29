@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
+import pytest
+
+from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
@@ -88,3 +92,83 @@ def test_comparison_campaign_has_25_runs_and_low_product_contrast(tmp_path):
         value for name, value in final_products.items() if name.startswith("comparison_low_product")
     ]
     assert max(low_products) < sum(normal_products) / len(normal_products)
+
+
+@pytest.mark.parametrize(
+    ("model_key", "organism", "expected_metric"),
+    [
+        ("ecoli_recombinant", "E. coli BL21(DE3)", "max_dcw_g_per_L"),
+        ("cho_fed_batch", "CHO-K1", "max_vcd_10e6_cells_per_mL"),
+        ("pichia_methanol", "Komagataella phaffii", "max_methanol_g_per_L"),
+        ("yeast_ethanol", "Saccharomyces cerevisiae", "final_ethanol_g_per_L"),
+        ("bacillus_secreted", "Bacillus subtilis", "max_protease_AU_per_mL"),
+        ("penicillium_penicillin", "Penicillium chrysogenum", "max_viscosity_cP"),
+    ],
+)
+def test_company_history_organism_models_write_plausible_artifacts(
+    tmp_path: Path,
+    model_key: str,
+    organism: str,
+    expected_metric: str,
+):
+    artifact = simulate_recipe(
+        RunRecipe(
+            name=f"{model_key}_smoke",
+            seed=91,
+            model_key=model_key,
+            organism=organism,
+            product="demo product",
+            duration_h=48.0 if model_key != "cho_fed_batch" else 168.0,
+            dt_h=0.1 if model_key != "penicillium_penicillin" else 0.2,
+            feed_start_h=8.0,
+            induction_h=18.0,
+        ),
+        tmp_path,
+    )
+
+    assert artifact.csv_path.exists()
+    truth = json.loads(artifact.truth_path.read_text())
+    assert truth["model_key"] == model_key
+    assert truth["truth_metrics"][expected_metric] > 0
+    assert truth["phases"]
+    assert truth["events"]
+    assert truth["series_groups"]
+
+
+def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
+    campaign = _load_campaign("company_history_preview")
+    artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    assert len(artifacts) == 12
+    manifest_rows = [
+        json.loads(line)
+        for line in (tmp_path / "manifest.jsonl").read_text().splitlines()
+        if line
+    ]
+    model_keys = {row["model_key"] for row in manifest_rows}
+    assert model_keys == {
+        "ecoli_recombinant",
+        "cho_fed_batch",
+        "pichia_methanol",
+        "yeast_ethanol",
+        "bacillus_secreted",
+        "penicillium_penicillin",
+    }
+    assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
+    assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
+
+
+def test_company_history_1k_factory_declares_company_scale_corpus():
+    campaign = build_campaign("company_history_1k")
+
+    assert len(campaign.runs) == 1000
+    assert len({run.seed for run in campaign.runs}) == 1000
+    assert len({run.name for run in campaign.runs}) == 1000
+    assert {run.overrides["site"] for run in campaign.runs} == {
+        "Redwood City PD",
+        "Durham GMP",
+        "Basel Pilot",
+        "Singapore MSAT",
+        "Cork Supply",
+    }
+    assert {run.overrides["scale_l"] for run in campaign.runs} == {2.0, 15.0, 250.0, 2000.0}
