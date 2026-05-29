@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from app.core.csv_processor import CSVProcessor
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -62,7 +64,7 @@ def _read_manifest(path: Path) -> list[dict[str, Any]]:
 
 
 def _load_entry(
-    db,
+    db: Session,
     base_dir: Path,
     entry: dict[str, Any],
     timezone_name: str,
@@ -136,28 +138,29 @@ def _load_entry(
 
 
 def _create_events_and_phases(
-    db,
+    db: Session,
     run: Run,
     entry: dict[str, Any],
     timezone_name: str,
-    start_ts,
-    actor,
-):
-    event_by_type: dict[str, RunEvent] = {}
+    start_ts: datetime,
+    actor: str,
+) -> None:
     for event in entry.get("events", []):
         time_h = event.get("time_hours")
-        event_row = RunEvent(
-            run_id=run.id,
-            event_type=event["event_type"],
-            event_ts_utc=start_ts + timedelta(hours=float(time_h)) if time_h is not None else None,
-            time_source="synthetic",
-            timezone=timezone_name,
-            description=event.get("description"),
-            event_metadata={"synthetic": True},
-            created_by=actor,
+        db.add(
+            RunEvent(
+                run_id=run.id,
+                event_type=event["event_type"],
+                event_ts_utc=start_ts + timedelta(hours=float(time_h))
+                if time_h is not None
+                else None,
+                time_source="synthetic",
+                timezone=timezone_name,
+                description=event.get("description"),
+                event_metadata={"synthetic": True},
+                created_by=actor,
+            )
         )
-        db.add(event_row)
-        event_by_type[event["event_type"]] = event_row
     db.flush()
 
     for phase in entry.get("phases", []):
@@ -174,20 +177,22 @@ def _create_events_and_phases(
 
 
 def _create_samples_and_assays(
-    db,
+    db: Session,
     run: Run,
     source: DataSource,
     csv_path: Path,
     truth_path: Path,
-    actor,
-):
+    actor: str,
+) -> None:
     truth = json.loads(truth_path.read_text())
     assay_metrics = _assay_metrics(truth)
     if not assay_metrics:
         return
     parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
     if not parsed.get("success"):
-        return
+        # The pipeline already parsed and ingested this CSV; a failure here means
+        # the run would commit with measurements but no assays. Abort the load.
+        raise RuntimeError(f"assay parse failed for {csv_path.name}: {parsed.get('error')}")
     resolver = MetricResolver(db)
     sample_by_time: dict[float, Sample] = {}
     for record in parsed["raw_records"]:
@@ -211,6 +216,8 @@ def _create_samples_and_assays(
             sample_by_time[time_h] = sample
         metric = resolver.resolve(record["column_name"]).metric
         if metric is None:
+            # Unresolved here means the corpus and seeded metric catalog drifted.
+            print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
             continue
         db.add(
             AssayResult(
