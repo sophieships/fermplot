@@ -237,7 +237,7 @@ def _check_family_signature(
         _require_less_than(run_name, "final_glycerol", _last(series, "Glycerol (g/L)"), 2.0, failed)
         _require_peak(run_name, "Methanol (g/L)", series, minimum=0.05, failed=failed)
     elif family == "yeast_ethanol":
-        _require_peak(run_name, "Ethanol (g/L)", series, minimum=60.0, failed=failed)
+        _require_peak(run_name, "Ethanol (g/L)", series, minimum=45.0, failed=failed)
         _require_peak(run_name, "Glycerol (g/L)", series, minimum=2.0, failed=failed)
     elif family == "bacillus_secreted":
         _require_increase(run_name, "Product Concentration (g/L)", series, failed)

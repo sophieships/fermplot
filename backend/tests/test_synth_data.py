@@ -204,6 +204,18 @@ def test_sensor_noise_clamps_only_non_negative_metrics():
     assert any(point.value < 0.0 for point in unclamped)
 
 
+def test_sensor_noise_preserves_cumulative_delivered_metrics():
+    rows = [
+        {"Time (h)": round(i * 0.1, 3), "Feed Delivered (kg)": i * 0.001}
+        for i in range(80)
+    ]
+
+    sampled = sample_metric(rows, "Feed Delivered (kg)", 0.1, seed=9, noise_fraction=5.0)
+    values = [point.value for point in sampled]
+
+    assert all(current >= previous for previous, current in zip(values, values[1:]))
+
+
 def test_get_simulator_rejects_unknown_model_key():
     with pytest.raises(ValueError, match="Unknown synthetic model"):
         get_simulator("does_not_exist")

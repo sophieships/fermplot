@@ -19,6 +19,7 @@ def sample_metric(
     rng = np.random.default_rng(seed + sum(ord(char) for char in metric))
     next_time = 0.0
     sampled: list[SamplePoint] = []
+    previous_value: float | None = None
     for row in rows:
         time_h = row["Time (h)"]
         if time_h + 1e-9 < next_time:
@@ -28,6 +29,9 @@ def sample_metric(
         noisy = value + float(rng.normal(0.0, noise_scale))
         if _cannot_be_negative(metric):
             noisy = max(0.0, noisy)
+        if _is_cumulative(metric) and previous_value is not None:
+            noisy = max(previous_value, noisy)
+        previous_value = noisy
         sampled.append(SamplePoint(time_h=round(time_h, 3), value=round(noisy, 5)))
         next_time += interval_h
     return sampled
@@ -73,3 +77,9 @@ def _cannot_be_negative(metric: str) -> bool:
         "viability",
     ]
     return any(token in lower for token in tokens)
+
+
+def _is_cumulative(metric: str) -> bool:
+    """Return True for emitted metrics that should be monotonic after noise."""
+    lower = metric.lower()
+    return "delivered" in lower
