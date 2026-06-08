@@ -16,6 +16,7 @@ from scripts.synth_data.models import PathologySpec, RunRecipe
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
+from scripts.synth_data.visual_qa import _load_corpus, _qa_report, _read_manifest
 
 
 def test_single_recipe_writes_csv_and_truth(tmp_path):
@@ -203,6 +204,18 @@ def test_sensor_noise_clamps_only_non_negative_metrics():
     assert any(point.value < 0.0 for point in unclamped)
 
 
+def test_sensor_noise_preserves_cumulative_delivered_metrics():
+    rows = [
+        {"Time (h)": round(i * 0.1, 3), "Feed Delivered (kg)": i * 0.001}
+        for i in range(80)
+    ]
+
+    sampled = sample_metric(rows, "Feed Delivered (kg)", 0.1, seed=9, noise_fraction=5.0)
+    values = [point.value for point in sampled]
+
+    assert all(current >= previous for previous, current in zip(values, values[1:]))
+
+
 def test_get_simulator_rejects_unknown_model_key():
     with pytest.raises(ValueError, match="Unknown synthetic model"):
         get_simulator("does_not_exist")
@@ -245,3 +258,16 @@ def test_pathology_round_trips_to_expected_flag(tmp_path):
 
     flags = artifact.truth["expected_validation_flags"]
     assert any(flag["rule"] == "spike" and flag["metric"] == "DO (%)" for flag in flags)
+
+
+def test_company_history_preview_passes_visual_qa(tmp_path):
+    campaign = _load_campaign("company_history_preview")
+    simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    manifest = _read_manifest(tmp_path / "manifest.jsonl")
+    corpus = _load_corpus(tmp_path, manifest)
+    report = _qa_report(manifest, corpus)
+
+    assert report["run_count"] == 12
+    assert report["failed_checks"] == []
+    assert report["warnings"] == []
