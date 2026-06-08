@@ -98,6 +98,25 @@ FAMILY_METRICS = {
     ],
 }
 
+SHORT_LABELS = {
+    "Product Concentration (g/L)": "Product",
+    "Dry Cell Weight (g/L)": "DCW",
+    "Glucose (g/L)": "Glucose",
+    "Acetate (g/L)": "Acetate",
+    "Viable Cell Density (10^6 cells/mL)": "VCD",
+    "Viability (%)": "Viability",
+    "Lactate (g/L)": "Lactate",
+    "Ammonia (mM)": "Ammonia",
+    "Glycerol (g/L)": "Glycerol",
+    "Methanol (g/L)": "Methanol",
+    "DO (%)": "DO",
+    "Ethanol (g/L)": "Ethanol",
+    "Protease Activity (AU/mL)": "Protease",
+    "Penicillin (g/L)": "Penicillin",
+    "Lactose (g/L)": "Lactose",
+    "Broth Viscosity (cP)": "Viscosity",
+}
+
 
 def main() -> None:
     """Run visual QA and write SVG plus JSON reports."""
@@ -424,14 +443,19 @@ def _append_legend(
 ) -> None:
     lx = x + 10
     ly = y + 16
+    row = 0
     for metric, color in metrics:
-        label = metric.replace(" (g/L)", "").replace(" Concentration", "")
+        label = SHORT_LABELS.get(metric, metric.replace(" (g/L)", ""))
+        if lx + 52 + len(label) * 6 > x + 500 and row == 0:
+            row = 1
+            lx = x + 10
+            ly = y + 33
         svg.append(f'<circle cx="{lx}" cy="{ly - 4}" r="4" fill="{color}"/>')
         svg.append(
             f'<text x="{lx + 8}" y="{ly}" font-size="10" fill="#334155">'
             f"{_esc(label)}</text>"
         )
-        lx += min(140, 48 + len(label) * 5)
+        lx += 38 + len(label) * 6
 
 
 def _cannot_be_negative(metric: str) -> bool:
