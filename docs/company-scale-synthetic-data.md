@@ -50,6 +50,24 @@ The loader seeds metric definitions, creates runs/data sources, ingests CSV
 measurements, and materializes synthetic run events, phases, samples, and assay
 results from the manifest and truth sidecars.
 
+## Visual QA
+
+Generate normalized process-family plots and a JSON sanity report from any corpus
+manifest:
+
+```bash
+uv run python -m scripts.synth_data.visual_qa \
+  --manifest sample-data/v3/company_history_preview/manifest.jsonl \
+  --out generated-data/visual_qa \
+  --strict
+```
+
+The SVG normalizes time and value within each process family so a bioprocess
+engineer can judge trajectory shape, phase transitions, substrate/byproduct
+behavior, and product accumulation without ethanol or penicillin runs dominating
+the shared scale. The strict report fails on negative physical metrics, decreasing
+cumulative feeds, and missing family-specific signatures.
+
 ## Research Anchors
 
 The simulators are intentionally lightweight but encode recognizable signatures
@@ -57,4 +75,3 @@ from published and public bioprocess examples: E. coli acetate/overflow behavior
 CHO lactate switching and ammonia stress, Pichia glycerol-to-methanol induction,
 yeast ethanol/glycerol fed-batch ranges, and IndPenSim-style golden-batch
 deviation analysis.
-
