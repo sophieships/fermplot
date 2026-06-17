@@ -255,7 +255,12 @@ def _independent_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
         PRODUCT_CARBON_FRACTION_G_PER_G,
     )
     offgas_co2_carbon_mol = _offgas_co2_carbon_mol(rows)
-    byproduct_carbon_mol = final.get("Byproduct Carbon (mol)", 0.0)
+    if "Byproduct Carbon (mol)" not in final:
+        raise RuntimeError(
+            "Carbon audit expected a 'Byproduct Carbon (mol)' trajectory field; "
+            "the emitted clean simulation did not include it."
+        )
+    byproduct_carbon_mol = final["Byproduct Carbon (mol)"]
     accounted_carbon_mol = (
         residual_substrate_carbon_mol
         + biomass_carbon_mol
