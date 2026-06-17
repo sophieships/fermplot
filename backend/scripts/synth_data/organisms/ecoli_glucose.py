@@ -256,7 +256,7 @@ def _independent_carbon_audit(rows: list[dict[str, float]]) -> dict[str, float]:
     )
     offgas_co2_carbon_mol = _offgas_co2_carbon_mol(rows)
     if "Byproduct Carbon (mol)" not in final:
-        raise KeyError(
+        raise RuntimeError(
             "Carbon audit expected a 'Byproduct Carbon (mol)' trajectory field; "
             "the emitted clean simulation did not include it."
         )

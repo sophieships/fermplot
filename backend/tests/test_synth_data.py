@@ -57,9 +57,10 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
 def test_carbon_audit_requires_byproduct_field():
     sim = simulate_clean(RunRecipe(seed=42))
     rows = [dict(row) for row in sim.rows]
+    # The audit reads byproduct carbon from the final row, so drop it there.
     del rows[-1]["Byproduct Carbon (mol)"]
 
-    with pytest.raises(KeyError, match="Byproduct Carbon"):
+    with pytest.raises(RuntimeError, match="Byproduct Carbon"):
         _independent_carbon_audit(rows)
 
 
