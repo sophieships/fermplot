@@ -13,6 +13,10 @@ from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
 from scripts.synth_data.load_corpus import _assay_metrics
 from scripts.synth_data.models import PathologySpec, RunRecipe
+from scripts.synth_data.organisms.ecoli_glucose import (
+    _independent_carbon_audit,
+    simulate_clean,
+)
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
@@ -48,6 +52,15 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
     assert 0.3 <= truth["truth_metrics"]["mu_max_observed_1_per_h"] <= 0.9
     assert 20 <= truth["truth_metrics"]["peak_OUR_mmol_per_L_per_h"] <= 800
     assert truth["truth_metrics"]["max_dcw_g_per_L"] <= 60
+
+
+def test_carbon_audit_requires_byproduct_field():
+    sim = simulate_clean(RunRecipe(seed=42))
+    rows = [dict(row) for row in sim.rows]
+    del rows[-1]["Byproduct Carbon (mol)"]
+
+    with pytest.raises(KeyError, match="Byproduct Carbon"):
+        _independent_carbon_audit(rows)
 
 
 def test_generator_is_deterministic(tmp_path):
