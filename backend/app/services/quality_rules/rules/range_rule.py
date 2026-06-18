@@ -7,7 +7,7 @@ from typing import Any
 
 from app.core.quality import build_validation_flag
 from app.models.domain import MeasurementNormalized, MeasurementType
-from app.services.quality_rules.base import RuleEvaluation
+from app.services.quality_rules.base import RuleEvaluation, reject_unknown_params
 
 
 class RangeRule:
@@ -17,9 +17,7 @@ class RangeRule:
 
     def validate_config(self, params: Mapping[str, Any]) -> None:
         """Validate range rule parameters."""
-        if params:
-            keys = ", ".join(sorted(str(key) for key in params))
-            raise ValueError(f"range rule does not accept params: {keys}")
+        reject_unknown_params(self.code, params, ())
 
     def evaluate(
         self,

@@ -8,16 +8,22 @@ from typing import Any
 
 from app.core.quality import build_validation_flag
 from app.models.domain import MeasurementNormalized, MeasurementType
-from app.services.quality_rules.base import RuleEvaluation
+from app.services.quality_rules.base import (
+    RuleEvaluation,
+    reject_unknown_params,
+    require_finite,
+)
 
 
 class SpikeRule:
     """Flag values far from the prior rolling window."""
 
     code = "spike"
+    _SUPPORTED_PARAMS = ("window", "threshold_sigma")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:
         """Validate spike detection parameters."""
+        reject_unknown_params(self.code, params, self._SUPPORTED_PARAMS)
         window = params.get("window", 5)
         if isinstance(window, bool):
             raise ValueError("spike.window must be a positive integer")
@@ -32,6 +38,7 @@ class SpikeRule:
             threshold_sigma = float(params.get("threshold_sigma", 4.0))
         except (TypeError, ValueError) as exc:
             raise ValueError("spike.threshold_sigma must be positive") from exc
+        require_finite(threshold_sigma, "spike.threshold_sigma must be positive")
         if threshold_sigma <= 0:
             raise ValueError("spike.threshold_sigma must be positive")
 
