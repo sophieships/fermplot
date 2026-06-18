@@ -580,8 +580,10 @@ validated at write time: `impossible` requires at least one hard bound,
 `spike.window` and `flatline.min_consecutive` must be positive integers,
 `spike.threshold_sigma` must be positive, `flatline.epsilon` and
 `warmup.duration_hours` must be non-negative, and `range` does not accept custom
-params. An empty list preserves the legacy range-only validation behavior
-through the default `range` rule.
+params. Every rule rejects unsupported param keys and non-finite (`NaN`/`inf`)
+numeric bounds, returning a `422` so typos and malformed configs are caught at
+write time instead of surprising ingestion. An empty list preserves the legacy
+range-only validation behavior through the default `range` rule.
 
 ### Analysis Runs
 
