@@ -117,6 +117,55 @@ def test_rule_config_validation_rejects_unknown_rules():
 
 
 @pytest.mark.parametrize(
+    "config",
+    [
+        {"rule": "impossible", "params": {"hard_min": 0, "windwo": 5}, "severity": "warn"},
+        {"rule": "spike", "params": {"window": 5, "thresold": 4}, "severity": "warn"},
+        {"rule": "flatline", "params": {"min_consecutive": 5, "extra": 1}, "severity": "warn"},
+        {"rule": "warmup", "params": {"duration_hours": 1, "extra": 1}, "severity": "warn"},
+        {"rule": "range", "params": {"window": 5}, "severity": "warn"},
+    ],
+)
+def test_rule_config_validation_rejects_unknown_params(config):
+    with pytest.raises(ValueError, match="does not accept params"):
+        validate_rule_configs([config])
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        (
+            {"rule": "impossible", "params": {"hard_min": float("nan")}, "severity": "warn"},
+            "impossible hard_min must be a finite number",
+        ),
+        (
+            {"rule": "impossible", "params": {"hard_max": float("inf")}, "severity": "warn"},
+            "impossible hard_max must be a finite number",
+        ),
+        (
+            {
+                "rule": "spike",
+                "params": {"threshold_sigma": float("nan")},
+                "severity": "warn",
+            },
+            "spike.threshold_sigma must be positive",
+        ),
+        (
+            {"rule": "flatline", "params": {"epsilon": float("inf")}, "severity": "warn"},
+            "flatline.epsilon must be >= 0",
+        ),
+        (
+            {"rule": "warmup", "params": {"duration_hours": float("nan")}, "severity": "warn"},
+            "warmup.duration_hours must be >= 0",
+        ),
+    ],
+)
+def test_rule_config_validation_rejects_non_finite_params(config, message):
+    with pytest.raises(ValueError, match=message):
+        validate_rule_configs([config])
+
+
+@pytest.mark.parametrize(
     ("config", "message"),
     [
         ({"rule": "impossible", "params": {}, "severity": "warn"}, "requires hard_min"),

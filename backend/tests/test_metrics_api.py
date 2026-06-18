@@ -802,6 +802,43 @@ class TestMetricsEndpointsWithMocks:
         assert response.status_code == 422
         assert "spike.window must be a positive integer" in response.text
 
+    def test_quality_rule_endpoint_rejects_unknown_params(self):
+        """PUT quality-rule config should return 422 for unsupported param keys."""
+        from fastapi.testclient import TestClient
+
+        from app.core.auth import require_auth
+        from app.db.database import get_db
+        from app.main import app
+        from app.schemas.auth import Principal
+
+        actor = Principal(
+            id=uuid4(),
+            display_name="Quality Admin",
+            principal_type="user",
+            roles=["admin"],
+        )
+        app.dependency_overrides[require_auth] = lambda: actor
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        try:
+            with TestClient(app) as client:
+                response = client.put(
+                    f"/api/metric-types/{uuid4()}/quality-rules",
+                    json={
+                        "quality_rules": [
+                            {
+                                "rule": "spike",
+                                "params": {"window": 5, "windwo": 5},
+                                "severity": "warn",
+                            }
+                        ]
+                    },
+                )
+        finally:
+            app.dependency_overrides.clear()
+
+        assert response.status_code == 422
+        assert "spike rule does not accept params: windwo" in response.text
+
     @pytest.mark.asyncio
     async def test_get_metric_history_returns_descending_versions(self):
         """Should return paginated revisions ordered by version descending."""
