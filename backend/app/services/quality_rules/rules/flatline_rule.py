@@ -26,9 +26,11 @@ class FlatlineRule:
         min_consecutive = params.get("min_consecutive", 10)
         if isinstance(min_consecutive, bool):
             raise ValueError("flatline.min_consecutive must be a positive integer")
+        if isinstance(min_consecutive, float):
+            require_finite(min_consecutive, "flatline.min_consecutive must be a positive integer")
         try:
             min_consecutive_value = int(min_consecutive)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("flatline.min_consecutive must be a positive integer") from exc
         if min_consecutive_value <= 0 or min_consecutive_value != min_consecutive:
             raise ValueError("flatline.min_consecutive must be a positive integer")

@@ -27,9 +27,11 @@ class SpikeRule:
         window = params.get("window", 5)
         if isinstance(window, bool):
             raise ValueError("spike.window must be a positive integer")
+        if isinstance(window, float):
+            require_finite(window, "spike.window must be a positive integer")
         try:
             window_value = int(window)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("spike.window must be a positive integer") from exc
         if window_value <= 0 or window_value != window:
             raise ValueError("spike.window must be a positive integer")

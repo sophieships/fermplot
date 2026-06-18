@@ -151,6 +151,18 @@ def test_rule_config_validation_rejects_unknown_params(config):
             "spike.threshold_sigma must be positive",
         ),
         (
+            {"rule": "spike", "params": {"window": float("inf")}, "severity": "warn"},
+            "spike.window must be a positive integer",
+        ),
+        (
+            {
+                "rule": "flatline",
+                "params": {"min_consecutive": float("inf")},
+                "severity": "warn",
+            },
+            "flatline.min_consecutive must be a positive integer",
+        ),
+        (
             {"rule": "flatline", "params": {"epsilon": float("inf")}, "severity": "warn"},
             "flatline.epsilon must be >= 0",
         ),
