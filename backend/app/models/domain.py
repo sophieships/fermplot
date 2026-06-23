@@ -900,7 +900,9 @@ class DerivedMetric(Base):
         lineage_hash: Hash of curated Measurement inputs used for freshness checks.
         value_numeric: Primary numeric value when the output has one.
         value_json: Full structured output payload.
-        quality_filter: Quality values included during recomputation.
+        quality_filter: Quality values included during recomputation. ``NULL`` on
+            legacy rows predating this capture; such rows are hidden from filtered
+            latest reads (issue #350) until the run is recomputed.
         input_measurement_ids: Curated Measurement ids used by the analysis.
         stale: Stored freshness flag at write/read time.
         created_by: Actor that triggered materialization.

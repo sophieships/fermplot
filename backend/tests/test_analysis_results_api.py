@@ -23,7 +23,11 @@ from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecompu
 from app.schemas.auth import Principal
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
-from app.services.derived_metrics import DerivedMetricRead, DerivedMetricService
+from app.services.derived_metrics import (
+    DerivedMetricRead,
+    DerivedMetricService,
+    _advisory_lock_key,
+)
 
 
 def _principal() -> Principal:
@@ -512,6 +516,253 @@ def test_derived_metric_service_retries_version_collision():
     assert metrics[0].version == 3
 
 
+def _single_result_analysis_run(run_id):
+    """Build an analysis run with one growth-rate result for concurrency tests."""
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+    return analysis_run
+
+
+def _multi_result_analysis_run(run_id, result_specs):
+    """Build an analysis run with one result per (result_type, variable_code)."""
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    for result_type, variable_code in result_specs:
+        analysis_run.results.append(
+            AnalysisResult(
+                id=uuid4(),
+                analysis_run_id=analysis_run.id,
+                result_type=result_type,
+                measurement_type_id=uuid4(),
+                variable_code=variable_code,
+                variable_display_name=variable_code.title(),
+                scalar_outputs={result_type: 0.42},
+                warnings=[],
+            )
+        )
+    return analysis_run
+
+
+def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
+    """Lock keys must be stable per input, differ across inputs, and fit bigint."""
+    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v2")
+    key = _advisory_lock_key(*parts)
+
+    assert _advisory_lock_key(*parts) == key
+    assert _advisory_lock_key("run-1", "yield", "biomass", "bioprocess-calculator:v2") != key
+    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v2") != key
+    # pg_advisory_xact_lock requires a signed 64-bit (bigint) key.
+    assert -(2**63) <= key < 2**63
+
+
+def test_derived_metric_rollback_removes_staged_rows_before_retry():
+    """Rollback must clear staged rows so the retry re-derives the next version."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    class RollbackTrackingDB(FakeAnalysisDB):
+        """DB double whose rollback actually unstages rows added this attempt."""
+
+        def __init__(self):
+            super().__init__(
+                derived_metrics=[
+                    _derived_metric(
+                        run_id,
+                        result_type="growth_rate",
+                        variable_code="biomass",
+                        version=1,
+                    )
+                ]
+            )
+            self.fail_once = True
+            self.versions_seen = []
+            self._staged_this_attempt = []
+            self.rollbacks = 0
+
+        def add(self, value):
+            super().add(value)
+            if isinstance(value, DerivedMetric):
+                self._staged_this_attempt.append(value)
+                self.versions_seen.append(value.version)
+
+        def flush(self):
+            super().flush()
+            if self.fail_once:
+                self.fail_once = False
+                raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+        def rollback(self):
+            super().rollback()
+            self.rollbacks += 1
+            for staged in self._staged_this_attempt:
+                if staged in self.derived_metrics:
+                    self.derived_metrics.remove(staged)
+                if staged in self.added:
+                    self.added.remove(staged)
+            self._staged_this_attempt = []
+
+    db = RollbackTrackingDB()
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert db.rollbacks == 1
+    # First attempt stages v2, rollback unstages it, retry re-derives v2 again.
+    assert db.versions_seen == [2, 2]
+    assert [metric.version for metric in metrics] == [2]
+    assert db.committed is True
+
+
+class _PostgresEventDB(FakeAnalysisDB):
+    """Postgres-dialect double recording lock executes and version reads in order."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.events = []
+
+    def get_bind(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    def execute(self, statement, params=None):
+        self.events.append(("execute", str(statement), params))
+        return None
+
+    def query(self, *models):
+        if models == (DerivedMetric,):
+            self.events.append(("query", None, None))
+        return super().query(*models)
+
+
+def test_derived_metric_acquires_advisory_lock_before_version_read():
+    """PostgreSQL writes must lock the version key before reading the max version."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+    db = _PostgresEventDB()
+
+    DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    lock_events = [event for event in db.events if event[0] == "execute"]
+    assert len(lock_events) == 1
+    _, statement, params = lock_events[0]
+    assert "pg_advisory_xact_lock" in statement
+    assert set(params) == {"lock_key"}
+    assert isinstance(params["lock_key"], int)
+    # Lock must precede the version read to make allocation race-safe.
+    assert db.events[0][0] == "execute"
+    assert ("query", None, None) in db.events
+    assert db.events.index(("execute", statement, params)) < db.events.index(
+        ("query", None, None)
+    )
+
+
+def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
+    """Each result must take its own advisory lock with a distinct key."""
+    run_id = uuid4()
+    analysis_run = _multi_result_analysis_run(
+        run_id,
+        [("growth_rate", "biomass"), ("yield", "product"), ("productivity", "product")],
+    )
+    db = _PostgresEventDB()
+
+    DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    lock_keys = [params["lock_key"] for kind, _, params in db.events if kind == "execute"]
+    assert len(lock_keys) == 3
+    assert len(set(lock_keys)) == 3
+
+
+def test_derived_metric_skips_advisory_lock_off_postgres():
+    """Non-PostgreSQL binds must not attempt the advisory-lock statement."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    executed = []
+
+    class SqliteDB(FakeAnalysisDB):
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+        def execute(self, statement, params=None):
+            executed.append((str(statement), params))
+            return None
+
+    DerivedMetricService().materialize_analysis_run(
+        SqliteDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert executed == []
+
+
+def test_derived_metric_reraises_after_repeated_version_collision():
+    """A second collision must surface IntegrityError rather than retry forever."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    class AlwaysCollidingDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__()
+            self.flush_attempts = 0
+            self.rollbacks = 0
+
+        def flush(self):
+            super().flush()
+            self.flush_attempts += 1
+            raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+        def rollback(self):
+            super().rollback()
+            self.rollbacks += 1
+
+    db = AlwaysCollidingDB()
+    with pytest.raises(IntegrityError):
+        DerivedMetricService().materialize_analysis_run(
+            db,
+            analysis_run=analysis_run,
+            lineage_hash="current-hash",
+        )
+
+    assert db.flush_attempts == 2
+    assert db.rollbacks == 2
+    assert db.committed is False
+
+
 def test_derived_metric_recompute_logs_materialization(monkeypatch):
     """Recompute should audit created derived metric artifacts."""
     run_id = uuid4()
@@ -698,6 +949,40 @@ def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
     )
 
     assert reads == []
+
+
+def test_derived_metric_latest_hides_legacy_null_quality_filter_rows():
+    """Legacy NULL-quality-filter rows stay hidden from every filtered read.
+
+    Documents the v0.2 contract (issue #350): a derived metric written before
+    quality_filter was recorded has computed_quality_filter == None, which never
+    equals a requested filter, so it is excluded from default and explicit reads
+    alike rather than surfacing under an unrelated filter.
+    """
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    legacy_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        quality_filter=None,
+    )
+
+    service = DerivedMetricService()
+
+    default_reads = service.latest_for_run(
+        FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
+        run_id=run_id,
+    )
+    good_reads = service.latest_for_run(
+        FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert default_reads == []
+    assert good_reads == []
 
 
 @pytest.mark.asyncio

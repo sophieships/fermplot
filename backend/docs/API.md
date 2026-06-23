@@ -609,10 +609,16 @@ version. Omitted quality filters use the same default for reads and recomputes:
 `good,suspect`. List and recompute responses include
 `requested_quality_filter`; each metric includes `computed_quality_filter` so
 clients can distinguish the requested freshness context from the materialized
-artifact context. Concurrent recomputes allocate versions under a PostgreSQL
-advisory transaction lock and retry once on uniqueness collisions. Recompute
-materialization is audit-logged with run id, analysis run id, derived metric ids,
-method version, quality filter, lineage hash, and count.
+artifact context. Legacy rows predating quality-filter capture store a `NULL`
+`quality_filter` (its `computed_quality_filter` is `null`); because that null
+never equals a requested filter, such rows are intentionally hidden from every
+filtered latest read rather than surfacing under an unrelated filter, and so do
+not appear in list responses. Recompute any affected run to materialize a
+current, filter-tagged version. Concurrent
+recomputes allocate versions under a PostgreSQL advisory transaction lock and
+retry once on uniqueness collisions. Recompute materialization is audit-logged
+with run id, analysis run id, derived metric ids, method version, quality
+filter, lineage hash, and count.
 
 Each row carries a lineage hash computed from the curated `Measurement` inputs
 used by the analysis. Reads compare that stored hash with current curated
