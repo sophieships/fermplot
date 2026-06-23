@@ -60,6 +60,31 @@ def test_range_rule_preserves_existing_above_range_shape():
     assert evaluations[0]["flag"]["severity"] == "warn"
 
 
+def test_range_rule_flags_below_range_values():
+    metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
+    rows = _rows([5.0, -2.0])
+
+    evaluations = RuleEngine().evaluate(rows, metric, [])
+
+    assert len(evaluations) == 1
+    assert evaluations[0]["row"].value_numeric == -2.0
+    assert evaluations[0]["flag"]["rule"] == "below_range"
+    assert evaluations[0]["flag"]["severity"] == "warn"
+    assert evaluations[0]["flag"]["params"] == {"value": -2.0, "min": 0.0}
+
+
+def test_range_rule_flags_both_below_and_above_range():
+    metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
+    rows = _rows([-1.0, 5.0, 11.0])
+
+    evaluations = RuleEngine().evaluate(rows, metric, [])
+
+    flagged = {
+        (evaluation["row"].value_numeric, evaluation["flag"]["rule"]) for evaluation in evaluations
+    }
+    assert flagged == {(-1.0, "below_range"), (11.0, "above_range")}
+
+
 def test_spike_rule_flags_single_outlier():
     metric = _metric()
 
