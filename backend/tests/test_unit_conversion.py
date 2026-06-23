@@ -142,6 +142,17 @@ def test_normalize_and_denormalize_round_trip_three_step_chain():
     assert denormalize_value(normalized, base, leaf) == pytest.approx(3.0)
 
 
+def test_round_trip_three_step_chain_with_offsets_at_two_levels():
+    base = _make_unit("base")
+    mid = _make_unit("mid", conversion_factor=2.0, conversion_offset=5.0, base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=3.0, conversion_offset=-1.0, base_unit=mid)
+
+    # to_root: ((7*3 - 1) * 2 + 5) = 45; from_root must reverse both offsets.
+    root_value = normalize_value(7.0, leaf, base)
+    assert root_value == pytest.approx(45.0)
+    assert denormalize_value(root_value, base, leaf) == pytest.approx(7.0)
+
+
 def test_convert_between_two_branches_sharing_a_root():
     base = _make_unit("base")
     centi = _make_unit("centi", conversion_factor=0.01, base_unit=base)

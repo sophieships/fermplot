@@ -75,7 +75,14 @@ def test_build_validation_flag_defaults_params_to_empty_dict():
 
 
 def test_validate_validation_flag_accepts_well_formed_flag():
-    assert validate_validation_flag(_flag()) == _flag()
+    result = validate_validation_flag(_flag())
+
+    assert result == {
+        "rule": "above_range",
+        "severity": "warn",
+        "message": "Value exceeds the configured maximum",
+        "params": {"value": 100.0, "max": 50.0},
+    }
 
 
 def test_validate_validation_flag_rejects_missing_keys():

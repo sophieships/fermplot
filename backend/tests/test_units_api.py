@@ -232,6 +232,39 @@ async def test_update_unit_rejects_indirect_cycle_through_chain():
 
 
 @pytest.mark.asyncio
+async def test_update_unit_rejects_preexisting_cycle_in_base_chain():
+    # X <-> Y already loop and do not pass through the edited unit Z, so the
+    # `seen` guard (not the "would create a cycle" guard) must trip first.
+    edited = _make_unit("Z", name="Z")
+    x = _make_unit("X", name="X")
+    y = _make_unit("Y", name="Y", base_unit_id=x.id, base_unit=x)
+    x.base_unit_id = y.id
+    x.base_unit = y
+
+    db = MagicMock()
+
+    def get_side_effect(model, identifier):
+        if identifier == edited.id:
+            return edited
+        if identifier == x.id:
+            return x
+        return None
+
+    db.get.side_effect = get_side_effect
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _call_update_unit(
+            edited,
+            db,
+            UnitUpdate(conversion_factor=1.0, base_unit_id=x.id),
+        )
+
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == "Unit base chain contains a cycle"
+    db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_update_unit_rejects_orphaned_base_unit_in_chain():
     target = _make_unit("A", name="A")
     # base_unit_id is set on the chain link, but the related row is missing.
