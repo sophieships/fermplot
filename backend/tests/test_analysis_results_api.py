@@ -512,6 +512,176 @@ def test_derived_metric_service_retries_version_collision():
     assert metrics[0].version == 3
 
 
+def _single_result_analysis_run(run_id):
+    """Build an analysis run with one growth-rate result for concurrency tests."""
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        variable_display_name="Biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+    return analysis_run
+
+
+def test_derived_metric_rollback_removes_staged_rows_before_retry():
+    """Rollback must clear staged rows so the retry re-derives the next version."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    class RollbackTrackingDB(FakeAnalysisDB):
+        """DB double whose rollback actually unstages rows added this attempt."""
+
+        def __init__(self):
+            super().__init__(
+                derived_metrics=[
+                    _derived_metric(
+                        run_id,
+                        result_type="growth_rate",
+                        variable_code="biomass",
+                        version=1,
+                    )
+                ]
+            )
+            self.fail_once = True
+            self.versions_seen = []
+            self._staged_this_attempt = []
+            self.rollbacks = 0
+
+        def add(self, value):
+            super().add(value)
+            if isinstance(value, DerivedMetric):
+                self._staged_this_attempt.append(value)
+                self.versions_seen.append(value.version)
+
+        def flush(self):
+            super().flush()
+            if self.fail_once:
+                self.fail_once = False
+                raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+        def rollback(self):
+            super().rollback()
+            self.rollbacks += 1
+            for staged in self._staged_this_attempt:
+                if staged in self.derived_metrics:
+                    self.derived_metrics.remove(staged)
+                if staged in self.added:
+                    self.added.remove(staged)
+            self._staged_this_attempt = []
+
+    db = RollbackTrackingDB()
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert db.rollbacks == 1
+    # First attempt stages v2, rollback unstages it, retry re-derives v2 again.
+    assert db.versions_seen == [2, 2]
+    assert [metric.version for metric in metrics] == [2]
+    assert db.committed is True
+
+
+def test_derived_metric_acquires_advisory_lock_on_postgres():
+    """PostgreSQL writes must take a per-key advisory lock before allocating."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    executed = []
+
+    class PostgresLockDB(FakeAnalysisDB):
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, statement, params=None):
+            executed.append((str(statement), params))
+            return None
+
+    DerivedMetricService().materialize_analysis_run(
+        PostgresLockDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert len(executed) == 1
+    statement, params = executed[0]
+    assert "pg_advisory_xact_lock" in statement
+    assert set(params) == {"lock_key"}
+    assert isinstance(params["lock_key"], int)
+
+
+def test_derived_metric_skips_advisory_lock_off_postgres():
+    """Non-PostgreSQL binds must not attempt the advisory-lock statement."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    executed = []
+
+    class SqliteDB(FakeAnalysisDB):
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+
+        def execute(self, statement, params=None):
+            executed.append((str(statement), params))
+            return None
+
+    DerivedMetricService().materialize_analysis_run(
+        SqliteDB(),
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    assert executed == []
+
+
+def test_derived_metric_reraises_after_repeated_version_collision():
+    """A second collision must surface IntegrityError rather than retry forever."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    class AlwaysCollidingDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__()
+            self.flush_attempts = 0
+            self.rollbacks = 0
+
+        def flush(self):
+            super().flush()
+            self.flush_attempts += 1
+            raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+        def rollback(self):
+            super().rollback()
+            self.rollbacks += 1
+
+    db = AlwaysCollidingDB()
+    with pytest.raises(IntegrityError):
+        DerivedMetricService().materialize_analysis_run(
+            db,
+            analysis_run=analysis_run,
+            lineage_hash="current-hash",
+        )
+
+    assert db.flush_attempts == 2
+    assert db.rollbacks == 2
+    assert db.committed is False
+
+
 def test_derived_metric_recompute_logs_materialization(monkeypatch):
     """Recompute should audit created derived metric artifacts."""
     run_id = uuid4()
