@@ -5,7 +5,11 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Unit
-from app.services.unit_conversion import denormalize_value, normalize_value
+from app.services.unit_conversion import (
+    _lineage_to_root,
+    denormalize_value,
+    normalize_value,
+)
 
 
 def _make_unit(
@@ -79,3 +83,69 @@ def test_conversion_edge_cases():
 
     with pytest.raises(ValueError, match="not convertible"):
         normalize_value(12.5, psi, celsius)
+
+
+def test_lineage_to_root_detects_direct_self_reference_cycle():
+    looped = _make_unit("loop")
+    # Unit whose base_unit points back at itself must be rejected, not looped.
+    looped.base_unit = looped
+
+    with pytest.raises(ValueError, match="cycle detected"):
+        _lineage_to_root(looped)
+
+
+def test_lineage_to_root_detects_multi_unit_cycle():
+    a = _make_unit("A", conversion_factor=2.0)
+    b = _make_unit("B", conversion_factor=2.0, base_unit=a)
+    # Close the chain A -> B -> A so traversal would otherwise loop forever.
+    a.base_unit = b
+
+    with pytest.raises(ValueError, match="cycle detected"):
+        _lineage_to_root(a)
+
+
+def test_lineage_to_root_raises_on_orphaned_base_unit_id():
+    orphan = _make_unit("orphan")
+    # FK is set but the related row is gone (deleted unit): base_unit is None.
+    orphan.base_unit_id = uuid4()
+    orphan.base_unit = None
+
+    with pytest.raises(ValueError, match="missing its base_unit reference"):
+        _lineage_to_root(orphan)
+
+
+def test_normalize_value_raises_on_cycle_in_conversion():
+    celsius = _make_unit("°C")
+    loop_a = _make_unit("loopA", conversion_factor=1.0)
+    loop_b = _make_unit("loopB", conversion_factor=1.0, base_unit=loop_a)
+    loop_a.base_unit = loop_b
+
+    with pytest.raises(ValueError, match="cycle detected"):
+        normalize_value(5.0, loop_a, celsius)
+
+
+def test_normalize_value_converts_three_step_chain_to_root():
+    base = _make_unit("base")
+    mid = _make_unit("mid", conversion_factor=10.0, base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=2.0, base_unit=mid)
+
+    # leaf -> mid (x2) -> base (x10): 3 units, 2 multiplicative steps to root.
+    assert normalize_value(3.0, leaf, base) == pytest.approx(60.0)
+
+
+def test_normalize_and_denormalize_round_trip_three_step_chain():
+    base = _make_unit("base")
+    mid = _make_unit("mid", conversion_factor=10.0, base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=2.0, base_unit=mid)
+
+    normalized = normalize_value(3.0, leaf, base)
+    assert denormalize_value(normalized, base, leaf) == pytest.approx(3.0)
+
+
+def test_convert_between_two_branches_sharing_a_root():
+    base = _make_unit("base")
+    centi = _make_unit("centi", conversion_factor=0.01, base_unit=base)
+    milli = _make_unit("milli", conversion_factor=0.001, base_unit=base)
+
+    # 100 centi -> 1.0 base -> 1000 milli (sibling branches off one root).
+    assert normalize_value(100.0, centi, milli) == pytest.approx(1000.0)
