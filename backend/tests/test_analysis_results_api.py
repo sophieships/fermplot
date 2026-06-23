@@ -23,7 +23,11 @@ from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecompu
 from app.schemas.auth import Principal
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
-from app.services.derived_metrics import DerivedMetricRead, DerivedMetricService
+from app.services.derived_metrics import (
+    DerivedMetricRead,
+    DerivedMetricService,
+    _advisory_lock_key,
+)
 
 
 def _principal() -> Principal:
@@ -537,6 +541,45 @@ def _single_result_analysis_run(run_id):
     return analysis_run
 
 
+def _multi_result_analysis_run(run_id, result_specs):
+    """Build an analysis run with one result per (result_type, variable_code)."""
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    for result_type, variable_code in result_specs:
+        analysis_run.results.append(
+            AnalysisResult(
+                id=uuid4(),
+                analysis_run_id=analysis_run.id,
+                result_type=result_type,
+                measurement_type_id=uuid4(),
+                variable_code=variable_code,
+                variable_display_name=variable_code.title(),
+                scalar_outputs={result_type: 0.42},
+                warnings=[],
+            )
+        )
+    return analysis_run
+
+
+def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
+    """Lock keys must be stable per input, differ across inputs, and fit bigint."""
+    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v2")
+    key = _advisory_lock_key(*parts)
+
+    assert _advisory_lock_key(*parts) == key
+    assert _advisory_lock_key("run-1", "yield", "biomass", "bioprocess-calculator:v2") != key
+    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v2") != key
+    # pg_advisory_xact_lock requires a signed 64-bit (bigint) key.
+    assert -(2**63) <= key < 2**63
+
+
 def test_derived_metric_rollback_removes_staged_rows_before_retry():
     """Rollback must clear staged rows so the retry re-derives the next version."""
     run_id = uuid4()
@@ -597,32 +640,70 @@ def test_derived_metric_rollback_removes_staged_rows_before_retry():
     assert db.committed is True
 
 
-def test_derived_metric_acquires_advisory_lock_on_postgres():
-    """PostgreSQL writes must take a per-key advisory lock before allocating."""
+class _PostgresEventDB(FakeAnalysisDB):
+    """Postgres-dialect double recording lock executes and version reads in order."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.events = []
+
+    def get_bind(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    def execute(self, statement, params=None):
+        self.events.append(("execute", str(statement), params))
+        return None
+
+    def query(self, *models):
+        if models == (DerivedMetric,):
+            self.events.append(("query", None, None))
+        return super().query(*models)
+
+
+def test_derived_metric_acquires_advisory_lock_before_version_read():
+    """PostgreSQL writes must lock the version key before reading the max version."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
-
-    executed = []
-
-    class PostgresLockDB(FakeAnalysisDB):
-        def get_bind(self):
-            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
-
-        def execute(self, statement, params=None):
-            executed.append((str(statement), params))
-            return None
+    db = _PostgresEventDB()
 
     DerivedMetricService().materialize_analysis_run(
-        PostgresLockDB(),
+        db,
         analysis_run=analysis_run,
         lineage_hash="current-hash",
     )
 
-    assert len(executed) == 1
-    statement, params = executed[0]
+    lock_events = [event for event in db.events if event[0] == "execute"]
+    assert len(lock_events) == 1
+    _, statement, params = lock_events[0]
     assert "pg_advisory_xact_lock" in statement
     assert set(params) == {"lock_key"}
     assert isinstance(params["lock_key"], int)
+    # Lock must precede the version read to make allocation race-safe.
+    assert db.events[0][0] == "execute"
+    assert ("query", None, None) in db.events
+    assert db.events.index(("execute", statement, params)) < db.events.index(
+        ("query", None, None)
+    )
+
+
+def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
+    """Each result must take its own advisory lock with a distinct key."""
+    run_id = uuid4()
+    analysis_run = _multi_result_analysis_run(
+        run_id,
+        [("growth_rate", "biomass"), ("yield", "product"), ("productivity", "product")],
+    )
+    db = _PostgresEventDB()
+
+    DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=analysis_run,
+        lineage_hash="current-hash",
+    )
+
+    lock_keys = [params["lock_key"] for kind, _, params in db.events if kind == "execute"]
+    assert len(lock_keys) == 3
+    assert len(set(lock_keys)) == 3
 
 
 def test_derived_metric_skips_advisory_lock_off_postgres():
