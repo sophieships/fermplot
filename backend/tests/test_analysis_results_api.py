@@ -870,6 +870,40 @@ def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
     assert reads == []
 
 
+def test_derived_metric_latest_hides_legacy_null_quality_filter_rows():
+    """Legacy NULL-quality-filter rows stay hidden from every filtered read.
+
+    Documents the v0.2 contract (issue #350): a derived metric written before
+    quality_filter was recorded has computed_quality_filter == None, which never
+    equals a requested filter, so it is excluded from default and explicit reads
+    alike rather than surfacing under an unrelated filter.
+    """
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
+    legacy_metric = _derived_metric(
+        run_id,
+        result_type="growth_rate",
+        variable_code="biomass",
+        quality_filter=None,
+    )
+
+    service = DerivedMetricService()
+
+    default_reads = service.latest_for_run(
+        FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
+        run_id=run_id,
+    )
+    good_reads = service.latest_for_run(
+        FakeAnalysisDB(derived_metrics=[legacy_metric], measurements=measurements),
+        run_id=run_id,
+        quality_filter=("good",),
+    )
+
+    assert default_reads == []
+    assert good_reads == []
+
+
 @pytest.mark.asyncio
 async def test_create_analysis_run_returns_persisted_results(monkeypatch):
     """Create endpoint should return persisted analysis run details."""
