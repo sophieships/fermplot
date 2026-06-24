@@ -204,6 +204,17 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
         _read_corpus_manifest(bad_manifest)
 
 
+def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
+    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
+    entry = base[0]
+    entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    bad_manifest = tmp_path / "manifest.jsonl"
+    bad_manifest.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValidationError):
+        _read_manifest(bad_manifest)
+
+
 def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     campaign = _load_campaign("company_history_preview")
     artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)

@@ -10,6 +10,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from scripts.synth_data.models import SyntheticRunManifest
+
 Series = dict[str, list[tuple[float, float]]]
 
 NON_NEGATIVE_TOKENS = [
@@ -140,7 +142,14 @@ def main() -> None:
 
 
 def _read_manifest(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    entries: list[dict[str, Any]] = []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        # Validate on read so corpus/QA drift fails loudly here rather than as a
+        # downstream KeyError; mirrors load_corpus._read_manifest.
+        entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
+    return entries
 
 
 def _load_corpus(base_dir: Path, entries: list[dict[str, Any]]) -> dict[str, Series]:
