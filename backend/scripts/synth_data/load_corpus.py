@@ -65,10 +65,10 @@ def _read_manifest(path: Path) -> list[dict[str, Any]]:
         for line in handle:
             if not line.strip():
                 continue
-            # Validate the manifest schema on read so corpus/loader drift fails
-            # loudly here rather than as a downstream KeyError.
-            SyntheticRunManifest.model_validate_json(line)
-            entries.append(json.loads(line))
+            # Validate on read so corpus/loader drift fails loudly here rather
+            # than as a downstream KeyError; dump back to a dict so the
+            # validated shape is exactly what the loader consumes.
+            entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
     return entries
 
 

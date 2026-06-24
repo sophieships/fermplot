@@ -8,6 +8,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
+# Only fed_batch is emitted today; the other modes are reserved descriptive
+# metadata (no code branches on operation_mode) for future programs.
 OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 SamplingProfile = Literal["standard", "company_history"]
 

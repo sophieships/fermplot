@@ -303,8 +303,10 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        # Reuse the migration-baseline 'yield' code rather than minting a second
-        # code that would collide on the normalized 'yield' resolver term.
+        # The 0001 schema-baseline migration already seeds a 'yield' code, and
+        # both it and "Yield (%)" normalize to the resolver term "yield". Reuse
+        # that code so seeding upserts the existing row instead of minting a
+        # second code that would make "Yield (%)" resolve ambiguously.
         "code": "yield",
         "name": "Yield",
         "description": "Process yield as a percentage",
