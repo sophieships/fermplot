@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
 # Only fed_batch is emitted today; the other modes are reserved descriptive
@@ -99,8 +99,18 @@ class Phase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     phase_type: PhaseType
-    start_time_hours: float
-    end_time_hours: float
+    start_time_hours: float = Field(ge=0)
+    end_time_hours: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _ordered_interval(self) -> Phase:
+        # A phase is an interval, so end may not precede start.
+        if self.end_time_hours < self.start_time_hours:
+            raise ValueError(
+                f"phase {self.phase_type!r} ends ({self.end_time_hours}) "
+                f"before it starts ({self.start_time_hours})"
+            )
+        return self
 
 
 class Event(BaseModel):
@@ -109,8 +119,8 @@ class Event(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_type: EventType
-    description: str
-    time_hours: float
+    description: str = Field(min_length=1)
+    time_hours: float = Field(ge=0)
 
 
 class SeriesGroup(BaseModel):
@@ -125,6 +135,8 @@ class SeriesGroup(BaseModel):
 
 class SyntheticRunManifest(BaseModel):
     """Run-level manifest entry for generated demo corpora."""
+
+    model_config = ConfigDict(extra="forbid")
 
     run_name: str
     seed: int
