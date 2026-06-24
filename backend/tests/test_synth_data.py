@@ -185,12 +185,12 @@ def test_ecoli_recombinant_emits_three_phase_layout():
     )
     clean = get_simulator("ecoli_recombinant")(recipe)
 
-    phase_types = [phase["phase_type"] for phase in clean.phases]
+    phase_types = [phase.phase_type for phase in clean.phases]
     assert phase_types == ["batch", "feed", "production"]
     feed_phase = clean.phases[1]
-    assert feed_phase["start_time_hours"] == round(recipe.feed_start_h, 3)
-    assert feed_phase["end_time_hours"] == round(recipe.induction_h, 3)
-    assert any(event["event_type"] == "induction" for event in clean.events)
+    assert feed_phase.start_time_hours == round(recipe.feed_start_h, 3)
+    assert feed_phase.end_time_hours == round(recipe.induction_h, 3)
+    assert any(event.event_type == "induction" for event in clean.events)
 
 
 def test_read_manifest_rejects_invalid_vocabulary(tmp_path):

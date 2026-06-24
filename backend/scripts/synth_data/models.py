@@ -12,6 +12,8 @@ AnomalyProfile = Literal["normal", "process_development", "underperforming", "pa
 # metadata (no code branches on operation_mode) for future programs.
 OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 SamplingProfile = Literal["standard", "company_history"]
+PhaseType = Literal["batch", "feed", "production"]
+EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
 
 
 class PathologySpec(BaseModel):
@@ -91,6 +93,26 @@ class SamplePoint(BaseModel):
     value: float | None
 
 
+class Phase(BaseModel):
+    """One relative-time process phase emitted by a simulator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phase_type: PhaseType
+    start_time_hours: float
+    end_time_hours: float
+
+
+class Event(BaseModel):
+    """One relative-time process event anchor emitted by a simulator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: EventType
+    description: str
+    time_hours: float
+
+
 class SeriesGroup(BaseModel):
     """One group of same-frequency CSV columns."""
 
@@ -118,8 +140,8 @@ class SyntheticRunManifest(BaseModel):
     csv_path: str
     truth_path: str
     tags: list[str]
-    phases: list[dict[str, Any]]
-    events: list[dict[str, Any]]
+    phases: list[Phase]
+    events: list[Event]
     expected_demo_tags: list[str]
 
 

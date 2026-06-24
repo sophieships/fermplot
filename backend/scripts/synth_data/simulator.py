@@ -10,6 +10,8 @@ from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
     Artifact,
     CampaignRecipe,
+    Event,
+    Phase,
     RunRecipe,
     SamplePoint,
     SeriesGroup,
@@ -48,8 +50,8 @@ def simulate_recipe(recipe: RunRecipe, out_dir: Path) -> Artifact:
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
         "balance": clean.balance,
-        "phases": phases,
-        "events": events,
+        "phases": [phase.model_dump() for phase in phases],
+        "events": [event.model_dump() for event in events],
         "series_groups": [group.model_dump() for group in groups],
         "pathologies": [spec.model_dump() for spec in recipe.pathologies],
         "expected_validation_flags": [flag.model_dump() for flag in expected_flags],
@@ -121,8 +123,8 @@ def _manifest_entry(
     csv_path: Path,
     truth_path: Path,
     out_dir: Path,
-    phases: list[dict[str, object]],
-    events: list[dict[str, object]],
+    phases: list[Phase],
+    events: list[Event],
 ) -> SyntheticRunManifest:
     expected_tags = [
         recipe.anomaly_profile,
