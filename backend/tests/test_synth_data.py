@@ -236,6 +236,30 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
 
 
+def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
+    """Lock the generator->fixtures contract: regen must be byte-identical.
+
+    The generator is seeded and idempotent, so freshly generating
+    company_history_preview must reproduce every committed file exactly. This
+    fails loudly if a code change silently drifts the committed corpus.
+    """
+    campaign = _load_campaign("company_history_preview")
+    simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    committed = sorted(p for p in PREVIEW_DIR.iterdir() if p.is_file())
+    assert committed, "no committed preview fixtures found"
+
+    committed_names = {p.name for p in committed}
+    generated_names = {p.name for p in tmp_path.iterdir() if p.is_file()}
+    assert generated_names == committed_names
+
+    for path in committed:
+        regenerated = tmp_path / path.name
+        committed_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        regenerated_hash = hashlib.sha256(regenerated.read_bytes()).hexdigest()
+        assert regenerated_hash == committed_hash, f"{path.name} drifted from committed fixture"
+
+
 def test_company_history_1k_factory_declares_company_scale_corpus():
     campaign = build_campaign("company_history_1k")
 
