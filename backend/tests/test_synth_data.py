@@ -23,6 +23,7 @@ from app.models.domain import (
     RunEvent,
     Sample,
 )
+from app.services.metric_resolver import MetricResolver
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
 from scripts.synth_data.load_corpus import (
@@ -405,6 +406,36 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1
         assert db.query(Sample).filter(Sample.run_id == run.id).count() == sample_count
         assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
+    finally:
+        db.rollback()
+        db.close()
+
+
+@pytest.mark.integration
+def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgres):
+    """Reconciled seed codes must not collide with the 0001 migration codes.
+
+    The migration seeds 'glucose'/'product_concentration' and the seed reuses
+    those codes (see #368), so each assay column resolves to exactly one
+    canonical metric instead of tying ambiguously across two codes.
+    """
+    engine = create_engine(os.environ["DATABASE_URL"])
+    session_factory = sessionmaker(bind=engine)
+    db = session_factory()
+    try:
+        seed_metrics(db)
+
+        resolver = MetricResolver(db)
+        expected = {
+            "Glucose (g/L)": "glucose",
+            "Product Concentration (g/L)": "product_concentration",
+        }
+        for column, code in expected.items():
+            result = resolver.resolve(column)
+            assert result.metric is not None, f"{column!r} resolved ambiguously"
+            assert result.metric.code == code
+            assert result.confidence == 100.0
+            assert len(result.candidates) == 1
     finally:
         db.rollback()
         db.close()
