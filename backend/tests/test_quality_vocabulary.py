@@ -15,6 +15,8 @@ from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ADMIN_DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@localhost:5532/postgres"
+
+
 def _alembic_config(database_url: str) -> Config:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
@@ -261,10 +263,15 @@ def test_quality_constraints_accept_valid_values(requires_postgres):
             deps = _seed_measurement_dependencies(conn)
             for quality in ("good", "suspect", "bad"):
                 norm_id = _insert_normalized_measurement(
-                    conn, deps, quality,
+                    conn,
+                    deps,
+                    quality,
                 )
                 _insert_measurement(
-                    conn, deps, quality, norm_id,
+                    conn,
+                    deps,
+                    quality,
+                    norm_id,
                 )
 
         # Verify all three values persisted
@@ -272,9 +279,7 @@ def test_quality_constraints_accept_valid_values(requires_postgres):
             norm_count = conn.execute(
                 text("SELECT count(*) FROM measurements_normalized")
             ).scalar_one()
-            meas_count = conn.execute(
-                text("SELECT count(*) FROM measurements")
-            ).scalar_one()
+            meas_count = conn.execute(text("SELECT count(*) FROM measurements")).scalar_one()
 
         assert norm_count == 3
         assert meas_count == 3

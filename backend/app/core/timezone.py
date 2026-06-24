@@ -8,6 +8,4 @@ def validate_iana_timezone(value: str) -> None:
     try:
         ZoneInfo(value)
     except ZoneInfoNotFoundError as exc:
-        raise ValueError(
-            f"Invalid timezone '{value}'. Expected an IANA timezone name."
-        ) from exc
+        raise ValueError(f"Invalid timezone '{value}'. Expected an IANA timezone name.") from exc

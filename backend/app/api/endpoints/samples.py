@@ -93,9 +93,7 @@ def _assay_results_response(
     total = query.count()
     rows = query.offset(offset).limit(limit).all()
     return AssayResultListResponse(
-        assay_results=[
-            _assay_result_read(result, metric, unit) for result, metric, unit in rows
-        ],
+        assay_results=[_assay_result_read(result, metric, unit) for result, metric, unit in rows],
         total=total,
         limit=limit,
         offset=offset,

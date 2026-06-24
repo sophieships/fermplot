@@ -200,9 +200,7 @@ def _load_raw_source_contexts(
     )
     units_by_key: dict[tuple[UUID, str], set[str]] = {}
     for row in unit_rows:
-        units_by_key.setdefault((row.data_source_id, row.column_name), set()).add(
-            row.unit_raw
-        )
+        units_by_key.setdefault((row.data_source_id, row.column_name), set()).add(row.unit_raw)
 
     sample_rows_by_key: dict[tuple[UUID, str], list[MeasurementRaw]] = {}
     for data_source_id, column_name in sorted(
@@ -245,12 +243,8 @@ def _load_related(
     data_source_ids = {mapping.data_source_id for mapping in mappings}
     metric_ids = {mapping.measurement_type_id for mapping in mappings}
     unit_ids = {mapping.unit_id for mapping in mappings if mapping.unit_id is not None}
-    candidate_codes = {
-        code for mapping in mappings for code in _candidate_codes(mapping)
-    }
-    mapping_keys = {
-        (mapping.data_source_id, mapping.column_name) for mapping in mappings
-    }
+    candidate_codes = {code for mapping in mappings for code in _candidate_codes(mapping)}
+    mapping_keys = {(mapping.data_source_id, mapping.column_name) for mapping in mappings}
 
     data_sources = (
         db.query(DataSource).filter(DataSource.id.in_(data_source_ids)).all()

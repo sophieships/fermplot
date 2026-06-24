@@ -462,9 +462,7 @@ def test_all_target_get_handlers_accept_request_parameter():
 
 def test_registered_get_routes_expose_request_to_fastapi():
     registered_paths = {
-        route.path
-        for route in app.routes
-        if isinstance(route, APIRoute) and "GET" in route.methods
+        route.path for route in app.routes if isinstance(route, APIRoute) and "GET" in route.methods
     }
     assert EXPECTED_GET_ROUTE_PATHS.issubset(registered_paths)
 

@@ -35,25 +35,16 @@ class TestMetricSchemas:
     def test_molar_mass_must_be_positive(self):
         """Should reject negative molar_mass."""
         with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(
-                display_name="Test Metric",
-                molar_mass=-1.0
-            )
+            MetricCreate(display_name="Test Metric", molar_mass=-1.0)
 
     def test_molar_mass_zero_rejected(self):
         """Should reject zero molar_mass."""
         with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(
-                display_name="Test Metric",
-                molar_mass=0.0
-            )
+            MetricCreate(display_name="Test Metric", molar_mass=0.0)
 
     def test_molar_mass_positive_allowed(self):
         """Should accept positive molar_mass."""
-        metric = MetricCreate(
-            display_name="Test Metric",
-            molar_mass=180.16
-        )
+        metric = MetricCreate(display_name="Test Metric", molar_mass=180.16)
         assert metric.molar_mass == 180.16
 
     def test_molar_mass_none_allowed(self):
@@ -63,45 +54,27 @@ class TestMetricSchemas:
 
     def test_validation_range_min_less_than_max(self):
         """Should accept when validation_min < validation_max."""
-        metric = MetricCreate(
-            display_name="Test Metric",
-            validation_min=0.0,
-            validation_max=100.0
-        )
+        metric = MetricCreate(display_name="Test Metric", validation_min=0.0, validation_max=100.0)
         assert metric.validation_min == 0.0
         assert metric.validation_max == 100.0
 
     def test_validation_range_min_equals_max(self):
         """Should accept when validation_min == validation_max."""
-        metric = MetricCreate(
-            display_name="Test Metric",
-            validation_min=50.0,
-            validation_max=50.0
-        )
+        metric = MetricCreate(display_name="Test Metric", validation_min=50.0, validation_max=50.0)
         assert metric.validation_min == 50.0
 
     def test_validation_range_min_greater_than_max_rejected(self):
         """Should reject when validation_min > validation_max."""
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
-            MetricCreate(
-                display_name="Test Metric",
-                validation_min=100.0,
-                validation_max=0.0
-            )
+            MetricCreate(display_name="Test Metric", validation_min=100.0, validation_max=0.0)
 
     def test_validation_range_partial_values_allowed(self):
         """Should accept when only one of min/max is set."""
-        metric_min_only = MetricCreate(
-            display_name="Test Metric",
-            validation_min=0.0
-        )
+        metric_min_only = MetricCreate(display_name="Test Metric", validation_min=0.0)
         assert metric_min_only.validation_min == 0.0
         assert metric_min_only.validation_max is None
 
-        metric_max_only = MetricCreate(
-            display_name="Test Metric",
-            validation_max=100.0
-        )
+        metric_max_only = MetricCreate(display_name="Test Metric", validation_max=100.0)
         assert metric_max_only.validation_max == 100.0
         assert metric_max_only.validation_min is None
 
@@ -150,10 +123,7 @@ class TestMetricUpdateSchema:
     def test_update_validation_range_rejected(self):
         """Should reject when validation_min > validation_max in updates."""
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
-            MetricUpdate(
-                validation_min=100.0,
-                validation_max=0.0
-            )
+            MetricUpdate(validation_min=100.0, validation_max=0.0)
 
     def test_update_partial_fields_allowed(self):
         """Should accept partial updates with only some fields."""
@@ -188,9 +158,7 @@ class TestGenerateCode:
             basis="dry_weight",
             wavelength=600.0,
             assay_type="offline",
-        ) == (
-            "glucose_method_hplc_basis_dry_weight_wavelength_600_assay_type_offline"
-        )
+        ) == ("glucose_method_hplc_basis_dry_weight_wavelength_600_assay_type_offline")
         assert _generate_code("Glucose", method="HPLC") != _generate_code(
             "Glucose", method="enzymatic"
         )
@@ -228,12 +196,7 @@ class TestMetricsEndpointsWithMocks:
         """Mock DB tests don't resolve FastAPI Depends; disable strict audit."""
         monkeypatch.setenv("AUDIT_STRICT", "false")
 
-    def _create_mock_metric(
-        self,
-        code: str = "test_metric",
-        name: str = "Test Metric",
-        **kwargs
-    ):
+    def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
         metric = MagicMock(spec=MeasurementType)
         metric.id = kwargs.get("id", uuid4())
@@ -288,7 +251,7 @@ class TestMetricsEndpointsWithMocks:
             include_unreviewed=False,
             limit=50,
             offset=0,
-            db=mock_db
+            db=mock_db,
         )
 
         assert result.total == 2
@@ -873,9 +836,7 @@ class TestMetricsEndpointsWithMocks:
             ),
         ]
         revision_query = MagicMock()
-        paged_revision_query = (
-            revision_query.filter.return_value.order_by.return_value.offset.return_value.limit.return_value
-        )
+        paged_revision_query = revision_query.filter.return_value.order_by.return_value.offset.return_value.limit.return_value  # noqa: E501
         paged_revision_query.all.return_value = revisions
         mock_db.query.side_effect = [metric_query, revision_query]
 
@@ -933,12 +894,10 @@ class TestResolveMetricsEndpoint:
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH")
 
-        with patch('app.api.endpoints.metrics.MetricResolver') as MockResolver:
+        with patch("app.api.endpoints.metrics.MetricResolver") as MockResolver:
             mock_resolver = MagicMock()
             mock_resolver.resolve.return_value = ResolveResult(
-                metric=mock_metric,
-                confidence=100.0,
-                candidates=[(mock_metric, 100.0)]
+                metric=mock_metric, confidence=100.0, candidates=[(mock_metric, 100.0)]
             )
             MockResolver.return_value = mock_resolver
 
@@ -961,12 +920,10 @@ class TestResolveMetricsEndpoint:
 
         mock_db = MagicMock()
 
-        with patch('app.api.endpoints.metrics.MetricResolver') as MockResolver:
+        with patch("app.api.endpoints.metrics.MetricResolver") as MockResolver:
             mock_resolver = MagicMock()
             mock_resolver.resolve.return_value = ResolveResult(
-                metric=None,
-                confidence=0.0,
-                candidates=[]
+                metric=None, confidence=0.0, candidates=[]
             )
             MockResolver.return_value = mock_resolver
 
@@ -1179,7 +1136,7 @@ class TestSubMetricSchemas:
                 sub_metrics=[
                     SubMetricInput(code="child_a", priority=1),
                     SubMetricInput(code="child_a", priority=2),
-                ]
+                ],
             )
 
     def test_metric_update_rejects_duplicate_sub_metric_codes(self):
@@ -1283,7 +1240,7 @@ class TestSubMetricsEndpoints:
 
         metric_data = MetricCreate(
             display_name="Parent Metric",
-            sub_metrics=[SubMetricInput(code="parent_metric", priority=1)]
+            sub_metrics=[SubMetricInput(code="parent_metric", priority=1)],
         )
 
         with pytest.raises(HTTPException) as exc_info:
@@ -1328,7 +1285,7 @@ class TestSubMetricsEndpoints:
 
         metric_data = MetricCreate(
             display_name="Parent Metric",
-            sub_metrics=[SubMetricInput(code="nonexistent_child", priority=1)]
+            sub_metrics=[SubMetricInput(code="nonexistent_child", priority=1)],
         )
 
         with pytest.raises(HTTPException) as exc_info:
@@ -1376,7 +1333,7 @@ class TestSubMetricsEndpoints:
 
         metric_data = MetricCreate(
             display_name="Parent Metric",
-            sub_metrics=[SubMetricInput(code="inactive_child", priority=1)]
+            sub_metrics=[SubMetricInput(code="inactive_child", priority=1)],
         )
 
         with pytest.raises(HTTPException) as exc_info:

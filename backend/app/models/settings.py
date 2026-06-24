@@ -25,6 +25,7 @@ class SystemSetting(Base):
         description: Human-readable description of the setting.
         updated_at: Timestamp of last modification.
     """
+
     __tablename__ = "system_settings"
 
     key = Column(String(100), primary_key=True)
@@ -33,6 +34,6 @@ class SystemSetting(Base):
     updated_at = Column(
         "updated_at",
         nullable=False,
-        server_default=text('CURRENT_TIMESTAMP'),
-        onupdate=text('CURRENT_TIMESTAMP'),
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
     )

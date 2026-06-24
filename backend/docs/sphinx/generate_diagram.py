@@ -11,14 +11,14 @@ backend_dir = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(backend_dir))
 
 # Set environment variables for database connection (documentation build)
-os.environ.setdefault('DATABASE_URL', 'postgresql://localhost/fermplot_docs')
+os.environ.setdefault("DATABASE_URL", "postgresql://localhost/fermplot_docs")
 
 
 def generate_er_diagram():
     """Generate ER diagram from SQLAlchemy models using eralchemy2."""
     from app.models.base import Base
-    from app.models.domain import (Measurement, MeasurementType, Unit,
-                                   UploadedFile)
+    from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         from eralchemy2 import render_er
@@ -35,7 +35,6 @@ def generate_er_diagram():
 
     print(f"✅ Generated ER diagram using eralchemy2: {output_file}")
     return True
-
 
 
 if __name__ == "__main__":

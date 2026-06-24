@@ -46,9 +46,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         glucose = bounded(5.0 + 2.2 * feed_pulses - 0.95 * day * growth_mod, 0.4, 10.0)
         lactate_peak = 3.6 * bell(day, 3.6, 1.9)
         lactate = bounded(
-            lactate_peak
-            + 1.6 * logistic(day, 11.0, 2.0)
-            - 1.8 * logistic(day, 6.0, 1.2),
+            lactate_peak + 1.6 * logistic(day, 11.0, 2.0) - 1.8 * logistic(day, 6.0, 1.2),
             0.0,
             6.5,
         )

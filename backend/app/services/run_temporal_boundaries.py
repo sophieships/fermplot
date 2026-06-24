@@ -92,8 +92,7 @@ def derive_run_temporal_boundaries(
         )
     else:
         active_logger.warning(
-            "Run %s has no measurements with usable time data; "
-            "leaving temporal boundaries NULL",
+            "Run %s has no measurements with usable time data; leaving temporal boundaries NULL",
             run_id or "<unknown>",
         )
 
@@ -144,11 +143,7 @@ def refresh_run_temporal_boundaries(
         )
         return None
 
-    measurements = (
-        session.query(Measurement)
-        .filter(Measurement.run_id == run.id)
-        .all()
-    )
+    measurements = session.query(Measurement).filter(Measurement.run_id == run.id).all()
     result = derive_run_temporal_boundaries(
         measurements,
         get_run_upload_anchor_ts_utc(session, run.id),
@@ -160,14 +155,9 @@ def refresh_run_temporal_boundaries(
         return result
 
     # Guard against overwriting non-NULL boundaries with NULL
-    if (
-        run.run_start_ts_utc is not None
-        and result.start_ts_utc is None
-        and not overwrite_existing
-    ):
+    if run.run_start_ts_utc is not None and result.start_ts_utc is None and not overwrite_existing:
         active_logger.warning(
-            "Run %s has existing boundaries but new result is NULL; "
-            "skipping update",
+            "Run %s has existing boundaries but new result is NULL; skipping update",
             run.id,
         )
         return result

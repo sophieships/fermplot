@@ -39,11 +39,7 @@ async def get_setting(
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
         raise HTTPException(404, f"Setting '{key}' not found")
-    return SettingResponse(
-        key=setting.key,
-        value=setting.value,
-        description=setting.description
-    )
+    return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
 
 
 @router.get("/settings", response_model=list[SettingResponse])
@@ -55,14 +51,7 @@ async def list_settings(
 ):
     """List all system settings."""
     settings = db.query(SystemSetting).order_by(SystemSetting.key).all()
-    return [
-        SettingResponse(
-            key=s.key,
-            value=s.value,
-            description=s.description
-        )
-        for s in settings
-    ]
+    return [SettingResponse(key=s.key, value=s.value, description=s.description) for s in settings]
 
 
 @router.put("/settings/{key}", response_model=SettingResponse)
@@ -83,11 +72,7 @@ async def update_setting(
     db.commit()
     db.refresh(setting)
 
-    return SettingResponse(
-        key=setting.key,
-        value=setting.value,
-        description=setting.description
-    )
+    return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
 
 
 @router.get("/settings/timezone/default")
@@ -101,9 +86,7 @@ async def get_default_timezone(
 
     Convenience endpoint for the upload flow to get just the timezone value.
     """
-    setting = db.query(SystemSetting).filter(
-        SystemSetting.key == 'default_timezone'
-    ).first()
+    setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
     if not setting:
         return {"timezone": "UTC"}
     return {"timezone": setting.value}

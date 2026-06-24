@@ -13,6 +13,8 @@ from sqlalchemy import create_engine, inspect, text
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
+
+
 def _require_local_postgres() -> None:
     try:
         with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
@@ -27,9 +29,7 @@ def _create_temp_database() -> str:
     with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
+                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
             )
     return db_name
 
@@ -112,10 +112,14 @@ def test_metric_versioning_baseline_upgrade_and_downgrade(
         assert "uq_metric_revisions_measurement_type_version" in metric_revision_constraints
 
         with engine.connect() as conn:
-            versions = conn.execute(
-                text("SELECT current_version FROM measurement_types WHERE code = :code"),
-                {"code": "test_metric"},
-            ).scalars().all()
+            versions = (
+                conn.execute(
+                    text("SELECT current_version FROM measurement_types WHERE code = :code"),
+                    {"code": "test_metric"},
+                )
+                .scalars()
+                .all()
+            )
 
         assert versions == [1]
 
@@ -144,12 +148,10 @@ def test_measurement_lineage_baseline_upgrade_and_downgrade(
 
         inspector = inspect(engine)
         normalized_columns = {
-            column["name"]: column
-            for column in inspector.get_columns("measurements_normalized")
+            column["name"]: column for column in inspector.get_columns("measurements_normalized")
         }
         curated_columns = {
-            column["name"]: column
-            for column in inspector.get_columns("measurements")
+            column["name"]: column for column in inspector.get_columns("measurements")
         }
 
         assert "measurement_type_version" in normalized_columns

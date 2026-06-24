@@ -135,9 +135,7 @@ class AnalysisService:
             "peak": self._find_first_match(variables, peak_codes),
         }
         available_roles = {
-            role: variable
-            for role, variable in role_variables.items()
-            if variable is not None
+            role: variable for role, variable in role_variables.items() if variable is not None
         }
 
         for method in (

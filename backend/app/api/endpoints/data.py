@@ -77,14 +77,14 @@ def _build_variables_from_rows(
 
         if var_name not in variables_dict:
             variables_dict[var_name] = {
-                'variable_name': var_name,
-                'variable_display_name': display_name or var_name,
-                'unit': unit,
-                'times': [],
-                'values': []
+                "variable_name": var_name,
+                "variable_display_name": display_name or var_name,
+                "unit": unit,
+                "times": [],
+                "values": [],
             }
-        variables_dict[var_name]['times'].append(measurement.time_hours)
-        variables_dict[var_name]['values'].append(measurement.value_numeric)
+        variables_dict[var_name]["times"].append(measurement.time_hours)
+        variables_dict[var_name]["values"].append(measurement.value_numeric)
 
     return list(variables_dict.values()), sorted(time_set)
 
@@ -114,8 +114,7 @@ def _average_duplicate_time_points(
 
     normalized_times = sorted(grouped_values)
     normalized_values = [
-        float(np.mean(grouped_values[time_point]))
-        for time_point in normalized_times
+        float(np.mean(grouped_values[time_point])) for time_point in normalized_times
     ]
     return normalized_times, normalized_values
 
@@ -188,7 +187,7 @@ def _get_file_data_impl(
         filename=file_record.filename,
         unified_time=unified_time,
         variables=variables,
-        metadata=file_record.upload_metadata or {}
+        metadata=file_record.upload_metadata or {},
     )
 
 
@@ -292,12 +291,7 @@ async def get_interpolated_data(
     )
 
     if not raw_data.unified_time:
-        return {
-            'file_id': file_id,
-            'time_grid': [],
-            'data': {},
-            'metadata': {}
-        }
+        return {"file_id": file_id, "time_grid": [], "data": {}, "metadata": {}}
 
     time_min = min(raw_data.unified_time)
     time_max = max(raw_data.unified_time)
@@ -329,8 +323,8 @@ async def get_interpolated_data(
             )
 
     return {
-        'file_id': file_id,
-        'time_grid': time_grid,
-        'data': interpolated_data,
-        'metadata': raw_data.metadata
+        "file_id": file_id,
+        "time_grid": time_grid,
+        "data": interpolated_data,
+        "metadata": raw_data.metadata,
     }

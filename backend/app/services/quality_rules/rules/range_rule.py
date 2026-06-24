@@ -32,9 +32,8 @@ class RangeRule:
         for row in rows:
             if row.value_numeric is None:
                 continue
-            if (
-                metric_type.valid_range_min is not None
-                and row.value_numeric < float(metric_type.valid_range_min)
+            if metric_type.valid_range_min is not None and row.value_numeric < float(
+                metric_type.valid_range_min
             ):
                 results.append(
                     {
@@ -50,9 +49,8 @@ class RangeRule:
                         ),
                     }
                 )
-            if (
-                metric_type.valid_range_max is not None
-                and row.value_numeric > float(metric_type.valid_range_max)
+            if metric_type.valid_range_max is not None and row.value_numeric > float(
+                metric_type.valid_range_max
             ):
                 results.append(
                     {

@@ -9,6 +9,7 @@ from app.db.database import get_db
 
 def _override_db(session):
     """Build a dependency override that yields a mocked DB session."""
+
     def _get_db():
         yield session
 

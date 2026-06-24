@@ -236,4 +236,3 @@ def _pathologies(run_number: int, anomaly_profile: AnomalyProfile) -> list[Patho
             )
         ]
     return [PathologySpec(kind="dropout", metric="DO (%)", start_h=30.0, duration_h=4.0)]
-

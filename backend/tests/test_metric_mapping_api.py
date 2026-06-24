@@ -135,9 +135,7 @@ class FakeMappingDb:
             numeric_values = [
                 raw.value_numeric for raw in self.raw_rows if raw.value_numeric is not None
             ]
-            time_values = [
-                raw.time_hours for raw in self.raw_rows if raw.time_hours is not None
-            ]
+            time_values = [raw.time_hours for raw in self.raw_rows if raw.time_hours is not None]
             query = FakeQuery(
                 [
                     SimpleNamespace(
@@ -146,12 +144,8 @@ class FakeMappingDb:
                         raw_count=len(self.raw_rows),
                         time_hours_min=min(time_values) if time_values else None,
                         time_hours_max=max(time_values) if time_values else None,
-                        value_numeric_min=(
-                            min(numeric_values) if numeric_values else None
-                        ),
-                        value_numeric_max=(
-                            max(numeric_values) if numeric_values else None
-                        ),
+                        value_numeric_min=(min(numeric_values) if numeric_values else None),
+                        value_numeric_max=(max(numeric_values) if numeric_values else None),
                     )
                 ]
                 if self.raw_rows
@@ -325,9 +319,7 @@ def test_list_data_source_metric_mappings_applies_review_filters():
     fixture = _mapping_fixture()
 
     result = list_data_source_metric_mappings(
-        request=_request(
-            path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"
-        ),
+        request=_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
         data_source_id=fixture.data_source.id,
         confirmation_state="confirmed",
         resolution_method="auto_created",
@@ -365,9 +357,7 @@ def test_large_raw_rows_response_bounded():
     ]
 
     result = list_data_source_metric_mappings(
-        request=_request(
-            path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"
-        ),
+        request=_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
         data_source_id=fixture.data_source.id,
         confirmation_state="all",
         resolution_method=None,

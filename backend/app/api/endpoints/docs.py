@@ -72,44 +72,46 @@ async def get_database_schema(
                 "relationships": [],
                 "metadata": {
                     "database_type": "PostgreSQL",
-                    "schema_version": "2.0 (minimal core schema)"
-                }
+                    "schema_version": "2.0 (minimal core schema)",
+                },
             }
 
             for table_name in inspector.get_table_names():
-                table_info = {
-                    "columns": {},
-                    "indexes": [],
-                    "foreign_keys": []
-                }
+                table_info = {"columns": {}, "indexes": [], "foreign_keys": []}
 
                 for column in inspector.get_columns(table_name):
                     table_info["columns"][column["name"]] = {
                         "type": str(column["type"]),
                         "nullable": column["nullable"],
                         "primary_key": column.get("primary_key", False),
-                        "default": str(column.get("default")) if column.get("default") else None
+                        "default": str(column.get("default")) if column.get("default") else None,
                     }
 
                 for index in inspector.get_indexes(table_name):
-                    table_info["indexes"].append({
-                        "name": index["name"],
-                        "columns": index["column_names"],
-                        "unique": index["unique"]
-                    })
+                    table_info["indexes"].append(
+                        {
+                            "name": index["name"],
+                            "columns": index["column_names"],
+                            "unique": index["unique"],
+                        }
+                    )
 
                 for fk in inspector.get_foreign_keys(table_name):
-                    table_info["foreign_keys"].append({
-                        "constrained_columns": fk["constrained_columns"],
-                        "referred_table": fk["referred_table"],
-                        "referred_columns": fk["referred_columns"]
-                    })
-                    schema_info["relationships"].append({
-                        "from_table": table_name,
-                        "from_columns": fk["constrained_columns"],
-                        "to_table": fk["referred_table"],
-                        "to_columns": fk["referred_columns"]
-                    })
+                    table_info["foreign_keys"].append(
+                        {
+                            "constrained_columns": fk["constrained_columns"],
+                            "referred_table": fk["referred_table"],
+                            "referred_columns": fk["referred_columns"],
+                        }
+                    )
+                    schema_info["relationships"].append(
+                        {
+                            "from_table": table_name,
+                            "from_columns": fk["constrained_columns"],
+                            "to_table": fk["referred_table"],
+                            "to_columns": fk["referred_columns"],
+                        }
+                    )
 
                 schema_info["tables"][table_name] = table_info
 
@@ -139,11 +141,13 @@ async def get_table_summary(
                 result = conn.execute(text(f"SELECT COUNT(*) FROM {quoted_table_name}"))
                 row_count = result.scalar()
 
-                tables.append({
-                    "name": table_name,
-                    "row_count": row_count,
-                    "column_count": len(inspector.get_columns(table_name))
-                })
+                tables.append(
+                    {
+                        "name": table_name,
+                        "row_count": row_count,
+                        "column_count": len(inspector.get_columns(table_name)),
+                    }
+                )
 
         return {"tables": tables}
 
@@ -182,7 +186,7 @@ make html
         </html>
         """)
 
-    with open(index_file, 'r', encoding='utf-8') as f:
+    with open(index_file, "r", encoding="utf-8") as f:
         content = f.read()
         content = content.replace('href="database/', 'href="/api/docs/database/database/')
         content = content.replace('src="_static/', 'src="/api/docs/database/_static/')
@@ -249,9 +253,9 @@ async def build_documentation(
         )
 
     if result.returncode != 0:
-        error_output = _sanitize_build_output("\n".join(
-            part for part in (result.stderr, result.stdout) if part and part.strip()
-        ))
+        error_output = _sanitize_build_output(
+            "\n".join(part for part in (result.stderr, result.stdout) if part and part.strip())
+        )
         return {
             "status": "error",
             "message": "Documentation build failed",

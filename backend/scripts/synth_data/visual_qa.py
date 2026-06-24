@@ -132,9 +132,7 @@ def main() -> None:
     report = _qa_report(entries, corpus)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "visual_qa_report.json").write_text(json.dumps(report, indent=2) + "\n")
-    (args.out / "process_family_normalized.svg").write_text(
-        _normalized_family_svg(entries, corpus)
-    )
+    (args.out / "process_family_normalized.svg").write_text(_normalized_family_svg(entries, corpus))
     print(f"wrote {args.out / 'process_family_normalized.svg'}")
     print(f"wrote {args.out / 'visual_qa_report.json'}")
     if args.strict and report["failed_checks"]:
@@ -369,14 +367,12 @@ def _append_family_panel(
     width = 520
     height = 185
     svg.append(
-        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" '
-        'fill="#fff" stroke="#cbd5e1"/>'
+        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#fff" stroke="#cbd5e1"/>'
     )
     for i in range(1, 4):
         yy = y + i * height / 4
         svg.append(
-            f'<line x1="{x}" x2="{x + width}" y1="{yy:.1f}" y2="{yy:.1f}" '
-            'stroke="#e2e8f0"/>'
+            f'<line x1="{x}" x2="{x + width}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="#e2e8f0"/>'
         )
     title = family.replace("_", " ")
     svg.append(
@@ -452,8 +448,7 @@ def _append_legend(
             ly = y + 33
         svg.append(f'<circle cx="{lx}" cy="{ly - 4}" r="4" fill="{color}"/>')
         svg.append(
-            f'<text x="{lx + 8}" y="{ly}" font-size="10" fill="#334155">'
-            f"{_esc(label)}</text>"
+            f'<text x="{lx + 8}" y="{ly}" font-size="10" fill="#334155">{_esc(label)}</text>'
         )
         lx += 38 + len(label) * 6
 

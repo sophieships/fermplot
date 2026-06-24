@@ -73,9 +73,7 @@ def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
     to_root = _lineage_to_root(to_unit)
 
     if _unit_key(from_root[-1]) != _unit_key(to_root[-1]):
-        raise ValueError(
-            f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'"
-        )
+        raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
 
     root_value = _to_root(value, from_unit)
     return _from_root(root_value, to_unit)

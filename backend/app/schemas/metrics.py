@@ -9,9 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.services.quality_rules import validate_rule_configs
 
 # Shared type for measurement categories
-MeasurementCategoryType = Literal[
-    "process_variable", "offline_assay", "calculated", "derived"
-]
+MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
 
 
 def _validate_molar_mass_positive(v: Optional[float]) -> Optional[float]:
@@ -92,9 +90,7 @@ class MetricCreate(MetricBase):
 
     @field_validator("sub_metrics")
     @classmethod
-    def sub_metric_codes_must_be_unique(
-        cls, v: list[SubMetricInput]
-    ) -> list[SubMetricInput]:
+    def sub_metric_codes_must_be_unique(cls, v: list[SubMetricInput]) -> list[SubMetricInput]:
         """Validate sub-metric codes are unique within the list."""
         return _validate_sub_metric_codes_unique(v) or []
 

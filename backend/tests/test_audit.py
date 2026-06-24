@@ -96,9 +96,7 @@ def _create_temp_database() -> str:
     with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
+                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
             )
     return db_name
 
@@ -902,9 +900,7 @@ def test_audit_action_rejects_invalid_values():
 
 def test_audit_action_check_matches_enum_values():
     """Should keep migration-level action CHECK values aligned with AuditAction."""
-    migration = (
-        BACKEND_ROOT / "alembic" / "versions" / "0001_v0_1_schema_baseline.py"
-    ).read_text()
+    migration = (BACKEND_ROOT / "alembic" / "versions" / "0001_v0_1_schema_baseline.py").read_text()
     match = re.search(
         r"CONSTRAINT audit_logs_action_check CHECK .*?ARRAY\[(.*?)\]",
         migration,
@@ -1234,9 +1230,7 @@ def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
 
     password = "fermplot-app-test"
     _set_app_role_password(password)
-    app_role_dsn = (
-        f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
-    )
+    app_role_dsn = f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
 
     with psycopg.connect(app_role_dsn, autocommit=True) as conn:
         with conn.cursor() as cur:

@@ -98,9 +98,7 @@ class RemapHandler:
             "confirm_mapping": target.confirm_mapping,
         }
         if not target.confirm_mapping and not mapping.is_confirmed:
-            raise CurationValidationError(
-                "remap_metric requires a confirmed mapping for reprocess"
-            )
+            raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
 
         try:
             with self._transaction():
@@ -350,9 +348,7 @@ class RemapHandler:
             target.clear_unit,
         ]
         if sum(unit_selectors) > 1:
-            raise CurationValidationError(
-                "Use only one of unit_id, unit_symbol, or clear_unit"
-            )
+            raise CurationValidationError("Use only one of unit_id, unit_symbol, or clear_unit")
 
     def _apply_mapping_target(
         self,
@@ -374,9 +370,7 @@ class RemapHandler:
         if confirm_mapping:
             mapping.is_confirmed = True
         if not mapping.is_confirmed:
-            raise CurationValidationError(
-                "remap_metric requires a confirmed mapping for reprocess"
-            )
+            raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
 
     def _record_failed_reprocess_job(
         self,

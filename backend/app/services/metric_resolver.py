@@ -43,9 +43,7 @@ class MetricResolver:
     def _load(self) -> None:
         """Load active metrics and build exact match cache."""
         self._metrics = (
-            self._db.query(MeasurementType)
-            .filter(MeasurementType.is_active.is_(True))
-            .all()
+            self._db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
         )
 
         self._exact_cache = {}
@@ -107,8 +105,7 @@ class MetricResolver:
         candidates = [
             (metric, score)
             for metric in self._metrics
-            if (score := self._get_best_fuzzy_score(normalized, metric))
-            >= self.FUZZY_THRESHOLD
+            if (score := self._get_best_fuzzy_score(normalized, metric)) >= self.FUZZY_THRESHOLD
         ]
         candidates.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
 
@@ -125,9 +122,7 @@ class MetricResolver:
         # Ambiguous: multiple candidates above threshold
         return ResolveResult(confidence=candidates[0][1], candidates=candidates)
 
-    def resolve_batch(
-        self, column_names: list[str]
-    ) -> dict[str, ResolveResult]:
+    def resolve_batch(self, column_names: list[str]) -> dict[str, ResolveResult]:
         """Resolve multiple column names.
 
         Args:

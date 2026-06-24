@@ -25,11 +25,9 @@ def _post_upload(
     if force_reprocess:
         data["force_reprocess"] = "true"
 
-    files = {
-        'file': (filename, io.BytesIO(csv_content.encode('utf-8')), 'text/csv')
-    }
+    files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     return client.post(
-        '/api/upload',
+        "/api/upload",
         data=data,
         files=files,
         headers={"X-Api-Key": api_key},
@@ -62,10 +60,10 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
 2,15.0,0.25
 """
 
-    response = _post_upload(client, api_key, 'test.csv', csv_content)
+    response = _post_upload(client, api_key, "test.csv", csv_content)
     assert response.status_code == 201, response.text
     payload = response.json()
-    file_id = payload['file_id']
+    file_id = payload["file_id"]
 
     assert payload["is_duplicate"] is False
     assert payload["data_source_id"]
@@ -86,11 +84,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         full_path = resolve_upload_path(uploaded_file.file_path)
         assert full_path.exists()
 
-        data_source = (
-            db.query(DataSource)
-            .filter(DataSource.uploaded_file_id == file_id)
-            .first()
-        )
+        data_source = db.query(DataSource).filter(DataSource.uploaded_file_id == file_id).first()
         assert data_source is not None
         assert str(data_source.run_id) == payload["run_id"]
         assert str(data_source.id) == payload["data_source_id"]
@@ -115,7 +109,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
 0,13.0
 """
 
-    response = _post_upload(client, api_key, 'validation-failure.csv', csv_content)
+    response = _post_upload(client, api_key, "validation-failure.csv", csv_content)
 
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Failed to process CSV: invalid csv"
@@ -123,21 +117,12 @@ def test_upload_validation_failure_cleans_up_temp_file(
 
     with SessionLocal() as db:
         assert (
-            db.query(UploadedFile)
-            .filter(UploadedFile.filename == "validation-failure.csv")
-            .count()
+            db.query(UploadedFile).filter(UploadedFile.filename == "validation-failure.csv").count()
             == 0
         )
+        assert db.query(Run).filter(Run.name == "validation-failure").count() == 0
         assert (
-            db.query(Run)
-            .filter(Run.name == "validation-failure")
-            .count()
-            == 0
-        )
-        assert (
-            db.query(DataSource)
-            .filter(DataSource.source_name == "validation-failure.csv")
-            .count()
+            db.query(DataSource).filter(DataSource.source_name == "validation-failure.csv").count()
             == 0
         )
 
@@ -168,7 +153,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
 0,13.0
 """
 
-    response = _post_upload(client, api_key, 'pipeline-failure.csv', csv_content)
+    response = _post_upload(client, api_key, "pipeline-failure.csv", csv_content)
 
     assert response.status_code == 500, response.text
     assert response.json()["detail"] == "Ingestion pipeline failed: pipeline exploded"
@@ -184,15 +169,9 @@ def test_upload_pipeline_failure_preserves_durable_file(
             .first()
         )
         data_source = (
-            db.query(DataSource)
-            .filter(DataSource.uploaded_file_id == uploaded_file.id)
-            .one()
+            db.query(DataSource).filter(DataSource.uploaded_file_id == uploaded_file.id).one()
         )
-        job = (
-            db.query(IngestionJob)
-            .filter(IngestionJob.data_source_id == data_source.id)
-            .one()
-        )
+        job = db.query(IngestionJob).filter(IngestionJob.data_source_id == data_source.id).one()
 
         assert uploaded_file.id == data_source.uploaded_file_id
         assert db.get(Run, data_source.run_id).name == "pipeline-failure"
@@ -233,11 +212,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
     with SessionLocal() as db:
         run = db.query(Run).filter(Run.id == run_id).first()
         assert run is not None
-        data_sources = (
-            db.query(DataSource)
-            .filter(DataSource.run_id == run_id)
-            .all()
-        )
+        data_sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
         assert len(data_sources) == 1
         assert str(data_sources[0].id) == payload["data_source_id"]
 
@@ -293,12 +268,7 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     assert second_payload["file_id"] == first_payload["file_id"]
 
     with SessionLocal() as db:
-        assert (
-            db.query(DataSource)
-            .filter(DataSource.run_id == run_id)
-            .count()
-            == 1
-        )
+        assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
         assert (
             db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
@@ -412,12 +382,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
     assert second_payload["file_id"] == first_payload["file_id"]
 
     with SessionLocal() as db:
-        assert (
-            db.query(DataSource)
-            .filter(DataSource.run_id == run_id)
-            .count()
-            == 1
-        )
+        assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
         jobs = (
             db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
@@ -458,12 +423,12 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
     assert second_payload["run_id"] == run_two_id
 
     with SessionLocal() as db:
-        first_ds = db.query(DataSource).filter(
-            DataSource.id == first_payload["data_source_id"]
-        ).first()
-        second_ds = db.query(DataSource).filter(
-            DataSource.id == second_payload["data_source_id"]
-        ).first()
+        first_ds = (
+            db.query(DataSource).filter(DataSource.id == first_payload["data_source_id"]).first()
+        )
+        second_ds = (
+            db.query(DataSource).filter(DataSource.id == second_payload["data_source_id"]).first()
+        )
         assert first_ds is not None
         assert second_ds is not None
         assert str(first_ds.run_id) == run_one_id
@@ -508,9 +473,4 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
     assert first_payload["data_source_id"] != second_payload["data_source_id"]
 
     with SessionLocal() as db:
-        assert (
-            db.query(DataSource)
-            .filter(DataSource.run_id == run_id)
-            .count()
-            == 2
-        )
+        assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 2

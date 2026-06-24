@@ -116,9 +116,7 @@ class MetricMappingUpdate(BaseModel):
 
     @field_validator("candidates")
     @classmethod
-    def candidate_codes_must_be_unique(
-        cls, value: Optional[list[str]]
-    ) -> Optional[list[str]]:
+    def candidate_codes_must_be_unique(cls, value: Optional[list[str]]) -> Optional[list[str]]:
         """Reject duplicate candidate metric codes."""
         if value is None:
             return value

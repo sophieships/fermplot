@@ -18,12 +18,12 @@ logger = logging.getLogger(__name__)
 
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
     """Track per-column time bounds while parsing raw records."""
-    if summary['time_range'] is None:
-        summary['time_range'] = [time_hours, time_hours]
+    if summary["time_range"] is None:
+        summary["time_range"] = [time_hours, time_hours]
     else:
-        summary['time_range'][0] = min(summary['time_range'][0], time_hours)
-        summary['time_range'][1] = max(summary['time_range'][1], time_hours)
-    summary['point_count'] += 1
+        summary["time_range"][0] = min(summary["time_range"][0], time_hours)
+        summary["time_range"][1] = max(summary["time_range"][1], time_hours)
+    summary["point_count"] += 1
 
 
 class CSVProcessor:
@@ -35,16 +35,16 @@ class CSVProcessor:
         self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
-            r'^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$', re.IGNORECASE
+            r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE
         )
         # Match timestamp-based time columns like: "Timestamp", "Timestamp.1"
-        self.timestamp_pattern = re.compile(r'^\s*timestamp(?:\.\d+)?\s*$', re.IGNORECASE)
+        self.timestamp_pattern = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 
     def process_file(self, file_path: str) -> dict[str, Any]:
         """Parse CSV and return measurements, variables, and metadata."""
         try:
             # utf-8-sig handles potential BOM in first header
-            df = pd.read_csv(file_path, encoding='utf-8-sig')
+            df = pd.read_csv(file_path, encoding="utf-8-sig")
 
             time_groups = self._identify_time_groups(df)
 
@@ -56,10 +56,10 @@ class CSVProcessor:
             # Track resolution status per column
             resolution_cache: dict[str, tuple[str, str, list[str] | None]] = {}
             resolution_status: dict[str, Any] = {
-                'resolved': [],
-                'auto_created': [],
-                'ambiguous': {},
-                'fallback': []
+                "resolved": [],
+                "auto_created": [],
+                "ambiguous": {},
+                "fallback": [],
             }
 
             # Track skipped values for data quality feedback
@@ -67,31 +67,29 @@ class CSVProcessor:
             skipped_time_parsing = 0
 
             for time_col_idx, group in time_groups.items():
-                variable_cols = group['variables']
-                kind = group['kind']  # 'hours' or 'timestamp'
+                variable_cols = group["variables"]
+                kind = group["kind"]  # 'hours' or 'timestamp'
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
                     unit = self._extract_unit(var_col_name)
 
                     # Resolve variable name using MetricResolver (cached per column)
                     if var_col_name not in resolution_cache:
-                        var_name, status, candidates = self._resolve_variable(
-                            var_col_name
-                        )
+                        var_name, status, candidates = self._resolve_variable(var_col_name)
                         resolution_cache[var_col_name] = (var_name, status, candidates)
 
                         # Track resolution status
-                        if status == 'resolved':
-                            resolution_status['resolved'].append(var_col_name)
-                        elif status == 'auto_created':
-                            resolution_status['auto_created'].append(var_col_name)
-                        elif status == 'ambiguous' and candidates:
-                            resolution_status['ambiguous'][var_col_name] = {
-                                'selected': var_name,
-                                'candidates': candidates
+                        if status == "resolved":
+                            resolution_status["resolved"].append(var_col_name)
+                        elif status == "auto_created":
+                            resolution_status["auto_created"].append(var_col_name)
+                        elif status == "ambiguous" and candidates:
+                            resolution_status["ambiguous"][var_col_name] = {
+                                "selected": var_name,
+                                "candidates": candidates,
                             }
-                        elif status == 'fallback':
-                            resolution_status['fallback'].append(var_col_name)
+                        elif status == "fallback":
+                            resolution_status["fallback"].append(var_col_name)
                     else:
                         var_name, _, _ = resolution_cache[var_col_name]
 
@@ -107,96 +105,100 @@ class CSVProcessor:
                             skipped_non_numeric += 1
                             continue
 
-                        if kind == 'hours':
+                        if kind == "hours":
                             try:
                                 time_hours = float(time_cell)
                             except (ValueError, TypeError):
                                 skipped_time_parsing += 1
                                 continue
                             unified_time_points.add(time_hours)
-                            all_measurements_raw.append({
-                                'kind': 'hours',
-                                'time_hours': time_hours,
-                                'variable_name': var_name,
-                                'variable_display_name': var_col_name,
-                                'value': var_val,
-                                'unit': unit,
-                                'ts_raw': None,
-                                'ts_utc': None,
-                            })
+                            all_measurements_raw.append(
+                                {
+                                    "kind": "hours",
+                                    "time_hours": time_hours,
+                                    "variable_name": var_name,
+                                    "variable_display_name": var_col_name,
+                                    "value": var_val,
+                                    "unit": unit,
+                                    "ts_raw": None,
+                                    "ts_utc": None,
+                                }
+                            )
                         else:
                             # Preserve raw timestamp string for provenance
                             ts_raw_str = str(time_cell) if time_cell is not None else None
-                            ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
+                            ts = pd.to_datetime(time_cell, utc=True, errors="coerce")
                             if pd.isna(ts):
                                 skipped_time_parsing += 1
                                 continue
                             ts_py = ts.to_pydatetime()
                             if (global_ts_base is None) or (ts_py < global_ts_base):
                                 global_ts_base = ts_py
-                            all_measurements_raw.append({
-                                'kind': 'timestamp',
-                                'timestamp': ts_py,
-                                'variable_name': var_name,
-                                'variable_display_name': var_col_name,
-                                'value': var_val,
-                                'unit': unit,
-                                'ts_raw': ts_raw_str,
-                                'ts_utc': ts_py,
-                            })
+                            all_measurements_raw.append(
+                                {
+                                    "kind": "timestamp",
+                                    "timestamp": ts_py,
+                                    "variable_name": var_name,
+                                    "variable_display_name": var_col_name,
+                                    "value": var_val,
+                                    "unit": unit,
+                                    "ts_raw": ts_raw_str,
+                                    "ts_utc": ts_py,
+                                }
+                            )
 
             # Convert timestamps to hours relative to earliest timestamp
             all_measurements = []
             for m in all_measurements_raw:
                 m2 = m.copy()
-                if m['kind'] == 'timestamp' and global_ts_base is not None:
-                    hours = (m['timestamp'] - global_ts_base).total_seconds() / 3600.0
-                    m2['time_hours'] = hours
-                    del m2['timestamp']
-                elif m['kind'] != 'hours':
+                if m["kind"] == "timestamp" and global_ts_base is not None:
+                    hours = (m["timestamp"] - global_ts_base).total_seconds() / 3600.0
+                    m2["time_hours"] = hours
+                    del m2["timestamp"]
+                elif m["kind"] != "hours":
                     continue
-                del m2['kind']
+                del m2["kind"]
                 # Preserve time provenance fields
-                m2['time_source'] = 'export'
+                m2["time_source"] = "export"
                 all_measurements.append(m2)
-                unified_time_points.add(m2['time_hours'])
+                unified_time_points.add(m2["time_hours"])
 
             unified_time = sorted(list(unified_time_points))
             variables_data = self._group_by_variable(all_measurements)
 
             metadata = {
-                'total_rows': len(df),
-                'original_columns': list(df.columns),
-                'time_columns_found': len(time_groups),
-                'variables_found': len(variables_data),
-                'time_range': [min(unified_time), max(unified_time)] if unified_time else [0, 0],
-                'unified_time_points': len(unified_time),
-                'skipped_non_numeric': skipped_non_numeric,
-                'skipped_time_parsing': skipped_time_parsing
+                "total_rows": len(df),
+                "original_columns": list(df.columns),
+                "time_columns_found": len(time_groups),
+                "variables_found": len(variables_data),
+                "time_range": [min(unified_time), max(unified_time)] if unified_time else [0, 0],
+                "unified_time_points": len(unified_time),
+                "skipped_non_numeric": skipped_non_numeric,
+                "skipped_time_parsing": skipped_time_parsing,
             }
 
             return {
-                'success': True,
-                'measurements': all_measurements,
-                'unified_time': unified_time,
-                'variables': variables_data,
-                'metadata': metadata,
-                'resolution_status': resolution_status
+                "success": True,
+                "measurements": all_measurements,
+                "unified_time": unified_time,
+                "variables": variables_data,
+                "metadata": metadata,
+                "resolution_status": resolution_status,
             }
 
         except (ValueError, pd.errors.ParserError, KeyError) as e:
             logger.error(f"CSV processing failed: {e}", exc_info=True)
             return {
-                'success': False,
-                'error': str(e),
-                'measurements': [],
-                'metadata': {},
-                'resolution_status': {
-                    'resolved': [],
-                    'auto_created': [],
-                    'ambiguous': {},
-                    'fallback': []
-                }
+                "success": False,
+                "error": str(e),
+                "measurements": [],
+                "metadata": {},
+                "resolution_status": {
+                    "resolved": [],
+                    "auto_created": [],
+                    "ambiguous": {},
+                    "fallback": [],
+                },
             }
 
     def parse_to_raw(self, file_path: str) -> dict[str, Any]:
@@ -209,7 +211,7 @@ class CSVProcessor:
             per-column variable summaries with time ranges derived from valid rows.
         """
         try:
-            df = pd.read_csv(file_path, encoding='utf-8-sig')
+            df = pd.read_csv(file_path, encoding="utf-8-sig")
             time_groups = self._identify_time_groups(df)
 
             raw_records: list[dict[str, Any]] = []
@@ -220,22 +222,22 @@ class CSVProcessor:
             skipped_time_parsing = 0
 
             for time_col_idx, group in time_groups.items():
-                variable_cols = group['variables']
-                kind = group['kind']
+                variable_cols = group["variables"]
+                kind = group["kind"]
                 for var_col_idx in variable_cols:
                     var_col_name = df.columns[var_col_idx]
                     unit = self._extract_unit(var_col_name)
                     summary = variable_summaries.setdefault(
                         var_col_name,
                         {
-                            'column_name': var_col_name,
-                            'unit': unit,
-                            'point_count': 0,
-                            'time_range': None,
+                            "column_name": var_col_name,
+                            "unit": unit,
+                            "point_count": 0,
+                            "time_range": None,
                         },
                     )
-                    if summary['unit'] is None and unit is not None:
-                        summary['unit'] = unit
+                    if summary["unit"] is None and unit is not None:
+                        summary["unit"] = unit
 
                     subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
 
@@ -249,75 +251,75 @@ class CSVProcessor:
                             continue
 
                         record: dict[str, Any] = {
-                            'row_index': int(row_idx),
-                            'column_name': var_col_name,
-                            'value_raw': str(val_cell),
-                            'value_numeric': value_numeric,
-                            'unit_raw': unit,
+                            "row_index": int(row_idx),
+                            "column_name": var_col_name,
+                            "value_raw": str(val_cell),
+                            "value_numeric": value_numeric,
+                            "unit_raw": unit,
                         }
 
-                        if kind == 'hours':
+                        if kind == "hours":
                             try:
                                 time_hours = float(time_cell)
                             except (ValueError, TypeError):
                                 skipped_time_parsing += 1
                                 continue
-                            record['time_raw'] = str(time_cell)
-                            record['time_hours'] = time_hours
-                            record['ts_utc'] = None
+                            record["time_raw"] = str(time_cell)
+                            record["time_hours"] = time_hours
+                            record["ts_utc"] = None
                             raw_records.append(record)
                             _update_time_range(summary, time_hours)
                         else:
                             ts_raw_str = str(time_cell) if time_cell is not None else None
-                            ts = pd.to_datetime(time_cell, utc=True, errors='coerce')
+                            ts = pd.to_datetime(time_cell, utc=True, errors="coerce")
                             if pd.isna(ts):
                                 skipped_time_parsing += 1
                                 continue
                             ts_py = ts.to_pydatetime()
                             if global_ts_base is None or ts_py < global_ts_base:
                                 global_ts_base = ts_py
-                            record['time_raw'] = ts_raw_str
-                            record['ts_utc'] = ts_py
-                            record['_timestamp'] = ts_py
+                            record["time_raw"] = ts_raw_str
+                            record["ts_utc"] = ts_py
+                            record["_timestamp"] = ts_py
                             timestamp_records.append(record)
 
             # Convert timestamp records to hours relative to earliest
             for rec in timestamp_records:
                 if global_ts_base is not None:
-                    rec['time_hours'] = (
-                        rec['_timestamp'] - global_ts_base
+                    rec["time_hours"] = (
+                        rec["_timestamp"] - global_ts_base
                     ).total_seconds() / 3600.0
                 else:
-                    rec['time_hours'] = 0.0
-                del rec['_timestamp']
+                    rec["time_hours"] = 0.0
+                del rec["_timestamp"]
                 raw_records.append(rec)
                 _update_time_range(
-                    variable_summaries[rec['column_name']],
-                    rec['time_hours'],
+                    variable_summaries[rec["column_name"]],
+                    rec["time_hours"],
                 )
 
             metadata = {
-                'total_rows': len(df),
-                'original_columns': list(df.columns),
-                'time_columns_found': len(time_groups),
-                'variables': list(variable_summaries.values()),
-                'skipped_non_numeric': skipped_non_numeric,
-                'skipped_time_parsing': skipped_time_parsing,
+                "total_rows": len(df),
+                "original_columns": list(df.columns),
+                "time_columns_found": len(time_groups),
+                "variables": list(variable_summaries.values()),
+                "skipped_non_numeric": skipped_non_numeric,
+                "skipped_time_parsing": skipped_time_parsing,
             }
 
             return {
-                'success': True,
-                'raw_records': raw_records,
-                'metadata': metadata,
+                "success": True,
+                "raw_records": raw_records,
+                "metadata": metadata,
             }
 
         except (ValueError, pd.errors.ParserError, KeyError) as e:
             logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
             return {
-                'success': False,
-                'error': str(e),
-                'raw_records': [],
-                'metadata': {},
+                "success": False,
+                "error": str(e),
+                "raw_records": [],
+                "metadata": {},
             }
 
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
@@ -329,33 +331,33 @@ class CSVProcessor:
         for i, col in enumerate(df.columns):
             if self.time_hours_pattern.search(str(col)):
                 current_time_col = i
-                current_kind = 'hours'
-                time_groups[i] = {'kind': current_kind, 'variables': []}
+                current_kind = "hours"
+                time_groups[i] = {"kind": current_kind, "variables": []}
             elif self.timestamp_pattern.search(str(col)):
                 current_time_col = i
-                current_kind = 'timestamp'
-                time_groups[i] = {'kind': current_kind, 'variables': []}
+                current_kind = "timestamp"
+                time_groups[i] = {"kind": current_kind, "variables": []}
             elif current_time_col is not None and df.iloc[:, i].notna().any():
-                time_groups[current_time_col]['variables'].append(i)
+                time_groups[current_time_col]["variables"].append(i)
 
         return time_groups
 
     def _extract_unit(self, column_name: str) -> Optional[str]:
         """Extract unit symbol from parentheses in column header."""
-        match = re.search(r'\(([^)]+)\)', column_name)
+        match = re.search(r"\(([^)]+)\)", column_name)
         return match.group(1) if match else None
 
     def _standardize_name(self, column_name: str) -> str:
         """Convert column name to snake_case identifier, stripping units."""
-        name = re.sub(r'\([^)]+\)', '', column_name)
+        name = re.sub(r"\([^)]+\)", "", column_name)
         name = name.strip().lower()
-        name = re.sub(r'[^\w\s]', '', name)
-        name = re.sub(r'\s+', '_', name)
+        name = re.sub(r"[^\w\s]", "", name)
+        name = re.sub(r"\s+", "_", name)
         return name
 
     def _normalize_alias(self, column_name: str) -> str:
         """Normalize column name for alias matching (strip trailing parenthetical)."""
-        normalized = re.sub(r'\s*\([^)]*\)\s*$', '', column_name)
+        normalized = re.sub(r"\s*\([^)]*\)\s*$", "", column_name)
         return normalized.strip()
 
     def _build_alternative_names(self, column_name: str) -> list[str]:
@@ -371,9 +373,7 @@ class CSVProcessor:
 
         return aliases
 
-    def _resolve_variable(
-        self, column_name: str | object
-    ) -> tuple[str, str, list[str] | None]:
+    def _resolve_variable(self, column_name: str | object) -> tuple[str, str, list[str] | None]:
         """Resolve column to canonical metric.
 
         Returns:
@@ -387,22 +387,18 @@ class CSVProcessor:
                     f"Database session required for metric resolution of '{column_name}'"
                 )
             logger.warning(f"No database session for metric resolution of '{column_name}'")
-            return (self._standardize_name(column_name), 'fallback', None)
+            return (self._standardize_name(column_name), "fallback", None)
 
         result = self.resolver.resolve(column_name)
 
         if result.metric is not None:
-            return (result.metric.code, 'resolved', None)
+            return (result.metric.code, "resolved", None)
         elif len(result.candidates) > 1:
             review_code = self._standardize_name(column_name)
             if not review_code:
                 digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
                 review_code = f"unknown_{digest}"
-            return (
-                review_code,
-                'ambiguous',
-                [c[0].code for c in result.candidates]
-            )
+            return (review_code, "ambiguous", [c[0].code for c in result.candidates])
         else:
             # No match - auto-create new metric type
             new_code = self._standardize_name(column_name)
@@ -413,7 +409,7 @@ class CSVProcessor:
                     f"Column '{repr(column_name)}' produced empty code; "
                     f"using fallback '{fallback_code}'"
                 )
-                return (fallback_code, 'fallback', None)
+                return (fallback_code, "fallback", None)
             new_metric = MeasurementType(
                 code=new_code,
                 name=column_name,
@@ -431,53 +427,50 @@ class CSVProcessor:
                 with self.db.begin_nested():
                     self.db.add(new_metric)
                     self.db.flush()
-                return (new_code, 'auto_created', None)
+                return (new_code, "auto_created", None)
             except IntegrityError as e:
                 error_str = str(e).lower()
-                if 'unique' not in error_str and 'duplicate' not in error_str:
+                if "unique" not in error_str and "duplicate" not in error_str:
                     logger.error(f"Unexpected IntegrityError creating metric {new_code}: {e}")
                     raise
 
                 # Another request created this metric - fetch and use it
-                existing = self.db.query(MeasurementType).filter(
-                    MeasurementType.code == new_code
-                ).first()
+                existing = (
+                    self.db.query(MeasurementType).filter(MeasurementType.code == new_code).first()
+                )
                 if existing:
-                    return (existing.code, 'resolved', None)
+                    return (existing.code, "resolved", None)
                 # Metric was deleted between race check; use fallback
                 logger.error(
                     f"Data integrity issue: metric {new_code} not found after IntegrityError"
                 )
-                return (new_code, 'fallback', None)
+                return (new_code, "fallback", None)
 
     def _group_by_variable(self, measurements: list[dict]) -> list[dict]:
         """Group flat measurements into per-variable time series."""
-        grouped = defaultdict(lambda: {
-            'times': [],
-            'values': [],
-            'display_name': '',
-            'unit': None
-        })
+        grouped = defaultdict(lambda: {"times": [], "values": [], "display_name": "", "unit": None})
 
         for m in measurements:
-            var_name = m['variable_name']
-            grouped[var_name]['times'].append(m['time_hours'])
-            grouped[var_name]['values'].append(m['value'])
-            grouped[var_name]['display_name'] = m['variable_display_name']
-            grouped[var_name]['unit'] = m['unit']
+            var_name = m["variable_name"]
+            grouped[var_name]["times"].append(m["time_hours"])
+            grouped[var_name]["values"].append(m["value"])
+            grouped[var_name]["display_name"] = m["variable_display_name"]
+            grouped[var_name]["unit"] = m["unit"]
 
         result = []
         for var_name, data in grouped.items():
-            sorted_pairs = sorted(zip(data['times'], data['values']))
+            sorted_pairs = sorted(zip(data["times"], data["values"]))
             times, values = zip(*sorted_pairs) if sorted_pairs else ([], [])
 
-            result.append({
-                'variable_name': var_name,
-                'variable_display_name': data['display_name'],
-                'unit': data['unit'],
-                'times': list(times),
-                'values': list(values)
-            })
+            result.append(
+                {
+                    "variable_name": var_name,
+                    "variable_display_name": data["display_name"],
+                    "unit": data["unit"],
+                    "times": list(times),
+                    "values": list(values),
+                }
+            )
 
         return result
 
