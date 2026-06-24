@@ -160,7 +160,9 @@ class IngestionPipeline:
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(
-                job, ctx, running_snapshot,
+                job,
+                ctx,
+                running_snapshot,
             )
             raise
 
@@ -186,8 +188,7 @@ class IngestionPipeline:
 
         if not flush_ok:
             logger.error(
-                "Skipping failure audit for job %s because session is"
-                " unusable after flush failure",
+                "Skipping failure audit for job %s because session is unusable after flush failure",
                 job.id,
             )
             return
@@ -204,8 +205,7 @@ class IngestionPipeline:
             )
         except Exception:
             logger.error(
-                "Audit event for ingestion failure was lost for job %s"
-                " (strict=%s)",
+                "Audit event for ingestion failure was lost for job %s (strict=%s)",
                 job.id,
                 os.getenv("AUDIT_STRICT", "true"),
                 exc_info=True,
@@ -399,11 +399,16 @@ class IngestionPipeline:
         if raw_batch:
             self._db.add_all(raw_batch)
         self._db.flush()
-        self._record_step(job, step, t0, {
-            "rows_parsed": len(raw_records),
-            "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
-            "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
-        })
+        self._record_step(
+            job,
+            step,
+            t0,
+            {
+                "rows_parsed": len(raw_records),
+                "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
+                "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
+            },
+        )
 
     def _step_normalize(
         self,
@@ -418,9 +423,7 @@ class IngestionPipeline:
         self._db.flush()
 
         raw_rows: list[MeasurementRaw] = (
-            self._db.query(MeasurementRaw)
-            .filter(MeasurementRaw.job_id == job.id)
-            .all()
+            self._db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).all()
         )
 
         resolver = MetricResolver(self._db)
@@ -461,11 +464,7 @@ class IngestionPipeline:
             resolution_method = method_map.get(status, "fallback")
 
             # Look up metric type
-            mt = (
-                self._db.query(MeasurementType)
-                .filter(MeasurementType.code == var_name)
-                .first()
-            )
+            mt = self._db.query(MeasurementType).filter(MeasurementType.code == var_name).first()
             if mt is None:
                 logger.warning("No metric type found for code %s (column %s)", var_name, col_name)
                 continue
@@ -504,10 +503,14 @@ class IngestionPipeline:
         # Create normalized rows
         measurement_type_ids = {mapping.measurement_type_id for mapping in mapping_cache.values()}
         measurement_types = (
-            self._db.query(MeasurementType)
-            .filter(MeasurementType.id.in_(measurement_type_ids))
-            .all()
-        ) if measurement_type_ids else []
+            (
+                self._db.query(MeasurementType)
+                .filter(MeasurementType.id.in_(measurement_type_ids))
+                .all()
+            )
+            if measurement_type_ids
+            else []
+        )
         measurement_type_map = {
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
@@ -545,12 +548,17 @@ class IngestionPipeline:
         if normalized_batch:
             self._db.add_all(normalized_batch)
         self._db.flush()
-        self._record_step(job, step, t0, {
-            "columns_resolved": len(mapping_cache),
-            "rows_normalized": norm_count,
-            "rows_skipped": rows_skipped,
-            "rows_normalization_failed": rows_normalization_failed,
-        })
+        self._record_step(
+            job,
+            step,
+            t0,
+            {
+                "columns_resolved": len(mapping_cache),
+                "rows_normalized": norm_count,
+                "rows_skipped": rows_skipped,
+                "rows_normalization_failed": rows_normalization_failed,
+            },
+        )
 
     def _step_validate(self, job: IngestionJob) -> None:
         """Run configured quality rules and set validation_flags on normalized rows."""
@@ -566,18 +574,14 @@ class IngestionPipeline:
         )
 
         type_ids = {r.measurement_type_id for r in norm_rows}
-        types = (
-            self._db.query(MeasurementType)
-            .filter(MeasurementType.id.in_(type_ids))
-            .all()
-        )
+        types = self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all()
         type_map = {t.id: t for t in types}
         data_source_ids = {r.data_source_id for r in norm_rows}
         data_sources = (
-            self._db.query(DataSource)
-            .filter(DataSource.id.in_(data_source_ids))
-            .all()
-        ) if data_source_ids else []
+            (self._db.query(DataSource).filter(DataSource.id.in_(data_source_ids)).all())
+            if data_source_ids
+            else []
+        )
         run_id_by_source_id = {source.id: source.run_id for source in data_sources}
         groups: dict[tuple[object, object], list[MeasurementNormalized]] = {}
         for norm in norm_rows:
@@ -615,10 +619,15 @@ class IngestionPipeline:
             flagged += len(row_flags)
 
         self._db.flush()
-        self._record_step(job, step, t0, {
-            "rows_validated": len(norm_rows),
-            "rows_flagged": flagged,
-        })
+        self._record_step(
+            job,
+            step,
+            t0,
+            {
+                "rows_validated": len(norm_rows),
+                "rows_flagged": flagged,
+            },
+        )
 
     def _step_curate(
         self,
@@ -646,28 +655,24 @@ class IngestionPipeline:
         # Build display name lookup from raw rows
         raw_ids = [n.raw_measurement_id for n in norm_rows]
         raw_rows = (
-            self._db.query(MeasurementRaw)
-            .filter(MeasurementRaw.id.in_(raw_ids))
-            .all()
-        ) if raw_ids else []
+            (self._db.query(MeasurementRaw).filter(MeasurementRaw.id.in_(raw_ids)).all())
+            if raw_ids
+            else []
+        )
         raw_map = {r.id: r for r in raw_rows}
 
         # Build metric code lookup
         type_ids = {n.measurement_type_id for n in norm_rows}
         types = (
-            self._db.query(MeasurementType)
-            .filter(MeasurementType.id.in_(type_ids))
-            .all()
-        ) if type_ids else []
+            (self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all())
+            if type_ids
+            else []
+        )
         type_map = {t.id: t for t in types}
 
         # Build unit symbol lookup
         unit_ids = {n.unit_id for n in norm_rows if n.unit_id}
-        units = (
-            self._db.query(Unit)
-            .filter(Unit.id.in_(unit_ids))
-            .all()
-        ) if unit_ids else []
+        units = (self._db.query(Unit).filter(Unit.id.in_(unit_ids)).all()) if unit_ids else []
         unit_map = {u.id: u.symbol for u in units}
 
         curated_batch = []
@@ -724,6 +729,7 @@ class IngestionPipeline:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
             if uploaded_file is not None and uploaded_file.file_path:
                 from app.api.endpoints.upload import resolve_upload_path
+
                 return str(resolve_upload_path(uploaded_file.file_path))
 
         logger.warning(
@@ -872,7 +878,9 @@ class IngestionPipeline:
             job.error_message = str(exc)
             job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(
-                job, ctx, running_snapshot,
+                job,
+                ctx,
+                running_snapshot,
             )
             raise
 

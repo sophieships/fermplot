@@ -198,9 +198,7 @@ def enqueue_reverse_remap_job(
     """Create a pending remap reversal job for worker execution."""
     data_source_id = (action.audit_target_metadata or {}).get("data_source_id")
     if not data_source_id:
-        raise CurationValidationError(
-            f"CurationAction {action.id} does not include data_source_id"
-        )
+        raise CurationValidationError(f"CurationAction {action.id} does not include data_source_id")
     job = IngestionJob(
         data_source_id=data_source_id,
         status="pending",
@@ -321,9 +319,7 @@ class IngestionWorker:
             elif payload.kind == "reverse_remap":
                 return self._run_reverse_remap(job, payload, ctx)
             else:
-                raise CurationValidationError(
-                    f"Unsupported ingestion job kind {payload.kind!r}"
-                )
+                raise CurationValidationError(f"Unsupported ingestion job kind {payload.kind!r}")
         except Exception as exc:
             if persist_failure:
                 self._record_persistent_failure(job, exc, attempt=attempt)
@@ -339,9 +335,7 @@ class IngestionWorker:
         ctx: AuditContext,
     ) -> CurationAction:
         if not payload.mapping_id or not payload.reason or not payload.measurement_type_code:
-            raise CurationValidationError(
-                f"Ingestion job {job.id} has incomplete remap payload"
-            )
+            raise CurationValidationError(f"Ingestion job {job.id} has incomplete remap payload")
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", payload.mapping_id)

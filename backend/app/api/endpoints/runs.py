@@ -277,9 +277,7 @@ async def compare_runs(
     """Compare persisted sparse time-series measurements across runs."""
     runs = db.query(Run).filter(Run.id.in_(comparison.run_ids)).all()
     runs_by_id = {str(run.id): run for run in runs}
-    missing_run_ids = [
-        run_id for run_id in comparison.run_ids if run_id not in runs_by_id
-    ]
+    missing_run_ids = [run_id for run_id in comparison.run_ids if run_id not in runs_by_id]
     if missing_run_ids:
         raise HTTPException(
             status_code=404,
@@ -374,15 +372,11 @@ async def compare_runs(
         display_name = identity.variable_display_name
         unit = identity.unit
         if variable_name is None or display_name is None:
-            metadata_incomplete_counts[run_id] = (
-                metadata_incomplete_counts.get(run_id, 0) + 1
-            )
+            metadata_incomplete_counts[run_id] = metadata_incomplete_counts.get(run_id, 0) + 1
             continue
         if identity.used_metadata_fallback:
             key = (run_id, variable_name)
-            legacy_metric_identity_counts[key] = (
-                legacy_metric_identity_counts.get(key, 0) + 1
-            )
+            legacy_metric_identity_counts[key] = legacy_metric_identity_counts.get(key, 0) + 1
         if measurement.time_hours is None:
             key = (run_id, variable_name)
             missing_time_counts[key] = missing_time_counts.get(key, 0) + 1
@@ -458,8 +452,7 @@ async def compare_runs(
         warnings.append(
             _comparison_warning(
                 AnalysisWarningCode.MISSING_RELATIVE_TIME,
-                f"Skipped {count} measurement row(s) for '{variable_name}' "
-                "without time_hours.",
+                f"Skipped {count} measurement row(s) for '{variable_name}' without time_hours.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
@@ -480,8 +473,7 @@ async def compare_runs(
         warnings.append(
             _comparison_warning(
                 AnalysisWarningCode.NON_NUMERIC_SKIPPED,
-                f"Skipped {count} measurement row(s) for '{variable_name}' "
-                "without numeric values.",
+                f"Skipped {count} measurement row(s) for '{variable_name}' without numeric values.",
                 run_id=run_id,
                 variable_name=variable_name,
             )
@@ -499,9 +491,7 @@ async def compare_runs(
                     units=sorted(units),
                 )
             )
-        if comparison.requested_unit and (
-            not units or comparison.requested_unit not in units
-        ):
+        if comparison.requested_unit and (not units or comparison.requested_unit not in units):
             warnings.append(
                 _comparison_warning(
                     AnalysisWarningCode.UNSAFE_CONVERSION,
@@ -555,8 +545,7 @@ async def compare_runs(
         points = [
             {
                 "time_hours": (
-                    (measurement.ts_utc - anchor_by_run[run_id]).total_seconds()
-                    / 3600
+                    (measurement.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
                     if run_id in anchor_by_run and measurement.ts_utc is not None
                     else measurement.time_hours
                 ),
@@ -564,9 +553,7 @@ async def compare_runs(
                 "value": measurement.value_numeric,
                 "quality": measurement.quality,
             }
-            for measurement, _ in (
-                split_measurement_type_row(row) for row in sampled_rows
-            )
+            for measurement, _ in (split_measurement_type_row(row) for row in sampled_rows)
         ]
         points.sort(key=lambda point: point["time_hours"])
 
@@ -605,8 +592,10 @@ async def compare_runs(
                     variable_name=variable_name,
                 )
             )
-        if comparison.event_anchor and run_id in anchor_by_run and any(
-            split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
+        if (
+            comparison.event_anchor
+            and run_id in anchor_by_run
+            and any(split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows)
         ):
             warnings.append(
                 _comparison_warning(
@@ -633,18 +622,14 @@ async def compare_runs(
 
     if comparison.compatibility_mode == "strict":
         strict_warnings = [
-            warning
-            for warning in warnings
-            if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
+            warning for warning in warnings if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
         ]
         if strict_warnings:
             raise HTTPException(
                 status_code=422,
                 detail={
                     "message": "Comparison compatibility check failed",
-                    "warnings": [
-                        warning.model_dump(mode="json") for warning in strict_warnings
-                    ],
+                    "warnings": [warning.model_dump(mode="json") for warning in strict_warnings],
                 },
             )
 
@@ -670,9 +655,7 @@ async def compare_runs(
         metrics=[
             RunComparisonMetric(
                 variable_name=variable_name,
-                variable_display_name=metric_display_names.get(
-                    variable_name, variable_name
-                ),
+                variable_display_name=metric_display_names.get(variable_name, variable_name),
                 units=sorted(metric_units.get(variable_name, set())),
                 run_ids=sorted(
                     metric_run_ids.get(variable_name, set()),
@@ -803,9 +786,7 @@ async def get_run_data(
             variable_display_name=v["variable_display_name"],
             unit=v["unit"],
             times=(
-                [t for t in v["times"] if t in keep_times]
-                if keep_times is not None
-                else v["times"]
+                [t for t in v["times"] if t in keep_times] if keep_times is not None else v["times"]
             ),
             values=(
                 [val for t, val in zip(v["times"], v["values"]) if t in keep_times]
@@ -1018,13 +999,7 @@ async def update_run_phase(
         "start_time_hours": phase.start_time_hours,
         "end_time_hours": phase.end_time_hours,
     }
-    candidate.update(
-        {
-            key: value
-            for key, value in updates.items()
-            if key in candidate
-        }
-    )
+    candidate.update({key: value for key, value in updates.items() if key in candidate})
     _validate_phase_interval(**candidate)
 
     for field_name, value in updates.items():

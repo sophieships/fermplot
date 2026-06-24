@@ -35,16 +35,16 @@ def record_curation_action(
 ) -> CurationAction:
     """Persist and audit one curation action."""
     affected_ids = [str(measurement.id) for measurement in measurements]
-    run_ids = sorted({
-        str(measurement.run_id)
-        for measurement in measurements
-        if measurement.run_id is not None
-    })
-    file_ids = sorted({
-        str(measurement.file_id)
-        for measurement in measurements
-        if measurement.file_id is not None
-    })
+    run_ids = sorted(
+        {str(measurement.run_id) for measurement in measurements if measurement.run_id is not None}
+    )
+    file_ids = sorted(
+        {
+            str(measurement.file_id)
+            for measurement in measurements
+            if measurement.file_id is not None
+        }
+    )
     audit_target_metadata: dict[str, JsonValue] = {
         "measurement_count": len(affected_ids),
         "measurement_ids": affected_ids,

@@ -34,11 +34,7 @@ def list_run_ingestions(
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
-    data_sources = (
-        db.query(DataSource)
-        .filter(DataSource.run_id == run_id)
-        .all()
-    )
+    data_sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
     ds_ids = [str(ds.id) for ds in data_sources]
 
     jobs = (

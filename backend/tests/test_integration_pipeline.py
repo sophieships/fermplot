@@ -67,9 +67,11 @@ class TestFullPipelineFlow:
         pipeline = IngestionPipeline(db)
 
         # We need to patch the normalize step since it requires real DB queries
-        with patch.object(pipeline, '_step_normalize'), \
-             patch.object(pipeline, '_step_validate'), \
-             patch.object(pipeline, '_step_curate'):
+        with (
+            patch.object(pipeline, "_step_normalize"),
+            patch.object(pipeline, "_step_validate"),
+            patch.object(pipeline, "_step_curate"),
+        ):
             job = pipeline.run(
                 file_path=file_path,
                 data_source_id=str(ds_id),
@@ -144,9 +146,7 @@ class TestFullPipelineFlow:
 
         # Find the job that was added
         added_jobs = [
-            call[0][0]
-            for call in db.add.call_args_list
-            if isinstance(call[0][0], IngestionJob)
+            call[0][0] for call in db.add.call_args_list if isinstance(call[0][0], IngestionJob)
         ]
         assert len(added_jobs) == 1
         assert added_jobs[0].status == "failed"
@@ -173,14 +173,14 @@ class TestParseToRawIntegration:
     def test_parse_produces_expected_raw_fields(self):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        df = pd.DataFrame({
-            "Time (h)": [0.0, 1.0, 2.0],
-            "Temperature (°C)": [25.0, 26.5, 27.0],
-        })
+        df = pd.DataFrame(
+            {
+                "Time (h)": [0.0, 1.0, 2.0],
+                "Temperature (°C)": [25.0, 26.5, 27.0],
+            }
+        )
         file_path = _write_csv(df)
 
         pipeline._step_parse(job, file_path, str(uuid4()))
@@ -203,10 +203,12 @@ class TestParseCsvProcessorMethod:
     def test_parse_to_raw_basic(self):
         from app.core.csv_processor import CSVProcessor
 
-        df = pd.DataFrame({
-            "Time (h)": [0.0, 1.0],
-            "pH": [7.0, 6.8],
-        })
+        df = pd.DataFrame(
+            {
+                "Time (h)": [0.0, 1.0],
+                "pH": [7.0, 6.8],
+            }
+        )
         file_path = _write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)
@@ -232,12 +234,14 @@ class TestParseCsvProcessorMethod:
     def test_parse_to_raw_multiple_time_groups(self):
         from app.core.csv_processor import CSVProcessor
 
-        df = pd.DataFrame({
-            "Time (h)": [0.0, 1.0],
-            "OD 600": [0.1, 0.5],
-            "Time (h).1": [0.0, 0.5],
-            "DO (%)": [100.0, 99.0],
-        })
+        df = pd.DataFrame(
+            {
+                "Time (h)": [0.0, 1.0],
+                "OD 600": [0.1, 0.5],
+                "Time (h).1": [0.0, 0.5],
+                "DO (%)": [100.0, 99.0],
+            }
+        )
         # Rename to simulate duplicate headers
         df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
         file_path = _write_csv(df)
@@ -256,13 +260,15 @@ class TestParseCsvProcessorMethod:
     def test_parse_to_raw_timestamp_columns(self):
         from app.core.csv_processor import CSVProcessor
 
-        df = pd.DataFrame({
-            "Timestamp": [
-                "2025-01-01T08:00:00Z",
-                "2025-01-01T10:00:00Z",
-            ],
-            "Glucose (g/L)": [10.0, 8.5],
-        })
+        df = pd.DataFrame(
+            {
+                "Timestamp": [
+                    "2025-01-01T08:00:00Z",
+                    "2025-01-01T10:00:00Z",
+                ],
+                "Glucose (g/L)": [10.0, 8.5],
+            }
+        )
         file_path = _write_csv(df)
 
         processor = CSVProcessor(db=None, require_db=False)

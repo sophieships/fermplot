@@ -30,9 +30,7 @@ def _create_temp_database() -> str:
     with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
+                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
             )
     return db_name
 

@@ -120,9 +120,7 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         value_json=metric.value_json,
         quality_filter=metric.quality_filter,
         computed_quality_filter=(
-            list(read.computed_quality_filter)
-            if read.computed_quality_filter is not None
-            else None
+            list(read.computed_quality_filter) if read.computed_quality_filter is not None else None
         ),
         input_measurement_ids=metric.input_measurement_ids,
         created_at=metric.created_at,
@@ -206,12 +204,7 @@ async def list_analysis_runs(
     if file_id is not None:
         query = query.filter(AnalysisRun.uploaded_file_id == file_id)
     total = query.count()
-    runs = (
-        query.order_by(AnalysisRun.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+    runs = query.order_by(AnalysisRun.created_at.desc()).offset(offset).limit(limit).all()
     return AnalysisRunListResponse(
         analysis_runs=[_analysis_run_read(analysis_run) for analysis_run in runs],
         total=total,
@@ -232,9 +225,7 @@ async def get_analysis_run(
     """Get one persisted analysis run."""
     analysis_run = db.get(AnalysisRun, analysis_run_id)
     if analysis_run is None:
-        raise _analysis_http_error(
-            AnalysisNotFoundError("Analysis run", str(analysis_run_id))
-        )
+        raise _analysis_http_error(AnalysisNotFoundError("Analysis run", str(analysis_run_id)))
     return _analysis_run_read(analysis_run)
 
 

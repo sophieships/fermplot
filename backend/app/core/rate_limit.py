@@ -10,7 +10,7 @@ from slowapi.util import get_remote_address
 
 def _validate_rate_limit(value: str) -> None:
     """Validate rate limit string format (e.g., '60/minute', '5/second')."""
-    if not re.match(r'^\d+/(second|minute|hour|day)$', value):
+    if not re.match(r"^\d+/(second|minute|hour|day)$", value):
         raise ValueError(
             f"Invalid rate limit format: {value!r}. "
             "Expected format: <number>/(second|minute|hour|day) "

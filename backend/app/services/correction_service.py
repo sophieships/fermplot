@@ -40,9 +40,7 @@ from app.workers.ingestion import (
 )
 
 _UNSET = object()
-_MUTATING_ACTIONS = frozenset(
-    {"mark_invalid", "mark_suspect", "restore_quality", "edit_value"}
-)
+_MUTATING_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality", "edit_value"})
 __all__ = ["CorrectionService", "RemapMetricError"]
 
 
@@ -155,16 +153,10 @@ class CorrectionService:
             if value is not _UNSET
         }
         if not updates:
-            raise CurationValidationError(
-                "edit_value requires at least one value field"
-            )
-        non_null_updates = [
-            field for field, value in updates.items() if value is not None
-        ]
+            raise CurationValidationError("edit_value requires at least one value field")
+        non_null_updates = [field for field, value in updates.items() if value is not None]
         if len(non_null_updates) != 1:
-            raise CurationValidationError(
-                "edit_value requires exactly one non-null value field"
-            )
+            raise CurationValidationError("edit_value requires exactly one non-null value field")
 
         measurement = self._load_measurements([measurement_id])[0]
         with self._transaction():
@@ -394,9 +386,9 @@ class CorrectionService:
         return mapping
 
     def _load_measurements(self, measurement_ids: Iterable[str | UUID]) -> list[Measurement]:
-        ids = list(dict.fromkeys(
-            self._coerce_uuid(measurement_id) for measurement_id in measurement_ids
-        ))
+        ids = list(
+            dict.fromkeys(self._coerce_uuid(measurement_id) for measurement_id in measurement_ids)
+        )
         if not ids:
             raise CurationValidationError("at least one measurement_id is required")
 

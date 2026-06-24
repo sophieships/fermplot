@@ -200,9 +200,10 @@ async def verify_audit_logs(
             {"start_id": start_id},
         ).scalar_one_or_none()
 
-        rows = db.execute(
-            text(
-                """
+        rows = (
+            db.execute(
+                text(
+                    """
                 SELECT
                     id,
                     row_hash,
@@ -225,9 +226,12 @@ async def verify_audit_logs(
                 ORDER BY id ASC
                 LIMIT :limit
                 """
-            ),
-            {"start_id": start_id, "limit": limit},
-        ).mappings().all()
+                ),
+                {"start_id": start_id, "limit": limit},
+            )
+            .mappings()
+            .all()
+        )
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=500,

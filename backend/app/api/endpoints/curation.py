@@ -32,8 +32,7 @@ router = APIRouter()
 def _action_response(action: CurationAction) -> CurationActionResponse:
     """Build the public response shape for one curation action."""
     affected_ids = [
-        UUID(str(measurement_id))
-        for measurement_id in (action.affected_measurement_ids or [])
+        UUID(str(measurement_id)) for measurement_id in (action.affected_measurement_ids or [])
     ]
     return CurationActionResponse(
         id=action.id,

@@ -243,9 +243,7 @@ class ReverseRemapFailedAfterState(TypedDict):
     error: ErrorSnapshot
 
 
-CurationBeforeState: TypeAlias = (
-    MeasurementListState | RemapBeforeState | ReverseRemapBeforeState
-)
+CurationBeforeState: TypeAlias = MeasurementListState | RemapBeforeState | ReverseRemapBeforeState
 CurationAfterState: TypeAlias = (
     MeasurementListState
     | RemapAppliedAfterState

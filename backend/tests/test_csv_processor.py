@@ -25,10 +25,12 @@ def run_processor_on_df(df: pd.DataFrame):
 
 def test_align_when_time_has_nans():
     # time has a NaN in the middle; values present for all rows
-    df = pd.DataFrame({
-        "Time (h)": [0.0, np.nan, 2.0],
-        "OD 600": [0.1, 0.5, 1.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, np.nan, 2.0],
+            "OD 600": [0.1, 0.5, 1.0],
+        }
+    )
 
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -40,10 +42,12 @@ def test_align_when_time_has_nans():
 
 def test_align_when_value_has_nans():
     # value has a NaN in the middle; time present for all rows
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0, 2.0],
-        "OD 600": [0.1, np.nan, 1.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0, 2.0],
+            "OD 600": [0.1, np.nan, 1.0],
+        }
+    )
 
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -56,12 +60,14 @@ def test_multiple_time_groups_and_assignment():
     # Two time groups, each with its dependent variable to the right
     # Group 1: Time (0, 1) with A (10, None) -> only (0,10)
     # Group 2: Time (0.2, 0.4) with B (5, 7) -> (0.2,5) and (0.4,7)
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0, np.nan, np.nan],
-        "A": [10.0, np.nan, np.nan, np.nan],
-        "Time (h).1": [np.nan, np.nan, 0.2, 0.4],
-        "B": [np.nan, np.nan, 5.0, 7.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0, np.nan, np.nan],
+            "A": [10.0, np.nan, np.nan, np.nan],
+            "Time (h).1": [np.nan, np.nan, 0.2, 0.4],
+            "B": [np.nan, np.nan, 5.0, 7.0],
+        }
+    )
 
     # Rename second time col to exactly match how real CSVs look
     df.columns = ["Time (h)", "A", "Time (h)", "B"]
@@ -84,11 +90,13 @@ def test_multiple_time_groups_and_assignment():
 
 
 def test_units_and_standardized_names():
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0],
-        "Product (kg)": [0.0, 0.5],
-        "DO (%)": [100.0, 98.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0],
+            "Product (kg)": [0.0, 0.5],
+            "DO (%)": [100.0, 98.0],
+        }
+    )
 
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -103,10 +111,12 @@ def test_units_and_standardized_names():
 
 
 def test_single_point_time_group():
-    df = pd.DataFrame({
-        "Time (h)": [3.0],
-        "Glucose (g/L)": [7.5],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [3.0],
+            "Glucose (g/L)": [7.5],
+        }
+    )
     result = run_processor_on_df(df)
     assert result["success"] is True
     glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
@@ -115,10 +125,12 @@ def test_single_point_time_group():
 
 
 def test_no_time_columns_yields_empty_measurements():
-    df = pd.DataFrame({
-        "A": [1, 2, 3],
-        "B": [4, 5, 6],
-    })
+    df = pd.DataFrame(
+        {
+            "A": [1, 2, 3],
+            "B": [4, 5, 6],
+        }
+    )
     result = run_processor_on_df(df)
     assert result["success"] is True
     assert result["measurements"] == []
@@ -128,10 +140,12 @@ def test_no_time_columns_yields_empty_measurements():
 
 def test_time_header_case_insensitive_and_numeric_strings():
     # Lower/upper case time header should be detected; numeric strings should parse
-    df = pd.DataFrame({
-        "tImE (H)": ["0", "2"],
-        "Dry Cell Weight (g/L)": ["0.1", "0.5"],
-    })
+    df = pd.DataFrame(
+        {
+            "tImE (H)": ["0", "2"],
+            "Dry Cell Weight (g/L)": ["0.1", "0.5"],
+        }
+    )
     # Normalize columns to mimic CSV read (pandas won't auto-convert case)
     df.columns = ["tImE (H)", "Dry Cell Weight (g/L)"]
     result = run_processor_on_df(df)
@@ -143,10 +157,12 @@ def test_time_header_case_insensitive_and_numeric_strings():
 
 def test_all_nan_variable_is_ignored():
     # Variable present but entirely NaN -> no measurements for that variable
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0, 2.0],
-        "Glucose (g/L)": [np.nan, np.nan, np.nan],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0, 2.0],
+            "Glucose (g/L)": [np.nan, np.nan, np.nan],
+        }
+    )
     result = run_processor_on_df(df)
     assert result["success"] is True
     # No variables should be produced since there are no valid pairs
@@ -155,10 +171,12 @@ def test_all_nan_variable_is_ignored():
 
 def test_grouping_sorts_times():
     # Out-of-order rows; output times should be sorted per variable
-    df = pd.DataFrame({
-        "Time (h)": [2.0, 0.0, 1.0],
-        "OD 600": [2.0, 0.5, 1.2],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [2.0, 0.0, 1.0],
+            "OD 600": [2.0, 0.5, 1.2],
+        }
+    )
     result = run_processor_on_df(df)
     od = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
     assert od["times"] == [0.0, 1.0, 2.0]
@@ -166,10 +184,12 @@ def test_grouping_sorts_times():
 
 
 def test_resolution_status_fallback_without_db():
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0],
-        "OD 600": [0.1, 0.5],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0],
+            "OD 600": [0.1, 0.5],
+        }
+    )
     result = run_processor_on_df(df)
     assert result["success"] is True
     assert set(result["resolution_status"]["fallback"]) == {"OD 600"}
@@ -274,14 +294,16 @@ def test_integrity_error_recovery_on_concurrent_create():
 def test_sparse_like_example_multi_time_blocks():
     # Mimic a tiny version of the provided synthetic format:
     # [Time, OD]  [Time, DO]
-    df = pd.DataFrame({
-        # Group 1 (OD)
-        "Time (h)": [0.0, 4.0, 8.0, np.nan, np.nan],
-        "OD 600": [0.13, 0.45, 1.54, np.nan, np.nan],
-        # Group 2 (DO)
-        "Time (h).1": [np.nan, np.nan, np.nan, 0.28, 0.30],
-        "DO (%)": [np.nan, np.nan, np.nan, 99.31, 99.22],
-    })
+    df = pd.DataFrame(
+        {
+            # Group 1 (OD)
+            "Time (h)": [0.0, 4.0, 8.0, np.nan, np.nan],
+            "OD 600": [0.13, 0.45, 1.54, np.nan, np.nan],
+            # Group 2 (DO)
+            "Time (h).1": [np.nan, np.nan, np.nan, 0.28, 0.30],
+            "DO (%)": [np.nan, np.nan, np.nan, 99.31, 99.22],
+        }
+    )
     df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
 
     result = run_processor_on_df(df)
@@ -296,14 +318,16 @@ def test_sparse_like_example_multi_time_blocks():
 
 def test_timestamp_columns_basic():
     # Single timestamp group; times should be converted to hours relative to earliest
-    df = pd.DataFrame({
-        "Timestamp": [
-            "2025-01-01T08:00:00Z",
-            "2025-01-01T10:00:00Z",
-            "2025-01-01T12:30:00Z",
-        ],
-        "Glucose (g/L)": [13.0, 15.0, 18.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Timestamp": [
+                "2025-01-01T08:00:00Z",
+                "2025-01-01T10:00:00Z",
+                "2025-01-01T12:30:00Z",
+            ],
+            "Glucose (g/L)": [13.0, 15.0, 18.0],
+        }
+    )
 
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -315,14 +339,16 @@ def test_timestamp_columns_basic():
 
 def test_mixed_time_and_timestamp_columns():
     # Mixed groups: hours for OD, timestamps for DO
-    df = pd.DataFrame({
-        # Hours group
-        "Time (h)": [0.0, 4.0],
-        "OD 600": [0.2, 0.8],
-        # Timestamp group
-        "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
-        "DO (%)": [100.0, 98.5],
-    })
+    df = pd.DataFrame(
+        {
+            # Hours group
+            "Time (h)": [0.0, 4.0],
+            "OD 600": [0.2, 0.8],
+            # Timestamp group
+            "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
+            "DO (%)": [100.0, 98.5],
+        }
+    )
 
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -336,32 +362,38 @@ def test_mixed_time_and_timestamp_columns():
 
 
 def test_validate_csv_detects_missing_time():
-    df = pd.DataFrame({
-        "A": [1, 2],
-        "B": [3, 4],
-    })
+    df = pd.DataFrame(
+        {
+            "A": [1, 2],
+            "B": [3, 4],
+        }
+    )
     proc = CSVProcessor()
     errors = proc.validate_csv(df)
     assert any("No time column found" in e for e in errors)
 
 
 def test_validate_csv_ok_with_time_and_data():
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0],
-        "OD 600": [0.1, 0.5],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0],
+            "OD 600": [0.1, 0.5],
+        }
+    )
     proc = CSVProcessor()
     errors = proc.validate_csv(df)
     assert errors == []
 
 
 def test_identify_time_groups_kinds():
-    df = pd.DataFrame({
-        "Time (h)": [0.0, 1.0],
-        "A": [1.0, 2.0],
-        "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
-        "B": [3.0, 4.0],
-    })
+    df = pd.DataFrame(
+        {
+            "Time (h)": [0.0, 1.0],
+            "A": [1.0, 2.0],
+            "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
+            "B": [3.0, 4.0],
+        }
+    )
     proc = CSVProcessor()
     groups = proc._identify_time_groups(df)
     # Expect two groups: one hours and one timestamp

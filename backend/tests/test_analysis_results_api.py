@@ -681,9 +681,7 @@ def test_derived_metric_acquires_advisory_lock_before_version_read():
     # Lock must precede the version read to make allocation race-safe.
     assert db.events[0][0] == "execute"
     assert ("query", None, None) in db.events
-    assert db.events.index(("execute", statement, params)) < db.events.index(
-        ("query", None, None)
-    )
+    assert db.events.index(("execute", statement, params)) < db.events.index(("query", None, None))
 
 
 def test_derived_metric_locks_each_result_key_distinctly_on_postgres():

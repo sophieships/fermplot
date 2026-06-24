@@ -29,9 +29,7 @@ def test_backfill_temporal_boundaries_is_idempotent():
     data_source_query = MagicMock()
     data_source_query.filter.return_value = data_source_query
     data_source_query.order_by.return_value = data_source_query
-    data_source_query.first.return_value = (
-        datetime(2025, 1, 1, 7, 0, tzinfo=timezone.utc),
-    )
+    data_source_query.first.return_value = (datetime(2025, 1, 1, 7, 0, tzinfo=timezone.utc),)
 
     session = MagicMock()
     session.query.side_effect = [measurement_query, data_source_query]

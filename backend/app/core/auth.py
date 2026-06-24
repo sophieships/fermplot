@@ -53,9 +53,7 @@ def get_auth_mode() -> AuthMode:
         return AuthMode(mode)
     except ValueError as exc:
         valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
-        raise RuntimeError(
-            f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}."
-        ) from exc
+        raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
 
 
 def _verify_api_key(api_key: str) -> bool:
@@ -138,9 +136,7 @@ def _resolve_service_principal(
     """Resolve a DB-backed service principal or fall back to the legacy form."""
     try:
         service_principal = (
-            db.query(ServicePrincipal)
-            .filter(ServicePrincipal.api_key_hash == api_key_hash)
-            .first()
+            db.query(ServicePrincipal).filter(ServicePrincipal.api_key_hash == api_key_hash).first()
         )
     except SQLAlchemyError:
         logger.exception(
@@ -159,9 +155,7 @@ def _resolve_service_principal(
         )
         return _build_legacy_api_key_principal(api_key_hash)
     if not service_principal.is_active:
-        raise InactiveServicePrincipalError(
-            f"Service principal {service_principal.id} is inactive"
-        )
+        raise InactiveServicePrincipalError(f"Service principal {service_principal.id} is inactive")
 
     try:
         role_rows = (

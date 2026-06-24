@@ -89,9 +89,7 @@ class TestStepIntake:
         """Intake step should record file_path in step_details."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         ds = _make_data_source()
 
         df = pd.DataFrame({"Time (h)": [0.0], "A": [1.0]})
@@ -107,9 +105,7 @@ class TestStepIntake:
         """Intake step should raise FileNotFoundError for missing files."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         ds = _make_data_source()
 
         with pytest.raises(FileNotFoundError):
@@ -128,9 +124,7 @@ class TestStepParse:
         """Parse step should batch raw records with add_all()."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
         file_path = _write_csv(df)
@@ -147,9 +141,7 @@ class TestStepParse:
         """Parse step should raise on invalid CSV."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         # Empty file with no time columns
         tmpdir = tempfile.mkdtemp()
@@ -186,14 +178,12 @@ class TestStepValidate:
         db = MagicMock()
         db.query.return_value.filter.return_value.all.side_effect = [
             [norm],  # First call: norm_rows
-            [mt],    # Second call: types
+            [mt],  # Second call: types
             [_make_data_source_for_id(norm.data_source_id)],  # Third call: data sources
         ]
 
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._step_validate(job)
 
@@ -234,9 +224,7 @@ class TestStepValidate:
         ]
 
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._step_validate(job)
 
@@ -696,9 +684,7 @@ class TestStepDetails:
         """Each step should add its entry to step_details without overwriting."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         ds = _make_data_source()
 
         df = pd.DataFrame({"Time (h)": [0.0], "A": [1.0]})
@@ -718,9 +704,7 @@ class TestFailStep:
     def test_fail_step_records_error(self):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(), data_source_id=uuid4(), status="running", step_details={}
-        )
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._fail_step(job, "parse", "File corrupted")
 
@@ -817,9 +801,7 @@ class TestReprocess:
         assert parse_calls == [str(file_path)]
         metric_mapping_query.delete.assert_called_once_with(synchronize_session="fetch")
         mapping_filters = " ".join(
-            str(arg)
-            for call in metric_mapping_query.filter.call_args_list
-            for arg in call.args
+            str(arg) for call in metric_mapping_query.filter.call_args_list for arg in call.args
         )
         assert "metric_mappings.is_confirmed IS false" in mapping_filters
 

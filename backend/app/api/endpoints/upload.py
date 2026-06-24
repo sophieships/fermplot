@@ -104,17 +104,14 @@ def _validate_mime_type(file: UploadFile) -> None:
 def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
     """Build ResolutionStatus from processor result."""
     ambiguous_map = {
-        col: AmbiguousResolution(
-            selected=data['selected'],
-            candidates=data['candidates']
-        )
-        for col, data in raw_status.get('ambiguous', {}).items()
+        col: AmbiguousResolution(selected=data["selected"], candidates=data["candidates"])
+        for col, data in raw_status.get("ambiguous", {}).items()
     }
     return ResolutionStatus(
-        resolved=raw_status.get('resolved', []),
-        auto_created=raw_status.get('auto_created', []),
+        resolved=raw_status.get("resolved", []),
+        auto_created=raw_status.get("auto_created", []),
         ambiguous=ambiguous_map,
-        fallback=raw_status.get('fallback', [])
+        fallback=raw_status.get("fallback", []),
     )
 
 
@@ -235,16 +232,12 @@ def _resolve_effective_timezone(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    effective_timezone = requested_timezone or (
-        run.timezone if run and run.timezone else None
-    )
+    effective_timezone = requested_timezone or (run.timezone if run and run.timezone else None)
     if not effective_timezone:
-        setting = db.query(SystemSetting).filter(
-            SystemSetting.key == 'default_timezone'
-        ).first()
-        effective_timezone = setting.value if setting else 'UTC'
+        setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
+        effective_timezone = setting.value if setting else "UTC"
     if not effective_timezone:
-        effective_timezone = 'UTC'
+        effective_timezone = "UTC"
 
     try:
         validate_iana_timezone(effective_timezone)
@@ -279,27 +272,27 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
 
     processor = CSVProcessor(db=db, require_db=True)
     resolved_status: dict[str, list[str] | dict[str, dict[str, list[str] | str]]] = {
-        'resolved': [],
-        'auto_created': [],
-        'ambiguous': {},
-        'fallback': [],
+        "resolved": [],
+        "auto_created": [],
+        "ambiguous": {},
+        "fallback": [],
     }
 
     for column_name in columns:
         resolved_name, status, candidates = processor._resolve_variable(column_name)
-        if status == 'resolved':
-            resolved_status['resolved'].append(column_name)
-        elif status == 'auto_created':
-            resolved_status['auto_created'].append(column_name)
-        elif status == 'ambiguous' and candidates:
-            ambiguous = resolved_status['ambiguous']
+        if status == "resolved":
+            resolved_status["resolved"].append(column_name)
+        elif status == "auto_created":
+            resolved_status["auto_created"].append(column_name)
+        elif status == "ambiguous" and candidates:
+            ambiguous = resolved_status["ambiguous"]
             if isinstance(ambiguous, dict):
                 ambiguous[column_name] = {
-                    'selected': resolved_name,
-                    'candidates': candidates,
+                    "selected": resolved_name,
+                    "candidates": candidates,
                 }
-        elif status == 'fallback':
-            resolved_status['fallback'].append(column_name)
+        elif status == "fallback":
+            resolved_status["fallback"].append(column_name)
 
     return _build_resolution_status(resolved_status)
 
@@ -485,15 +478,13 @@ def _build_upload_response(
     is_duplicate: bool = False,
 ) -> FileUploadResponse:
     """Build the upload response for new uploads or duplicate short-circuits."""
-    rows_processed, columns_detected, time_ranges, resolution_status = (
-        _load_response_data(uploaded_file, pre_result, db)
+    rows_processed, columns_detected, time_ranges, resolution_status = _load_response_data(
+        uploaded_file, pre_result, db
     )
 
     warnings: list[str] = []
     if resolution_status.fallback:
-        warnings.append(
-            f"Used fallback naming for {len(resolution_status.fallback)} columns"
-        )
+        warnings.append(f"Used fallback naming for {len(resolution_status.fallback)} columns")
 
     return FileUploadResponse(
         file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
@@ -544,7 +535,7 @@ async def upload_file(
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
 
-    if not file.filename.lower().endswith('.csv'):
+    if not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
     if file.size is not None and file.size > MAX_FILE_SIZE:

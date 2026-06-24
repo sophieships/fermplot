@@ -55,9 +55,7 @@ def resolve_event_anchor_alignment_inputs(
 
     first_event_by_run: dict[str, RunEvent] = {}
     matching_events = [
-        event
-        for event in events
-        if event.event_type.strip().lower() == normalized_event_type
+        event for event in events if event.event_type.strip().lower() == normalized_event_type
     ]
     for event in sorted(matching_events, key=_anchor_sort_key):
         run_id = str(event.run_id)

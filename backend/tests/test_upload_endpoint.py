@@ -313,9 +313,7 @@ async def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_upload_success_persists_durable_file_and_stores_path(
-    monkeypatch, tmp_path
-):
+async def test_upload_success_persists_durable_file_and_stores_path(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
         filename="success.csv",
@@ -436,9 +434,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(
     assert expected_path.exists()
     assert expected_path.read_bytes() == content
     assert sorted(
-        path.relative_to(tmp_path).as_posix()
-        for path in tmp_path.rglob("*")
-        if path.is_file()
+        path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()
     ) == [f"{data_source.id}/success.csv"]
 
 
@@ -797,7 +793,5 @@ async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
     data_source = next(obj for obj in db._added if isinstance(obj, DataSource))
     assert caught.value.status_code == 500
     assert caught.value.detail == "Ingestion pipeline failed: pipeline exploded"
-    assert logged_messages == [
-        ("Ingestion pipeline failed for data source %s", data_source.id)
-    ]
+    assert logged_messages == [("Ingestion pipeline failed for data source %s", data_source.id)]
     assert db.rolled_back is True

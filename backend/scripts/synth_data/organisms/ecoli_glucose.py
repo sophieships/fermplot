@@ -87,10 +87,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         product_rate = alpha * actual_mu * x_g_l + (beta * x_g_l if induced else 0.0)
         rq = 1.0 + (0.18 if s_g_l > 2.0 and actual_mu > 0.45 else 0.0)
         substrate_carbon_mmol_l_h = (
-            substrate_uptake
-            / GLUCOSE_MOLAR_MASS_G_PER_MOL
-            * GLUCOSE_CARBON_MOL_PER_MOL
-            * 1000.0
+            substrate_uptake / GLUCOSE_MOLAR_MASS_G_PER_MOL * GLUCOSE_CARBON_MOL_PER_MOL * 1000.0
         )
         biomass_carbon_mmol_l_h = (
             actual_mu
@@ -108,10 +105,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             * 1000.0
         )
         product_carbon_mmol_l_h = (
-            product_rate
-            * PRODUCT_CARBON_FRACTION_G_PER_G
-            / CARBON_MOLAR_MASS_G_PER_MOL
-            * 1000.0
+            product_rate * PRODUCT_CARBON_FRACTION_G_PER_G / CARBON_MOLAR_MASS_G_PER_MOL * 1000.0
         )
         unretained_carbon_mmol_l_h = max(
             0.0,
@@ -143,9 +137,13 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         temp_c = 37.0 + 0.02 * min(our / 250.0, 1.5)
         product_kg = p_g_l * volume_l / 1000.0
         productivity = p_g_l / time_h if time_h > 0 else 0.0
-        yield_percent = 100.0 * (x_g_l * volume_l - 0.28 * 2.0) / max(
-            glucose_delivered_g + 20.0 * 2.0 - s_g_l * volume_l,
-            1e-9,
+        yield_percent = (
+            100.0
+            * (x_g_l * volume_l - 0.28 * 2.0)
+            / max(
+                glucose_delivered_g + 20.0 * 2.0 - s_g_l * volume_l,
+                1e-9,
+            )
         )
         rows.append(
             {
@@ -177,13 +175,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         if idx == steps - 1:
             break
 
-        dx = (
-            actual_mu * x_g_l - 0.012 * x_g_l * float(induced) - dilution * x_g_l
-        ) * recipe.dt_h
+        dx = (actual_mu * x_g_l - 0.012 * x_g_l * float(induced) - dilution * x_g_l) * recipe.dt_h
         ds = (
-            -substrate_uptake
-            + feed_l_h * 500.0 / max(volume_l, 1e-9)
-            - dilution * s_g_l
+            -substrate_uptake + feed_l_h * 500.0 / max(volume_l, 1e-9) - dilution * s_g_l
         ) * recipe.dt_h
         dp = (product_rate - dilution * p_g_l) * recipe.dt_h
         dv = feed_l_h * recipe.dt_h
@@ -205,12 +199,8 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     substrate_available = 20.0 * 2.0 + glucose_delivered_g
     substrate_remaining = final["Glucose (g/L)"] * final["Vessel Volume (L)"]
     substrate_consumed = max(substrate_available - substrate_remaining, 1e-9)
-    biomass_gain = (
-        final["Dry Cell Weight (g/L)"] * final["Vessel Volume (L)"] - 0.28 * 2.0
-    )
-    substrate_balance_residual = abs(
-        substrate_available - substrate_remaining - substrate_uptake_g
-    )
+    biomass_gain = final["Dry Cell Weight (g/L)"] * final["Vessel Volume (L)"] - 0.28 * 2.0
+    substrate_balance_residual = abs(substrate_available - substrate_remaining - substrate_uptake_g)
     carbon_audit = _independent_carbon_audit(rows)
     carbon_closure = carbon_audit["closure_fraction"]
     gas_closure = _gas_balance_residual(rows)
@@ -331,12 +321,8 @@ def _gas_balance_residual(rows: list[dict[str, float]]) -> float:
         volume_l = row["Vessel Volume (L)"]
         air_l_min = max(1.0, 10.0 * volume_l)
         molar_flow_per_l_h = (air_l_min / volume_l) * 60.0 / 22.4
-        reconstructed_our = (
-            (0.2095 - row["Outlet O2 Fraction"]) * molar_flow_per_l_h * 1000.0
-        )
-        reconstructed_cer = (
-            (row["Outlet CO2 Fraction"] - 0.0004) * molar_flow_per_l_h * 1000.0
-        )
+        reconstructed_our = (0.2095 - row["Outlet O2 Fraction"]) * molar_flow_per_l_h * 1000.0
+        reconstructed_cer = (row["Outlet CO2 Fraction"] - 0.0004) * molar_flow_per_l_h * 1000.0
         our_residual = abs(reconstructed_our - row["OUR (mmol/L*hr)"]) / max(
             row["OUR (mmol/L*hr)"],
             1e-9,

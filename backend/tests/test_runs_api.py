@@ -41,6 +41,7 @@ def make_mock_request():
     """Create a mock Request object for testing rate-limited endpoints."""
     return MagicMock(spec=Request)
 
+
 class TestAuthMode:
     """Tests for AuthMode enum and get_auth_mode function."""
 
@@ -525,9 +526,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
-            await get_run(
-            request=make_mock_request(),
-            run_id=str(uuid4()), db=mock_db)
+            await get_run(request=make_mock_request(), run_id=str(uuid4()), db=mock_db)
 
         assert exc.value.status_code == 404
 
@@ -542,9 +541,7 @@ class TestRunEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
-        result = await get_run(
-            request=make_mock_request(),
-            run_id=str(mock_run.id), db=mock_db)
+        result = await get_run(request=make_mock_request(), run_id=str(mock_run.id), db=mock_db)
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
@@ -610,7 +607,11 @@ class TestRunEndpointsWithMocks:
 
         result = await get_run_data(
             request=make_mock_request(),
-            run_id=str(mock_run.id), max_points=1000, quality=None, actor="test", db=mock_db
+            run_id=str(mock_run.id),
+            max_points=1000,
+            quality=None,
+            actor="test",
+            db=mock_db,
         )
 
         assert result.run_id == str(mock_run.id)
@@ -651,7 +652,11 @@ class TestRunEndpointsWithMocks:
 
         result = await get_run_data(
             request=make_mock_request(),
-            run_id=str(mock_run.id), max_points=10, quality=None, actor="test", db=mock_db
+            run_id=str(mock_run.id),
+            max_points=10,
+            quality=None,
+            actor="test",
+            db=mock_db,
         )
 
         assert len(result.unified_time) == 10
@@ -887,8 +892,7 @@ class TestRunEndpointsWithMocks:
         assert result.alignment.x_field == "ts_utc"
         assert result.series[0].points[0].ts_utc is None
         assert [
-            (warning.code, warning.run_id, warning.variable_name)
-            for warning in result.warnings
+            (warning.code, warning.run_id, warning.variable_name) for warning in result.warnings
         ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
 
     @pytest.mark.asyncio
@@ -988,9 +992,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert "missing_absolute_timestamps" not in {
-            warning.code for warning in result.warnings
-        }
+        assert "missing_absolute_timestamps" not in {warning.code for warning in result.warnings}
 
     @pytest.mark.asyncio
     async def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
@@ -1405,9 +1407,7 @@ class TestRunEndpointsWithMocks:
 
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.all.return_value = [
-            self._create_mock_run(id=RUN_A_ID)
-        ]
+        run_query.filter.return_value.all.return_value = [self._create_mock_run(id=RUN_A_ID)]
         mock_db.query.return_value = run_query
 
         with pytest.raises(HTTPException) as exc:
@@ -1460,8 +1460,8 @@ class TestRunEndpointsWithMocks:
         mock_db.query.side_effect = [run_query, event_query]
 
         result = await get_run_events(
-            request=make_mock_request(),
-            run_id=str(mock_run.id), db=mock_db)
+            request=make_mock_request(), run_id=str(mock_run.id), db=mock_db
+        )
 
         assert result.run_id == str(mock_run.id)
         assert result.total == 2

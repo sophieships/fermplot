@@ -111,11 +111,7 @@ class TestBuildDocumentation:
 
         leaked_path = docs.SPHINX_SOURCE_DIR / "conf.py"
         leaked_secret = "API_KEY=super-secret-token"
-        noisy_output = (
-            f"Build failed at {leaked_path}\n"
-            f"{leaked_secret}\n"
-            "X" * 200
-        )
+        noisy_output = f"Build failed at {leaked_path}\n{leaked_secret}\nX" * 200
 
         with patch.object(
             docs.subprocess,
@@ -257,9 +253,7 @@ def test_database_docs_assets_blocks_symlink_escape(
     symlink_dir.symlink_to(outside_dir, target_is_directory=True)
     monkeypatch.setattr(docs, "SPHINX_BUILD_DIR", build_dir)
 
-    response = authenticated_client.get(
-        "/api/docs/database/_static/linked-outside/secret.js"
-    )
+    response = authenticated_client.get("/api/docs/database/_static/linked-outside/secret.js")
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Access denied"

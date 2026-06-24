@@ -92,9 +92,7 @@ class RunComparisonRequest(BaseModel):
             try:
                 normalized.append(str(UUID(run_id)))
             except ValueError as exc:
-                raise ValueError(
-                    f"run_ids contains an invalid UUID: {raw_run_id!r}"
-                ) from exc
+                raise ValueError(f"run_ids contains an invalid UUID: {raw_run_id!r}") from exc
         if not normalized:
             raise ValueError("run_ids must include at least one run id")
         return list(dict.fromkeys(normalized))
@@ -191,9 +189,7 @@ class RunComparisonAlignment(BaseModel):
     def _validate_x_field(self) -> "RunComparisonAlignment":
         expected_x_field = "ts_utc" if self.mode == "absolute" else "time_hours"
         if self.x_field != expected_x_field:
-            raise ValueError(
-                f"x_field must be {expected_x_field!r} when mode is {self.mode!r}"
-            )
+            raise ValueError(f"x_field must be {expected_x_field!r} when mode is {self.mode!r}")
         return self
 
 

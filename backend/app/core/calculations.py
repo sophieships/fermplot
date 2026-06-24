@@ -16,21 +16,21 @@ class BioprocessCalculator:
         if not valid_windows:
             return BioprocessCalculator._fallback_window_search(t, log_x, window_size)
 
-        max_growth_window = max(valid_windows, key=lambda x: x['slope'])
-        max_growth_rate = max_growth_window['slope']
+        max_growth_window = max(valid_windows, key=lambda x: x["slope"])
+        max_growth_rate = max_growth_window["slope"]
         min_acceptable_growth = max_growth_rate * GROWTH_RATE_RATIO_MIN
-        windows_by_r2 = sorted(valid_windows, key=lambda x: -x['r2'])
+        windows_by_r2 = sorted(valid_windows, key=lambda x: -x["r2"])
 
         for window in windows_by_r2:
             if window == max_growth_window:
                 continue
-            r2_improvement = window['r2'] - max_growth_window['r2']
+            r2_improvement = window["r2"] - max_growth_window["r2"]
             # Prefer higher R² only if growth rate stays biologically meaningful
             if r2_improvement > R2_IMPROVEMENT_THRESHOLD:
-                if window['slope'] >= min_acceptable_growth:
-                    return window['r2'], window['slope'], window['range']
+                if window["slope"] >= min_acceptable_growth:
+                    return window["r2"], window["slope"], window["range"]
 
-        return max_growth_window['r2'], max_growth_window['slope'], max_growth_window['range']
+        return max_growth_window["r2"], max_growth_window["slope"], max_growth_window["range"]
 
     @staticmethod
     def _fallback_window_search(t, log_x, window_size):
@@ -40,8 +40,8 @@ class BioprocessCalculator:
         best_range = (0, 0)
 
         for i in range(len(t) - window_size + 1):
-            t_window = t[i:i + window_size]
-            log_x_window = log_x[i:i + window_size]
+            t_window = t[i : i + window_size]
+            log_x_window = log_x[i : i + window_size]
 
             coeffs = np.polyfit(t_window, log_x_window, 1)
             slope = coeffs[0]
@@ -63,21 +63,21 @@ class BioprocessCalculator:
         """Calculate specific growth rate (μ) during exponential phase via sliding window."""
         if len(time) < 3 or len(biomass) < 3:
             return {
-                'growth_rate': None,
-                'r_squared': None,
-                'exponential_phase': (None, None),
-                'doubling_time': None,
-                'error': 'Insufficient data points'
+                "growth_rate": None,
+                "r_squared": None,
+                "exponential_phase": (None, None),
+                "doubling_time": None,
+                "error": "Insufficient data points",
             }
 
         valid_pairs = [(t, b) for t, b in zip(time, biomass) if b is not None and b > 0]
         if len(valid_pairs) < 3:
             return {
-                'growth_rate': None,
-                'r_squared': None,
-                'exponential_phase': (None, None),
-                'doubling_time': None,
-                'error': 'Insufficient valid data points'
+                "growth_rate": None,
+                "r_squared": None,
+                "exponential_phase": (None, None),
+                "doubling_time": None,
+                "error": "Insufficient valid data points",
             }
 
         t, x = zip(*valid_pairs)
@@ -94,8 +94,8 @@ class BioprocessCalculator:
         valid_windows = []
 
         for i in range(len(t) - window_size + 1):
-            t_window = t[i:i+window_size]
-            log_x_window = log_x[i:i+window_size]
+            t_window = t[i : i + window_size]
+            log_x_window = log_x[i : i + window_size]
 
             coeffs = np.polyfit(t_window, log_x_window, 1)
             slope = coeffs[0]
@@ -106,22 +106,24 @@ class BioprocessCalculator:
             r2 = 1 - (ss_res / (ss_tot + 1e-10))
 
             if slope > MIN_GROWTH_RATE and r2 > MIN_R2:
-                valid_windows.append({
-                    'index': i,
-                    'slope': slope,
-                    'r2': r2,
-                    'range': (float(t[i]), float(t[i+window_size-1]))
-                })
+                valid_windows.append(
+                    {
+                        "index": i,
+                        "slope": slope,
+                        "r2": r2,
+                        "range": (float(t[i]), float(t[i + window_size - 1])),
+                    }
+                )
 
         best_r2, best_slope, best_range = BioprocessCalculator._select_best_growth_window(
             valid_windows, t, log_x, window_size
         )
 
         return {
-            'growth_rate': best_slope if best_slope > 0 else None,
-            'r_squared': best_r2,
-            'exponential_phase': best_range,
-            'doubling_time': np.log(2) / best_slope if best_slope > 0 else None
+            "growth_rate": best_slope if best_slope > 0 else None,
+            "r_squared": best_r2,
+            "exponential_phase": best_range,
+            "doubling_time": np.log(2) / best_slope if best_slope > 0 else None,
         }
 
     @staticmethod
@@ -135,7 +137,7 @@ class BioprocessCalculator:
         valid_substrate = [(t, s) for t, s in zip(time, substrate) if s is not None]
 
         if not valid_product or not valid_substrate:
-            return {'yield': None, 'error': 'No valid data'}
+            return {"yield": None, "error": "No valid data"}
 
         product_initial = min(valid_product, key=lambda x: x[0])[1]
         product_final = max(valid_product, key=lambda x: x[0])[1]
@@ -146,12 +148,12 @@ class BioprocessCalculator:
         product_formed = product_final - product_initial
 
         if substrate_consumed <= 0:
-            return {'yield': 0, 'substrate_consumed': 0, 'product_formed': product_formed}
+            return {"yield": 0, "substrate_consumed": 0, "product_formed": product_formed}
 
         return {
-            'yield': product_formed / substrate_consumed,
-            'substrate_consumed': substrate_consumed,
-            'product_formed': product_formed
+            "yield": product_formed / substrate_consumed,
+            "substrate_consumed": substrate_consumed,
+            "product_formed": product_formed,
         }
 
     @staticmethod
@@ -161,10 +163,10 @@ class BioprocessCalculator:
 
         if len(valid_product) < 2:
             return {
-                'productivity': None,
-                'product_formed': None,
-                'elapsed_time_hours': None,
-                'error': 'Insufficient product data points'
+                "productivity": None,
+                "product_formed": None,
+                "elapsed_time_hours": None,
+                "error": "Insufficient product data points",
             }
 
         initial_time, product_initial = min(valid_product, key=lambda x: x[0])
@@ -173,17 +175,17 @@ class BioprocessCalculator:
 
         if elapsed_time <= 0:
             return {
-                'productivity': None,
-                'product_formed': None,
-                'elapsed_time_hours': elapsed_time,
-                'error': 'Elapsed time must be positive'
+                "productivity": None,
+                "product_formed": None,
+                "elapsed_time_hours": elapsed_time,
+                "error": "Elapsed time must be positive",
             }
 
         product_formed = product_final - product_initial
         return {
-            'productivity': product_formed / elapsed_time,
-            'product_formed': product_formed,
-            'elapsed_time_hours': elapsed_time
+            "productivity": product_formed / elapsed_time,
+            "product_formed": product_formed,
+            "elapsed_time_hours": elapsed_time,
         }
 
     @staticmethod
@@ -192,22 +194,20 @@ class BioprocessCalculator:
         valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]
 
         if len(valid_pairs) < 3:
-            return {'peak_indices': [], 'peak_times': [], 'peak_values': []}
+            return {"peak_indices": [], "peak_times": [], "peak_values": []}
 
         t, v = zip(*valid_pairs)
         v_array = np.array(v)
 
         peaks, properties = find_peaks(
-            v_array,
-            height=np.mean(v_array),
-            distance=max(1, len(v_array) // 10)
+            v_array, height=np.mean(v_array), distance=max(1, len(v_array) // 10)
         )
 
         peak_times = [t[i] for i in peaks]
         peak_values = [v[i] for i in peaks]
 
         return {
-            'peak_indices': peaks.tolist(),
-            'peak_times': peak_times,
-            'peak_values': peak_values
+            "peak_indices": peaks.tolist(),
+            "peak_times": peak_times,
+            "peak_values": peak_values,
         }

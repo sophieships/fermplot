@@ -13,9 +13,7 @@ def cli() -> None:
 
 
 @cli.command()
-@click.option(
-    "--dry-run", is_flag=True, help="Show what would be created without making changes"
-)
+@click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
 def metrics(dry_run: bool) -> None:
     """Seed common bioprocess metrics."""
     from app.db.database import SessionLocal

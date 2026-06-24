@@ -13,6 +13,8 @@ from sqlalchemy import create_engine, inspect
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
 TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
+
+
 def _require_local_postgres() -> None:
     try:
         with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
@@ -27,9 +29,7 @@ def _create_temp_database() -> str:
     with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
+                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
             )
     return db_name
 
@@ -83,10 +83,7 @@ def test_unit_normalization_baseline_upgrade_and_downgrade(
 
         assert "conversion_offset" in unit_columns
         assert {"original_value", "original_unit_id"}.issubset(normalized_columns)
-        assert (
-            "fk_measurements_normalized_original_unit_id_units"
-            in normalized_foreign_keys
-        )
+        assert "fk_measurements_normalized_original_unit_id_units" in normalized_foreign_keys
 
         command.downgrade(_alembic_config(db_url), "base")
 

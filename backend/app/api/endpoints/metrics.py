@@ -123,12 +123,9 @@ def _get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
     return metric
 
 
-
 def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
     """Serialize the mutable metric fields captured for revision history."""
-    return jsonable_encoder(
-        {field: getattr(metric, field) for field in SNAPSHOT_FIELDS}
-    )
+    return jsonable_encoder({field: getattr(metric, field) for field in SNAPSHOT_FIELDS})
 
 
 def _create_revision_snapshot(
@@ -321,12 +318,12 @@ async def list_metrics(
         query = query.filter(MeasurementType.measurement_category == category)
 
     if search:
-        escaped = search.replace('%', r'\%').replace('_', r'\_')
+        escaped = search.replace("%", r"\%").replace("_", r"\_")
         search_pattern = f"%{escaped}%"
         query = query.filter(
-            (MeasurementType.name.ilike(search_pattern, escape='\\'))
-            | (MeasurementType.code.ilike(search_pattern, escape='\\'))
-            | (MeasurementType.description.ilike(search_pattern, escape='\\'))
+            (MeasurementType.name.ilike(search_pattern, escape="\\"))
+            | (MeasurementType.code.ilike(search_pattern, escape="\\"))
+            | (MeasurementType.description.ilike(search_pattern, escape="\\"))
         )
 
     total = query.count()
@@ -416,9 +413,7 @@ async def update_metric_quality_rules(
     return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
 
 
-@router.post(
-    "/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED
-)
+@router.post("/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit(WRITE_LIMIT)
 async def create_metric(
     request: Request,
@@ -509,9 +504,7 @@ async def update_metric(
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)
 
-    PROTECTED_FIELDS = frozenset(
-        {"code", "is_active", "data_type", "created_at", "updated_at"}
-    )
+    PROTECTED_FIELDS = frozenset({"code", "is_active", "data_type", "created_at", "updated_at"})
     # is_reviewed is excluded from MetricUpdate — managed via the /review endpoint
     schema_to_model_fields = {
         "display_name": "name",
@@ -648,9 +641,7 @@ async def resolve_metrics(
         elif len(result.candidates) > 1:
             ambiguous[column_name] = AmbiguousMetricResolution(
                 selected=None,
-                candidates=[
-                    MetricResponse.model_validate(c[0]) for c in result.candidates
-                ],
+                candidates=[MetricResponse.model_validate(c[0]) for c in result.candidates],
             )
         else:
             unresolved.append(column_name)

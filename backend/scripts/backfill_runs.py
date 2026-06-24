@@ -29,10 +29,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.domain import DataSource, Measurement, Run, UploadedFile
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 100
@@ -40,30 +37,28 @@ BATCH_SIZE = 100
 
 def get_database_url() -> str:
     """Get database URL from environment."""
-    url = os.getenv('DATABASE_URL')
+    url = os.getenv("DATABASE_URL")
     if not url:
-        raise RuntimeError('DATABASE_URL environment variable not set')
+        raise RuntimeError("DATABASE_URL environment variable not set")
     return url
 
 
 def find_orphan_files(session: Session) -> list[UploadedFile]:
     """Find UploadedFiles without corresponding DataSource (hence no Run)."""
     # Find files that have no DataSource pointing to them
-    subquery = session.query(DataSource.uploaded_file_id).filter(
-        DataSource.uploaded_file_id.isnot(None)
-    ).subquery()
+    subquery = (
+        session.query(DataSource.uploaded_file_id)
+        .filter(DataSource.uploaded_file_id.isnot(None))
+        .subquery()
+    )
 
-    orphan_files = session.query(UploadedFile).filter(
-        ~UploadedFile.id.in_(subquery)
-    ).all()
+    orphan_files = session.query(UploadedFile).filter(~UploadedFile.id.in_(subquery)).all()
 
     return orphan_files
 
 
 def create_run_for_file(
-    session: Session,
-    uploaded_file: UploadedFile,
-    dry_run: bool = False
+    session: Session, uploaded_file: UploadedFile, dry_run: bool = False
 ) -> tuple[Run | None, DataSource | None]:
     """Create Run and DataSource for an uploaded file.
 
@@ -72,7 +67,7 @@ def create_run_for_file(
     """
     # Extract timezone from upload_metadata if available
     metadata = uploaded_file.upload_metadata or {}
-    file_timezone = metadata.get('timezone')
+    file_timezone = metadata.get("timezone")
     if file_timezone:
         try:
             ZoneInfo(file_timezone)
@@ -83,27 +78,24 @@ def create_run_for_file(
             )
             file_timezone = None
     if not file_timezone:
-        file_timezone = 'UTC'
+        file_timezone = "UTC"
 
     run_name = Path(uploaded_file.filename).stem
 
     if dry_run:
-        logger.info(
-            f"  Would create Run: name='{run_name}', "
-            f"timezone='{file_timezone}'"
-        )
+        logger.info(f"  Would create Run: name='{run_name}', timezone='{file_timezone}'")
         return None, None
 
     # Create Run record
     run = Run(
         name=run_name,
-        status='completed',
+        status="completed",
         timezone=file_timezone,
         run_metadata={
-            'source_file': uploaded_file.filename,
-            'backfilled': True,
-            'backfill_timestamp': datetime.now(tz.utc).isoformat(),
-        }
+            "source_file": uploaded_file.filename,
+            "backfilled": True,
+            "backfill_timestamp": datetime.now(tz.utc).isoformat(),
+        },
     )
     session.add(run)
     session.flush()
@@ -113,11 +105,11 @@ def create_run_for_file(
     data_source = DataSource(
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
-        source_type='csv_upload',
+        source_type="csv_upload",
         source_name=uploaded_file.filename,
         checksum=None,  # Not available for legacy files
         ingested_at=uploaded_file.created_at or datetime.now(tz.utc),
-        source_metadata={'backfilled': True}
+        source_metadata={"backfilled": True},
     )
     session.add(data_source)
     session.flush()
@@ -127,10 +119,7 @@ def create_run_for_file(
 
 
 def update_measurements_for_run(
-    session: Session,
-    file_id: int,
-    run_id: int,
-    dry_run: bool = False
+    session: Session, file_id: int, run_id: int, dry_run: bool = False
 ) -> int:
     """Update Measurement.run_id for all measurements from a file.
 
@@ -139,10 +128,11 @@ def update_measurements_for_run(
     Returns:
         Number of measurements updated.
     """
-    count = session.query(Measurement).filter(
-        Measurement.file_id == file_id,
-        Measurement.run_id.is_(None)
-    ).count()
+    count = (
+        session.query(Measurement)
+        .filter(Measurement.file_id == file_id, Measurement.run_id.is_(None))
+        .count()
+    )
 
     if dry_run:
         logger.info(f"  Would update {count} measurements with run_id={run_id}")
@@ -163,7 +153,7 @@ def update_measurements_for_run(
                 ORDER BY id
                 LIMIT :batch_size
             """),
-            {'file_id': file_id, 'batch_size': BATCH_SIZE}
+            {"file_id": file_id, "batch_size": BATCH_SIZE},
         ).fetchall()
 
         if not id_rows:
@@ -177,7 +167,7 @@ def update_measurements_for_run(
                     time_source = COALESCE(time_source, 'unknown')
                 WHERE id = ANY(:ids)
             """),
-            {'run_id': run_id, 'ids': ids}
+            {"run_id": run_id, "ids": ids},
         )
         session.commit()
         updated += len(ids)
@@ -193,10 +183,11 @@ def run_verification_queries(session: Session) -> dict:
     orphan_count = len(find_orphan_files(session))
 
     # Count measurements without run_id
-    measurements_without_run = session.query(func.count(Measurement.id)).filter(
-        Measurement.run_id.is_(None),
-        Measurement.file_id.isnot(None)
-    ).scalar()
+    measurements_without_run = (
+        session.query(func.count(Measurement.id))
+        .filter(Measurement.run_id.is_(None), Measurement.file_id.isnot(None))
+        .scalar()
+    )
 
     # Total runs
     total_runs = session.query(func.count(Run.id)).scalar()
@@ -205,28 +196,20 @@ def run_verification_queries(session: Session) -> dict:
     total_data_sources = session.query(func.count(DataSource.id)).scalar()
 
     return {
-        'orphan_files': orphan_count,
-        'measurements_without_run': measurements_without_run,
-        'total_runs': total_runs,
-        'total_data_sources': total_data_sources,
+        "orphan_files": orphan_count,
+        "measurements_without_run": measurements_without_run,
+        "total_runs": total_runs,
+        "total_data_sources": total_data_sources,
     }
 
 
 def main():
     """Backfill run and data source records for legacy uploaded files."""
-    parser = argparse.ArgumentParser(
-        description='Backfill Run records for legacy uploaded files'
-    )
+    parser = argparse.ArgumentParser(description="Backfill Run records for legacy uploaded files")
     parser.add_argument(
-        '--dry-run',
-        action='store_true',
-        help='Preview changes without applying them'
+        "--dry-run", action="store_true", help="Preview changes without applying them"
     )
-    parser.add_argument(
-        '--verify-only',
-        action='store_true',
-        help='Only run verification queries'
-    )
+    parser.add_argument("--verify-only", action="store_true", help="Only run verification queries")
     args = parser.parse_args()
 
     database_url = get_database_url()
@@ -235,25 +218,23 @@ def main():
 
     with SessionLocal() as session:
         if args.verify_only:
-            logger.info('Running verification queries...')
+            logger.info("Running verification queries...")
             stats = run_verification_queries(session)
             logger.info(f"Orphan files (no Run): {stats['orphan_files']}")
-            logger.info(
-                f"Measurements without run_id: {stats['measurements_without_run']}"
-            )
+            logger.info(f"Measurements without run_id: {stats['measurements_without_run']}")
             logger.info(f"Total Runs: {stats['total_runs']}")
             logger.info(f"Total DataSources: {stats['total_data_sources']}")
             return
 
         if args.dry_run:
-            logger.info('DRY RUN - No changes will be made')
+            logger.info("DRY RUN - No changes will be made")
 
         # Find files without runs
         orphan_files = find_orphan_files(session)
         logger.info(f"Found {len(orphan_files)} files without Run records")
 
         if not orphan_files:
-            logger.info('No backfill needed - all files have Run records')
+            logger.info("No backfill needed - all files have Run records")
             return
 
         total_measurements_updated = 0
@@ -264,9 +245,7 @@ def main():
                 f"{uploaded_file.filename} (id={uploaded_file.id})"
             )
 
-            run, data_source = create_run_for_file(
-                session, uploaded_file, dry_run=args.dry_run
-            )
+            run, data_source = create_run_for_file(session, uploaded_file, dry_run=args.dry_run)
 
             if not args.dry_run and run:
                 count = update_measurements_for_run(
@@ -274,33 +253,29 @@ def main():
                 )
                 total_measurements_updated += count
             elif args.dry_run:
-                count = update_measurements_for_run(
-                    session, uploaded_file.id, 0, dry_run=True
-                )
+                count = update_measurements_for_run(session, uploaded_file.id, 0, dry_run=True)
                 total_measurements_updated += count
 
-        logger.info('')
-        logger.info('=' * 60)
+        logger.info("")
+        logger.info("=" * 60)
         if args.dry_run:
-            logger.info('DRY RUN SUMMARY:')
+            logger.info("DRY RUN SUMMARY:")
             logger.info(f"  Would create {len(orphan_files)} Runs")
             logger.info(f"  Would create {len(orphan_files)} DataSources")
             logger.info(f"  Would update {total_measurements_updated} measurements")
         else:
-            logger.info('BACKFILL COMPLETE:')
+            logger.info("BACKFILL COMPLETE:")
             logger.info(f"  Created {len(orphan_files)} Runs")
             logger.info(f"  Created {len(orphan_files)} DataSources")
             logger.info(f"  Updated {total_measurements_updated} measurements")
 
         # Run verification
-        logger.info('')
-        logger.info('Verification:')
+        logger.info("")
+        logger.info("Verification:")
         stats = run_verification_queries(session)
         logger.info(f"  Orphan files remaining: {stats['orphan_files']}")
-        logger.info(
-            f"  Measurements without run_id: {stats['measurements_without_run']}"
-        )
+        logger.info(f"  Measurements without run_id: {stats['measurements_without_run']}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
