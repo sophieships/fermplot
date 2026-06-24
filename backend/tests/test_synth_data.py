@@ -215,6 +215,26 @@ def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
         _read_manifest(bad_manifest)
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda entry: entry["phases"][0].__setitem__("phase_type", "bogus"),
+        lambda entry: entry["events"][0].__setitem__("event_type", "bogus"),
+        lambda entry: entry["phases"][0].__setitem__("unexpected_key", 1),
+        lambda entry: entry["events"][0].__setitem__("time_hours", -1.0),
+    ],
+)
+def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
+    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
+    entry = base[0]
+    mutate(entry)
+    bad_manifest = tmp_path / "manifest.jsonl"
+    bad_manifest.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValidationError):
+        _read_corpus_manifest(bad_manifest)
+
+
 def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     campaign = _load_campaign("company_history_preview")
     artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
