@@ -15,46 +15,24 @@ from scripts.synth_data.models import (
     SeriesGroup,
     SyntheticRunManifest,
 )
+from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.truth_writer import write_truth
 
-OFFLINE_METRICS = ["OD 600", "Product (kg)"]
-PROCESS_METRICS = [
-    "DO (%)",
-    "Glucose Delivered (kg)",
-    "Feed Delivered (kg)",
-    "CER (mmol/L*hr)",
-    "Vessel Weight (kg)",
-    "pH",
-    "Temperature (C)",
-    "Agitation (RPM)",
-    "Base Weight (kg)",
-    "Vessel Volume (L)",
-]
-ASSAY_METRICS = [
-    "Glucose (g/L)",
-    "Dry Cell Weight (g/L)",
-    "Product Concentration (g/L)",
-    "Productivity (g/L/h)",
-    "Yield (%)",
-]
-
 
 def simulate_recipe(recipe: RunRecipe, out_dir: Path) -> Artifact:
     """Generate one observed CSV and truth JSON sidecar."""
     clean = get_simulator(recipe.model_key)(recipe)
-    groups = _series_groups(clean, recipe)
+    groups = _series_groups(clean)
     series = _sample_series(clean.rows, recipe.seed, groups)
     expected_flags = apply_pathologies(series, recipe.pathologies)
     slug = _safe_slug(recipe.name)
     csv_path = out_dir / f"run_{recipe.seed}_{slug}.csv"
     truth_path = out_dir / f"run_{recipe.seed}_{slug}.truth.json"
-    # The legacy ecoli_glucose CleanSimulation predates phases/events, so fall
-    # back to default anchors for simulators that do not supply them.
-    phases = getattr(clean, "phases", _default_phases(recipe))
-    events = getattr(clean, "events", _default_events(recipe))
+    phases = clean.phases
+    events = clean.events
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,
@@ -133,59 +111,8 @@ def _sample_series(
     return series
 
 
-def _series_groups(clean: object, recipe: RunRecipe) -> list[SeriesGroup]:
-    # Parametric simulators declare their own series_groups; the legacy
-    # ecoli_glucose-based models do not, so supply fixed layouts here.
-    raw_groups = getattr(clean, "series_groups", None)
-    if raw_groups is not None:
-        return [SeriesGroup.model_validate(group) for group in raw_groups]
-    if recipe.model_key == "ecoli_recombinant":
-        return [
-            SeriesGroup(
-                name="offline",
-                time_column="Time (h)",
-                metrics=["OD 600", "Product (kg)"],
-                interval_h=4.0,
-                noise_fraction=0.01,
-            ),
-            SeriesGroup(
-                name="process",
-                time_column="Time (h).1",
-                metrics=PROCESS_METRICS + ["OUR (mmol/L*hr)"],
-                interval_h=0.25,
-                noise_fraction=0.002,
-            ),
-            SeriesGroup(
-                name="assay",
-                time_column="Time (h).2",
-                metrics=ASSAY_METRICS + ["Acetate (g/L)"],
-                interval_h=4.0,
-                noise_fraction=0.015,
-            ),
-        ]
-    return [
-        SeriesGroup(
-            name="offline",
-            time_column="Time (h)",
-            metrics=OFFLINE_METRICS,
-            interval_h=4.0,
-            noise_fraction=0.01,
-        ),
-        SeriesGroup(
-            name="process",
-            time_column="Time (h).1",
-            metrics=PROCESS_METRICS,
-            interval_h=0.25,
-            noise_fraction=0.002,
-        ),
-        SeriesGroup(
-            name="assay",
-            time_column="Time (h).2",
-            metrics=ASSAY_METRICS,
-            interval_h=4.0,
-            noise_fraction=0.015,
-        ),
-    ]
+def _series_groups(clean: CleanSimulation) -> list[SeriesGroup]:
+    return [SeriesGroup.model_validate(group) for group in clean.series_groups]
 
 
 def _manifest_entry(
@@ -229,33 +156,6 @@ def _write_manifest(path: Path, artifacts: list[Artifact]) -> None:
         for artifact in artifacts:
             if artifact.manifest is not None:
                 handle.write(json.dumps(artifact.manifest.model_dump(), sort_keys=True) + "\n")
-
-
-def _default_events(recipe: RunRecipe) -> list[dict[str, object]]:
-    return [
-        {"event_type": "inoculation", "time_hours": 0.0, "description": "Inoculation"},
-        {
-            "event_type": "feed_start",
-            "time_hours": round(recipe.feed_start_h, 3),
-            "description": "Feed start",
-        },
-        {"event_type": "harvest", "time_hours": recipe.duration_h, "description": "Harvest"},
-    ]
-
-
-def _default_phases(recipe: RunRecipe) -> list[dict[str, object]]:
-    return [
-        {
-            "phase_type": "batch",
-            "start_time_hours": 0.0,
-            "end_time_hours": round(recipe.feed_start_h, 3),
-        },
-        {
-            "phase_type": "production",
-            "start_time_hours": round(recipe.feed_start_h, 3),
-            "end_time_hours": recipe.duration_h,
-        },
-    ]
 
 
 def _safe_slug(value: str) -> str:

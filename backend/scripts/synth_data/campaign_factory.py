@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from scripts.synth_data.models import CampaignRecipe, CampaignRun, PathologySpec
+from scripts.synth_data.models import AnomalyProfile, CampaignRecipe, CampaignRun, PathologySpec
 
 SITES = ["Redwood City PD", "Durham GMP", "Basel Pilot", "Singapore MSAT", "Cork Supply"]
 SCALES_L = [2.0, 15.0, 250.0, 2000.0]
@@ -188,7 +188,7 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
     return CampaignRecipe(name=name, runs=runs)
 
 
-def _anomaly_profile(idx: int) -> str:
+def _anomaly_profile(idx: int) -> AnomalyProfile:
     bucket = idx % 100
     if bucket < 65:
         return "normal"
@@ -199,7 +199,7 @@ def _anomaly_profile(idx: int) -> str:
     return "pathology"
 
 
-def _pathologies(run_number: int, anomaly_profile: str) -> list[PathologySpec]:
+def _pathologies(run_number: int, anomaly_profile: AnomalyProfile) -> list[PathologySpec]:
     if anomaly_profile != "pathology":
         return []
     selector = run_number % 4

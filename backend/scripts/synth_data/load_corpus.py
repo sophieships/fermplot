@@ -24,6 +24,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
+from scripts.synth_data.models import SyntheticRunManifest
 
 
 def main() -> None:
@@ -59,8 +60,16 @@ def main() -> None:
 
 
 def _read_manifest(path: Path) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
     with path.open() as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+        for line in handle:
+            if not line.strip():
+                continue
+            # Validate on read so corpus/loader drift fails loudly here rather
+            # than as a downstream KeyError; dump back to a dict so the
+            # validated shape is exactly what the loader consumes.
+            entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
+    return entries
 
 
 def _load_entry(

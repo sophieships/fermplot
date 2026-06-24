@@ -144,8 +144,8 @@ def process_noise(recipe: RunRecipe, scale: float = 1.0) -> tuple[float, float, 
     growth = float(rng.normal(1.0, 0.06 * scale))
     oxygen = float(rng.normal(1.0, 0.05 * scale))
     operator = float(rng.normal(1.0, 0.025 * scale))
-    if recipe.anomaly_profile in {"underperforming", "low_product"}:
+    if recipe.anomaly_profile == "underperforming":
         productivity *= float(rng.uniform(0.45, 0.72))
-    elif recipe.anomaly_profile in {"process_development", "tech_transfer"}:
+    elif recipe.anomaly_profile == "process_development":
         productivity *= float(rng.uniform(0.82, 1.12))
     return productivity, growth, oxygen, operator
