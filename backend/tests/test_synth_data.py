@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -16,6 +17,7 @@ from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     AssayResult,
     DataSource,
+    MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
@@ -172,6 +174,35 @@ def test_company_history_organism_models_write_plausible_artifacts(
     assert truth["series_groups"]
 
 
+def test_ecoli_recombinant_emits_three_phase_layout():
+    recipe = RunRecipe(
+        name="ecoli_recombinant_phase_smoke",
+        seed=91,
+        model_key="ecoli_recombinant",
+        feed_start_h=8.0,
+        induction_h=14.0,
+    )
+    clean = get_simulator("ecoli_recombinant")(recipe)
+
+    phase_types = [phase["phase_type"] for phase in clean.phases]
+    assert phase_types == ["batch", "feed", "production"]
+    feed_phase = clean.phases[1]
+    assert feed_phase["start_time_hours"] == round(recipe.feed_start_h, 3)
+    assert feed_phase["end_time_hours"] == round(recipe.induction_h, 3)
+    assert any(event["event_type"] == "induction" for event in clean.events)
+
+
+def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
+    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
+    entry = base[0]
+    entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    bad_manifest = tmp_path / "manifest.jsonl"
+    bad_manifest.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValidationError):
+        _read_corpus_manifest(bad_manifest)
+
+
 def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     campaign = _load_campaign("company_history_preview")
     artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
@@ -319,9 +350,11 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         seed_metrics(db)
         # Start from a clean slate so the run-name/checksum guard and counts are
         # deterministic regardless of prior corpus loads against this database.
+        # These deletes are flushed (not committed) so the final rollback undoes
+        # them along with the loader's inserts.
         db.query(DataSource).filter(DataSource.source_name == entry["run_name"]).delete()
         db.query(Run).filter(Run.name == entry["run_name"]).delete()
-        db.commit()
+        db.flush()
 
         _load_entry(db, PREVIEW_DIR, entry, "America/Los_Angeles", "test-corpus-loader")
         db.flush()
@@ -336,15 +369,36 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         assert source.checksum == expected_checksum
         assert source.source_name == entry["run_name"]
 
-        phase_count = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).count()
-        event_count = db.query(RunEvent).filter(RunEvent.run_id == run.id).count()
-        assert phase_count == len(entry["phases"])
-        assert event_count == len(entry["events"])
+        phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
+        events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
+        assert len(phases) == len(entry["phases"])
+        assert len(events) == len(entry["events"])
+        # The unified ecoli_recombinant layout is three-phase batch/feed/production.
+        assert {p.phase_type for p in phases} == {"batch", "feed", "production"}
+        assert {e.event_type for e in events} == {
+            "inoculation",
+            "feed_start",
+            "induction",
+            "harvest",
+        }
 
         sample_count = db.query(Sample).filter(Sample.run_id == run.id).count()
         assay_count = db.query(AssayResult).filter(AssayResult.run_id == run.id).count()
         assert sample_count >= 1
         assert assay_count >= 1
+        # The assay metrics seeded for clean identity must resolve to canonical
+        # codes, not silently drop via the loader's unresolved-metric warning.
+        resolved_codes = {
+            code
+            for (code,) in (
+                db.query(MeasurementType.code)
+                .join(AssayResult, AssayResult.measurement_type_id == MeasurementType.id)
+                .filter(AssayResult.run_id == run.id)
+                .distinct()
+                .all()
+            )
+        }
+        assert {"dry_cell_weight", "productivity", "yield"} <= resolved_codes
 
         # Idempotency: a second load with the same checksum + run name is a no-op
         # guarded by the `existing is not None` check, so the row counts hold.
