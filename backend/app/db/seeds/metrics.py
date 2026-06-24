@@ -48,7 +48,11 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        "code": "glucose_conc",
+        # The 0001 schema-baseline migration already seeds a 'glucose' code, and
+        # both it and "Glucose (g/L)" normalize to the resolver term "glucose".
+        # Reuse that code so seeding upserts the existing row instead of minting a
+        # second code that would make "Glucose (g/L)" resolve ambiguously. See #368.
+        "code": "glucose",
         "name": "Glucose Concentration",
         "description": "Glucose concentration in g/L",
         "measurement_category": "offline_assay",
@@ -190,7 +194,13 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "product",
     },
     {
-        "code": "product_conc",
+        # The 0001 schema-baseline migration already seeds a 'product_concentration'
+        # row whose name "Product concentration" normalizes to the resolver term
+        # "product concentration" -- the same term "Product Concentration (g/L)"
+        # normalizes to. Reuse that code so seeding upserts the existing row instead
+        # of minting a second code, which would add a second metric matching
+        # "product concentration" and make the column resolve ambiguously. See #368.
+        "code": "product_concentration",
         "name": "Product Concentration",
         "description": "Product concentration in g/L",
         "measurement_category": "offline_assay",
