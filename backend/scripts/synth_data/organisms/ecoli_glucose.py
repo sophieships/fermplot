@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 import numpy as np
 
 from scripts.synth_data.kinetics import feed_rate_l_per_h, gas_outlet_fractions, monod
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.parametric import (
+    CleanSimulation,
+    default_events,
+    default_phases,
+    standard_groups,
+)
 
 GLUCOSE_MOLAR_MASS_G_PER_MOL = 180.156
 CARBON_MOLAR_MASS_G_PER_MOL = 12.011
@@ -16,15 +21,26 @@ GLUCOSE_CARBON_MOL_PER_MOL = 6.0
 BIOMASS_CARBON_FRACTION_G_PER_G = 0.488
 PRODUCT_CARBON_FRACTION_G_PER_G = 0.53
 
-
-@dataclass(frozen=True)
-class CleanSimulation:
-    """Clean dense process trajectory before sensor noise and pathologies."""
-
-    rows: list[dict[str, float]]
-    parameters: dict[str, float | str]
-    truth_metrics: dict[str, float]
-    balance: dict[str, float]
+OFFLINE_METRICS = ["OD 600", "Product (kg)"]
+PROCESS_METRICS = [
+    "DO (%)",
+    "Glucose Delivered (kg)",
+    "Feed Delivered (kg)",
+    "CER (mmol/L*hr)",
+    "Vessel Weight (kg)",
+    "pH",
+    "Temperature (C)",
+    "Agitation (RPM)",
+    "Base Weight (kg)",
+    "Vessel Volume (L)",
+]
+ASSAY_METRICS = [
+    "Glucose (g/L)",
+    "Dry Cell Weight (g/L)",
+    "Product Concentration (g/L)",
+    "Productivity (g/L/h)",
+    "Yield (%)",
+]
 
 
 def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
@@ -200,6 +216,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     gas_closure = _gas_balance_residual(rows)
     mu_observed = _observed_mu_max(rows)
 
+    phases = default_phases(recipe, production_start_h=recipe.induction_h)
+    events = default_events(recipe, {"harvest": recipe.duration_h})
+    series_groups = standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS)
+
     return CleanSimulation(
         rows=rows,
         parameters={
@@ -231,6 +251,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
                 key: round(value, 6) for key, value in carbon_audit.items()
             },
         },
+        phases=phases,
+        events=events,
+        series_groups=series_groups,
     )
 
 

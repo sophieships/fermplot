@@ -7,6 +7,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
+OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
+SamplingProfile = Literal["standard", "company_history"]
+
 
 class PathologySpec(BaseModel):
     """Deterministic sensor pathology applied after clean simulation."""
@@ -30,13 +34,13 @@ class RunRecipe(BaseModel):
     model_key: str = "ecoli_glucose"
     organism: str = "E. coli K-12"
     product: str = "recombinant protein"
-    operation_mode: str = "fed_batch"
+    operation_mode: OperationMode = "fed_batch"
     program: str | None = None
     site: str | None = None
     scale_l: float = 2.0
     run_start_day: int | None = None
-    anomaly_profile: str = "normal"
-    sampling_profile: str = "standard"
+    anomaly_profile: AnomalyProfile = "normal"
+    sampling_profile: SamplingProfile = "standard"
     tags: list[str] = Field(default_factory=list)
     duration_h: float = 48.0
     dt_h: float = 0.05
@@ -103,11 +107,11 @@ class SyntheticRunManifest(BaseModel):
     model_key: str
     organism: str
     product: str
-    operation_mode: str
+    operation_mode: OperationMode
     program: str | None
     site: str | None
     scale_l: float
-    anomaly_profile: str
+    anomaly_profile: AnomalyProfile
     run_start_day: int | None
     csv_path: str
     truth_path: str

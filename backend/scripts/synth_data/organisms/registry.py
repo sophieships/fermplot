@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms import (
@@ -15,8 +14,9 @@ from scripts.synth_data.organisms import (
     pichia_methanol,
     yeast_ethanol,
 )
+from scripts.synth_data.organisms.parametric import CleanSimulation
 
-Simulator = Callable[[RunRecipe], Any]
+Simulator = Callable[[RunRecipe], CleanSimulation]
 
 SIMULATORS: dict[str, Simulator] = {
     "ecoli_glucose": ecoli_glucose.simulate_clean,
