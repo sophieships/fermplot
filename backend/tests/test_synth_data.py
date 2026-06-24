@@ -417,13 +417,19 @@ def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgre
 
     The migration seeds 'glucose'/'product_concentration' and the seed reuses
     those codes (see #368), so each assay column resolves to exactly one
-    canonical metric instead of tying ambiguously across two codes.
+    canonical metric instead of matching two rows for the same normalized term.
     """
     engine = create_engine(os.environ["DATABASE_URL"])
     session_factory = sessionmaker(bind=engine)
     db = session_factory()
     try:
         seed_metrics(db)
+
+        # The pre-reconciliation codes must not linger as a colliding second row.
+        for stale_code in ("glucose_conc", "product_conc"):
+            assert (
+                db.query(MeasurementType).filter(MeasurementType.code == stale_code).first() is None
+            )
 
         resolver = MetricResolver(db)
         expected = {
@@ -435,6 +441,7 @@ def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgre
             assert result.metric is not None, f"{column!r} resolved ambiguously"
             assert result.metric.code == code
             assert result.confidence == 100.0
+            # Exactly one row matched the normalized term -- no ambiguous tie.
             assert len(result.candidates) == 1
     finally:
         db.rollback()
