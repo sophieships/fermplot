@@ -4,14 +4,30 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.core.csv_processor import CSVProcessor
+from app.db.seeds.runner import seed_metrics
+from app.models.domain import (
+    AssayResult,
+    DataSource,
+    ProcessPhase,
+    Run,
+    RunEvent,
+    Sample,
+)
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
-from scripts.synth_data.load_corpus import _assay_metrics
+from scripts.synth_data.load_corpus import (
+    _assay_metrics,
+    _load_entry,
+)
+from scripts.synth_data.load_corpus import _read_manifest as _read_corpus_manifest
 from scripts.synth_data.models import PathologySpec, RunRecipe
 from scripts.synth_data.organisms.ecoli_glucose import (
     _independent_carbon_audit,
@@ -21,6 +37,8 @@ from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
 from scripts.synth_data.visual_qa import _load_corpus, _qa_report, _read_manifest
+
+PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
 
 def test_single_recipe_writes_csv_and_truth(tmp_path):
@@ -285,3 +303,57 @@ def test_company_history_preview_passes_visual_qa(tmp_path):
     assert report["run_count"] == 12
     assert report["failed_checks"] == []
     assert report["warnings"] == []
+
+
+@pytest.mark.integration
+def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
+    """Load one committed preview run via _load_entry and assert the ORM writes."""
+    entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
+    csv_path = PREVIEW_DIR / entry["csv_path"]
+    expected_checksum = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+
+    engine = create_engine(os.environ["DATABASE_URL"])
+    session_factory = sessionmaker(bind=engine)
+    db = session_factory()
+    try:
+        seed_metrics(db)
+        # Start from a clean slate so the run-name/checksum guard and counts are
+        # deterministic regardless of prior corpus loads against this database.
+        db.query(DataSource).filter(DataSource.source_name == entry["run_name"]).delete()
+        db.query(Run).filter(Run.name == entry["run_name"]).delete()
+        db.commit()
+
+        _load_entry(db, PREVIEW_DIR, entry, "America/Los_Angeles", "test-corpus-loader")
+        db.flush()
+
+        run = db.query(Run).filter(Run.name == entry["run_name"]).one()
+        assert run.run_metadata["model_key"] == entry["model_key"]
+        assert run.run_metadata["site"] == entry["site"]
+        assert run.run_metadata["scale_l"] == entry["scale_l"]
+        assert run.run_metadata["tags"] == entry["tags"]
+
+        source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+        assert source.checksum == expected_checksum
+        assert source.source_name == entry["run_name"]
+
+        phase_count = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).count()
+        event_count = db.query(RunEvent).filter(RunEvent.run_id == run.id).count()
+        assert phase_count == len(entry["phases"])
+        assert event_count == len(entry["events"])
+
+        sample_count = db.query(Sample).filter(Sample.run_id == run.id).count()
+        assay_count = db.query(AssayResult).filter(AssayResult.run_id == run.id).count()
+        assert sample_count >= 1
+        assert assay_count >= 1
+
+        # Idempotency: a second load with the same checksum + run name is a no-op
+        # guarded by the `existing is not None` check, so the row counts hold.
+        _load_entry(db, PREVIEW_DIR, entry, "America/Los_Angeles", "test-corpus-loader")
+        db.flush()
+        assert db.query(Run).filter(Run.name == entry["run_name"]).count() == 1
+        assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1
+        assert db.query(Sample).filter(Sample.run_id == run.id).count() == sample_count
+        assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
+    finally:
+        db.rollback()
+        db.close()
