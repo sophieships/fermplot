@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.models import Event, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -19,8 +19,8 @@ class CleanSimulation:
     parameters: dict[str, float | str]
     truth_metrics: dict[str, float]
     balance: dict[str, float | dict[str, float]]
-    phases: list[dict[str, Any]]
-    events: list[dict[str, Any]]
+    phases: list[Phase]
+    events: list[Event]
     series_groups: list[dict[str, Any]]
 
 
@@ -55,54 +55,54 @@ def round_rows(rows: list[dict[str, float]]) -> list[dict[str, float]]:
     return rounded
 
 
-def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[dict[str, Any]]:
+def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Event]:
     """Build relative-time event anchors for demo ingestion."""
     events = [
-        {"event_type": "inoculation", "time_hours": 0.0, "description": "Inoculation"},
-        {
-            "event_type": "feed_start",
-            "time_hours": round(recipe.feed_start_h, 3),
-            "description": "Feed start",
-        },
+        Event(event_type="inoculation", time_hours=0.0, description="Inoculation"),
+        Event(
+            event_type="feed_start",
+            time_hours=round(recipe.feed_start_h, 3),
+            description="Feed start",
+        ),
     ]
     if recipe.induction_h > 0:
         events.append(
-            {
-                "event_type": "induction",
-                "time_hours": round(recipe.induction_h, 3),
-                "description": "Production induction",
-            }
+            Event(
+                event_type="induction",
+                time_hours=round(recipe.induction_h, 3),
+                description="Production induction",
+            )
         )
     if "harvest" in phase_times:
         events.append(
-            {
-                "event_type": "harvest",
-                "time_hours": round(phase_times["harvest"], 3),
-                "description": "Harvest",
-            }
+            Event(
+                event_type="harvest",
+                time_hours=round(phase_times["harvest"], 3),
+                description="Harvest",
+            )
         )
     return events
 
 
-def default_phases(recipe: RunRecipe, production_start_h: float) -> list[dict[str, Any]]:
+def default_phases(recipe: RunRecipe, production_start_h: float) -> list[Phase]:
     """Build relative process phases common to synthetic runs."""
     harvest_h = recipe.duration_h
     return [
-        {
-            "phase_type": "batch",
-            "start_time_hours": 0.0,
-            "end_time_hours": round(recipe.feed_start_h, 3),
-        },
-        {
-            "phase_type": "feed",
-            "start_time_hours": round(recipe.feed_start_h, 3),
-            "end_time_hours": round(production_start_h, 3),
-        },
-        {
-            "phase_type": "production",
-            "start_time_hours": round(production_start_h, 3),
-            "end_time_hours": round(harvest_h, 3),
-        },
+        Phase(
+            phase_type="batch",
+            start_time_hours=0.0,
+            end_time_hours=round(recipe.feed_start_h, 3),
+        ),
+        Phase(
+            phase_type="feed",
+            start_time_hours=round(recipe.feed_start_h, 3),
+            end_time_hours=round(production_start_h, 3),
+        ),
+        Phase(
+            phase_type="production",
+            start_time_hours=round(production_start_h, 3),
+            end_time_hours=round(harvest_h, 3),
+        ),
     ]
 
 

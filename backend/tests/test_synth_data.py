@@ -185,18 +185,49 @@ def test_ecoli_recombinant_emits_three_phase_layout():
     )
     clean = get_simulator("ecoli_recombinant")(recipe)
 
-    phase_types = [phase["phase_type"] for phase in clean.phases]
+    phase_types = [phase.phase_type for phase in clean.phases]
     assert phase_types == ["batch", "feed", "production"]
     feed_phase = clean.phases[1]
-    assert feed_phase["start_time_hours"] == round(recipe.feed_start_h, 3)
-    assert feed_phase["end_time_hours"] == round(recipe.induction_h, 3)
-    assert any(event["event_type"] == "induction" for event in clean.events)
+    assert feed_phase.start_time_hours == round(recipe.feed_start_h, 3)
+    assert feed_phase.end_time_hours == round(recipe.induction_h, 3)
+    assert any(event.event_type == "induction" for event in clean.events)
 
 
 def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
     entry = base[0]
     entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    bad_manifest = tmp_path / "manifest.jsonl"
+    bad_manifest.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValidationError):
+        _read_corpus_manifest(bad_manifest)
+
+
+def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
+    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
+    entry = base[0]
+    entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    bad_manifest = tmp_path / "manifest.jsonl"
+    bad_manifest.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValidationError):
+        _read_manifest(bad_manifest)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda entry: entry["phases"][0].__setitem__("phase_type", "bogus"),
+        lambda entry: entry["events"][0].__setitem__("event_type", "bogus"),
+        lambda entry: entry["phases"][0].__setitem__("unexpected_key", 1),
+        lambda entry: entry["events"][0].__setitem__("time_hours", -1.0),
+    ],
+)
+def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
+    base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
+    entry = base[0]
+    mutate(entry)
     bad_manifest = tmp_path / "manifest.jsonl"
     bad_manifest.write_text(json.dumps(entry) + "\n")
 
@@ -223,6 +254,30 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     }
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
+
+
+def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
+    """Lock the generator->fixtures contract: regen must be byte-identical.
+
+    The generator is seeded and idempotent, so freshly generating
+    company_history_preview must reproduce every committed file exactly. This
+    fails loudly if a code change silently drifts the committed corpus.
+    """
+    campaign = _load_campaign("company_history_preview")
+    simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    committed = sorted(p for p in PREVIEW_DIR.iterdir() if p.is_file())
+    assert committed, "no committed preview fixtures found"
+
+    committed_names = {p.name for p in committed}
+    generated_names = {p.name for p in tmp_path.iterdir() if p.is_file()}
+    assert generated_names == committed_names
+
+    for path in committed:
+        regenerated = tmp_path / path.name
+        committed_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        regenerated_hash = hashlib.sha256(regenerated.read_bytes()).hexdigest()
+        assert regenerated_hash == committed_hash, f"{path.name} drifted from committed fixture"
 
 
 def test_company_history_1k_factory_declares_company_scale_corpus():
