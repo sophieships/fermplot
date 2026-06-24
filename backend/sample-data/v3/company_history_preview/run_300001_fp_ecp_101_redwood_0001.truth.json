@@ -30,6 +30,11 @@
       "time_hours": 6.58
     },
     {
+      "description": "Production induction",
+      "event_type": "induction",
+      "time_hours": 13.72
+    },
+    {
       "description": "Harvest",
       "event_type": "harvest",
       "time_hours": 48.0
@@ -57,9 +62,14 @@
       "start_time_hours": 0.0
     },
     {
+      "end_time_hours": 13.72,
+      "phase_type": "feed",
+      "start_time_hours": 6.58
+    },
+    {
       "end_time_hours": 48.0,
       "phase_type": "production",
-      "start_time_hours": 6.58
+      "start_time_hours": 13.72
     }
   ],
   "product": "recombinant enzyme FP-101",
@@ -98,7 +108,7 @@
       "time_column": "Time (h).1"
     },
     {
-      "interval_h": 4.0,
+      "interval_h": 8.0,
       "metrics": [
         "Glucose (g/L)",
         "Dry Cell Weight (g/L)",
