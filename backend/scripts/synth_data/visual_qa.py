@@ -178,10 +178,17 @@ def _parse_csv(path: Path) -> Series:
                 or not row[value_idx]
             ):
                 continue
+            # Empty cells are already filtered above, so a ValueError here means a
+            # non-empty, non-numeric cell: real corpus corruption or format drift.
+            # A QA tool must surface that, not silently drop the anomaly it exists
+            # to catch.
             try:
                 series[metric].append((float(row[time_idx]), float(row[value_idx])))
-            except ValueError:
-                continue
+            except ValueError as exc:
+                raise ValueError(
+                    f"{path.name}: non-numeric value for metric {metric!r} "
+                    f"(time={row[time_idx]!r}, value={row[value_idx]!r})"
+                ) from exc
     return series
 
 
