@@ -39,7 +39,7 @@ from scripts.synth_data.organisms.ecoli_glucose import (
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
-from scripts.synth_data.visual_qa import _load_corpus, _qa_report, _read_manifest
+from scripts.synth_data.visual_qa import _load_corpus, _parse_csv, _qa_report, _read_manifest
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
@@ -387,6 +387,25 @@ def test_company_history_preview_passes_visual_qa(tmp_path):
     assert report["run_count"] == 12
     assert report["failed_checks"] == []
     assert report["warnings"] == []
+
+
+def test_parse_csv_raises_on_non_numeric_cell(tmp_path):
+    """A non-empty, non-numeric value is corruption the QA tool must surface."""
+    csv_path = tmp_path / "run.csv"
+    csv_path.write_text("Time (h),Glucose (g/L)\n0.0,1.5\n1.0,not_a_number\n")
+
+    with pytest.raises(ValueError, match="non-numeric value for metric 'Glucose"):
+        _parse_csv(csv_path)
+
+
+def test_parse_csv_skips_empty_cells_without_raising(tmp_path):
+    """Sparse sampling leaves empty cells; those are skipped, not errors."""
+    csv_path = tmp_path / "run.csv"
+    csv_path.write_text("Time (h),Glucose (g/L)\n0.0,1.5\n1.0,\n2.0,2.5\n")
+
+    series = _parse_csv(csv_path)
+
+    assert series["Glucose (g/L)"] == [(0.0, 1.5), (2.0, 2.5)]
 
 
 @pytest.mark.integration
