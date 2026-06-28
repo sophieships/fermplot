@@ -835,6 +835,7 @@ class RollbacklessDB:
 
     def __init__(self):
         self.added = []
+        self.flush_attempts = 0
 
     def query(self, *models):
         return FakeQuery()
@@ -843,6 +844,7 @@ class RollbacklessDB:
         self.added.append(value)
 
     def flush(self):
+        self.flush_attempts += 1
         raise IntegrityError("insert", {}, Exception("duplicate version"))
 
 
@@ -851,13 +853,16 @@ def test_derived_metric_rollback_guard_rejects_non_session_db():
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
-    assert not hasattr(RollbacklessDB(), "rollback")
-    with pytest.raises(TypeError, match="rollback"):
+    db = RollbacklessDB()
+    assert not hasattr(db, "rollback")
+    with pytest.raises(TypeError, match="RollbacklessDB"):
         DerivedMetricService().materialize_analysis_run(
-            RollbacklessDB(),
+            db,
             analysis_run=analysis_run,
             lineage_hash="current-hash",
         )
+    # Guard must abort on the first collision, not silently retry on a dirty session.
+    assert db.flush_attempts == 1
 
 
 def test_derived_metric_recompute_logs_materialization(monkeypatch):

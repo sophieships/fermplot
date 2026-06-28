@@ -211,9 +211,8 @@ class DerivedMetricService:
     ) -> list[DerivedMetric]:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
-            # Run-less analysis runs have no run-scoped metrics to materialize;
-            # this empty result is distinct from the retry exhaustion below,
-            # which always re-raises rather than returning [].
+            # Run-less analysis runs have nothing to materialize; retry exhaustion
+            # below re-raises instead of returning this empty result.
             return []
         max_attempts = 2
         for attempt in range(1, max_attempts + 1):
@@ -237,8 +236,7 @@ class DerivedMetricService:
                     )
                 return metrics
             except IntegrityError:
-                # rollback() is part of the Session protocol; assert rather than
-                # silently skipping it so an unexpected db type fails loudly.
+                # Fail loudly on a non-Session db instead of silently skipping rollback.
                 if not hasattr(db, "rollback"):
                     raise TypeError(
                         f"materialize_analysis_run requires a Session-like db with "
@@ -247,8 +245,7 @@ class DerivedMetricService:
                 db.rollback()
                 if attempt == max_attempts:
                     raise
-        # Unreachable: the loop either returns metrics or re-raises on the
-        # final attempt. Present only to satisfy static return analysis.
+        # Unreachable: the loop always returns or re-raises on the final attempt.
         raise AssertionError("materialize_analysis_run retry loop exited without result")
 
     def _stage_derived_metrics(
@@ -341,8 +338,7 @@ def _derived_metric_from_result(
 
 
 def _advisory_lock_key(*parts: object) -> int:
-    # Length-prefix each part so the boundary between parts is unambiguous;
-    # a plain "|" join collides for inputs like ("a|b", "c") vs ("a", "b|c").
+    # Length-prefix parts so ("a|b","c") and ("a","b|c") can't collide as a "|" join would.
     payload = "".join(f"{len(text)}:{text}" for text in (str(part) for part in parts))
     digest = hashlib.sha256(payload.encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
