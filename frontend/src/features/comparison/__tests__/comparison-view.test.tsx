@@ -33,6 +33,7 @@ import ComparisonView, {
   comparisonSeriesTableRows,
   connectComparisonChart,
   disconnectComparisonChartGroup,
+  mostActionableComparisonError,
 } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -301,6 +302,19 @@ describe('ComparisonView', () => {
     expect(disconnectGroup).toHaveBeenCalledWith('comparison-grid-test');
     cleanupChart();
     expect(chart.group).toBe('');
+  });
+
+  it('picks the most actionable error when both comparison requests fail', () => {
+    const strictError = new APIError(422, 'Unprocessable Entity', {
+      detail: { message: 'Comparison compatibility check failed', warnings: [] },
+    });
+    const genericError = new Error('Network request failed');
+
+    expect(mostActionableComparisonError(strictError, genericError)).toBe(strictError);
+    expect(mostActionableComparisonError(genericError, strictError)).toBe(strictError);
+    // Selected wins the tie when neither carries strict-compat detail.
+    const otherGeneric = new Error('Other failure');
+    expect(mostActionableComparisonError(genericError, otherGeneric)).toBe(genericError);
   });
 
   it('reports latest table value from plotted absolute points', async () => {
@@ -649,6 +663,106 @@ describe('ComparisonView', () => {
         )
       ).toBeInTheDocument();
     });
+  });
+
+  it('surfaces strict compatibility details from an array-shaped detail payload', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: [
+          {
+            code: 'missing_phase',
+            message: "Run has no phase 'production'.",
+          },
+          { msg: 'incompatible units', loc: ['body', 'requested_unit'] },
+        ],
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'.; incompatible units"
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('surfaces a string-shaped strict detail payload verbatim', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: 'Runs are not comparable in strict mode.',
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Runs are not comparable in strict mode.')).toBeInTheDocument();
+    });
+  });
+
+  it('preserves the actionable available error when the selected request fails generically', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockRejectedValueOnce(
+        new APIError(422, 'Unprocessable Entity', {
+          detail: {
+            message: 'Comparison compatibility check failed',
+            warnings: [
+              {
+                code: 'missing_phase',
+                message: "Run has no phase 'production'.",
+              },
+            ],
+          },
+        })
+      )
+      .mockRejectedValueOnce(new Error('Network request failed'));
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'."
+        )
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Network request failed')).not.toBeInTheDocument();
+  });
+
+  it('prefers the selected error when it carries the strict detail', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
+    vi.mocked(runsAPI.compare)
+      .mockRejectedValueOnce(new Error('Available metrics failed'))
+      .mockRejectedValueOnce(
+        new APIError(422, 'Unprocessable Entity', {
+          detail: {
+            message: 'Comparison compatibility check failed',
+            warnings: [
+              {
+                code: 'unit_mismatch',
+                message: 'Selected metric units differ.',
+              },
+            ],
+          },
+        })
+      );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Comparison compatibility check failed: unit_mismatch: Selected metric units differ.'
+        )
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Available metrics failed')).not.toBeInTheDocument();
   });
 
   it('ignores stale comparison responses after params change', async () => {
