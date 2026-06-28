@@ -665,15 +665,13 @@ describe('ComparisonView', () => {
     });
   });
 
-  it('surfaces strict compatibility details from an array-shaped detail payload', async () => {
+  it('surfaces request-validation details from an array-shaped detail payload', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
     vi.mocked(runsAPI.compare).mockRejectedValue(
       new APIError(422, 'Unprocessable Entity', {
+        // FastAPI request-validation errors are array-shaped, not the strict-compat object.
         detail: [
-          {
-            code: 'missing_phase',
-            message: "Run has no phase 'production'.",
-          },
+          { msg: 'field required', loc: ['body', 'run_ids'] },
           { msg: 'incompatible units', loc: ['body', 'requested_unit'] },
         ],
       })
@@ -683,9 +681,7 @@ describe('ComparisonView', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(
-          "Comparison compatibility check failed: missing_phase: Run has no phase 'production'.; incompatible units"
-        )
+        screen.getByText('Invalid comparison request: field required; incompatible units')
       ).toBeInTheDocument();
     });
   });

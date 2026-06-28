@@ -244,6 +244,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const DEFAULT_STRICT_COMPATIBILITY_MESSAGE = 'Comparison compatibility check failed';
+const INVALID_COMPARISON_REQUEST_MESSAGE = 'Invalid comparison request';
 
 /** Render a single detail entry (a strict warning or FastAPI validation error) to text. */
 function formatDetailEntry(entry: unknown): string | null {
@@ -279,11 +280,12 @@ function formatStrictComparisonError(err: unknown): string | null {
     return warnings.length > 0 ? `${message}: ${warnings.join('; ')}` : message;
   }
 
-  // Array detail: a bare warning list or FastAPI request-validation errors.
+  // Array detail comes from FastAPI request validation, not the strict-compat
+  // check (which is always object-shaped), so use a neutral request prefix.
   if (Array.isArray(detail)) {
-    const warnings = collectDetailEntries(detail);
-    return warnings.length > 0
-      ? `${DEFAULT_STRICT_COMPATIBILITY_MESSAGE}: ${warnings.join('; ')}`
+    const entries = collectDetailEntries(detail);
+    return entries.length > 0
+      ? `${INVALID_COMPARISON_REQUEST_MESSAGE}: ${entries.join('; ')}`
       : null;
   }
 
@@ -306,8 +308,8 @@ function formatComparisonError(err: unknown): string {
  * Choose the error to surface when both comparison requests fail.
  *
  * The selected-metrics request is what the user asked for, so its error wins by
- * default. But when only the available-metrics request carries structured
- * strict-compat diagnostics, prefer it so those actionable details are not lost.
+ * default. But when only the available-metrics request carries a structured API
+ * detail body, prefer it so those actionable diagnostics are not lost.
  */
 export function mostActionableComparisonError(
   selectedReason: unknown,
