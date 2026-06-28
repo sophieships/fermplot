@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -28,6 +29,9 @@ from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTE
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
+
+
+logger = logging.getLogger(__name__)
 
 
 PRIMARY_NUMERIC_KEYS = {
@@ -207,8 +211,12 @@ class DerivedMetricService:
     ) -> list[DerivedMetric]:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
+            # Run-less analysis runs have no run-scoped metrics to materialize;
+            # this empty result is distinct from the retry exhaustion below,
+            # which always re-raises rather than returning [].
             return []
-        for attempt in range(2):
+        max_attempts = 2
+        for attempt in range(1, max_attempts + 1):
             try:
                 metrics = self._stage_derived_metrics(
                     db,
@@ -218,13 +226,30 @@ class DerivedMetricService:
                 db.flush()
                 if commit:
                     db.commit()
+                if attempt > 1:
+                    logger.info(
+                        "Recovered derived-metric version collision on retry",
+                        extra={
+                            "run_id": str(analysis_run.run_id),
+                            "analysis_run_id": str(analysis_run.id),
+                            "attempt": attempt,
+                        },
+                    )
                 return metrics
             except IntegrityError:
-                if hasattr(db, "rollback"):
-                    db.rollback()
-                if attempt == 1:
+                # rollback() is part of the Session protocol; assert rather than
+                # silently skipping it so an unexpected db type fails loudly.
+                if not hasattr(db, "rollback"):
+                    raise TypeError(
+                        f"materialize_analysis_run requires a Session-like db with "
+                        f"rollback(); got {type(db).__name__}"
+                    )
+                db.rollback()
+                if attempt == max_attempts:
                     raise
-        return []
+        # Unreachable: the loop either returns metrics or re-raises on the
+        # final attempt. Present only to satisfy static return analysis.
+        raise AssertionError("materialize_analysis_run retry loop exited without result")
 
     def _stage_derived_metrics(
         self,
@@ -316,7 +341,9 @@ def _derived_metric_from_result(
 
 
 def _advisory_lock_key(*parts: object) -> int:
-    payload = "|".join(str(part) for part in parts)
+    # Length-prefix each part so the boundary between parts is unambiguous;
+    # a plain "|" join collides for inputs like ("a|b", "c") vs ("a", "b|c").
+    payload = "".join(f"{len(text)}:{text}" for text in (str(part) for part in parts))
     digest = hashlib.sha256(payload.encode()).digest()
     return int.from_bytes(digest[:8], byteorder="big", signed=True)
 

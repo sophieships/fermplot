@@ -1,6 +1,7 @@
 """Tests for persisted analysis run APIs and service boundary."""
 
 from datetime import datetime, timezone
+import logging
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -580,6 +581,12 @@ def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
     assert -(2**63) <= key < 2**63
 
 
+def test_advisory_lock_key_distinguishes_ambiguous_delimiter_inputs():
+    """Length-prefixed parts must not collide when a part contains the delimiter."""
+    # A plain "|" join would map both of these to "a|b|c".
+    assert _advisory_lock_key("a|b", "c") != _advisory_lock_key("a", "b|c")
+
+
 def test_derived_metric_rollback_removes_staged_rows_before_retry():
     """Rollback must clear staged rows so the retry re-derives the next version."""
     run_id = uuid4()
@@ -759,6 +766,98 @@ def test_derived_metric_reraises_after_repeated_version_collision():
     assert db.flush_attempts == 2
     assert db.rollbacks == 2
     assert db.committed is False
+
+
+def test_derived_metric_logs_recovered_version_collision(caplog):
+    """A collision recovered on retry must leave an observable log record."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    class CollisionDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__(
+                derived_metrics=[
+                    _derived_metric(
+                        run_id,
+                        result_type="growth_rate",
+                        variable_code="biomass",
+                        version=1,
+                    )
+                ]
+            )
+            self.fail_once = True
+
+        def flush(self):
+            super().flush()
+            if self.fail_once:
+                self.fail_once = False
+                raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+    with caplog.at_level(logging.INFO, logger="app.services.derived_metrics"):
+        DerivedMetricService().materialize_analysis_run(
+            CollisionDB(),
+            analysis_run=analysis_run,
+            lineage_hash="current-hash",
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if "Recovered derived-metric version collision" in record.message
+    ]
+    assert len(records) == 1
+    assert records[0].run_id == str(run_id)
+    assert records[0].analysis_run_id == str(analysis_run.id)
+    assert records[0].attempt == 2
+
+
+def test_derived_metric_does_not_log_collision_on_clean_run(caplog):
+    """A first-attempt success must not emit the collision-recovery log record."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    with caplog.at_level(logging.INFO, logger="app.services.derived_metrics"):
+        DerivedMetricService().materialize_analysis_run(
+            FakeAnalysisDB(),
+            analysis_run=analysis_run,
+            lineage_hash="current-hash",
+        )
+
+    assert not [
+        record
+        for record in caplog.records
+        if "Recovered derived-metric version collision" in record.message
+    ]
+
+
+class RollbacklessDB:
+    """Minimal DB double that lacks the Session rollback() protocol member."""
+
+    def __init__(self):
+        self.added = []
+
+    def query(self, *models):
+        return FakeQuery()
+
+    def add(self, value):
+        self.added.append(value)
+
+    def flush(self):
+        raise IntegrityError("insert", {}, Exception("duplicate version"))
+
+
+def test_derived_metric_rollback_guard_rejects_non_session_db():
+    """A db without rollback() must fail loudly rather than skip rollback silently."""
+    run_id = uuid4()
+    analysis_run = _single_result_analysis_run(run_id)
+
+    assert not hasattr(RollbacklessDB(), "rollback")
+    with pytest.raises(TypeError, match="rollback"):
+        DerivedMetricService().materialize_analysis_run(
+            RollbacklessDB(),
+            analysis_run=analysis_run,
+            lineage_hash="current-hash",
+        )
 
 
 def test_derived_metric_recompute_logs_materialization(monkeypatch):
