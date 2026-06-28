@@ -243,26 +243,58 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const DEFAULT_STRICT_COMPATIBILITY_MESSAGE = 'Comparison compatibility check failed';
+const INVALID_COMPARISON_REQUEST_MESSAGE = 'Invalid comparison request';
+
+/** Render a single detail entry (a strict warning or FastAPI validation error) to text. */
+function formatDetailEntry(entry: unknown): string | null {
+  if (typeof entry === 'string') return entry || null;
+  if (!isRecord(entry)) return null;
+  const code = typeof entry.code === 'string' ? entry.code : null;
+  // FastAPI validation errors expose `msg`; strict warnings expose `message`.
+  const message =
+    typeof entry.message === 'string'
+      ? entry.message
+      : typeof entry.msg === 'string'
+        ? entry.msg
+        : null;
+  if (code && message) return `${code}: ${message}`;
+  return message ?? code;
+}
+
+function collectDetailEntries(entries: unknown[]): string[] {
+  return entries.map(formatDetailEntry).filter((entry): entry is string => Boolean(entry));
+}
+
 function formatStrictComparisonError(err: unknown): string | null {
   if (!isAPIError(err) || !isRecord(err.body)) return null;
   const detail = err.body.detail;
-  if (!isRecord(detail)) return null;
-  const message =
-    typeof detail.message === 'string' && detail.message
-      ? detail.message
-      : 'Comparison compatibility check failed';
-  const warnings = Array.isArray(detail.warnings)
-    ? detail.warnings
-        .map((warning) => {
-          if (!isRecord(warning)) return null;
-          const code = typeof warning.code === 'string' ? warning.code : null;
-          const warningMessage = typeof warning.message === 'string' ? warning.message : null;
-          if (code && warningMessage) return `${code}: ${warningMessage}`;
-          return warningMessage ?? code;
-        })
-        .filter((warning): warning is string => Boolean(warning))
-    : [];
-  return warnings.length > 0 ? `${message}: ${warnings.join('; ')}` : message;
+
+  // Object detail: the structured strict-mode payload {message, warnings: [...]}.
+  if (isRecord(detail)) {
+    const message =
+      typeof detail.message === 'string' && detail.message
+        ? detail.message
+        : DEFAULT_STRICT_COMPATIBILITY_MESSAGE;
+    const warnings = Array.isArray(detail.warnings) ? collectDetailEntries(detail.warnings) : [];
+    return warnings.length > 0 ? `${message}: ${warnings.join('; ')}` : message;
+  }
+
+  // Array detail comes from FastAPI request validation, not the strict-compat
+  // check (which is always object-shaped), so use a neutral request prefix.
+  if (Array.isArray(detail)) {
+    const entries = collectDetailEntries(detail);
+    return entries.length > 0
+      ? `${INVALID_COMPARISON_REQUEST_MESSAGE}: ${entries.join('; ')}`
+      : null;
+  }
+
+  // String detail: a plain HTTPException message.
+  if (typeof detail === 'string' && detail) {
+    return detail;
+  }
+
+  return null;
 }
 
 function formatComparisonError(err: unknown): string {
@@ -270,6 +302,22 @@ function formatComparisonError(err: unknown): string {
     formatStrictComparisonError(err) ??
     (err instanceof Error ? err.message : 'Failed to load comparison')
   );
+}
+
+/**
+ * Choose the error to surface when both comparison requests fail.
+ *
+ * The selected-metrics request is what the user asked for, so its error wins by
+ * default. But when only the available-metrics request carries a structured API
+ * detail body, prefer it so those actionable diagnostics are not lost.
+ */
+export function mostActionableComparisonError(
+  selectedReason: unknown,
+  availableReason: unknown
+): unknown {
+  if (formatStrictComparisonError(selectedReason) !== null) return selectedReason;
+  if (formatStrictComparisonError(availableReason) !== null) return availableReason;
+  return selectedReason;
 }
 
 export function buildComparisonChartOption(
@@ -859,7 +907,11 @@ export default function ComparisonView() {
         }
 
         if (selectedResult.status === 'rejected') {
-          throw selectedResult.reason;
+          // When both requests fail, surface whichever error carries the more
+          // actionable strict-compat detail rather than always preferring selected.
+          throw availableResult.status === 'rejected'
+            ? mostActionableComparisonError(selectedResult.reason, availableResult.reason)
+            : selectedResult.reason;
         }
         if (availableResult.status === 'rejected') {
           throw availableResult.reason;
