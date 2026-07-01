@@ -49,3 +49,46 @@ export function logError(error: unknown, context?: Record<string, unknown>): voi
     timestamp: new Date().toISOString(),
   });
 }
+
+function firstZodIssueMessage(errors: unknown): string | null {
+  if (!errors || typeof errors !== 'object') return null;
+  const issues = (errors as { issues?: unknown }).issues ?? (errors as { errors?: unknown }).errors;
+  if (!Array.isArray(issues) || issues.length === 0) return null;
+  const first = issues[0] as { message?: unknown; path?: unknown };
+  if (typeof first.message !== 'string') return null;
+  const path =
+    Array.isArray(first.path) && first.path.length > 0 ? `${first.path.join('.')}: ` : '';
+  return `${path}${first.message}`;
+}
+
+function apiBodyMessage(body: unknown): string | null {
+  if (typeof body === 'string' && body.trim()) return body;
+  if (!body || typeof body !== 'object') return null;
+  const detail = (body as { detail?: unknown }).detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: unknown };
+    if (typeof first.msg === 'string') return first.msg;
+  }
+  const message = (body as { message?: unknown }).message;
+  return typeof message === 'string' ? message : null;
+}
+
+/**
+ * Resolve the most actionable user-facing message from an API-layer error,
+ * preferring the backend's response detail (APIError) or the first Zod issue
+ * (ValidationError) over the generic wrapper message.
+ */
+export function getApiErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === 'APIError') {
+      const detail = apiBodyMessage((error as { body?: unknown }).body);
+      if (detail) return detail;
+    }
+    if (error.name === 'ValidationError') {
+      const detail = firstZodIssueMessage((error as { errors?: unknown }).errors);
+      if (detail) return detail;
+    }
+  }
+  return getErrorMessage(error);
+}
