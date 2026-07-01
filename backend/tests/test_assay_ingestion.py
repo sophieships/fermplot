@@ -190,6 +190,55 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     assert first_kwargs["result_metadata"] == {"deviation_note": "late draw"}
 
 
+def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
+    """A timestamp-anchored row should carry ts/timezone/provenance onto the sample."""
+    path = _write_csv(
+        "sample_code,sample_timestamp,analyte,value,unit\n"
+        "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
+    )
+    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
+    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    pipeline = IngestionPipeline(MagicMock())
+    monkeypatch.setattr(
+        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+    )
+    created_samples, _ = _fake_creators(monkeypatch)
+
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    ctx = AuditContext(actor_name="worker", source="worker")
+    pipeline._step_assay_ingest(job, path, str(uuid4()), "America/Chicago", str(uuid4()), ctx)
+
+    assert len(created_samples) == 1
+    _, kwargs = created_samples[0]
+    assert kwargs["sample_ts_utc"] is not None
+    assert kwargs["sample_ts_raw"] == "2025-01-01T08:00:00Z"
+    assert kwargs["sample_time_hours"] is None
+    assert kwargs["timezone"] == "America/Chicago"
+    assert kwargs["time_source"] == "export"
+    assert kwargs["source_type"] == "csv_upload"
+
+
+def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
+    """An hours-anchored row should not stamp a timezone onto the sample."""
+    path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
+    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
+    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    pipeline = IngestionPipeline(MagicMock())
+    monkeypatch.setattr(
+        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+    )
+    created_samples, _ = _fake_creators(monkeypatch)
+
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    ctx = AuditContext(actor_name="worker", source="worker")
+    pipeline._step_assay_ingest(job, path, str(uuid4()), "America/Chicago", str(uuid4()), ctx)
+
+    _, kwargs = created_samples[0]
+    assert kwargs["sample_time_hours"] == 8.0
+    assert kwargs["sample_ts_utc"] is None
+    assert kwargs["timezone"] is None
+
+
 def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
     """An analyte missing from the registry should fail the job, not skip the row."""
     path = _write_csv(
@@ -284,10 +333,10 @@ def _create_run(name: str) -> str:
 def test_assay_upload_creates_linked_samples_and_results(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """An assay upload should create run-linked samples and assay results end-to-end."""
+    """An assay upload should create run-linked, audited samples and results end-to-end."""
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
-    from app.models.domain import MeasurementType, Unit
+    from app.models.domain import AuditLog, MeasurementType, Unit
 
     api_key = "test-assay-roundtrip-key"
     _set_api_key(monkeypatch, api_key)
@@ -296,14 +345,18 @@ def test_assay_upload_creates_linked_samples_and_results(
 
     with SessionLocal() as db:
         assert db.query(MeasurementType).filter(MeasurementType.code == "glucose").first()
+        assert db.query(MeasurementType).filter(MeasurementType.code == "do").first()
         assert db.query(Unit).filter(Unit.symbol == "g/L").first()
+        assert db.query(Unit).filter(Unit.symbol == "%").first()
 
     run_id = _create_run("assay-roundtrip-run")
+    # S-1 carries two analytes on a timestamp anchor; S-2 uses an hours anchor.
     csv_content = (
-        "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
-        "dilution_factor,deviation_note\n"
-        "S-1,8,glucose,4.2,g/L,HPLC,filtered supernatant,5,late draw\n"
-        "S-2,24,glucose,3.1,g/L,HPLC,filtered supernatant,2,\n"
+        "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit,method,"
+        "preparation,dilution_factor,deviation_note,quality\n"
+        "S-1,,2025-01-01T08:00:00Z,glucose,4.2,g/L,HPLC,filtered supernatant,5,late draw,good\n"
+        "S-1,,2025-01-01T08:00:00Z,do,80.0,%,probe,,,,suspect\n"
+        "S-2,24,,glucose,3.1,g/L,HPLC,filtered supernatant,2,,good\n"
     )
 
     response = _post_assay_upload(client, api_key, "assay.csv", csv_content, run_id)
@@ -311,56 +364,98 @@ def test_assay_upload_creates_linked_samples_and_results(
     payload = response.json()
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
-    assert payload["rows_processed"] == 2
+    assert payload["rows_processed"] == 3
 
     headers = {"X-Api-Key": api_key}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()
     assert samples["total"] == 2
-    assert {s["sample_code"] for s in samples["samples"]} == {"S-1", "S-2"}
-    sample_ids = {s["id"] for s in samples["samples"]}
+    sample_by_code = {s["sample_code"]: s for s in samples["samples"]}
+    assert set(sample_by_code) == {"S-1", "S-2"}
+
+    # Timestamp anchor and ingest provenance round-trip onto the sample.
+    s1 = sample_by_code["S-1"]
+    assert s1["sample_ts_utc"] is not None
+    assert s1["time_source"] == "export"
+    assert s1["source_type"] == "csv_upload"
+    assert sample_by_code["S-2"]["sample_time_hours"] == 24.0
 
     results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
-    assert results["total"] == 2
-    for result in results["assay_results"]:
-        assert result["run_id"] == run_id
-        assert result["sample_id"] in sample_ids
-        assert result["metric_code"] == "glucose"
-        assert result["unit_symbol"] == "g/L"
-        assert result["method"] == "HPLC"
-        assert result["preparation"] == "filtered supernatant"
+    assert results["total"] == 3
+    assert all(r["run_id"] == run_id for r in results["assay_results"])
 
-    dilutions = sorted(r["dilution_factor"] for r in results["assay_results"])
-    assert dilutions == [2.0, 5.0]
-    notes = {(r["metadata"] or {}).get("deviation_note") for r in results["assay_results"]}
-    assert "late draw" in notes
+    # Both S-1 analytes link to the single S-1 sample.
+    s1_results = [r for r in results["assay_results"] if r["sample_id"] == s1["id"]]
+    assert len(s1_results) == 2
+    assert {r["metric_code"] for r in s1_results} == {"glucose", "do"}
+
+    glucose_s1 = next(r for r in s1_results if r["metric_code"] == "glucose")
+    assert glucose_s1["value_numeric"] == 4.2
+    assert glucose_s1["unit_symbol"] == "g/L"
+    assert glucose_s1["method"] == "HPLC"
+    assert glucose_s1["preparation"] == "filtered supernatant"
+    assert glucose_s1["dilution_factor"] == 5.0
+    assert glucose_s1["quality"] == "good"
+    assert (glucose_s1["metadata"] or {}).get("deviation_note") == "late draw"
+
+    do_s1 = next(r for r in s1_results if r["metric_code"] == "do")
+    assert do_s1["value_numeric"] == 80.0
+    assert do_s1["unit_symbol"] == "%"
+    assert do_s1["quality"] == "suspect"
+
+    s2 = sample_by_code["S-2"]
+    s2_results = [r for r in results["assay_results"] if r["sample_id"] == s2["id"]]
+    assert len(s2_results) == 1
+    assert s2_results[0]["value_numeric"] == 3.1
+    assert s2_results[0]["dilution_factor"] == 2.0
+
+    # Each ingested sample and result is CREATE-audited under the worker actor.
+    sample_ids = [s["id"] for s in samples["samples"]]
+    result_ids = [r["id"] for r in results["assay_results"]]
+    with SessionLocal() as db:
+        sample_audits = (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "sample", AuditLog.target_id.in_(sample_ids))
+            .all()
+        )
+        result_audits = (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "assay_result", AuditLog.target_id.in_(result_ids))
+            .all()
+        )
+    assert len(sample_audits) == 2
+    assert len(result_audits) == 3
+    assert all(str(audit.action) == "create" for audit in sample_audits + result_audits)
 
 
 @pytest.mark.integration
-def test_assay_upload_unknown_analyte_surfaces_job_error(
+def test_assay_upload_partial_failure_is_atomic(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """An unknown analyte should fail the ingestion job and create no samples."""
+    """A later unknown analyte must roll back earlier valid rows and fail the job."""
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
-    from app.models.domain import DataSource, IngestionJob, Sample
+    from app.models.domain import AssayResult, DataSource, IngestionJob, Sample
 
-    api_key = "test-assay-unknown-key"
+    api_key = "test-assay-atomic-key"
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
-    run_id = _create_run("assay-unknown-run")
+    run_id = _create_run("assay-atomic-run")
+    # Row 1 is valid and would create S-1; row 2 references an unknown analyte.
     csv_content = (
         "sample_code,sample_time_hours,analyte,value,unit\n"
-        "S-1,8,not_a_real_metric,4.2,g/L\n"
+        "S-1,8,glucose,4.2,g/L\n"
+        "S-2,24,not_a_real_metric,3.1,g/L\n"
     )
 
-    response = _post_assay_upload(client, api_key, "assay-bad.csv", csv_content, run_id)
+    response = _post_assay_upload(client, api_key, "assay-atomic.csv", csv_content, run_id)
     assert response.status_code == 500, response.text
     assert "unknown analyte" in response.json()["detail"]
 
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).first()
         assert data_source is not None
         job = (

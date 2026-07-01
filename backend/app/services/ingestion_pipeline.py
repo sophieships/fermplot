@@ -865,6 +865,10 @@ class IngestionPipeline:
                 )
                 raise ValueError(message)
 
+            # Rows sharing a sample_code collapse to one Sample built from the
+            # first occurrence; later rows only contribute results. Re-using a
+            # sample_code already present in the run raises IntegrityError and
+            # fails the job (no silent upsert into existing samples).
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
                 sample = create_sample(
