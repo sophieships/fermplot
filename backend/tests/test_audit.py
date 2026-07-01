@@ -918,9 +918,11 @@ def test_audit_target_type_check_matches_enum_values():
     test_audit_target_type_check_migration.py: this guard runs without Postgres.
     """
     migration = (
-        BACKEND_ROOT / "alembic" / "versions" / "0004_audit_target_type_check.py"
+        BACKEND_ROOT / "alembic" / "versions" / "0005_audit_target_type_assay.py"
     ).read_text()
-    match = re.search(r"TARGET_TYPE_VALUES = \((.*?)\)", migration, flags=re.DOTALL)
+    match = re.search(
+        r"^TARGET_TYPE_VALUES = \((.*?)\)", migration, flags=re.DOTALL | re.MULTILINE
+    )
     assert match is not None
     check_values = set(re.findall(r'"([^"]+)"', match.group(1)))
     assert check_values == {target.value for target in TargetType}

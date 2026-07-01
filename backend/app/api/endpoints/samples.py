@@ -1,21 +1,35 @@
-"""Read endpoints for run samples and offline assay results."""
+"""Read and single-record write endpoints for run samples and offline assays."""
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.core.quality import parse_quality_filter
-from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
+from app.models.domain import (
+    AssayResult,
+    AuditAction,
+    MeasurementType,
+    Run,
+    Sample,
+    TargetType,
+    Unit,
+)
+from app.schemas.auth import Principal
 from app.schemas.samples import (
+    AssayResultCreateRequest,
     AssayResultListResponse,
     AssayResultRead,
+    SampleCreateRequest,
     SampleListResponse,
     SampleRead,
 )
+from app.services.audit import log_event, warn_if_audit_not_staged
+from app.services.audit_context import AuditContext
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -30,6 +44,23 @@ def _ensure_sample_exists(db: Session, sample_id: UUID) -> Sample:
     if sample is None:
         raise HTTPException(status_code=404, detail="Sample not found")
     return sample
+
+
+def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
+    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if metric is None:
+        raise HTTPException(status_code=422, detail=f"Unknown measurement type code: {code}")
+    return metric
+
+
+def _resolve_unit(db: Session, payload: AssayResultCreateRequest) -> Unit:
+    if payload.unit_id is not None:
+        unit = db.get(Unit, payload.unit_id)
+    else:
+        unit = db.query(Unit).filter(Unit.symbol == payload.unit_symbol).first()
+    if unit is None:
+        raise HTTPException(status_code=422, detail="Unknown unit")
+    return unit
 
 
 def _sample_read(sample: Sample) -> SampleRead:
@@ -133,6 +164,70 @@ async def list_run_samples(
     )
 
 
+@router.post("/runs/{run_id}/samples", response_model=SampleRead, status_code=201)
+@limiter.limit(WRITE_LIMIT)
+async def create_run_sample(
+    request: Request,
+    run_id: UUID,
+    payload: SampleCreateRequest,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Create one sample for a run and record an audit event."""
+    _ensure_run_exists(db, run_id)
+
+    ctx = AuditContext.from_request(request, actor)
+    sample = Sample(
+        run_id=run_id,
+        sample_code=payload.sample_code,
+        sample_name=payload.sample_name,
+        sample_time_hours=payload.sample_time_hours,
+        sample_ts_utc=payload.sample_ts_utc,
+        sample_ts_raw=payload.sample_ts_raw,
+        timezone=payload.timezone,
+        time_source=payload.time_source,
+        source_type=payload.source_type,
+        phase_label=payload.phase_label,
+        sample_metadata=payload.metadata,
+    )
+    db.add(sample)
+    try:
+        db.flush()
+        audit_written = log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.CREATE,
+            target_type=TargetType.SAMPLE,
+            target_id=str(sample.id),
+            after={
+                "run_id": str(run_id),
+                "sample_code": sample.sample_code,
+                "sample_time_hours": sample.sample_time_hours,
+                "time_source": sample.time_source,
+            },
+        )
+        warn_if_audit_not_staged(
+            audit_written,
+            action=AuditAction.CREATE,
+            target_type=TargetType.SAMPLE,
+            target_id=str(sample.id),
+            operation="create_run_sample",
+            details={"run_id": str(run_id), "sample_code": sample.sample_code},
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sample code '{payload.sample_code}' already exists for this run",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    return _sample_read(sample)
+
+
 @router.get("/samples/{sample_id}", response_model=SampleRead)
 @limiter.limit(DATA_LIMIT)
 async def get_sample(
@@ -202,3 +297,74 @@ async def list_sample_assay_results(
         .order_by(AssayResult.created_at, AssayResult.id)
     )
     return _assay_results_response(query, limit=limit, offset=offset)
+
+
+@router.post(
+    "/samples/{sample_id}/assay-results",
+    response_model=AssayResultRead,
+    status_code=201,
+)
+@limiter.limit(WRITE_LIMIT)
+async def create_assay_result(
+    request: Request,
+    sample_id: UUID,
+    payload: AssayResultCreateRequest,
+    actor: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    """Create one offline assay result for a sample and record an audit event."""
+    sample = _ensure_sample_exists(db, sample_id)
+    metric = _resolve_measurement_type(db, payload.measurement_type_code)
+    unit = _resolve_unit(db, payload)
+
+    result_metadata = dict(payload.metadata) if payload.metadata else {}
+    if payload.note:
+        result_metadata["note"] = payload.note
+
+    ctx = AuditContext.from_request(request, actor)
+    result = AssayResult(
+        sample_id=sample.id,
+        run_id=sample.run_id,
+        measurement_type_id=metric.id,
+        measurement_type_version=payload.measurement_type_version or metric.current_version,
+        unit_id=unit.id,
+        value_numeric=payload.value_numeric,
+        value_text=payload.value_text,
+        value_json=payload.value_json,
+        method=payload.method,
+        preparation=payload.preparation,
+        dilution_factor=payload.dilution_factor,
+        quality=payload.quality,
+        result_metadata=result_metadata or None,
+    )
+    db.add(result)
+    try:
+        db.flush()
+        audit_written = log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.CREATE,
+            target_type=TargetType.ASSAY_RESULT,
+            target_id=str(result.id),
+            after={
+                "sample_id": str(sample.id),
+                "run_id": str(sample.run_id),
+                "measurement_type_id": str(metric.id),
+                "metric_code": metric.code,
+                "unit_id": str(unit.id),
+            },
+        )
+        warn_if_audit_not_staged(
+            audit_written,
+            action=AuditAction.CREATE,
+            target_type=TargetType.ASSAY_RESULT,
+            target_id=str(result.id),
+            operation="create_assay_result",
+            details={"sample_id": str(sample.id), "metric_code": metric.code},
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return _assay_result_read(result, metric, unit)

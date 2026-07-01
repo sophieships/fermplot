@@ -64,6 +64,7 @@ class AuditAction(StrEnum):
 class TargetType(StrEnum):
     """Allowed audit target identifiers used by log_event and API schemas."""
 
+    ASSAY_RESULT = "assay_result"
     CURATION_ACTION = "curation_action"
     DATA_SOURCE = "data_source"
     DERIVED_METRIC = "derived_metric"
@@ -75,6 +76,7 @@ class TargetType(StrEnum):
     PROCESS_PHASE = "process_phase"
     RUN = "run"
     RUN_EVENT = "run_event"
+    SAMPLE = "sample"
     UPLOAD = "upload"
 
 

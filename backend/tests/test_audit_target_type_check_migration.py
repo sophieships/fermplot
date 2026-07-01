@@ -132,3 +132,29 @@ def test_audit_target_type_check_constraint_enforced(monkeypatch: pytest.MonkeyP
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
         _drop_temp_database(db_name)
+
+
+def test_audit_target_type_check_accepts_offline_assay_targets(monkeypatch: pytest.MonkeyPatch):
+    """Should accept the sample and assay_result targets added by migration 0005."""
+    db_name = _create_temp_database()
+    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+    engine = create_engine(db_url)
+    monkeypatch.setenv("DATABASE_URL", db_url)
+
+    try:
+        command.upgrade(_alembic_config(db_url), "head")
+
+        assert CONSTRAINT_NAME in _constraint_names(engine, "audit_logs")
+
+        # The offline-assay targets added in 0005 are accepted.
+        _insert_audit_log(engine, "sample")
+        _insert_audit_log(engine, "assay_result")
+
+        # An out-of-enum value is still rejected by the widened constraint.
+        with pytest.raises(IntegrityError) as exc_info:
+            _insert_audit_log(engine, "not_a_real_target_type")
+        assert CONSTRAINT_NAME in str(exc_info.value)
+    finally:
+        engine.dispose()
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        _drop_temp_database(db_name)
