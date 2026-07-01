@@ -12,11 +12,9 @@ from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
     AssayResult,
-    AuditAction,
     MeasurementType,
     Run,
     Sample,
-    TargetType,
     Unit,
 )
 from app.schemas.auth import Principal
@@ -28,8 +26,11 @@ from app.schemas.samples import (
     SampleListResponse,
     SampleRead,
 )
-from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
+from app.services.sample_writes import (
+    create_assay_result as create_assay_result_record,
+    create_sample as create_sample_record,
+)
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -177,42 +178,22 @@ async def create_run_sample(
     _ensure_run_exists(db, run_id)
 
     ctx = AuditContext.from_request(request, actor)
-    sample = Sample(
-        run_id=run_id,
-        sample_code=payload.sample_code,
-        sample_name=payload.sample_name,
-        sample_time_hours=payload.sample_time_hours,
-        sample_ts_utc=payload.sample_ts_utc,
-        sample_ts_raw=payload.sample_ts_raw,
-        timezone=payload.timezone,
-        time_source=payload.time_source,
-        source_type=payload.source_type,
-        phase_label=payload.phase_label,
-        sample_metadata=payload.metadata,
-    )
-    db.add(sample)
     try:
-        db.flush()
-        audit_written = log_event(
+        sample = create_sample_record(
             db,
             ctx=ctx,
-            action=AuditAction.CREATE,
-            target_type=TargetType.SAMPLE,
-            target_id=str(sample.id),
-            after={
-                "run_id": str(run_id),
-                "sample_code": sample.sample_code,
-                "sample_time_hours": sample.sample_time_hours,
-                "time_source": sample.time_source,
-            },
-        )
-        warn_if_audit_not_staged(
-            audit_written,
-            action=AuditAction.CREATE,
-            target_type=TargetType.SAMPLE,
-            target_id=str(sample.id),
+            run_id=run_id,
+            sample_code=payload.sample_code,
+            sample_name=payload.sample_name,
+            sample_time_hours=payload.sample_time_hours,
+            sample_ts_utc=payload.sample_ts_utc,
+            sample_ts_raw=payload.sample_ts_raw,
+            timezone=payload.timezone,
+            time_source=payload.time_source,
+            source_type=payload.source_type,
+            phase_label=payload.phase_label,
+            metadata=payload.metadata,
             operation="create_run_sample",
-            details={"run_id": str(run_id), "sample_code": sample.sample_code},
         )
         db.commit()
     except IntegrityError as exc:
@@ -322,45 +303,23 @@ async def create_assay_result(
         result_metadata["note"] = payload.note
 
     ctx = AuditContext.from_request(request, actor)
-    result = AssayResult(
-        sample_id=sample.id,
-        run_id=sample.run_id,
-        measurement_type_id=metric.id,
-        measurement_type_version=payload.measurement_type_version or metric.current_version,
-        unit_id=unit.id,
-        value_numeric=payload.value_numeric,
-        value_text=payload.value_text,
-        value_json=payload.value_json,
-        method=payload.method,
-        preparation=payload.preparation,
-        dilution_factor=payload.dilution_factor,
-        quality=payload.quality,
-        result_metadata=result_metadata or None,
-    )
-    db.add(result)
     try:
-        db.flush()
-        audit_written = log_event(
+        result = create_assay_result_record(
             db,
             ctx=ctx,
-            action=AuditAction.CREATE,
-            target_type=TargetType.ASSAY_RESULT,
-            target_id=str(result.id),
-            after={
-                "sample_id": str(sample.id),
-                "run_id": str(sample.run_id),
-                "measurement_type_id": str(metric.id),
-                "metric_code": metric.code,
-                "unit_id": str(unit.id),
-            },
-        )
-        warn_if_audit_not_staged(
-            audit_written,
-            action=AuditAction.CREATE,
-            target_type=TargetType.ASSAY_RESULT,
-            target_id=str(result.id),
+            sample=sample,
+            metric=metric,
+            unit=unit,
+            measurement_type_version=payload.measurement_type_version,
+            value_numeric=payload.value_numeric,
+            value_text=payload.value_text,
+            value_json=payload.value_json,
+            method=payload.method,
+            preparation=payload.preparation,
+            dilution_factor=payload.dilution_factor,
+            quality=payload.quality,
+            result_metadata=result_metadata or None,
             operation="create_assay_result",
-            details={"sample_id": str(sample.id), "metric_code": metric.code},
         )
         db.commit()
     except Exception:
