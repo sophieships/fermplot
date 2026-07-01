@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -27,7 +28,7 @@ from app.schemas.samples import (
     SampleListResponse,
     SampleRead,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -52,11 +53,11 @@ def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _resolve_unit(request: AssayResultCreateRequest, db: Session) -> Unit:
-    if request.unit_id is not None:
-        unit = db.get(Unit, request.unit_id)
+def _resolve_unit(db: Session, payload: AssayResultCreateRequest) -> Unit:
+    if payload.unit_id is not None:
+        unit = db.get(Unit, payload.unit_id)
     else:
-        unit = db.query(Unit).filter(Unit.symbol == request.unit_symbol).first()
+        unit = db.query(Unit).filter(Unit.symbol == payload.unit_symbol).first()
     if unit is None:
         raise HTTPException(status_code=422, detail="Unknown unit")
     return unit
@@ -192,7 +193,7 @@ async def create_run_sample(
     db.add(sample)
     try:
         db.flush()
-        log_event(
+        audit_written = log_event(
             db,
             ctx=ctx,
             action=AuditAction.CREATE,
@@ -205,7 +206,21 @@ async def create_run_sample(
                 "time_source": sample.time_source,
             },
         )
+        warn_if_audit_not_staged(
+            audit_written,
+            action=AuditAction.CREATE,
+            target_type=TargetType.SAMPLE,
+            target_id=str(sample.id),
+            operation="create_run_sample",
+            details={"run_id": str(run_id), "sample_code": sample.sample_code},
+        )
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sample code '{payload.sample_code}' already exists for this run",
+        ) from exc
     except Exception:
         db.rollback()
         raise
@@ -300,7 +315,7 @@ async def create_assay_result(
     """Create one offline assay result for a sample and record an audit event."""
     sample = _ensure_sample_exists(db, sample_id)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
-    unit = _resolve_unit(payload, db)
+    unit = _resolve_unit(db, payload)
 
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:
@@ -325,7 +340,7 @@ async def create_assay_result(
     db.add(result)
     try:
         db.flush()
-        log_event(
+        audit_written = log_event(
             db,
             ctx=ctx,
             action=AuditAction.CREATE,
@@ -338,6 +353,14 @@ async def create_assay_result(
                 "metric_code": metric.code,
                 "unit_id": str(unit.id),
             },
+        )
+        warn_if_audit_not_staged(
+            audit_written,
+            action=AuditAction.CREATE,
+            target_type=TargetType.ASSAY_RESULT,
+            target_id=str(result.id),
+            operation="create_assay_result",
+            details={"sample_id": str(sample.id), "metric_code": metric.code},
         )
         db.commit()
     except Exception:

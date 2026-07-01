@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 from app.core.auth import require_auth
 from app.db.database import get_db
@@ -44,11 +45,12 @@ class FakeResolveQuery:
 class FakeWriteDB:
     """DB double that records inserts, audit writes, and commit/rollback."""
 
-    def __init__(self, run=None, sample=None, metric=None, unit=None):
+    def __init__(self, run=None, sample=None, metric=None, unit=None, flush_error=None):
         self.run = run
         self.sample = sample
         self.metric = metric
         self.unit = unit
+        self.flush_error = flush_error
         self.added = []
         self.committed = False
         self.rolled_back = False
@@ -70,6 +72,8 @@ class FakeWriteDB:
         self.added.append(obj)
 
     def flush(self):
+        if self.flush_error is not None:
+            raise self.flush_error
         now = datetime.now(timezone.utc)
         for obj in self.added:
             if getattr(obj, "id", None) is None:
@@ -156,6 +160,25 @@ def test_create_run_sample_422_without_time_anchor():
         app.dependency_overrides.clear()
 
     assert response.status_code == 422
+
+
+def test_create_run_sample_409_on_duplicate_code():
+    """A duplicate sample_code within a run should map to 409, not a 500."""
+    run = SimpleNamespace(id=uuid4())
+    duplicate = IntegrityError("INSERT", {}, Exception("uq_samples_run_code"))
+    db = FakeWriteDB(run=run, flush_error=duplicate)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/runs/{run.id}/samples",
+                json={"sample_code": "S-1", "sample_time_hours": 1.0},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 409
+    assert db.committed is False
+    assert db.rolled_back is True
 
 
 def _assay_fixture():
@@ -268,6 +291,28 @@ def test_create_assay_result_422_for_unknown_unit():
     assert db.committed is False
 
 
+def test_create_assay_result_resolves_unit_by_id():
+    """Assay result create should accept a unit selected by unit_id."""
+    run, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                json={
+                    "measurement_type_code": "glucose",
+                    "unit_id": str(unit.id),
+                    "value_numeric": 2.0,
+                },
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert response.json()["unit_symbol"] == "g/L"
+    assert db.audit_target_types == ["assay_result"]
+
+
 def test_create_assay_result_422_requires_single_value():
     """Assay result create should reject payloads with more than one value field."""
     _, sample, metric, unit = _assay_fixture()
@@ -282,6 +327,59 @@ def test_create_assay_result_422_requires_single_value():
                     "value_numeric": 1.0,
                     "value_text": "also set",
                 },
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_create_assay_result_422_without_value_field():
+    """Assay result create should reject payloads with no value field."""
+    _, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                json={"measurement_type_code": "glucose", "unit_symbol": "g/L"},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_create_assay_result_422_when_both_unit_selectors():
+    """Assay result create should reject payloads providing both unit selectors."""
+    _, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                json={
+                    "measurement_type_code": "glucose",
+                    "unit_id": str(unit.id),
+                    "unit_symbol": "g/L",
+                    "value_numeric": 1.0,
+                },
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_create_assay_result_422_when_no_unit_selector():
+    """Assay result create should reject payloads providing no unit selector."""
+    _, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                json={"measurement_type_code": "glucose", "value_numeric": 1.0},
             )
     finally:
         app.dependency_overrides.clear()

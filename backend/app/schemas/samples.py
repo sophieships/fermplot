@@ -39,8 +39,6 @@ class SampleCreateRequest(BaseModel):
     required so the sample can be placed on the run timeline.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-
     sample_code: str = Field(..., min_length=1)
     sample_name: Optional[str] = None
     sample_time_hours: Optional[float] = None
@@ -106,8 +104,6 @@ class AssayResultCreateRequest(BaseModel):
     The analyte is resolved from ``measurement_type_code`` against the metric
     registry so results carry canonical metric identity.
     """
-
-    model_config = ConfigDict(populate_by_name=True)
 
     measurement_type_code: str = Field(..., min_length=1)
     measurement_type_version: Optional[int] = Field(default=None, ge=1)
