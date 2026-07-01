@@ -795,3 +795,131 @@ async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
     assert caught.value.detail == "Ingestion pipeline failed: pipeline exploded"
     assert logged_messages == [("Ingestion pipeline failed for data source %s", data_source.id)]
     assert db.rolled_back is True
+
+
+@pytest.mark.asyncio
+async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path):
+    content = b"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
+    upload = UploadFile(
+        filename="assay.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+    monkeypatch.setattr(
+        upload_endpoint,
+        "summarize_assay_csv",
+        lambda file_path: {
+            "total_rows": 1,
+            "original_columns": ["sample_code", "sample_time_hours", "analyte", "value", "unit"],
+            "sample_count": 1,
+            "result_count": 1,
+        },
+    )
+    # The time-series parser must never run for an assay upload.
+    monkeypatch.setattr(
+        upload_endpoint.CSVProcessor,
+        "parse_to_raw",
+        lambda self, file_path: (_ for _ in ()).throw(
+            AssertionError("parse_to_raw must not be called for assay uploads")
+        ),
+    )
+
+    recorded: dict = {}
+
+    def fake_enqueue_assay(db, *, file_path, data_source_id, run_id, timezone_name, actor):
+        recorded["file_path"] = file_path
+        recorded["run_id"] = run_id
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            status="pending",
+            step_details={},
+        )
+        db.add(job)
+        return job
+
+    def fail_enqueue_timeseries(*args, **kwargs):
+        raise AssertionError("timeseries enqueue must not be called for assay uploads")
+
+    monkeypatch.setattr(upload_endpoint, "enqueue_assay_ingestion_job", fake_enqueue_assay)
+    monkeypatch.setattr(upload_endpoint, "enqueue_ingestion_job", fail_enqueue_timeseries)
+
+    class _FakeWorker:
+        def __init__(self, db, pipeline_cls=None):
+            self.db = db
+
+        def run_job(self, job, **kwargs):
+            return job
+
+    monkeypatch.setattr(upload_endpoint, "IngestionWorker", _FakeWorker)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    response = await handler(
+        request=SimpleNamespace(),
+        response=Response(),
+        file=upload,
+        run_id=None,
+        force_reprocess=False,
+        timezone="UTC",
+        file_kind="assay",
+        actor=make_principal(),
+        db=db,
+    )
+
+    assert response.status == "completed"
+    assert response.rows_processed == 1
+    assert response.resolution_status.fallback == []
+    assert response.time_ranges == {}
+    assert recorded["file_path"].endswith("assay.csv")
+    assert db.committed is True
+
+    db_file = next(obj for obj in db._added if isinstance(obj, UploadedFileModel))
+    assert db_file.upload_metadata["file_kind"] == "assay"
+    assert db_file.upload_metadata["assay_summary"] == {"sample_count": 1, "result_count": 1}
+
+
+@pytest.mark.asyncio
+async def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
+    content = b"sample_code,value\nS-1,4.2\n"
+    upload = UploadFile(
+        filename="assay-bad.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+
+    def raise_assay_error(file_path):
+        raise upload_endpoint.AssayCSVError("missing required columns: ['analyte', 'unit']")
+
+    monkeypatch.setattr(upload_endpoint, "summarize_assay_csv", raise_assay_error)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            file_kind="assay",
+            actor=make_principal(),
+            db=db,
+        )
+
+    assert caught.value.status_code == 400
+    assert "Failed to process assay CSV" in caught.value.detail
+    assert list(tmp_path.rglob("*")) == []
+    assert db._added == []
+    assert db.rolled_back is True

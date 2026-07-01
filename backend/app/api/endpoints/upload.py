@@ -8,7 +8,7 @@ import tempfile
 import uuid
 from datetime import datetime, timezone as tz
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 
 import magic
 from fastapi import (
@@ -43,10 +43,12 @@ from app.services.audit import (
     resolve_audit_actor_name,
     warn_if_audit_not_staged,
 )
+from app.services.assay_csv import AssayCSVError, summarize_assay_csv
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import (
     IngestionWorker,
+    enqueue_assay_ingestion_job,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
@@ -365,6 +367,25 @@ def _build_upload_metadata(
     return upload_metadata
 
 
+def _build_assay_upload_metadata(
+    summary: dict,
+    effective_timezone: str,
+) -> dict:
+    """Build upload metadata for an assay file without time-series resolution."""
+    return {
+        "file_kind": "assay",
+        "timezone": effective_timezone,
+        "total_rows": summary["total_rows"],
+        "original_columns": summary["original_columns"],
+        "time_ranges": {},
+        "resolution_status": ResolutionStatus().model_dump(mode="python"),
+        "assay_summary": {
+            "sample_count": summary["sample_count"],
+            "result_count": summary["result_count"],
+        },
+    }
+
+
 def _is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
     """Return whether an integrity error came from the run/checksum dedup index."""
     constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
@@ -516,6 +537,7 @@ async def upload_file(
     run_id: str | None = Form(None),
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
+    file_kind: Literal["timeseries", "assay"] = Form("timeseries"),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ):
@@ -529,6 +551,8 @@ async def upload_file(
         force_reprocess: Reprocess an existing matching checksum in the target run.
         timezone: Optional IANA timezone (e.g., 'America/New_York') for data
             without timezone info. If not provided, uses system default.
+        file_kind: Selects the ingestion path; ``timeseries`` (default) parses a
+            continuous export, ``assay`` parses a one-row-per-sample-x-analyte file.
         actor: Authenticated principal.
         db: Database session.
     """
@@ -667,20 +691,28 @@ async def upload_file(
             return response_payload
 
         # Pre-validate CSV before creating DB records or publishing the final path.
-        processor = CSVProcessor(db=None, require_db=False)
-        pre_result = processor.parse_to_raw(str(temp_file_path))
-        if not pre_result["success"]:
-            raise HTTPException(
-                400,
-                f"Failed to process CSV: {pre_result.get('error')}",
-            )
+        if file_kind == "assay":
+            pre_result = None
+            try:
+                assay_summary = summarize_assay_csv(str(temp_file_path))
+            except AssayCSVError as exc:
+                raise HTTPException(400, f"Failed to process assay CSV: {exc}") from exc
+            upload_metadata = _build_assay_upload_metadata(assay_summary, effective_timezone)
+        else:
+            processor = CSVProcessor(db=None, require_db=False)
+            pre_result = processor.parse_to_raw(str(temp_file_path))
+            if not pre_result["success"]:
+                raise HTTPException(
+                    400,
+                    f"Failed to process CSV: {pre_result.get('error')}",
+                )
 
-        resolution_status = _resolve_resolution_status(pre_result, db)
-        upload_metadata = _build_upload_metadata(
-            pre_result,
-            effective_timezone,
-            resolution_status,
-        )
+            resolution_status = _resolve_resolution_status(pre_result, db)
+            upload_metadata = _build_upload_metadata(
+                pre_result,
+                effective_timezone,
+                resolution_status,
+            )
 
         db_file = UploadedFile(
             filename=safe_name,
@@ -754,8 +786,11 @@ async def upload_file(
         db_file.file_path = f"{db_data_source.id}/{safe_name}"
         db_file.file_size = stored_file_path.stat().st_size
 
+        enqueue_job = (
+            enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+        )
         try:
-            job = enqueue_ingestion_job(
+            job = enqueue_job(
                 db,
                 file_path=str(stored_file_path),
                 data_source_id=str(db_data_source.id),
