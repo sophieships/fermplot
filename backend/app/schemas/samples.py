@@ -1,10 +1,10 @@
-"""Schemas for sample and offline assay read APIs."""
+"""Schemas for sample and offline assay read/write APIs."""
 
 from datetime import datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 QualityValue = Literal["good", "suspect", "bad"]
 
@@ -30,6 +30,33 @@ class SampleRead(BaseModel):
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+
+class SampleCreateRequest(BaseModel):
+    """Request body for creating one run-scoped sample via manual entry.
+
+    At least one time anchor (``sample_time_hours`` or ``sample_ts_utc``) is
+    required so the sample can be placed on the run timeline.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    sample_code: str = Field(..., min_length=1)
+    sample_name: Optional[str] = None
+    sample_time_hours: Optional[float] = None
+    sample_ts_utc: Optional[datetime] = None
+    sample_ts_raw: Optional[str] = None
+    timezone: Optional[str] = None
+    time_source: str = Field(default="manual", min_length=1)
+    source_type: Optional[str] = "manual"
+    phase_label: Optional[str] = None
+    metadata: Optional[dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def _require_time_anchor(self) -> "SampleCreateRequest":
+        if self.sample_time_hours is None and self.sample_ts_utc is None:
+            raise ValueError("Provide sample_time_hours or sample_ts_utc")
+        return self
 
 
 class SampleListResponse(BaseModel):
@@ -69,6 +96,45 @@ class AssayResultRead(BaseModel):
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+
+class AssayResultCreateRequest(BaseModel):
+    """Request body for creating one offline assay result via manual entry.
+
+    Exactly one value field (``value_numeric``, ``value_text``, or ``value_json``)
+    and exactly one unit selector (``unit_id`` or ``unit_symbol``) must be given.
+    The analyte is resolved from ``measurement_type_code`` against the metric
+    registry so results carry canonical metric identity.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    measurement_type_code: str = Field(..., min_length=1)
+    measurement_type_version: Optional[int] = Field(default=None, ge=1)
+    unit_id: Optional[UUID] = None
+    unit_symbol: Optional[str] = Field(default=None, min_length=1)
+    value_numeric: Optional[float] = None
+    value_text: Optional[str] = None
+    value_json: Optional[dict[str, Any] | list[Any]] = None
+    method: Optional[str] = None
+    preparation: Optional[str] = None
+    dilution_factor: Optional[float] = Field(default=None, gt=0)
+    quality: QualityValue = "good"
+    note: Optional[str] = Field(default=None, min_length=1)
+    metadata: Optional[dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def _require_single_value_and_unit(self) -> "AssayResultCreateRequest":
+        populated = [
+            value
+            for value in (self.value_numeric, self.value_text, self.value_json)
+            if value is not None
+        ]
+        if len(populated) != 1:
+            raise ValueError("Exactly one value field must be provided")
+        if (self.unit_id is None) == (self.unit_symbol is None):
+            raise ValueError("Provide exactly one of unit_id or unit_symbol")
+        return self
 
 
 class AssayResultListResponse(BaseModel):
