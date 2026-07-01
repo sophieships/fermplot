@@ -9,5 +9,6 @@ export * from './metric-mappings.schema';
 export * from './metrics.schema';
 export * from './project.schema';
 export * from './report.schema';
+export * from './samples.schema';
 export * from './user.schema';
 export * from './utils';

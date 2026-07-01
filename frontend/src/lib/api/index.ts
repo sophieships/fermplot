@@ -22,6 +22,12 @@ export {
   type RunsListParams,
   runsAPI,
 } from './endpoints/runs';
+export {
+  type AssayResultsListParams,
+  assayResultsAPI,
+  type SamplesListParams,
+  samplesAPI,
+} from './endpoints/samples';
 export * from './errors';
 export {
   type ErrorInterceptor,
