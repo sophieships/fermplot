@@ -24,7 +24,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 
 logger = logging.getLogger(__name__)
 
-WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap"]
+WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
     if not isinstance(raw_payload, dict):
         raise CurationValidationError(f"Ingestion job {job.id} has no worker payload")
     kind = raw_payload.get("kind")
-    if kind not in {"ingest", "reprocess", "remap_metric", "reverse_remap"}:
+    if kind not in {"ingest", "reprocess", "remap_metric", "reverse_remap", "assay"}:
         raise CurationValidationError(
             f"Ingestion job {job.id} has unsupported worker kind {kind!r}"
         )
@@ -118,6 +118,37 @@ def enqueue_ingestion_job(
         job,
         WorkerJobPayload(
             kind="ingest",
+            file_path=file_path,
+            run_id=run_id,
+            timezone=timezone_name,
+        ),
+    )
+    db.add(job)
+    db.flush()
+    return job
+
+
+def enqueue_assay_ingestion_job(
+    db: Session,
+    *,
+    file_path: str,
+    data_source_id: str,
+    run_id: str,
+    timezone_name: str,
+    actor: str,
+) -> IngestionJob:
+    """Create a pending assay-ingestion job for worker execution."""
+    job = IngestionJob(
+        data_source_id=data_source_id,
+        status="pending",
+        current_step="queued",
+        step_details={},
+        actor=actor,
+    )
+    _set_worker_payload(
+        job,
+        WorkerJobPayload(
+            kind="assay",
             file_path=file_path,
             run_id=run_id,
             timezone=timezone_name,
@@ -299,6 +330,20 @@ class IngestionWorker:
                         f"Ingestion job {job.id} has incomplete ingest payload"
                     )
                 pipeline.run(
+                    file_path=payload.file_path,
+                    data_source_id=str(job.data_source_id),
+                    run_id=payload.run_id,
+                    timezone=payload.timezone,
+                    actor=pipeline_actor,
+                    ctx=ctx,
+                    job=job,
+                )
+            elif payload.kind == "assay":
+                if not payload.file_path or not payload.run_id or not payload.timezone:
+                    raise CurationValidationError(
+                        f"Ingestion job {job.id} has incomplete assay payload"
+                    )
+                pipeline.run_assay(
                     file_path=payload.file_path,
                     data_source_id=str(job.data_source_id),
                     run_id=payload.run_id,

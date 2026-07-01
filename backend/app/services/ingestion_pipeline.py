@@ -19,16 +19,19 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
+    Sample,
     TargetType,
     Unit,
     UploadedFile,
 )
+from app.services.assay_csv import AssayCSVError, ParsedAssayRow, parse_assay_csv
 from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from app.services.sample_writes import create_assay_result, create_sample
 from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
@@ -76,34 +79,139 @@ class IngestionPipeline:
         self._db.flush()
 
         # Duplicate detection: if a completed job exists with matching checksum, return it
-        existing_job = self._find_completed_job(data_source)
-        if existing_job is not None:
-            if job is not None:
-                before_snapshot = self._job_audit_snapshot(job)
-                job.status = "superseded"
-                job.current_step = "deduplicated"
-                job.actor = actor
-                job.error_message = None
-                job.error_detail = None
-                job.completed_at = datetime.now(tz.utc)
-                self._db.flush()
-                log_event(
-                    self._db,
-                    ctx=ctx,
-                    action=AuditAction.UPDATE,
-                    target_type=TargetType.INGESTION_JOB,
-                    target_id=str(job.id),
-                    before=before_snapshot,
-                    after=self._job_audit_snapshot(job),
-                )
-                return job
-            logger.info(
-                "Returning existing completed job %s for data_source %s",
-                existing_job.id,
-                data_source_id,
-            )
-            return existing_job
+        short_circuit = self._short_circuit_completed_job(
+            job, data_source, data_source_id, ctx, actor
+        )
+        if short_circuit is not None:
+            return short_circuit
 
+        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
+
+        try:
+            self._step_intake(job, file_path, data_source)
+            self._step_parse(job, file_path, data_source_id)
+            self._step_normalize(job, data_source_id, timezone)
+            self._step_validate(job)
+            self._step_curate(job, run_id, timezone, data_source_id)
+            self._complete_job(job, ctx, running_snapshot)
+        except Exception as exc:
+            job.status = "failed"
+            job.error_message = str(exc)
+            job.completed_at = datetime.now(tz.utc)
+            self._handle_pipeline_failure(
+                job,
+                ctx,
+                running_snapshot,
+            )
+            raise
+
+        return job
+
+    def run_assay(
+        self,
+        file_path: str,
+        data_source_id: str,
+        run_id: str,
+        timezone: str,
+        actor: str,
+        ctx: AuditContext | None = None,
+        job: IngestionJob | None = None,
+    ) -> IngestionJob:
+        """Ingest an assay-shaped CSV into linked Sample and AssayResult rows.
+
+        Mirrors :meth:`run` for job lifecycle and audit, but parses the
+        one-row-per-sample-x-analyte assay shape instead of the continuous
+        time-series export, and never materializes curated measurements.
+
+        Args:
+            file_path: Path to the assay CSV file on disk.
+            data_source_id: UUID of the DataSource record.
+            run_id: UUID of the parent Run record.
+            timezone: IANA timezone used to interpret sample timestamps.
+            actor: Authenticated user/key identifier.
+            ctx: Optional audit context carrying transport metadata.
+            job: Optional pending job row claimed by a worker.
+
+        Returns:
+            The completed (or failed) IngestionJob record.
+        """
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+        ctx = ctx or AuditContext(actor_name=actor, source="system")
+        self._db.flush()
+
+        short_circuit = self._short_circuit_completed_job(
+            job, data_source, data_source_id, ctx, actor
+        )
+        if short_circuit is not None:
+            return short_circuit
+
+        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
+
+        try:
+            self._step_intake(job, file_path, data_source)
+            self._step_assay_ingest(job, file_path, run_id, timezone, data_source_id, ctx)
+            self._complete_job(job, ctx, running_snapshot)
+        except Exception as exc:
+            job.status = "failed"
+            job.error_message = str(exc)
+            job.completed_at = datetime.now(tz.utc)
+            self._handle_pipeline_failure(
+                job,
+                ctx,
+                running_snapshot,
+            )
+            raise
+
+        return job
+
+    def _short_circuit_completed_job(
+        self,
+        job: IngestionJob | None,
+        data_source: DataSource,
+        data_source_id: str,
+        ctx: AuditContext,
+        actor: str,
+    ) -> IngestionJob | None:
+        """Return a deduplicated job when a matching completed job already exists."""
+        existing_job = self._find_completed_job(data_source)
+        if existing_job is None:
+            return None
+        if job is not None:
+            before_snapshot = self._job_audit_snapshot(job)
+            job.status = "superseded"
+            job.current_step = "deduplicated"
+            job.actor = actor
+            job.error_message = None
+            job.error_detail = None
+            job.completed_at = datetime.now(tz.utc)
+            self._db.flush()
+            log_event(
+                self._db,
+                ctx=ctx,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.INGESTION_JOB,
+                target_id=str(job.id),
+                before=before_snapshot,
+                after=self._job_audit_snapshot(job),
+            )
+            return job
+        logger.info(
+            "Returning existing completed job %s for data_source %s",
+            existing_job.id,
+            data_source_id,
+        )
+        return existing_job
+
+    def _transition_to_running(
+        self,
+        job: IngestionJob | None,
+        data_source_id: str,
+        actor: str,
+        ctx: AuditContext,
+    ) -> tuple[IngestionJob, JobSnapshot]:
+        """Create or claim a job row, mark it running, and audit the transition."""
         before_snapshot = None
         if job is None:
             job = IngestionJob(
@@ -135,38 +243,27 @@ class IngestionPipeline:
             before=before_snapshot,
             after=running_snapshot,
         )
+        return job, running_snapshot
 
-        try:
-            self._step_intake(job, file_path, data_source)
-            self._step_parse(job, file_path, data_source_id)
-            self._step_normalize(job, data_source_id, timezone)
-            self._step_validate(job)
-            self._step_curate(job, run_id, timezone, data_source_id)
-
-            job.status = "completed"
-            job.completed_at = datetime.now(tz.utc)
-            self._db.flush()
-            log_event(
-                self._db,
-                ctx=ctx,
-                action=AuditAction.UPDATE,
-                target_type=TargetType.INGESTION_JOB,
-                target_id=str(job.id),
-                before=running_snapshot,
-                after=self._job_audit_snapshot(job),
-            )
-        except Exception as exc:
-            job.status = "failed"
-            job.error_message = str(exc)
-            job.completed_at = datetime.now(tz.utc)
-            self._handle_pipeline_failure(
-                job,
-                ctx,
-                running_snapshot,
-            )
-            raise
-
-        return job
+    def _complete_job(
+        self,
+        job: IngestionJob,
+        ctx: AuditContext,
+        running_snapshot: JobSnapshot,
+    ) -> None:
+        """Mark a job completed and audit the transition."""
+        job.status = "completed"
+        job.completed_at = datetime.now(tz.utc)
+        self._db.flush()
+        log_event(
+            self._db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.INGESTION_JOB,
+            target_id=str(job.id),
+            before=running_snapshot,
+            after=self._job_audit_snapshot(job),
+        )
 
     def _handle_pipeline_failure(
         self,
@@ -719,6 +816,130 @@ class IngestionPipeline:
             self._db.flush()
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
+    def _step_assay_ingest(
+        self,
+        job: IngestionJob,
+        file_path: str,
+        run_id: str,
+        timezone: str,
+        data_source_id: str,
+        ctx: AuditContext,
+    ) -> None:
+        """Parse an assay CSV into run-linked Sample and AssayResult rows."""
+        step = "assay_ingest"
+        t0 = time.monotonic()
+        job.current_step = step
+        self._db.flush()
+
+        try:
+            rows = parse_assay_csv(file_path)
+        except AssayCSVError as exc:
+            self._fail_step(job, step, str(exc), code="assay_csv_invalid")
+            raise ValueError(f"Assay CSV parse failed: {exc}") from exc
+
+        metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
+
+        samples_by_code: dict[str, Sample] = {}
+        result_count = 0
+        for row in rows:
+            metric = metrics_by_code.get(row.analyte)
+            if metric is None:
+                message = f"Row {row.row_number}: unknown analyte code {row.analyte!r}"
+                self._fail_step(
+                    job,
+                    step,
+                    message,
+                    code="unknown_analyte",
+                    context={"row": row.row_number, "analyte": row.analyte},
+                )
+                raise ValueError(message)
+            unit = units_by_symbol.get(row.unit)
+            if unit is None:
+                message = f"Row {row.row_number}: unknown unit symbol {row.unit!r}"
+                self._fail_step(
+                    job,
+                    step,
+                    message,
+                    code="unknown_unit",
+                    context={"row": row.row_number, "unit": row.unit},
+                )
+                raise ValueError(message)
+
+            sample = samples_by_code.get(row.sample_code)
+            if sample is None:
+                sample = create_sample(
+                    self._db,
+                    ctx=ctx,
+                    run_id=run_id,
+                    sample_code=row.sample_code,
+                    sample_name=row.sample_name,
+                    sample_time_hours=row.sample_time_hours,
+                    sample_ts_utc=row.sample_ts_utc,
+                    sample_ts_raw=row.sample_ts_raw,
+                    timezone=timezone if row.sample_ts_utc is not None else None,
+                    time_source="export",
+                    source_type="csv_upload",
+                    phase_label=row.phase_label,
+                    data_source_id=data_source_id,
+                    operation="assay_ingest_sample",
+                )
+                samples_by_code[row.sample_code] = sample
+
+            result_metadata = (
+                {"deviation_note": row.deviation_note} if row.deviation_note else None
+            )
+            create_assay_result(
+                self._db,
+                ctx=ctx,
+                sample=sample,
+                metric=metric,
+                unit=unit,
+                value_numeric=row.value,
+                method=row.method,
+                preparation=row.preparation,
+                dilution_factor=row.dilution_factor,
+                quality=row.quality,
+                result_metadata=result_metadata,
+                data_source_id=data_source_id,
+                operation="assay_ingest_result",
+            )
+            result_count += 1
+
+        self._record_step(
+            job,
+            step,
+            t0,
+            {
+                "rows_parsed": len(rows),
+                "samples_created": len(samples_by_code),
+                "assay_results_created": result_count,
+            },
+        )
+
+    def _resolve_assay_lookups(
+        self,
+        rows: list[ParsedAssayRow],
+    ) -> tuple[dict[str, MeasurementType], dict[str, Unit]]:
+        """Load MeasurementType and Unit rows referenced by parsed assay rows."""
+        analyte_codes = {row.analyte for row in rows}
+        unit_symbols = {row.unit for row in rows}
+        metrics = (
+            self._db.query(MeasurementType)
+            .filter(MeasurementType.code.in_(analyte_codes))
+            .all()
+            if analyte_codes
+            else []
+        )
+        units = (
+            self._db.query(Unit).filter(Unit.symbol.in_(unit_symbols)).all()
+            if unit_symbols
+            else []
+        )
+        return (
+            {metric.code: metric for metric in metrics},
+            {unit.symbol: unit for unit in units},
+        )
+
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
@@ -786,37 +1007,7 @@ class IngestionPipeline:
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 
-        before_snapshot = None
-        if job is None:
-            job = IngestionJob(
-                data_source_id=data_source_id,
-                status="running",
-                step_details={},
-                started_at=datetime.now(tz.utc),
-                actor=actor,
-            )
-            self._db.add(job)
-        else:
-            before_snapshot = self._job_audit_snapshot(job)
-            job.status = "running"
-            job.started_at = job.started_at or datetime.now(tz.utc)
-            job.completed_at = None
-            job.actor = actor
-            job.error_message = None
-            job.error_detail = None
-            if job.step_details is None:
-                job.step_details = {}
-        self._db.flush()
-        running_snapshot = self._job_audit_snapshot(job)
-        log_event(
-            self._db,
-            ctx=ctx,
-            action=AuditAction.UPDATE if before_snapshot is not None else AuditAction.CREATE,
-            target_type=TargetType.INGESTION_JOB,
-            target_id=str(job.id),
-            before=before_snapshot,
-            after=running_snapshot,
-        )
+        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
 
         try:
             self._step_intake(job, file_path, data_source)
@@ -860,19 +1051,7 @@ class IngestionPipeline:
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
             self._step_curate(job, run_id, timezone, data_source_id)
-
-            job.status = "completed"
-            job.completed_at = datetime.now(tz.utc)
-            self._db.flush()
-            log_event(
-                self._db,
-                ctx=ctx,
-                action=AuditAction.UPDATE,
-                target_type=TargetType.INGESTION_JOB,
-                target_id=str(job.id),
-                before=running_snapshot,
-                after=self._job_audit_snapshot(job),
-            )
+            self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
             job.error_message = str(exc)
