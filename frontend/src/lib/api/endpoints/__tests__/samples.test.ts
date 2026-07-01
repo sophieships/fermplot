@@ -143,4 +143,38 @@ describe('samplesAPI / assayResultsAPI', () => {
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it('validates sample create payloads before sending them', async () => {
+    await expect(
+      // Missing a time anchor (sample_time_hours / sample_ts_utc).
+      samplesAPI.create(RUN_ID, { sample_code: 'S-001' })
+    ).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed assay-result responses from the backend', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        assay_results: [{ ...assayResultRead, quality: 'unknown' }],
+        total: 1,
+        limit: 100,
+        offset: 0,
+        has_more: false,
+      })
+    );
+
+    await expect(assayResultsAPI.listRun(RUN_ID)).rejects.toThrow(ValidationError);
+  });
+
+  it('builds query params into the assay-results URL', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ assay_results: [], total: 0, limit: 500, offset: 0, has_more: false })
+    );
+
+    await assayResultsAPI.listRun(RUN_ID, { limit: 500, metric_code: 'glucose' });
+
+    const [url] = mockFetch.mock.calls[0];
+    expect(url).toContain('limit=500');
+    expect(url).toContain('metric_code=glucose');
+  });
 });

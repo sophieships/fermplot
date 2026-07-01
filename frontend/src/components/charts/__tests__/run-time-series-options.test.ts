@@ -113,4 +113,50 @@ describe('assay scatter overlay', () => {
 
     expect(series.map((s) => s.type)).toEqual(['line', 'scatter']);
   });
+
+  it('excludes matching results that carry no numeric value', () => {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+      results: [makeAssay({ value_numeric: null, value_text: 'trace' })],
+      samples: [makeSample()],
+    });
+
+    expect(series).toHaveLength(0);
+  });
+
+  it('sorts scatter points chronologically by sample time', () => {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+      results: [
+        makeAssay({ id: 'late', sample_id: 'late', value_numeric: 0.9 }),
+        makeAssay({ id: 'early', sample_id: 'early', value_numeric: 0.2 }),
+      ],
+      samples: [
+        makeSample({ id: 'late', sample_time_hours: 5 }),
+        makeSample({ id: 'early', sample_time_hours: 1 }),
+      ],
+    });
+
+    expect(series[0].data).toEqual([
+      [1, 0.2],
+      [5, 0.9],
+    ]);
+  });
+
+  it('names and colors scatter to match the second variable it overlays', () => {
+    const twoVariableData: RunDataResponse = {
+      ...runData,
+      variables: [
+        { variable_name: 'OD600', variable_display_name: 'OD600', times: [0], values: [0.1] },
+        { variable_name: 'pH', variable_display_name: 'pH', times: [0], values: [7] },
+      ],
+    };
+
+    const series = buildRunAssayScatterSeries(twoVariableData, ['#aaa', '#bbb'], {
+      results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH' })],
+      samples: [makeSample()],
+    });
+
+    expect(series).toHaveLength(1);
+    expect(series[0].name).toBe('pH (assay)');
+    expect(series[0].itemStyle.color).toBe('#bbb');
+  });
 });

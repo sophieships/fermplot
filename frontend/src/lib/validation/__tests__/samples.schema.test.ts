@@ -72,6 +72,22 @@ describe('samples schema round-trip', () => {
   it('rejects an assay result with an unknown quality value', () => {
     expect(() => AssayResultReadSchema.parse({ ...assayResultRead, quality: 'unknown' })).toThrow();
   });
+
+  it('accepts value_json as an object or an array', () => {
+    const asObject = AssayResultReadSchema.parse({
+      ...assayResultRead,
+      value_numeric: null,
+      value_json: { peaks: 3 },
+    });
+    expect(asObject.value_json).toEqual({ peaks: 3 });
+
+    const asArray = AssayResultReadSchema.parse({
+      ...assayResultRead,
+      value_numeric: null,
+      value_json: [1, 2, 3],
+    });
+    expect(asArray.value_json).toEqual([1, 2, 3]);
+  });
 });
 
 describe('SampleCreateRequestSchema', () => {
@@ -100,6 +116,34 @@ describe('AssayResultCreateRequestSchema', () => {
     });
     expect(parsed.quality).toBe('good');
     expect(parsed.value_numeric).toBe(4.2);
+  });
+
+  it('accepts a unit_id-only selector', () => {
+    const parsed = AssayResultCreateRequestSchema.parse({
+      measurement_type_code: 'glucose',
+      unit_id: METRIC_ID,
+      value_numeric: 4.2,
+    });
+    expect(parsed.unit_id).toBe(METRIC_ID);
+    expect(parsed.unit_symbol).toBeUndefined();
+  });
+
+  it('rejects providing no value field', () => {
+    expect(() =>
+      AssayResultCreateRequestSchema.parse({
+        measurement_type_code: 'glucose',
+        unit_symbol: 'g/L',
+      })
+    ).toThrow(/Exactly one value field/);
+  });
+
+  it('rejects providing neither unit selector', () => {
+    expect(() =>
+      AssayResultCreateRequestSchema.parse({
+        measurement_type_code: 'glucose',
+        value_numeric: 4.2,
+      })
+    ).toThrow(/exactly one of unit_id or unit_symbol/);
   });
 
   it('rejects providing two value fields', () => {
