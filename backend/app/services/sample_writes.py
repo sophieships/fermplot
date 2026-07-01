@@ -1,0 +1,148 @@
+"""Shared creation helpers for samples and assay results.
+
+These helpers centralize the INSERT-plus-audit logic so both the single-record
+write endpoints and the CSV assay ingestion path stage identical rows and audit
+events. Callers own the surrounding transaction (commit/rollback) and any HTTP
+error mapping; these helpers only build, flush, and audit one row.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    AssayResult,
+    AuditAction,
+    MeasurementType,
+    Sample,
+    TargetType,
+    Unit,
+)
+from app.services.audit import log_event, warn_if_audit_not_staged
+from app.services.audit_context import AuditContext
+
+
+def create_sample(
+    db: Session,
+    *,
+    ctx: AuditContext,
+    run_id: UUID | str,
+    sample_code: str,
+    sample_name: str | None = None,
+    sample_time_hours: float | None = None,
+    sample_ts_utc: datetime | None = None,
+    sample_ts_raw: str | None = None,
+    timezone: str | None = None,
+    time_source: str = "manual",
+    source_type: str | None = None,
+    phase_label: str | None = None,
+    data_source_id: UUID | str | None = None,
+    metadata: dict[str, Any] | None = None,
+    operation: str = "create_run_sample",
+) -> Sample:
+    """Build, flush, and audit one run-scoped sample without committing."""
+    sample = Sample(
+        run_id=run_id,
+        data_source_id=data_source_id,
+        sample_code=sample_code,
+        sample_name=sample_name,
+        sample_time_hours=sample_time_hours,
+        sample_ts_utc=sample_ts_utc,
+        sample_ts_raw=sample_ts_raw,
+        timezone=timezone,
+        time_source=time_source,
+        source_type=source_type,
+        phase_label=phase_label,
+        sample_metadata=metadata,
+    )
+    db.add(sample)
+    db.flush()
+    audit_written = log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.CREATE,
+        target_type=TargetType.SAMPLE,
+        target_id=str(sample.id),
+        after={
+            "run_id": str(run_id),
+            "sample_code": sample.sample_code,
+            "sample_time_hours": sample.sample_time_hours,
+            "time_source": sample.time_source,
+        },
+    )
+    warn_if_audit_not_staged(
+        audit_written,
+        action=AuditAction.CREATE,
+        target_type=TargetType.SAMPLE,
+        target_id=str(sample.id),
+        operation=operation,
+        details={"run_id": str(run_id), "sample_code": sample.sample_code},
+    )
+    return sample
+
+
+def create_assay_result(
+    db: Session,
+    *,
+    ctx: AuditContext,
+    sample: Sample,
+    metric: MeasurementType,
+    unit: Unit | None,
+    measurement_type_version: int | None = None,
+    value_numeric: float | None = None,
+    value_text: str | None = None,
+    value_json: dict[str, Any] | list[Any] | None = None,
+    method: str | None = None,
+    preparation: str | None = None,
+    dilution_factor: float | None = None,
+    quality: str = "good",
+    result_metadata: dict[str, Any] | None = None,
+    data_source_id: UUID | str | None = None,
+    operation: str = "create_assay_result",
+) -> AssayResult:
+    """Build, flush, and audit one offline assay result without committing."""
+    result = AssayResult(
+        sample_id=sample.id,
+        run_id=sample.run_id,
+        data_source_id=data_source_id,
+        measurement_type_id=metric.id,
+        measurement_type_version=measurement_type_version or metric.current_version,
+        unit_id=unit.id if unit is not None else None,
+        value_numeric=value_numeric,
+        value_text=value_text,
+        value_json=value_json,
+        method=method,
+        preparation=preparation,
+        dilution_factor=dilution_factor,
+        quality=quality,
+        result_metadata=result_metadata or None,
+    )
+    db.add(result)
+    db.flush()
+    audit_written = log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.CREATE,
+        target_type=TargetType.ASSAY_RESULT,
+        target_id=str(result.id),
+        after={
+            "sample_id": str(sample.id),
+            "run_id": str(sample.run_id),
+            "measurement_type_id": str(metric.id),
+            "metric_code": metric.code,
+            "unit_id": str(unit.id) if unit is not None else None,
+        },
+    )
+    warn_if_audit_not_staged(
+        audit_written,
+        action=AuditAction.CREATE,
+        target_type=TargetType.ASSAY_RESULT,
+        target_id=str(result.id),
+        operation=operation,
+        details={"sample_id": str(sample.id), "metric_code": metric.code},
+    )
+    return result
