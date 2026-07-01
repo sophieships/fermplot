@@ -1,6 +1,6 @@
 'use client';
 
-import { LineChart } from 'echarts/charts';
+import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -13,7 +13,12 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import { buildRunTimeSeriesSeries, hasRunTimeSeriesPoints } from './run-time-series-options';
+import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import {
+  buildRunTimeSeriesSeries,
+  hasRunTimeSeriesPoints,
+  type RunAssayOverlay,
+} from './run-time-series-options';
 
 echarts.use([
   ToolboxComponent,
@@ -22,6 +27,7 @@ echarts.use([
   LegendComponent,
   DataZoomComponent,
   LineChart,
+  ScatterChart,
   CanvasRenderer,
 ]);
 
@@ -53,9 +59,11 @@ const SERIES_COLORS_DARK = [
 
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
+  assayResults?: AssayResultRead[];
+  samples?: SampleRead[];
 }
 
-export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
+export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSeriesChartProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
@@ -71,7 +79,11 @@ export function RunTimeSeriesChart({ data }: RunTimeSeriesChartProps) {
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
-  const series = buildRunTimeSeriesSeries(data, colors);
+  const overlay: RunAssayOverlay | undefined =
+    assayResults && assayResults.length > 0
+      ? { results: assayResults, samples: samples ?? [] }
+      : undefined;
+  const series = buildRunTimeSeriesSeries(data, colors, overlay);
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: 'transparent',
