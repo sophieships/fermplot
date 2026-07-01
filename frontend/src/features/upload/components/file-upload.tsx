@@ -4,8 +4,14 @@ import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { type FileKind, FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
 import type { FileUploadResponse } from '../types/upload.types';
+
+const FILE_KINDS: { value: FileKind; label: string }[] = [
+  { value: 'timeseries', label: 'Time-series (continuous)' },
+  { value: 'assay', label: 'Offline assay' },
+];
 
 const COMMON_TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
@@ -35,6 +41,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
+  const [fileKind, setFileKind] = useState<FileKind>('timeseries');
 
   // Fetch default timezone from server settings
   useEffect(() => {
@@ -82,6 +89,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     const formData = new FormData();
     formData.append('file', file);
     formData.append('timezone', selectedTimezone);
+    formData.append('file_kind', fileKind);
 
     setIsUploading(true);
     setUploadProgress(0);
@@ -103,9 +111,8 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
         router.push(`/analytics?file=${data.file_id}`);
       }, 2000);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      console.error('Upload error:', error);
-      setUploadMessage(`Failed to upload ${file.name}: ${message}`);
+      logError(error, { operation: 'uploadFile', fileName: file.name });
+      setUploadMessage(`Failed to upload ${file.name}: ${getApiErrorMessage(error)}`);
       onUploadComplete?.(false, file.name);
     } finally {
       setIsUploading(false);
@@ -189,6 +196,29 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
 
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
+          <div>
+            <label
+              htmlFor="file-kind-select"
+              className="block text-sm font-medium text-foreground mb-1"
+            >
+              File Kind
+            </label>
+            <select
+              id="file-kind-select"
+              value={fileKind}
+              onChange={(e) => setFileKind(e.target.value as FileKind)}
+              className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              {FILE_KINDS.map((kind) => (
+                <option key={kind.value} value={kind.value}>
+                  {kind.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Choose how this file is ingested: continuous time-series or offline assay results
+            </p>
+          </div>
           <div>
             <label
               htmlFor="timezone-select"

@@ -3,6 +3,9 @@ import { DatetimeSchema, UuidSchema } from './common.schema';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 
+// Ingestion path selector: continuous time-series CSV vs one-row-per-analyte assay CSV.
+export const FileKindSchema = z.enum(['timeseries', 'assay']);
+
 export const AllowedFileTypesSchema = z.enum([
   'text/csv',
   'application/vnd.ms-excel',
@@ -41,6 +44,7 @@ export const ProcessedFileSchema = z.object({
   errors: z.array(z.string()).optional(),
 });
 
+export type FileKind = z.infer<typeof FileKindSchema>;
 export type FileUpload = z.infer<typeof FileUploadSchema>;
 export type UploadResponse = z.infer<typeof UploadResponseSchema>;
 export type ProcessedFile = z.infer<typeof ProcessedFileSchema>;

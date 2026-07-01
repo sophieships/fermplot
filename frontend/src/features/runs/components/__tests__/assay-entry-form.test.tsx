@@ -1,0 +1,221 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssayEntryForm } from '../assay-entry-form';
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/samples', () => ({
+  samplesAPI: { create: vi.fn() },
+  assayResultsAPI: { create: vi.fn() },
+}));
+
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+
+const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+const metricsResponse = {
+  total: 3,
+  metrics: [
+    {
+      id: 'm1',
+      code: 'glucose',
+      display_name: 'Glucose',
+      measurement_category: 'offline_assay',
+      default_unit_id: null,
+      is_timeseries: false,
+      is_active: true,
+      is_reviewed: true,
+      updated_at: '2026-06-01T00:00:00Z',
+    },
+    {
+      id: 'm2',
+      code: 'do_percent',
+      display_name: 'Dissolved Oxygen',
+      measurement_category: 'process_variable',
+      default_unit_id: null,
+      is_timeseries: true,
+      is_active: true,
+      is_reviewed: true,
+      updated_at: '2026-06-01T00:00:00Z',
+    },
+    {
+      id: 'm3',
+      code: 'legacy_assay',
+      display_name: 'Legacy Assay',
+      measurement_category: 'offline_assay',
+      default_unit_id: null,
+      is_timeseries: false,
+      is_active: false,
+      is_reviewed: true,
+      updated_at: '2026-06-01T00:00:00Z',
+    },
+  ],
+};
+
+async function fillRequiredFields() {
+  await userEvent.type(screen.getByLabelText('Sample code'), 'S-001');
+  await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
+  await userEvent.selectOptions(screen.getByLabelText('Analyte'), 'glucose');
+  await userEvent.type(screen.getByLabelText('Value'), '4.2');
+  await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
+}
+
+describe('AssayEntryForm', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse as never);
+    vi.mocked(samplesAPI.create).mockResolvedValue({ id: SAMPLE_ID } as never);
+    vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'r1' } as never);
+  });
+
+  it('renders only offline, active analytes from the metrics registry', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    expect(screen.queryByRole('option', { name: 'Dissolved Oxygen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Legacy Assay' })).not.toBeInTheDocument();
+  });
+
+  it('creates a sample then posts the assay result and refreshes', async () => {
+    const onCreated = vi.fn();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
+    expect(samplesAPI.create).toHaveBeenCalledWith(RUN_ID, {
+      sample_code: 'S-001',
+      sample_time_hours: 24,
+      time_source: 'manual',
+      source_type: 'manual',
+    });
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, {
+      measurement_type_code: 'glucose',
+      unit_symbol: 'g/L',
+      value_numeric: 4.2,
+      quality: 'good',
+    });
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses an existing sample with the same code instead of creating one', async () => {
+    const existing = {
+      id: SAMPLE_ID,
+      run_id: RUN_ID,
+      sample_code: 'S-001',
+      sample_time_hours: 24,
+      time_source: 'manual',
+      created_at: '2026-06-01T00:00:00Z',
+      updated_at: '2026-06-01T00:00:00Z',
+    };
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[existing as never]} onCreated={vi.fn()} />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
+    expect(samplesAPI.create).not.toHaveBeenCalled();
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, expect.any(Object));
+  });
+
+  it('surfaces validation errors without calling the API', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    expect(await screen.findByText('Sample code is required.')).toBeInTheDocument();
+    expect(samplesAPI.create).not.toHaveBeenCalled();
+    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-positive dilution factor before calling the API', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.type(screen.getByLabelText('Dilution factor (optional)'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    expect(
+      await screen.findByText('Dilution factor must be a positive number.')
+    ).toBeInTheDocument();
+    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+  });
+
+  it('includes optional fields in the assay-result payload', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.type(screen.getByLabelText('Method (optional)'), 'HPLC');
+    await userEvent.type(screen.getByLabelText('Preparation (optional)'), '1:10');
+    await userEvent.type(screen.getByLabelText('Dilution factor (optional)'), '10');
+    await userEvent.type(screen.getByLabelText('Deviation note (optional)'), 'late draw');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
+    expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, {
+      measurement_type_code: 'glucose',
+      unit_symbol: 'g/L',
+      value_numeric: 4.2,
+      quality: 'good',
+      method: 'HPLC',
+      preparation: '1:10',
+      dilution_factor: 10,
+      note: 'late draw',
+    });
+  });
+
+  it('surfaces API failures and does not report success', async () => {
+    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(new Error('backend boom'));
+    const onCreated = vi.fn();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    expect(await screen.findByText('backend boom')).toBeInTheDocument();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save assay result' })).not.toBeDisabled();
+  });
+
+  it('clears value fields but keeps the sample after a successful save', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
+    );
+    await fillRequiredFields();
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Value')).toHaveValue(null);
+    expect(screen.getByLabelText('Sample code')).toHaveValue('S-001');
+  });
+});
