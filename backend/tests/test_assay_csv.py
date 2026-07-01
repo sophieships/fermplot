@@ -151,6 +151,71 @@ def test_parse_assay_csv_accepts_valid_quality():
     assert rows[0].quality == "suspect"
 
 
+def test_parse_assay_csv_rejects_ragged_row():
+    """A row with more fields than the header must be rejected, not left-shifted."""
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S-1,8,glucose,4.2,g/L,EXTRA,MORE\n"
+    )
+
+    with pytest.raises(AssayCSVError, match="more columns than the header"):
+        parse_assay_csv(path)
+
+
+@pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
+def test_parse_assay_csv_rejects_non_finite_value(bad_value):
+    """Non-finite numeric cells must be rejected rather than silently ingested."""
+    path = _write_csv(
+        f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{bad_value},g/L\n"
+    )
+
+    with pytest.raises(AssayCSVError, match="must be a finite number"):
+        parse_assay_csv(path)
+
+
+def test_parse_assay_csv_rejects_non_finite_dilution():
+    """A non-finite dilution factor must not slip past the positivity guard."""
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit,dilution_factor\n"
+        "S-1,8,glucose,4.2,g/L,inf\n"
+    )
+
+    with pytest.raises(AssayCSVError, match="must be a finite number"):
+        parse_assay_csv(path)
+
+
+def test_parse_assay_csv_skips_blank_lines():
+    """Blank lines between rows should be ignored, not treated as empty rows."""
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S-1,8,glucose,4.2,g/L\n"
+        "\n"
+        "S-2,24,glucose,3.0,g/L\n"
+    )
+
+    rows = parse_assay_csv(path)
+
+    assert len(rows) == 2
+    # Physical line numbers survive the blank-line skip.
+    assert rows[1].row_number == 4
+
+
+def test_parse_assay_csv_empty_file_raises_clean_error():
+    """An unreadable/empty file should raise AssayCSVError, not a raw pandas error."""
+    path = _write_csv("")
+
+    with pytest.raises(AssayCSVError):
+        parse_assay_csv(path)
+
+
+def test_summarize_assay_csv_empty_file_raises_clean_error():
+    """summarize must funnel empty-file errors through AssayCSVError for a clean 400."""
+    path = _write_csv("")
+
+    with pytest.raises(AssayCSVError):
+        summarize_assay_csv(path)
+
+
 def test_summarize_assay_csv_counts_samples_and_results():
     """The upload summary should report distinct samples and total results."""
     path = _write_csv(

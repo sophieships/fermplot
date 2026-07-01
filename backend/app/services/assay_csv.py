@@ -1,36 +1,31 @@
 """Parsing and validation for offline assay CSV uploads.
 
-An assay CSV carries one row per sample x analyte with method-metadata columns,
-which is a distinct shape from the continuous time-series exports handled by
-``CSVProcessor``. The ``file_kind=assay`` upload selector is the explicit signal
-that routes a file here; this module never infers assay shape from arbitrary CSVs.
-
-Schema (header row required; column order does not matter):
-
-Required columns:
-    - ``sample_code``: stable sample identifier within the run
-    - ``analyte``: canonical ``MeasurementType`` code (must already exist)
-    - ``value``: numeric assay value
-    - ``unit``: ``Unit`` symbol (must already exist)
-    - a time anchor: ``sample_time_hours`` and/or ``sample_timestamp`` (at least
-      one non-empty per row)
-
-Optional columns:
-    - ``sample_name``, ``phase_label``
-    - ``method``, ``preparation``, ``dilution_factor`` (>0), ``deviation_note``
-    - ``quality`` (one of ``good``, ``suspect``, ``bad``; defaults to ``good``)
+The ``file_kind=assay`` upload selector routes a file here; this module never
+infers assay shape from arbitrary CSVs.
 """
 
 from __future__ import annotations
 
+import csv
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
 import pandas as pd
 
+# Assay CSV schema (one row per sample x analyte; header required, order free).
+# Required: sample_code, analyte (MeasurementType code), value (numeric),
+#   unit (Unit symbol), and a time anchor (sample_time_hours and/or
+#   sample_timestamp, at least one non-empty per row).
+# Optional: sample_name, phase_label, method, preparation,
+#   dilution_factor (>0), deviation_note, quality (good/suspect/bad, default good).
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
 QUALITY_VALUES = frozenset({"good", "suspect", "bad"})
+
+# csv.DictReader collects fields beyond the header under this synthetic key so
+# over-long (misaligned) rows are rejected instead of silently shifting columns.
+_EXTRA_FIELDS_KEY = "__assay_extra_fields__"
 
 
 @dataclass
@@ -76,11 +71,14 @@ def _require_columns(columns: set[str]) -> None:
 
 
 def _parse_float(raw: str, *, row_number: int, field: str) -> float:
-    """Parse a required numeric cell, raising a row-scoped error on failure."""
+    """Parse a required finite numeric cell, raising a row-scoped error on failure."""
     try:
-        return float(raw)
+        value = float(raw)
     except (TypeError, ValueError) as exc:
         raise AssayCSVError(f"Row {row_number}: {field} must be numeric, got {raw!r}") from exc
+    if not math.isfinite(value):
+        raise AssayCSVError(f"Row {row_number}: {field} must be a finite number, got {raw!r}")
+    return value
 
 
 def _parse_time_anchor(
@@ -183,40 +181,72 @@ def _parse_row(row: dict[str, str], columns: set[str], row_number: int) -> Parse
     )
 
 
+def _read_assay_rows(file_path: str) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
+    """Read an assay CSV into stripped columns and non-blank (line, row) records.
+
+    Uses ``csv.DictReader`` so a row with more fields than the header is rejected
+    rather than silently left-shifting values onto the wrong columns.
+    """
+    try:
+        handle = open(file_path, encoding="utf-8-sig", newline="")
+    except OSError as exc:
+        raise AssayCSVError(f"Could not read assay CSV: {exc}") from exc
+
+    with handle:
+        reader = csv.DictReader(handle, restkey=_EXTRA_FIELDS_KEY, restval="")
+        if reader.fieldnames is None:
+            raise AssayCSVError("Assay CSV has no header row")
+        columns = [str(name).strip() for name in reader.fieldnames]
+
+        records: list[tuple[int, dict[str, str]]] = []
+        for raw in reader:
+            if raw.get(_EXTRA_FIELDS_KEY):
+                raise AssayCSVError(f"Row {reader.line_num}: has more columns than the header")
+            record = {
+                str(key).strip(): (value if value is not None else "")
+                for key, value in raw.items()
+                if key is not None and key != _EXTRA_FIELDS_KEY
+            }
+            if not any(value.strip() for value in record.values()):
+                continue  # Skip blank lines, matching lenient CSV handling elsewhere.
+            records.append((reader.line_num, record))
+    return columns, records
+
+
+def _rows_from_records(
+    columns: list[str],
+    records: list[tuple[int, dict[str, str]]],
+) -> list[ParsedAssayRow]:
+    """Validate read records into typed rows using their physical line numbers."""
+    column_set = set(columns)
+    _require_columns(column_set)
+    if not records:
+        raise AssayCSVError("Assay CSV contains no data rows")
+    return [
+        _parse_row(record, column_set, row_number=line_number)
+        for line_number, record in records
+    ]
+
+
 def parse_assay_csv(file_path: str) -> list[ParsedAssayRow]:
     """Parse and validate an assay CSV into ordered rows.
 
     Raises:
         AssayCSVError: On unreadable files, missing required columns, an empty
-            data section, or any per-row validation failure.
+            data section, a ragged row, or any per-row validation failure.
     """
-    try:
-        frame = pd.read_csv(file_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
-    except (ValueError, pd.errors.ParserError) as exc:
-        raise AssayCSVError(f"Could not read assay CSV: {exc}") from exc
-
-    frame.columns = [str(column).strip() for column in frame.columns]
-    columns = set(frame.columns)
-    _require_columns(columns)
-    if frame.empty:
-        raise AssayCSVError("Assay CSV contains no data rows")
-
-    rows: list[ParsedAssayRow] = []
-    for offset, record in enumerate(frame.to_dict(orient="records")):
-        # Header occupies line 1, so the first data row is line 2.
-        rows.append(_parse_row(record, columns, row_number=offset + 2))
-    return rows
+    columns, records = _read_assay_rows(file_path)
+    return _rows_from_records(columns, records)
 
 
 def summarize_assay_csv(file_path: str) -> dict[str, object]:
     """Validate an assay CSV and return a lightweight upload summary."""
-    frame = pd.read_csv(file_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
-    original_columns = [str(column).strip() for column in frame.columns]
-    rows = parse_assay_csv(file_path)
+    columns, records = _read_assay_rows(file_path)
+    rows = _rows_from_records(columns, records)
     sample_codes = {row.sample_code for row in rows}
     return {
         "total_rows": len(rows),
-        "original_columns": original_columns,
+        "original_columns": columns,
         "sample_count": len(sample_codes),
         "result_count": len(rows),
     }
