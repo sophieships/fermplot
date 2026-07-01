@@ -27,14 +27,17 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDataResponse, RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
+import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 function getStatusColor(status: RunStatus): string {
   switch (status) {
@@ -158,6 +161,8 @@ function OverviewTab({ run }: { run: RunDetail }) {
 
 function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
   const [data, setData] = useState<RunDataResponse | null>(null);
+  const [assayResults, setAssayResults] = useState<AssayResultRead[]>([]);
+  const [samples, setSamples] = useState<SampleRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -165,8 +170,21 @@ function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
     try {
       setLoading(true);
       setError(null);
-      const response = await runsAPI.getData(runId);
+      // Assay overlay is a best-effort enhancement; failures must not block the chart.
+      const [response, overlayResults, overlaySamples] = await Promise.all([
+        runsAPI.getData(runId),
+        assayResultsAPI
+          .listRun(runId)
+          .then((result) => result.assay_results)
+          .catch(() => [] as AssayResultRead[]),
+        samplesAPI
+          .listRun(runId)
+          .then((result) => result.samples)
+          .catch(() => [] as SampleRead[]),
+      ]);
       setData(response);
+      setAssayResults(overlayResults);
+      setSamples(overlaySamples);
     } catch (err) {
       logError(err, { runId, operation: 'fetchData' });
       setError(err instanceof Error ? err.message : 'Failed to load run data');
@@ -206,7 +224,7 @@ function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
 
   return (
     <FeatureErrorBoundary featureName="Chart">
-      <RunTimeSeriesChart data={data} />
+      <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
     </FeatureErrorBoundary>
   );
 }
@@ -414,6 +432,7 @@ export default function RunDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="data">Data</TabsTrigger>
+          <TabsTrigger value="assays">Assays</TabsTrigger>
           <TabsTrigger value="quality">Quality</TabsTrigger>
           <TabsTrigger value="mappings">Mappings</TabsTrigger>
           <TabsTrigger value="events">Events</TabsTrigger>
@@ -423,6 +442,12 @@ export default function RunDetailPage() {
         </TabsContent>
         <TabsContent value="data" className="mt-4">
           <DataTab runId={runId} refreshKey={dataRefreshKey} />
+        </TabsContent>
+        <TabsContent value="assays" className="mt-4">
+          <AssaysTab
+            runId={runId}
+            onAssaysChanged={() => setDataRefreshKey((value) => value + 1)}
+          />
         </TabsContent>
         <TabsContent value="quality" className="mt-4">
           <CurationPanel

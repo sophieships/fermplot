@@ -1,0 +1,263 @@
+'use client';
+
+import { Save } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import {
+  type AssayResultCreateRequest,
+  assayResultsAPI,
+  type SampleRead,
+  samplesAPI,
+} from '@/lib/api/endpoints/samples';
+import type { Quality } from '@/lib/validation/common.schema';
+import type { MetricListItem } from '@/lib/validation/metrics.schema';
+
+const SELECT_CLASS =
+  'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
+
+const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
+
+interface AssayEntryFormProps {
+  runId: string;
+  existingSamples: SampleRead[];
+  onCreated: () => void | Promise<void>;
+}
+
+export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntryFormProps) {
+  const [analytes, setAnalytes] = useState<MetricListItem[]>([]);
+  const [analytesError, setAnalytesError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const [sampleCode, setSampleCode] = useState('');
+  const [sampleTime, setSampleTime] = useState('');
+  const [analyteCode, setAnalyteCode] = useState('');
+  const [unitSymbol, setUnitSymbol] = useState('');
+  const [value, setValue] = useState('');
+  const [method, setMethod] = useState('');
+  const [preparation, setPreparation] = useState('');
+  const [dilutionFactor, setDilutionFactor] = useState('');
+  const [note, setNote] = useState('');
+  const [quality, setQuality] = useState<Quality>('good');
+
+  const loadAnalytes = useCallback(async () => {
+    try {
+      setAnalytesError(null);
+      const response = await metricsAPI.list({ limit: 500 });
+      // Offline assays are discrete metrics, not continuous process variables,
+      // so we restrict the analyte picker to non-timeseries, active metrics.
+      const offline = response.metrics
+        .filter((metric) => metric.is_timeseries === false && metric.is_active)
+        .sort((a, b) => a.display_name.localeCompare(b.display_name));
+      setAnalytes(offline);
+    } catch (err) {
+      setAnalytesError(err instanceof Error ? err.message : 'Failed to load analytes');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAnalytes();
+  }, [loadAnalytes]);
+
+  function resetValueFields() {
+    setValue('');
+    setNote('');
+  }
+
+  async function resolveSampleId(): Promise<string> {
+    const trimmedCode = sampleCode.trim();
+    const existing = existingSamples.find((sample) => sample.sample_code === trimmedCode);
+    if (existing) return existing.id;
+
+    const created = await samplesAPI.create(runId, {
+      sample_code: trimmedCode,
+      sample_time_hours: Number(sampleTime),
+      time_source: 'manual',
+      source_type: 'manual',
+    });
+    return created.id;
+  }
+
+  async function submit() {
+    setMessage(null);
+    if (!sampleCode.trim()) {
+      setError('Sample code is required.');
+      return;
+    }
+    const numericTime = Number(sampleTime);
+    if (sampleTime.trim() === '' || !Number.isFinite(numericTime)) {
+      setError('Sample time (hours) must be a number.');
+      return;
+    }
+    if (!analyteCode) {
+      setError('Select an analyte.');
+      return;
+    }
+    if (!unitSymbol.trim()) {
+      setError('Unit is required.');
+      return;
+    }
+    const numericValue = Number(value);
+    if (value.trim() === '' || !Number.isFinite(numericValue)) {
+      setError('Value must be a number.');
+      return;
+    }
+    let numericDilution: number | undefined;
+    if (dilutionFactor.trim() !== '') {
+      numericDilution = Number(dilutionFactor);
+      if (!Number.isFinite(numericDilution) || numericDilution <= 0) {
+        setError('Dilution factor must be a positive number.');
+        return;
+      }
+    }
+
+    const payload: AssayResultCreateRequest = {
+      measurement_type_code: analyteCode,
+      unit_symbol: unitSymbol.trim(),
+      value_numeric: numericValue,
+      quality,
+    };
+    if (method.trim()) payload.method = method.trim();
+    if (preparation.trim()) payload.preparation = preparation.trim();
+    if (numericDilution !== undefined) payload.dilution_factor = numericDilution;
+    if (note.trim()) payload.note = note.trim();
+
+    try {
+      setSubmitting(true);
+      setError(null);
+      const sampleId = await resolveSampleId();
+      await assayResultsAPI.create(sampleId, payload);
+      resetValueFields();
+      setMessage('Assay result saved.');
+      await onCreated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save assay result');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add Assay Result</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="space-y-2">
+            <Label htmlFor="assay-sample-code">Sample code</Label>
+            <Input
+              id="assay-sample-code"
+              value={sampleCode}
+              onChange={(event) => setSampleCode(event.target.value)}
+              placeholder="e.g. S-001"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-sample-time">Sample time (h)</Label>
+            <Input
+              id="assay-sample-time"
+              type="number"
+              value={sampleTime}
+              onChange={(event) => setSampleTime(event.target.value)}
+              placeholder="e.g. 24"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-analyte">Analyte</Label>
+            <select
+              id="assay-analyte"
+              className={SELECT_CLASS}
+              value={analyteCode}
+              onChange={(event) => setAnalyteCode(event.target.value)}
+            >
+              <option value="">Select analyte</option>
+              {analytes.map((analyte) => (
+                <option key={analyte.code} value={analyte.code}>
+                  {analyte.display_name}
+                </option>
+              ))}
+            </select>
+            {analytesError && <p className="text-sm text-destructive">{analytesError}</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-value">Value</Label>
+            <Input
+              id="assay-value"
+              type="number"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-unit">Unit</Label>
+            <Input
+              id="assay-unit"
+              value={unitSymbol}
+              onChange={(event) => setUnitSymbol(event.target.value)}
+              placeholder="e.g. g/L"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-quality">Quality</Label>
+            <select
+              id="assay-quality"
+              className={SELECT_CLASS}
+              value={quality}
+              onChange={(event) => setQuality(event.target.value as Quality)}
+            >
+              {QUALITY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-method">Method (optional)</Label>
+            <Input
+              id="assay-method"
+              value={method}
+              onChange={(event) => setMethod(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-preparation">Preparation (optional)</Label>
+            <Input
+              id="assay-preparation"
+              value={preparation}
+              onChange={(event) => setPreparation(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="assay-dilution">Dilution factor (optional)</Label>
+            <Input
+              id="assay-dilution"
+              type="number"
+              value={dilutionFactor}
+              onChange={(event) => setDilutionFactor(event.target.value)}
+            />
+          </div>
+          <div className="space-y-2 sm:col-span-2 lg:col-span-3">
+            <Label htmlFor="assay-note">Deviation note (optional)</Label>
+            <Input id="assay-note" value={note} onChange={(event) => setNote(event.target.value)} />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Button onClick={submit} disabled={submitting}>
+            <Save className="mr-2 size-4" />
+            Save assay result
+          </Button>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          {message && <p className="text-sm text-muted-foreground">{message}</p>}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
