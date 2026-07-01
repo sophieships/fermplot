@@ -170,17 +170,24 @@ function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
     try {
       setLoading(true);
       setError(null);
-      // Assay overlay is a best-effort enhancement; failures must not block the chart.
+      // Assay overlay is a best-effort enhancement; failures must not block the
+      // chart, but are logged so overlay/contract regressions stay observable.
       const [response, overlayResults, overlaySamples] = await Promise.all([
         runsAPI.getData(runId),
         assayResultsAPI
-          .listRun(runId)
+          .listRun(runId, { limit: 500 })
           .then((result) => result.assay_results)
-          .catch(() => [] as AssayResultRead[]),
+          .catch((overlayError) => {
+            logError(overlayError, { runId, operation: 'fetchAssayOverlay' });
+            return [] as AssayResultRead[];
+          }),
         samplesAPI
-          .listRun(runId)
+          .listRun(runId, { limit: 500 })
           .then((result) => result.samples)
-          .catch(() => [] as SampleRead[]),
+          .catch((overlayError) => {
+            logError(overlayError, { runId, operation: 'fetchSampleOverlay' });
+            return [] as SampleRead[];
+          }),
       ]);
       setData(response);
       setAssayResults(overlayResults);

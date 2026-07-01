@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { type FileKind, FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
 import type { FileUploadResponse } from '../types/upload.types';
 
@@ -110,9 +111,8 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
         router.push(`/analytics?file=${data.file_id}`);
       }, 2000);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      console.error('Upload error:', error);
-      setUploadMessage(`Failed to upload ${file.name}: ${message}`);
+      logError(error, { operation: 'uploadFile', fileName: file.name });
+      setUploadMessage(`Failed to upload ${file.name}: ${getApiErrorMessage(error)}`);
       onUploadComplete?.(false, file.name);
     } finally {
       setIsUploading(false);

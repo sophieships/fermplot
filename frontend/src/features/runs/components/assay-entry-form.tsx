@@ -13,6 +13,7 @@ import {
   type SampleRead,
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
 
@@ -51,12 +52,16 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       const response = await metricsAPI.list({ limit: 500 });
       // Offline assays are discrete metrics, not continuous process variables,
       // so we restrict the analyte picker to non-timeseries, active metrics.
+      // Consequence: manual entries are table-only; the chart scatter overlay
+      // fires only for assay results whose metric matches a continuous run
+      // variable (e.g. CSV-ingested results), never for these offline analytes.
       const offline = response.metrics
         .filter((metric) => metric.is_timeseries === false && metric.is_active)
         .sort((a, b) => a.display_name.localeCompare(b.display_name));
       setAnalytes(offline);
     } catch (err) {
-      setAnalytesError(err instanceof Error ? err.message : 'Failed to load analytes');
+      logError(err, { operation: 'loadAnalytes' });
+      setAnalytesError(getApiErrorMessage(err));
     }
   }, []);
 
@@ -136,7 +141,8 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       setMessage('Assay result saved.');
       await onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save assay result');
+      logError(err, { runId, operation: 'submitAssay' });
+      setError(getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

@@ -19,7 +19,12 @@ import {
   type SampleRead,
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { AssayEntryForm } from './assay-entry-form';
+
+// Backend caps a single page at 500 rows; request the max so the table and
+// chart overlay reflect the full result set rather than the default 100.
+const LIST_LIMIT = 500;
 
 interface AssaysTabProps {
   runId: string;
@@ -91,13 +96,14 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
       setLoading(true);
       setError(null);
       const [sampleResponse, resultResponse] = await Promise.all([
-        samplesAPI.listRun(runId),
-        assayResultsAPI.listRun(runId),
+        samplesAPI.listRun(runId, { limit: LIST_LIMIT }),
+        assayResultsAPI.listRun(runId, { limit: LIST_LIMIT }),
       ]);
       setSamples(sampleResponse.samples);
       setResults(resultResponse.assay_results);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load assay results');
+      logError(err, { runId, operation: 'loadAssays' });
+      setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
