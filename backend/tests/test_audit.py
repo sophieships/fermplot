@@ -911,6 +911,21 @@ def test_audit_action_check_matches_enum_values():
     assert check_values == {action.value for action in AuditAction}
 
 
+def test_audit_target_type_check_matches_enum_values():
+    """Should keep migration-level target_type CHECK values aligned with TargetType.
+
+    Jointly load-bearing with the DB-backed reject/accept check in
+    test_audit_target_type_check_migration.py: this guard runs without Postgres.
+    """
+    migration = (
+        BACKEND_ROOT / "alembic" / "versions" / "0004_audit_target_type_check.py"
+    ).read_text()
+    match = re.search(r"TARGET_TYPE_VALUES = \((.*?)\)", migration, flags=re.DOTALL)
+    assert match is not None
+    check_values = set(re.findall(r'"([^"]+)"', match.group(1)))
+    assert check_values == {target.value for target in TargetType}
+
+
 def test_get_audit_logs_rejects_invalid_action_over_http():
     """Should let FastAPI return 422 for invalid action query values."""
     with _audit_validation_client() as client:
