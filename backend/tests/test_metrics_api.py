@@ -319,6 +319,56 @@ class TestMetricsEndpointsWithMocks:
         assert result.total == 1
         assert len(result.metrics) == 1
 
+    def test_metric_responses_serialize_display_name(self):
+        """Should emit API field names instead of ORM aliases."""
+        from fastapi.testclient import TestClient
+
+        from app.db.database import get_db
+        from app.main import app
+
+        metric = self._create_mock_metric(
+            code="glucose_conc",
+            name="Glucose Concentration",
+            valid_range_min=0.0,
+            valid_range_max=100.0,
+        )
+        list_query = MagicMock()
+        list_query.count.return_value = 1
+        list_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
+            metric
+        ]
+        detail_query = MagicMock()
+        detail_query.filter.return_value.first.return_value = metric
+        mock_db = MagicMock()
+        mock_db.query.side_effect = [list_query, detail_query]
+
+        app.dependency_overrides[get_db] = lambda: mock_db
+        try:
+            with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+                with TestClient(app) as client:
+                    list_response = client.get(
+                        "/api/metrics",
+                        params={"include_inactive": True, "include_unreviewed": True},
+                    )
+                    detail_response = client.get("/api/metrics/glucose_conc")
+        finally:
+            app.dependency_overrides.clear()
+
+        assert list_response.status_code == 200
+        list_item = list_response.json()["metrics"][0]
+        assert list_item["display_name"] == "Glucose Concentration"
+        assert "name" not in list_item
+
+        assert detail_response.status_code == 200
+        detail_body = detail_response.json()
+        assert detail_body["display_name"] == "Glucose Concentration"
+        assert detail_body["validation_min"] == 0.0
+        assert detail_body["validation_max"] == 100.0
+        assert detail_body["version"] == 1
+        assert "name" not in detail_body
+        assert "valid_range_min" not in detail_body
+        assert "current_version" not in detail_body
+
     @pytest.mark.asyncio
     async def test_get_metric_not_found_returns_404(self):
         """Should return 404 when metric code not found."""
