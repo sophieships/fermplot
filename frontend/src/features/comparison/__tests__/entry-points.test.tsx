@@ -170,6 +170,34 @@ describe('Run detail Compare button', () => {
     });
   });
 
+  it('contains the run detail tabs in a mobile-safe scroll region', async () => {
+    vi.mocked(runsAPI.get).mockResolvedValue({
+      id: 42,
+      name: 'Very long uploaded fermentation run filename that should wrap on narrow screens',
+      status: 'completed',
+      timezone: 'UTC',
+      run_start_ts_utc: null,
+      run_end_ts_utc: null,
+      created_at: null,
+      updated_at: null,
+      experiment_id: 'experiment-with-a-very-long-identifier-that-must-not-widen-the-page',
+      description: null,
+      run_metadata: {
+        source_file:
+          'synthetic-fermentation-data-export-with-an-extra-long-name-and-no-natural-break.csv',
+      },
+    } as never);
+    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
+    renderWithProviders(<RunDetailPage />);
+
+    const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
+    expect(tabsScroll).toHaveClass('overflow-x-auto');
+    expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');
+    for (const trigger of tabsScroll.querySelectorAll('[data-slot="tabs-trigger"]')) {
+      expect(trigger).toHaveClass('flex-none');
+    }
+  });
+
   it('navigates to comparison page with run ID when Compare is clicked', async () => {
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);

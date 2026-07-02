@@ -82,6 +82,7 @@ function RunDetailSkeleton() {
 function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
   const hasMetadata = metadata && Object.keys(metadata).length > 0;
+  const detailValueClassName = 'mt-0.5 break-words font-medium';
 
   return (
     <div className="space-y-6">
@@ -110,28 +111,28 @@ function OverviewTab({ run }: { run: RunDetail }) {
             </div>
             <div>
               <dt className="text-muted-foreground">Timezone</dt>
-              <dd className="mt-0.5 font-medium">{run.timezone ?? '--'}</dd>
+              <dd className={detailValueClassName}>{run.timezone ?? '--'}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Start Time</dt>
-              <dd className="mt-0.5 font-medium">{formatTimestamp(run.run_start_ts_utc)}</dd>
+              <dd className={detailValueClassName}>{formatTimestamp(run.run_start_ts_utc)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">End Time</dt>
-              <dd className="mt-0.5 font-medium">{formatTimestamp(run.run_end_ts_utc)}</dd>
+              <dd className={detailValueClassName}>{formatTimestamp(run.run_end_ts_utc)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Created</dt>
-              <dd className="mt-0.5 font-medium">{formatTimestamp(run.created_at)}</dd>
+              <dd className={detailValueClassName}>{formatTimestamp(run.created_at)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Updated</dt>
-              <dd className="mt-0.5 font-medium">{formatTimestamp(run.updated_at)}</dd>
+              <dd className={detailValueClassName}>{formatTimestamp(run.updated_at)}</dd>
             </div>
             {run.experiment_id && (
               <div>
                 <dt className="text-muted-foreground">Experiment</dt>
-                <dd className="mt-0.5 font-medium">{run.experiment_id}</dd>
+                <dd className={detailValueClassName}>{run.experiment_id}</dd>
               </div>
             )}
           </dl>
@@ -146,9 +147,9 @@ function OverviewTab({ run }: { run: RunDetail }) {
           <CardContent>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
               {Object.entries(metadata).map(([key, value]) => (
-                <div key={key}>
+                <div key={key} className="min-w-0">
                   <dt className="text-muted-foreground">{key}</dt>
-                  <dd className="mt-0.5 font-medium">{String(value)}</dd>
+                  <dd className={detailValueClassName}>{String(value)}</dd>
                 </div>
               ))}
             </dl>
@@ -231,7 +232,9 @@ function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
 
   return (
     <FeatureErrorBoundary featureName="Chart">
-      <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
+      <div className="min-w-0 overflow-hidden">
+        <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
+      </div>
     </FeatureErrorBoundary>
   );
 }
@@ -394,8 +397,8 @@ export default function RunDetailPage() {
   }
 
   return (
-    <div className="px-4 lg:px-6 2xl:px-8 py-4 space-y-4">
-      <Breadcrumb>
+    <div className="min-w-0 space-y-4 overflow-x-hidden px-4 py-4 lg:px-6 2xl:px-8">
+      <Breadcrumb className="min-w-0">
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
@@ -403,15 +406,15 @@ export default function RunDetailPage() {
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{run.name}</BreadcrumbPage>
+          <BreadcrumbItem className="min-w-0">
+            <BreadcrumbPage className="break-words">{run.name}</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold">{run.name}</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <h1 className="min-w-0 break-words text-2xl font-bold">{run.name}</h1>
           <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
         </div>
         <Button
@@ -429,43 +432,57 @@ export default function RunDetailPage() {
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap gap-4 text-sm text-muted-foreground">
         {run.run_start_ts_utc && <span>Started: {formatTimestamp(run.run_start_ts_utc)}</span>}
         {run.run_end_ts_utc && <span>Ended: {formatTimestamp(run.run_end_ts_utc)}</span>}
-        {run.experiment_id && <span>Experiment: {run.experiment_id}</span>}
+        {run.experiment_id && <span className="break-words">Experiment: {run.experiment_id}</span>}
       </div>
 
-      <Tabs defaultValue="overview">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="data">Data</TabsTrigger>
-          <TabsTrigger value="assays">Assays</TabsTrigger>
-          <TabsTrigger value="quality">Quality</TabsTrigger>
-          <TabsTrigger value="mappings">Mappings</TabsTrigger>
-          <TabsTrigger value="events">Events</TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview" className="mt-4">
+      <Tabs defaultValue="overview" className="min-w-0">
+        <div className="w-full overflow-x-auto pb-1" data-testid="run-detail-tabs-scroll">
+          <TabsList className="w-max">
+            <TabsTrigger value="overview" className="flex-none">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="data" className="flex-none">
+              Data
+            </TabsTrigger>
+            <TabsTrigger value="assays" className="flex-none">
+              Assays
+            </TabsTrigger>
+            <TabsTrigger value="quality" className="flex-none">
+              Quality
+            </TabsTrigger>
+            <TabsTrigger value="mappings" className="flex-none">
+              Mappings
+            </TabsTrigger>
+            <TabsTrigger value="events" className="flex-none">
+              Events
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="overview" className="mt-4 min-w-0">
           <OverviewTab run={run} />
         </TabsContent>
-        <TabsContent value="data" className="mt-4">
+        <TabsContent value="data" className="mt-4 min-w-0">
           <DataTab runId={runId} refreshKey={dataRefreshKey} />
         </TabsContent>
-        <TabsContent value="assays" className="mt-4">
+        <TabsContent value="assays" className="mt-4 min-w-0">
           <AssaysTab
             runId={runId}
             onAssaysChanged={() => setDataRefreshKey((value) => value + 1)}
           />
         </TabsContent>
-        <TabsContent value="quality" className="mt-4">
+        <TabsContent value="quality" className="mt-4 min-w-0">
           <CurationPanel
             runId={runId}
             onRunDataChanged={() => setDataRefreshKey((value) => value + 1)}
           />
         </TabsContent>
-        <TabsContent value="mappings" className="mt-4">
+        <TabsContent value="mappings" className="mt-4 min-w-0">
           <MappingReviewPanel runId={runId} />
         </TabsContent>
-        <TabsContent value="events" className="mt-4">
+        <TabsContent value="events" className="mt-4 min-w-0">
           <EventsTab runId={runId} />
         </TabsContent>
       </Tabs>
