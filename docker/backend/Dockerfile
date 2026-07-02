@@ -42,18 +42,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY . .
 
 # Install all dependencies (dev group includes test + docs)
+ENV UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
-ENV PATH="/app/.venv/bin:$PATH"
+ENV PATH="/opt/fermplot-venv/bin:$PATH"
 
 # Make entrypoint executable
 RUN chmod +x docker-entrypoint.sh
 
 # Create necessary directories and user
-RUN mkdir -p uploads \
+RUN mkdir -p uploads /opt/fermplot-venv \
   && groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
-  && chown -R appuser:appgroup /app /app/uploads
+  && chown -R appuser:appgroup /app /app/uploads /opt/fermplot-venv
 
 # Expose port
 EXPOSE 8000
