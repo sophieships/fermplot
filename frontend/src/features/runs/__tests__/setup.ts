@@ -53,6 +53,27 @@ vi.mock('ag-grid-react', () => ({
   AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, rowData, rowSelection }) => {
     // Mock AG Grid React component with selection simulation
     const [selectedRows, setSelectedRows] = React.useState(new Set());
+    const isMultiRowSelection =
+      rowSelection === 'multiple' ||
+      (typeof rowSelection === 'object' && rowSelection?.mode === 'multiRow');
+
+    const isSelectableRow = (row: { rowType?: string }) => {
+      if (row.rowType !== 'data') return false;
+      if (typeof rowSelection === 'object' && rowSelection?.isRowSelectable) {
+        return rowSelection.isRowSelectable({ data: row });
+      }
+      return true;
+    };
+
+    const showsSelectionCheckbox = (row: { rowType?: string; data?: { id: string } }) => {
+      if (!(isMultiRowSelection && row.data?.id && isSelectableRow(row))) return false;
+      if (typeof rowSelection !== 'object') return true;
+      if (rowSelection.checkboxes === false) return false;
+      if (typeof rowSelection.checkboxes === 'function') {
+        return rowSelection.checkboxes({ data: row, node: { data: row } });
+      }
+      return true;
+    };
 
     const mockGridApi = React.useMemo(
       () => ({
@@ -108,7 +129,7 @@ vi.mock('ag-grid-react', () => ({
     };
 
     const handleHeaderCheckboxChange = (checked: boolean) => {
-      const dataRows = rowData?.filter((row: { rowType?: string }) => row.rowType === 'data') || [];
+      const dataRows = rowData?.filter(isSelectableRow) || [];
       setSelectedRows(
         checked
           ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id))
@@ -121,7 +142,8 @@ vi.mock('ag-grid-react', () => ({
     };
 
     const gridHeader =
-      rowSelection === 'multiple'
+      isMultiRowSelection &&
+      (typeof rowSelection !== 'object' || rowSelection.headerCheckbox !== false)
         ? React.createElement(
             'div',
             { 'data-testid': 'grid-header' },
@@ -147,14 +169,15 @@ vi.mock('ag-grid-react', () => ({
         ) => {
           const isDataRow = row.rowType === 'data';
           const rowId = row.data?.id || row.id || String(index);
+          const dataRowId = row.data?.id;
           const rowCheckbox =
-            isDataRow && rowSelection === 'multiple' && row.data?.id
+            isDataRow && dataRowId && showsSelectionCheckbox(row)
               ? React.createElement('input', {
                   type: 'checkbox',
                   'data-testid': `row-checkbox-${rowId}`,
-                  checked: selectedRows.has(row.data.id),
+                  checked: selectedRows.has(dataRowId),
                   onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
-                    handleCheckboxChange(row.data!.id, event.target.checked),
+                    handleCheckboxChange(dataRowId, event.target.checked),
                 })
               : null;
 

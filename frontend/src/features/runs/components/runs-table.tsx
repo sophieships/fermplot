@@ -13,7 +13,9 @@ import {
   NumberFilterModule,
   PaginationModule,
   RowSelectionModule,
+  type RowSelectionOptions,
   RowStyleModule,
+  type SelectionColumnDef,
   TextFilterModule,
   TooltipModule,
   themeBalham,
@@ -27,7 +29,7 @@ import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { groupData, toggleGroupExpansion } from '../lib/grouping';
+import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import { getStatusColor } from '../lib/run-utils';
 import type { GroupingOption, RunView } from '../types';
 import { GroupHeaderRenderer } from './group-header-renderer';
@@ -73,6 +75,7 @@ export function formatDate(date: Date | undefined): string {
 
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
+  if (!status) return null;
   return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
 }
 
@@ -108,15 +111,6 @@ export function RunsTable({
 
   const columnDefs = useMemo<ColDef[]>(
     () => [
-      {
-        field: 'selection',
-        headerCheckboxSelection: true,
-        checkboxSelection: (params) => params.data?.rowType !== 'group',
-        width: 50,
-        headerName: '',
-        pinned: 'left',
-        suppressHeaderMenuButton: false,
-      },
       {
         field: 'name',
         headerName: 'Name',
@@ -208,6 +202,29 @@ export function RunsTable({
     []
   );
 
+  const selectionColumnDef = useMemo<SelectionColumnDef>(
+    () => ({
+      width: 50,
+      pinned: 'left',
+      resizable: false,
+      suppressSizeToFit: true,
+      suppressHeaderMenuButton: false,
+    }),
+    []
+  );
+
+  const rowSelection = useMemo<RowSelectionOptions<GroupedRow>>(
+    () => ({
+      mode: 'multiRow',
+      checkboxes: (params) => params.data?.rowType === 'data',
+      headerCheckbox: true,
+      hideDisabledCheckboxes: true,
+      isRowSelectable: (node) => node.data?.rowType === 'data',
+      enableClickSelection: false,
+    }),
+    []
+  );
+
   const onSelectionChanged = useCallback(() => {
     const selectedNodes = gridRef.current?.api?.getSelectedNodes() || [];
     const selectedIds = new Set(
@@ -269,9 +286,9 @@ export function RunsTable({
             onRowClick(event.data.data);
           }
         }}
-        rowSelection="multiple"
+        rowSelection={rowSelection}
+        selectionColumnDef={selectionColumnDef}
         onSelectionChanged={onSelectionChanged}
-        suppressRowClickSelection={true}
         pagination={true}
         paginationPageSize={getDefaultPageSize()}
         paginationPageSizeSelector={[10, 20, 50, 100]}
