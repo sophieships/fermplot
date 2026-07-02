@@ -190,6 +190,21 @@ describe('Run detail Compare button', () => {
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);
 
+    const page = await screen.findByTestId('run-detail-page');
+    expect(page).not.toHaveClass('overflow-x-hidden');
+    expect(screen.getByTestId('run-detail-title')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByTestId('run-detail-breadcrumb-page')).toHaveClass(
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
     const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
     expect(tabsScroll).toHaveClass('overflow-x-auto');
     expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');

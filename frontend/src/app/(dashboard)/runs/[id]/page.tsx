@@ -82,7 +82,9 @@ function RunDetailSkeleton() {
 function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
   const hasMetadata = metadata && Object.keys(metadata).length > 0;
-  const detailValueClassName = 'mt-0.5 break-words font-medium';
+  const detailItemClassName = 'min-w-0 max-w-full';
+  const detailValueClassName =
+    'mt-0.5 min-w-0 max-w-full break-words [overflow-wrap:anywhere] font-medium';
 
   return (
     <div className="space-y-6">
@@ -92,7 +94,9 @@ function OverviewTab({ run }: { run: RunDetail }) {
             <CardTitle>Description</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{run.description}</p>
+            <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              {run.description}
+            </p>
           </CardContent>
         </Card>
       )}
@@ -103,34 +107,34 @@ function OverviewTab({ run }: { run: RunDetail }) {
         </CardHeader>
         <CardContent>
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">Status</dt>
               <dd className="mt-0.5">
                 <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
               </dd>
             </div>
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">Timezone</dt>
               <dd className={detailValueClassName}>{run.timezone ?? '--'}</dd>
             </div>
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">Start Time</dt>
               <dd className={detailValueClassName}>{formatTimestamp(run.run_start_ts_utc)}</dd>
             </div>
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">End Time</dt>
               <dd className={detailValueClassName}>{formatTimestamp(run.run_end_ts_utc)}</dd>
             </div>
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">Created</dt>
               <dd className={detailValueClassName}>{formatTimestamp(run.created_at)}</dd>
             </div>
-            <div>
+            <div className={detailItemClassName}>
               <dt className="text-muted-foreground">Updated</dt>
               <dd className={detailValueClassName}>{formatTimestamp(run.updated_at)}</dd>
             </div>
             {run.experiment_id && (
-              <div>
+              <div className={detailItemClassName}>
                 <dt className="text-muted-foreground">Experiment</dt>
                 <dd className={detailValueClassName}>{run.experiment_id}</dd>
               </div>
@@ -147,7 +151,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
           <CardContent>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
               {Object.entries(metadata).map(([key, value]) => (
-                <div key={key} className="min-w-0">
+                <div key={key} className={detailItemClassName}>
                   <dt className="text-muted-foreground">{key}</dt>
                   <dd className={detailValueClassName}>{String(value)}</dd>
                 </div>
@@ -397,7 +401,7 @@ export default function RunDetailPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-4 overflow-x-hidden px-4 py-4 lg:px-6 2xl:px-8">
+    <div className="min-w-0 space-y-4 px-4 py-4 lg:px-6 2xl:px-8" data-testid="run-detail-page">
       <Breadcrumb className="min-w-0">
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -407,14 +411,24 @@ export default function RunDetailPage() {
           </BreadcrumbItem>
           <BreadcrumbSeparator />
           <BreadcrumbItem className="min-w-0">
-            <BreadcrumbPage className="break-words">{run.name}</BreadcrumbPage>
+            <BreadcrumbPage
+              className="break-words [overflow-wrap:anywhere]"
+              data-testid="run-detail-breadcrumb-page"
+            >
+              {run.name}
+            </BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="min-w-0 break-words text-2xl font-bold">{run.name}</h1>
+          <h1
+            className="min-w-0 max-w-full break-words text-2xl font-bold [overflow-wrap:anywhere]"
+            data-testid="run-detail-title"
+          >
+            {run.name}
+          </h1>
           <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
         </div>
         <Button
@@ -435,7 +449,14 @@ export default function RunDetailPage() {
       <div className="flex min-w-0 flex-wrap gap-4 text-sm text-muted-foreground">
         {run.run_start_ts_utc && <span>Started: {formatTimestamp(run.run_start_ts_utc)}</span>}
         {run.run_end_ts_utc && <span>Ended: {formatTimestamp(run.run_end_ts_utc)}</span>}
-        {run.experiment_id && <span className="break-words">Experiment: {run.experiment_id}</span>}
+        {run.experiment_id && (
+          <span
+            className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]"
+            data-testid="run-detail-experiment-summary"
+          >
+            Experiment: {run.experiment_id}
+          </span>
+        )}
       </div>
 
       <Tabs defaultValue="overview" className="min-w-0">
