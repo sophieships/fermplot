@@ -110,7 +110,7 @@ describe('Selection Functionality', () => {
       await user.click(rowCheckbox);
 
       await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalled();
+        expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
       });
     });
   });
@@ -153,7 +153,9 @@ describe('Selection Functionality', () => {
       await user.click(headerCheckbox);
 
       await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalled();
+        expect(mockOnSelectionChange).toHaveBeenCalledWith(
+          new Set(['test-run-1', 'test-run-2', 'test-run-3'])
+        );
       });
     });
   });

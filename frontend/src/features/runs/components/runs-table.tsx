@@ -15,6 +15,7 @@ import {
   RowSelectionModule,
   type RowSelectionOptions,
   RowStyleModule,
+  type SelectionChangedEvent,
   type SelectionColumnDef,
   TextFilterModule,
   TooltipModule,
@@ -225,15 +226,18 @@ export function RunsTable({
     []
   );
 
-  const onSelectionChanged = useCallback(() => {
-    const selectedNodes = gridRef.current?.api?.getSelectedNodes() || [];
-    const selectedIds = new Set(
-      selectedNodes
-        .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
-        .map((node) => node.data.data.id)
-    );
-    onSelectionChange(selectedIds);
-  }, [onSelectionChange]);
+  const onSelectionChanged = useCallback(
+    (event?: SelectionChangedEvent<GroupedRow>) => {
+      const selectedNodes = event?.selectedNodes ?? gridRef.current?.api?.getSelectedNodes() ?? [];
+      const selectedIds = new Set(
+        selectedNodes
+          .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
+          .map((node) => node.data.data.id)
+      );
+      onSelectionChange(selectedIds);
+    },
+    [onSelectionChange]
+  );
 
   const displayData = useMemo(
     () => groupData(runs, groupBy, expandedGroups),

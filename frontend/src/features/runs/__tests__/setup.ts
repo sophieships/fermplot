@@ -52,7 +52,8 @@ vi.mock('ag-grid-community', () => ({
 vi.mock('ag-grid-react', () => ({
   AgGridReact: vi.fn(({ onGridReady, onSelectionChanged, rowData, rowSelection }) => {
     // Mock AG Grid React component with selection simulation
-    const [selectedRows, setSelectedRows] = React.useState(new Set());
+    const [selectedRows, setSelectedRows] = React.useState<Set<string>>(new Set());
+    const selectedRowsRef = React.useRef(selectedRows);
     const isMultiRowSelection =
       rowSelection === 'multiple' ||
       (typeof rowSelection === 'object' && rowSelection?.mode === 'multiRow');
@@ -75,6 +76,14 @@ vi.mock('ag-grid-react', () => ({
       return true;
     };
 
+    const selectedNodesFor = (selected: Set<string>) =>
+      rowData
+        ?.filter((row: { data?: { id: string } }) => {
+          const rowId = row.data?.id;
+          return rowId ? selected.has(rowId) : false;
+        })
+        .map((row: { data?: { id: string } }) => ({ data: row })) || [];
+
     const mockGridApi = React.useMemo(
       () => ({
         destroy: vi.fn(),
@@ -82,13 +91,18 @@ vi.mock('ag-grid-react', () => ({
         getDisplayedRowCount: vi.fn(() => rowData?.length || 0),
         getSelectedRows: vi.fn(
           () =>
-            rowData?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id)) ||
-            []
+            rowData?.filter((row: { data?: { id: string } }) => {
+              const rowId = row.data?.id;
+              return rowId ? selectedRowsRef.current.has(rowId) : false;
+            }) || []
         ),
         getSelectedNodes: vi.fn(
           () =>
             rowData
-              ?.filter((row: { data?: { id: string } }) => selectedRows.has(row.data?.id))
+              ?.filter((row: { data?: { id: string } }) => {
+                const rowId = row.data?.id;
+                return rowId ? selectedRowsRef.current.has(rowId) : false;
+              })
               .map((row: { data?: { id: string } }) => ({ data: row })) || []
         ),
         setRowData: vi.fn(),
@@ -100,7 +114,7 @@ vi.mock('ag-grid-react', () => ({
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       }),
-      [rowData, selectedRows]
+      [rowData]
     );
 
     // Simulate grid ready event
@@ -118,27 +132,24 @@ vi.mock('ag-grid-react', () => ({
         } else {
           newSelected.delete(rowId);
         }
-
-        // Trigger selection change callback
-        if (onSelectionChanged) {
-          onSelectionChanged();
-        }
-
+        selectedRowsRef.current = newSelected;
+        onSelectionChanged?.({ selectedNodes: selectedNodesFor(newSelected) });
         return newSelected;
       });
     };
 
     const handleHeaderCheckboxChange = (checked: boolean) => {
       const dataRows = rowData?.filter(isSelectableRow) || [];
-      setSelectedRows(
-        checked
-          ? new Set(dataRows.map((row: { data?: { id: string } }) => row.data?.id))
-          : new Set()
-      );
-
-      if (onSelectionChanged) {
-        onSelectionChanged();
-      }
+      const nextSelected: Set<string> = checked
+        ? new Set(
+            dataRows
+              .map((row: { data?: { id: string } }) => row.data?.id)
+              .filter((id: string | undefined): id is string => Boolean(id))
+          )
+        : new Set();
+      selectedRowsRef.current = nextSelected;
+      setSelectedRows(nextSelected);
+      onSelectionChanged?.({ selectedNodes: selectedNodesFor(nextSelected) });
     };
 
     const gridHeader =
