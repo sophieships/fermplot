@@ -31,6 +31,7 @@ from app.api.endpoints.audit import (
 )
 from app.core.auth import require_auth
 from app.core.rate_limit import limiter
+from app.db.app_role import ensure_app_role
 from app.db.database import get_db
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, TargetType
@@ -1258,6 +1259,28 @@ def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
                 )
             with pytest.raises(psycopg.Error, match="permission denied"):
                 cur.execute("DELETE FROM audit_logs WHERE id = %s", (row.id,))
+
+
+@requires_local_postgres
+def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
+    """Should repair dev grants without allowing audit-log mutation."""
+    password = f"fermplot-app-{uuid4().hex}"
+    ensure_app_role(
+        app_dsn=(
+            f"postgresql+psycopg://fermplot_app:{password}"
+            f"@localhost:5532/{audit_db.db_name}"
+        ),
+        migration_dsn=audit_db.db_url,
+    )
+    app_role_dsn = f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
+
+    with psycopg.connect(app_role_dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM measurement_types")
+            assert cur.fetchone()[0] >= 0
+
+            with pytest.raises(psycopg.Error, match="permission denied"):
+                cur.execute("UPDATE audit_logs SET actor = 'tampered'")
 
 
 def test_verify_response_rejects_impossible_valid_state():
