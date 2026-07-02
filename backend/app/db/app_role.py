@@ -121,21 +121,17 @@ def _grant_runtime_privileges(cur, config: _RoleConfig) -> None:
             "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
         ).format(role)
     )
-    cur.execute(
-        sql.SQL("GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO {}").format(
-            role
-        )
-    )
+    cur.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role))
     cur.execute(
         sql.SQL(
             "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
+            "GRANT SELECT, INSERT ON TABLES TO {}"
         ).format(role)
     )
     cur.execute(
         sql.SQL(
             "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {}"
+            "GRANT USAGE, SELECT ON SEQUENCES TO {}"
         ).format(role)
     )
 

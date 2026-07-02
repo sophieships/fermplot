@@ -1272,6 +1272,18 @@ def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
         ),
         migration_dsn=audit_db.db_url,
     )
+    with audit_db() as db:
+        db.execute(
+            text(
+                """
+                CREATE TABLE audit_logs_2099_01
+                PARTITION OF audit_logs
+                FOR VALUES FROM ('2099-01-01') TO ('2099-02-01')
+                """
+            )
+        )
+        db.commit()
+
     app_role_dsn = f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
 
     with psycopg.connect(app_role_dsn, autocommit=True) as conn:
@@ -1281,6 +1293,10 @@ def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
 
             with pytest.raises(psycopg.Error, match="permission denied"):
                 cur.execute("UPDATE audit_logs SET actor = 'tampered'")
+            with pytest.raises(psycopg.Error, match="permission denied"):
+                cur.execute("UPDATE audit_logs_2099_01 SET actor = 'tampered'")
+            with pytest.raises(psycopg.Error, match="permission denied"):
+                cur.execute("SELECT setval('audit_logs_id_seq', 1, false)")
 
 
 def test_verify_response_rejects_impossible_valid_state():

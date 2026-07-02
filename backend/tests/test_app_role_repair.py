@@ -102,4 +102,11 @@ def test_ensure_app_role_repairs_password_and_audit_grants(monkeypatch) -> None:
         "GRANT SELECT, INSERT, UPDATE, DELETE" in statement
         for statement in rendered_statements
     )
+    assert any(
+        "GRANT SELECT, INSERT ON TABLES" in statement for statement in rendered_statements
+    )
+    assert any(
+        "GRANT USAGE, SELECT ON SEQUENCES" in statement for statement in rendered_statements
+    )
+    assert not any("UPDATE ON SEQUENCES" in statement for statement in rendered_statements)
     assert any("REVOKE UPDATE, DELETE" in statement for statement in rendered_statements)
