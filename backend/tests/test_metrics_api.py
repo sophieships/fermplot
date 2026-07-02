@@ -369,6 +369,26 @@ class TestMetricsEndpointsWithMocks:
         assert "valid_range_min" not in detail_body
         assert "current_version" not in detail_body
 
+        app.openapi_schema = None
+        schemas = app.openapi()["components"]["schemas"]
+        response_fields = schemas["MetricResponse"]["properties"]
+        list_item_fields = schemas["MetricListItem"]["properties"]
+        create_fields = schemas["MetricCreate"]["properties"]
+        update_fields = schemas["MetricUpdate"]["properties"]
+
+        assert "display_name" in response_fields
+        assert "validation_min" in response_fields
+        assert "version" in response_fields
+        assert "name" not in response_fields
+        assert "valid_range_min" not in response_fields
+        assert "current_version" not in response_fields
+        assert "display_name" in list_item_fields
+        assert "name" not in list_item_fields
+        assert "display_name" in create_fields
+        assert "name" not in create_fields
+        assert "display_name" in update_fields
+        assert "name" not in update_fields
+
     @pytest.mark.asyncio
     async def test_get_metric_not_found_returns_404(self):
         """Should return 404 when metric code not found."""
