@@ -34,6 +34,7 @@ import ComparisonView, {
   connectComparisonChart,
   disconnectComparisonChartGroup,
   mostActionableComparisonError,
+  shouldFallbackToRelativeAlignment,
 } from '../comparison-view';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -270,6 +271,59 @@ describe('ComparisonView', () => {
     expect(extents.get('OD600')).toEqual([0.45, 0.55]);
   });
 
+  it('detects absolute comparisons that can fall back to relative time', () => {
+    expect(
+      shouldFallbackToRelativeAlignment({
+        ...mockComparison,
+        request: {
+          ...mockComparison.request,
+          alignment: 'absolute',
+        },
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [{ time_hours: 0, value: 0.5, quality: 'good' }],
+          },
+        ],
+      } as never)
+    ).toBe(true);
+
+    expect(
+      shouldFallbackToRelativeAlignment({
+        ...mockComparison,
+        request: {
+          ...mockComparison.request,
+          alignment: 'absolute',
+        },
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [
+              {
+                time_hours: 0,
+                ts_utc: '2026-05-01T00:00:00Z',
+                value: 0.5,
+                quality: 'good',
+              },
+            ],
+          },
+        ],
+      } as never)
+    ).toBe(false);
+  });
+
   it('builds compact small-multiple options for a run and metric', () => {
     const option = buildSmallMultipleChartOption(mockComparison as never, false, {
       runId: runAId,
@@ -454,6 +508,54 @@ describe('ComparisonView', () => {
       expect(screen.getByText('Quality')).toBeInTheDocument();
       expect(screen.getAllByText('good 1')).toHaveLength(2);
     });
+  });
+
+  it('falls back from blank absolute alignment to relative time', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare)
+      .mockResolvedValueOnce({
+        ...mockComparison,
+        request: {
+          ...mockComparison.request,
+          alignment: 'absolute',
+        },
+        alignment: {
+          mode: 'absolute',
+          x_field: 'ts_utc',
+          sparse: true,
+          interpolation: 'none',
+        },
+        series: mockComparison.series.map((series) => ({
+          ...series,
+          points: series.points.map(({ time_hours, value, quality }) => ({
+            time_hours,
+            value,
+            quality,
+          })),
+        })),
+      } as never)
+      .mockResolvedValueOnce(mockComparison as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(1, {
+        run_ids: [runAId, runBId],
+        alignment: 'absolute',
+      });
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(2, {
+        run_ids: [runAId, runBId],
+        alignment: 'relative',
+      });
+      expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
+      expect(screen.getByTestId('alignment-fallback-notice')).toHaveTextContent(
+        'Absolute time had no plottable timestamps'
+      );
+    });
+    expect(mockReplace).toHaveBeenCalledWith(
+      `/analytics/compare?runs=${runAId}%2C${runBId}&align=relative`
+    );
   });
 
   it('renders temporary small-multiples grid from URL view flag', async () => {

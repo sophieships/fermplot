@@ -85,6 +85,8 @@ const SERIES_COLORS_DARK = [
 
 const GRID_PANEL_HEIGHT = 320;
 const GRID_ROW_GAP = 16;
+const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
+  'Absolute time had no plottable timestamps, so this view switched to relative time.';
 
 type ComparisonChartInstance = echarts.EChartsType & { group?: string };
 
@@ -212,6 +214,24 @@ function plottedPoints(
       return [point.time_hours, point.value];
     })
     .filter((point): point is [string | number, number] => point !== null);
+}
+
+function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
+  return comparison.series.reduce(
+    (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
+    0
+  );
+}
+
+export function shouldFallbackToRelativeAlignment(comparison: RunComparisonResponse): boolean {
+  return (
+    comparison.alignment.mode === 'absolute' &&
+    comparison.alignment.x_field === 'ts_utc' &&
+    comparisonPlottedPointCount(comparison) === 0 &&
+    comparison.series.some((series) =>
+      series.points.some((point) => Number.isFinite(point.time_hours))
+    )
+  );
 }
 
 export function comparisonMetricExtents(
@@ -833,6 +853,7 @@ export default function ComparisonView() {
   const [allRuns, setAllRuns] = useState<RunSummary[]>([]);
   const [availableMetrics, setAvailableMetrics] = useState<RunComparisonMetric[]>([]);
   const [comparison, setComparison] = useState<RunComparisonResponse | null>(null);
+  const [alignmentFallbackNotice, setAlignmentFallbackNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -843,6 +864,7 @@ export default function ComparisonView() {
   const [requestedUnit, setRequestedUnit] = useState('');
   const [compatibilityMode, setCompatibilityMode] = useState<'warn' | 'strict'>('warn');
   const comparisonRequestSeq = useRef(0);
+  const setAlignmentModeRef = useRef(setAlignmentMode);
 
   const loadRuns = useCallback(async () => {
     setLoadError(null);
@@ -862,6 +884,10 @@ export default function ComparisonView() {
     loadRuns();
   }, [loadRuns]);
 
+  useEffect(() => {
+    setAlignmentModeRef.current = setAlignmentMode;
+  }, [setAlignmentMode]);
+
   const loadComparison = useCallback(async () => {
     const requestId = comparisonRequestSeq.current + 1;
     comparisonRequestSeq.current = requestId;
@@ -870,12 +896,14 @@ export default function ComparisonView() {
       setComparison(null);
       setAvailableMetrics([]);
       setComparisonError(null);
+      setAlignmentFallbackNotice(null);
       setComparisonLoading(false);
       return;
     }
 
     setComparisonLoading(true);
     setComparisonError(null);
+    setAlignmentFallbackNotice(null);
     const comparisonContext = {
       ...(eventAnchor.trim() ? { event_anchor: eventAnchor.trim() } : {}),
       ...(phaseFilter.trim() ? { phase_filter: phaseFilter.trim() } : {}),
@@ -884,29 +912,36 @@ export default function ComparisonView() {
     };
 
     try {
-      if (selectedMetrics.length > 0) {
+      async function fetchComparisonForAlignment(mode: 'absolute' | 'relative') {
+        if (selectedMetrics.length === 0) {
+          const response = await runsAPI.compare({
+            run_ids: selectedRunIds,
+            alignment: mode,
+            ...comparisonContext,
+          });
+          return { available: response.metrics, comparison: response };
+        }
+
         const [availableResult, selectedResult] = await Promise.allSettled([
           runsAPI.compare({
             run_ids: selectedRunIds,
-            alignment: alignmentMode,
+            alignment: mode,
             ...comparisonContext,
           }),
           runsAPI.compare({
             run_ids: selectedRunIds,
             metrics: selectedMetrics,
-            alignment: alignmentMode,
+            alignment: mode,
             ...comparisonContext,
           }),
         ]);
 
-        if (comparisonRequestSeq.current !== requestId) return;
-        if (availableResult.status === 'fulfilled') {
-          setAvailableMetrics(availableResult.value.metrics);
-        } else {
-          setAvailableMetrics([]);
-        }
-
         if (selectedResult.status === 'rejected') {
+          if (comparisonRequestSeq.current === requestId) {
+            setAvailableMetrics(
+              availableResult.status === 'fulfilled' ? availableResult.value.metrics : []
+            );
+          }
           // When both requests fail, surface whichever error carries the more
           // actionable strict-compat detail rather than always preferring selected.
           throw availableResult.status === 'rejected'
@@ -914,24 +949,34 @@ export default function ComparisonView() {
             : selectedResult.reason;
         }
         if (availableResult.status === 'rejected') {
+          if (comparisonRequestSeq.current === requestId) {
+            setAvailableMetrics([]);
+          }
           throw availableResult.reason;
         }
-        const selectedResponse = selectedResult.value;
-        setComparison(selectedResponse);
-      } else {
-        const response = await runsAPI.compare({
-          run_ids: selectedRunIds,
-          alignment: alignmentMode,
-          ...comparisonContext,
-        });
-        if (comparisonRequestSeq.current !== requestId) return;
-        setAvailableMetrics(response.metrics);
-        setComparison(response);
+        return {
+          available: availableResult.value.metrics,
+          comparison: selectedResult.value,
+        };
       }
+
+      let result = await fetchComparisonForAlignment(alignmentMode);
+      if (comparisonRequestSeq.current !== requestId) return;
+
+      if (alignmentMode === 'absolute' && shouldFallbackToRelativeAlignment(result.comparison)) {
+        result = await fetchComparisonForAlignment('relative');
+        if (comparisonRequestSeq.current !== requestId) return;
+        setAlignmentFallbackNotice(RELATIVE_ALIGNMENT_FALLBACK_NOTICE);
+        setAlignmentModeRef.current('relative');
+      }
+
+      setAvailableMetrics(result.available);
+      setComparison(result.comparison);
     } catch (err) {
       if (comparisonRequestSeq.current !== requestId) return;
       logError(err, { context: 'ComparisonView.loadComparison' });
       setComparison(null);
+      setAlignmentFallbackNotice(null);
       setComparisonError(formatComparisonError(err));
     } finally {
       if (comparisonRequestSeq.current === requestId) {
@@ -1153,6 +1198,14 @@ export default function ComparisonView() {
                 </div>
               ) : comparison ? (
                 <div className="space-y-4">
+                  {alignmentFallbackNotice && (
+                    <div
+                      className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100"
+                      data-testid="alignment-fallback-notice"
+                    >
+                      {alignmentFallbackNotice}
+                    </div>
+                  )}
                   <ComparisonWarnings comparison={comparison} />
                   {viewMode === 'grid' ? (
                     <SmallMultiplesGrid comparison={comparison} />
