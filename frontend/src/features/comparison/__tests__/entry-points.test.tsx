@@ -171,20 +171,26 @@ describe('Run detail Compare button', () => {
   });
 
   it('contains the run detail tabs in a mobile-safe scroll region', async () => {
+    const longRunName =
+      'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens';
+    const longExperimentId =
+      'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
+    const longMetadataKey =
+      'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
       id: 42,
-      name: 'Very long uploaded fermentation run filename that should wrap on narrow screens',
+      name: longRunName,
       status: 'completed',
       timezone: 'UTC',
       run_start_ts_utc: null,
       run_end_ts_utc: null,
       created_at: null,
       updated_at: null,
-      experiment_id: 'experiment-with-a-very-long-identifier-that-must-not-widen-the-page',
+      experiment_id: longExperimentId,
       description: null,
       run_metadata: {
-        source_file:
-          'synthetic-fermentation-data-export-with-an-extra-long-name-and-no-natural-break.csv',
+        [longMetadataKey]:
+          'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     } as never);
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
@@ -198,9 +204,16 @@ describe('Run detail Compare button', () => {
       '[overflow-wrap:anywhere]'
     );
     expect(screen.getByTestId('run-detail-breadcrumb-page')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
       '[overflow-wrap:anywhere]'
     );
     expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByText(longMetadataKey)).toHaveClass(
       'min-w-0',
       'max-w-full',
       '[overflow-wrap:anywhere]'
