@@ -89,6 +89,15 @@ const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
   'Absolute time had no plottable timestamps, so this view switched to relative time.';
 
 type ComparisonChartInstance = echarts.EChartsType & { group?: string };
+type ComparisonLoadResult = {
+  available: RunComparisonMetric[];
+  comparison: RunComparisonResponse;
+};
+
+type FallbackComparisonCache = {
+  key: string;
+  result: ComparisonLoadResult;
+};
 
 function RunSelectorRow({
   run,
@@ -221,6 +230,31 @@ function comparisonPlottedPointCount(comparison: RunComparisonResponse): number 
     (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
     0
   );
+}
+
+function comparisonFallbackKey({
+  selectedRunIds,
+  selectedMetrics,
+  eventAnchor,
+  phaseFilter,
+  requestedUnit,
+  compatibilityMode,
+}: {
+  selectedRunIds: string[];
+  selectedMetrics: string[];
+  eventAnchor: string;
+  phaseFilter: string;
+  requestedUnit: string;
+  compatibilityMode: 'warn' | 'strict';
+}): string {
+  return JSON.stringify({
+    selectedRunIds,
+    selectedMetrics,
+    eventAnchor: eventAnchor.trim(),
+    phaseFilter: phaseFilter.trim(),
+    requestedUnit: requestedUnit.trim(),
+    compatibilityMode,
+  });
 }
 
 export function shouldFallbackToRelativeAlignment(comparison: RunComparisonResponse): boolean {
@@ -865,6 +899,8 @@ export default function ComparisonView() {
   const [compatibilityMode, setCompatibilityMode] = useState<'warn' | 'strict'>('warn');
   const comparisonRequestSeq = useRef(0);
   const setAlignmentModeRef = useRef(setAlignmentMode);
+  const fallbackNoticeKeyRef = useRef<string | null>(null);
+  const fallbackRelativeResultRef = useRef<FallbackComparisonCache | null>(null);
 
   const loadRuns = useCallback(async () => {
     setLoadError(null);
@@ -897,13 +933,42 @@ export default function ComparisonView() {
       setAvailableMetrics([]);
       setComparisonError(null);
       setAlignmentFallbackNotice(null);
+      fallbackNoticeKeyRef.current = null;
+      fallbackRelativeResultRef.current = null;
+      setComparisonLoading(false);
+      return;
+    }
+
+    const fallbackKey = comparisonFallbackKey({
+      selectedRunIds,
+      selectedMetrics,
+      eventAnchor,
+      phaseFilter,
+      requestedUnit,
+      compatibilityMode,
+    });
+    const canReuseFallback =
+      alignmentMode === 'relative' && fallbackNoticeKeyRef.current === fallbackKey;
+    const cachedFallbackResult =
+      canReuseFallback && fallbackRelativeResultRef.current?.key === fallbackKey
+        ? fallbackRelativeResultRef.current.result
+        : null;
+
+    setComparisonError(null);
+    if (!canReuseFallback) {
+      setAlignmentFallbackNotice(null);
+      fallbackNoticeKeyRef.current = null;
+      fallbackRelativeResultRef.current = null;
+    }
+    if (cachedFallbackResult) {
+      fallbackRelativeResultRef.current = null;
+      setAvailableMetrics(cachedFallbackResult.available);
+      setComparison(cachedFallbackResult.comparison);
       setComparisonLoading(false);
       return;
     }
 
     setComparisonLoading(true);
-    setComparisonError(null);
-    setAlignmentFallbackNotice(null);
     const comparisonContext = {
       ...(eventAnchor.trim() ? { event_anchor: eventAnchor.trim() } : {}),
       ...(phaseFilter.trim() ? { phase_filter: phaseFilter.trim() } : {}),
@@ -966,6 +1031,8 @@ export default function ComparisonView() {
       if (alignmentMode === 'absolute' && shouldFallbackToRelativeAlignment(result.comparison)) {
         result = await fetchComparisonForAlignment('relative');
         if (comparisonRequestSeq.current !== requestId) return;
+        fallbackNoticeKeyRef.current = fallbackKey;
+        fallbackRelativeResultRef.current = { key: fallbackKey, result };
         setAlignmentFallbackNotice(RELATIVE_ALIGNMENT_FALLBACK_NOTICE);
         setAlignmentModeRef.current('relative');
       }

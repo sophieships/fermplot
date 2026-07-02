@@ -536,7 +536,7 @@ describe('ComparisonView', () => {
       } as never)
       .mockResolvedValueOnce(mockComparison as never);
 
-    renderWithProviders(<ComparisonView />);
+    const { rerender } = renderWithProviders(<ComparisonView />);
 
     await waitFor(() => {
       expect(runsAPI.compare).toHaveBeenCalledTimes(2);
@@ -556,6 +556,16 @@ describe('ComparisonView', () => {
     expect(mockReplace).toHaveBeenCalledWith(
       `/analytics/compare?runs=${runAId}%2C${runBId}&align=relative`
     );
+
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&align=relative`);
+    rerender(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(runsAPI.compare).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('alignment-fallback-notice')).toHaveTextContent(
+        'Absolute time had no plottable timestamps'
+      );
+    });
   });
 
   it('renders temporary small-multiples grid from URL view flag', async () => {
