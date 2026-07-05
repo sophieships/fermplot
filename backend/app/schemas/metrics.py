@@ -51,7 +51,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str = Field(..., alias="name")
+    display_name: str
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -62,8 +62,8 @@ class MetricBase(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
-    validation_min: Optional[float] = Field(None, alias="valid_range_min")
-    validation_max: Optional[float] = Field(None, alias="valid_range_max")
+    validation_min: Optional[float] = None
+    validation_max: Optional[float] = None
 
     @field_validator("molar_mass")
     @classmethod
@@ -100,7 +100,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: Optional[str] = Field(None, alias="name")
+    display_name: Optional[str] = None
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -112,8 +112,8 @@ class MetricUpdate(BaseModel):
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
     sub_metrics: Optional[list[SubMetricInput]] = None
-    validation_min: Optional[float] = Field(None, alias="valid_range_min")
-    validation_max: Optional[float] = Field(None, alias="valid_range_max")
+    validation_min: Optional[float] = None
+    validation_max: Optional[float] = None
 
     @field_validator("molar_mass")
     @classmethod
@@ -146,9 +146,12 @@ class MetricResponse(MetricBase):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
+    display_name: str = Field(..., validation_alias="name")
+    validation_min: Optional[float] = Field(None, validation_alias="valid_range_min")
+    validation_max: Optional[float] = Field(None, validation_alias="valid_range_max")
     id: UUID
     code: str
-    version: int = Field(..., alias="current_version", ge=1)
+    version: int = Field(..., validation_alias="current_version", ge=1)
     sub_metrics: list[SubMetricResponse] = Field(default_factory=list)
     is_active: bool = True
     is_reviewed: bool = True
@@ -199,7 +202,7 @@ class MetricListItem(BaseModel):
 
     id: UUID
     code: str = Field(..., min_length=1)
-    display_name: str = Field(..., alias="name", min_length=1)
+    display_name: str = Field(..., validation_alias="name", min_length=1)
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     method: Optional[str] = Field(None, max_length=100)
