@@ -1,6 +1,18 @@
 #!/usr/bin/env sh
 set -e
 
+if [ "${SYNC_DEV_VENV:-0}" = "1" ]; then
+  DEV_VENV="${UV_PROJECT_ENVIRONMENT:-/opt/fermplot-venv}"
+  export UV_PROJECT_ENVIRONMENT="$DEV_VENV"
+  export PATH="$DEV_VENV/bin:$PATH"
+
+  if ! uv sync --frozen --check >/dev/null 2>&1; then
+    echo "Development virtualenv is out of sync; running uv sync..."
+    UV_COMPILE_BYTECODE=0 uv sync --frozen
+    hash -r 2>/dev/null || true
+  fi
+fi
+
 # Run database migrations if Alembic is available (module form avoids console scripts)
 if python - <<'PY' >/dev/null 2>&1
 import importlib.util, sys
