@@ -21,6 +21,7 @@ const SELECT_CLASS =
   'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
+const METRICS_PAGE_LIMIT = 200;
 
 interface AssayEntryFormProps {
   runId: string;
@@ -49,7 +50,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   const loadAnalytes = useCallback(async () => {
     try {
       setAnalytesError(null);
-      const response = await metricsAPI.list({ limit: 500 });
+      const response = await metricsAPI.list({ limit: METRICS_PAGE_LIMIT });
       // Offline assays are discrete metrics, not continuous process variables,
       // so we restrict the analyte picker to non-timeseries, active metrics.
       // Consequence: manual entries are table-only; the chart scatter overlay
