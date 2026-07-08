@@ -21,6 +21,7 @@ services:
       - DEBUG=1
       - ENV=development
       - AUTH_MODE=disabled
+      - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
       - UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot

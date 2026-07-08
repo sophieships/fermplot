@@ -43,5 +43,10 @@ else
   echo "Alembic not found; skipping migrations"
 fi
 
+if [ "${REPAIR_APP_DB_ROLE:-0}" = "1" ] && [ -n "$MIGRATION_DATABASE_URL" ] && [ -n "$DATABASE_URL" ]; then
+  echo "Ensuring application database role..."
+  python -m app.db.app_role
+fi
+
 echo "Starting app: $@"
 exec "$@"
