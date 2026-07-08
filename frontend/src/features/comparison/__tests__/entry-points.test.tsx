@@ -170,6 +170,62 @@ describe('Run detail Compare button', () => {
     });
   });
 
+  it('contains the run detail tabs in a mobile-safe scroll region', async () => {
+    const longRunName =
+      'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens';
+    const longExperimentId =
+      'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
+    const longMetadataKey =
+      'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
+    vi.mocked(runsAPI.get).mockResolvedValue({
+      id: 42,
+      name: longRunName,
+      status: 'completed',
+      timezone: 'UTC',
+      run_start_ts_utc: null,
+      run_end_ts_utc: null,
+      created_at: null,
+      updated_at: null,
+      experiment_id: longExperimentId,
+      description: null,
+      run_metadata: {
+        [longMetadataKey]:
+          'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
+      },
+    } as never);
+    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
+    renderWithProviders(<RunDetailPage />);
+
+    const page = await screen.findByTestId('run-detail-page');
+    expect(page).not.toHaveClass('overflow-x-hidden');
+    expect(screen.getByTestId('run-detail-title')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByTestId('run-detail-breadcrumb-page')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(screen.getByText(longMetadataKey)).toHaveClass(
+      'min-w-0',
+      'max-w-full',
+      '[overflow-wrap:anywhere]'
+    );
+    const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
+    expect(tabsScroll).toHaveClass('overflow-x-auto');
+    expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');
+    for (const trigger of tabsScroll.querySelectorAll('[data-slot="tabs-trigger"]')) {
+      expect(trigger).toHaveClass('flex-none');
+    }
+  });
+
   it('navigates to comparison page with run ID when Compare is clicked', async () => {
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);

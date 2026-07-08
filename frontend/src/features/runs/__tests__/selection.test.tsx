@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AgGridReact } from 'ag-grid-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
@@ -38,6 +39,57 @@ describe('Selection Functionality', () => {
       expect(checkboxes.length).toBeGreaterThan(0);
     });
 
+    it('configures AG Grid row selection with the v33 object API', async () => {
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 5)}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
+      });
+
+      const props = vi.mocked(AgGridReact).mock.calls.at(-1)?.[0] as {
+        columnDefs: Array<Record<string, unknown>>;
+        rowSelection: {
+          mode: string;
+          headerCheckbox: boolean;
+          hideDisabledCheckboxes: boolean;
+          enableClickSelection: boolean;
+          checkboxes: (params: { data?: { rowType?: string } }) => boolean;
+          isRowSelectable: (node: { data?: { rowType?: string } }) => boolean;
+        };
+        selectionColumnDef: Record<string, unknown>;
+        suppressRowClickSelection?: boolean;
+      };
+
+      expect(props.rowSelection).toMatchObject({
+        mode: 'multiRow',
+        headerCheckbox: true,
+        hideDisabledCheckboxes: true,
+        enableClickSelection: false,
+      });
+      expect(props.rowSelection.checkboxes({ data: { rowType: 'data' } })).toBe(true);
+      expect(props.rowSelection.checkboxes({ data: { rowType: 'group' } })).toBe(false);
+      expect(props.rowSelection.isRowSelectable({ data: { rowType: 'data' } })).toBe(true);
+      expect(props.rowSelection.isRowSelectable({ data: { rowType: 'group' } })).toBe(false);
+      expect(props.selectionColumnDef).toMatchObject({ pinned: 'left', width: 50 });
+      expect(props.suppressRowClickSelection).toBeUndefined();
+      expect(props.columnDefs).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            checkboxSelection: expect.anything(),
+          }),
+          expect.objectContaining({
+            headerCheckboxSelection: expect.anything(),
+          }),
+        ])
+      );
+    });
+
     it('should call selection change callback when row checkbox is clicked', async () => {
       const user = userEvent.setup();
 
@@ -58,7 +110,7 @@ describe('Selection Functionality', () => {
       await user.click(rowCheckbox);
 
       await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalled();
+        expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
       });
     });
   });
@@ -101,7 +153,9 @@ describe('Selection Functionality', () => {
       await user.click(headerCheckbox);
 
       await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalled();
+        expect(mockOnSelectionChange).toHaveBeenCalledWith(
+          new Set(['test-run-1', 'test-run-2', 'test-run-3'])
+        );
       });
     });
   });

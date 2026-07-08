@@ -79,6 +79,7 @@ describe('AssayEntryForm', () => {
     await waitFor(() =>
       expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
     );
+    expect(metricsAPI.list).toHaveBeenCalledWith({ limit: 200 });
     expect(screen.queryByRole('option', { name: 'Dissolved Oxygen' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Legacy Assay' })).not.toBeInTheDocument();
   });

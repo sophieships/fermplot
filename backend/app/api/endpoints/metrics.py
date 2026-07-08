@@ -294,7 +294,7 @@ def _build_metric_response(db: Session, metric: MeasurementType) -> MetricRespon
     return response
 
 
-@router.get("/metrics", response_model=MetricListResponse)
+@router.get("/metrics", response_model=MetricListResponse, response_model_by_alias=False)
 @limiter.limit(DATA_LIMIT)
 async def list_metrics(
     request: Request,
@@ -335,7 +335,7 @@ async def list_metrics(
     )
 
 
-@router.get("/metrics/{code}", response_model=MetricResponse)
+@router.get("/metrics/{code}", response_model=MetricResponse, response_model_by_alias=False)
 @limiter.limit(DATA_LIMIT)
 async def get_metric(
     request: Request,
@@ -413,7 +413,12 @@ async def update_metric_quality_rules(
     return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
 
 
-@router.post("/metrics", response_model=MetricResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/metrics",
+    response_model=MetricResponse,
+    response_model_by_alias=False,
+    status_code=status.HTTP_201_CREATED,
+)
 @limiter.limit(WRITE_LIMIT)
 async def create_metric(
     request: Request,
@@ -488,7 +493,7 @@ async def create_metric(
     return _build_metric_response(db, metric)
 
 
-@router.put("/metrics/{code}", response_model=MetricResponse)
+@router.put("/metrics/{code}", response_model=MetricResponse, response_model_by_alias=False)
 @limiter.limit(WRITE_LIMIT)
 async def update_metric(
     request: Request,
@@ -585,7 +590,7 @@ async def delete_metric(
     return None
 
 
-@router.post("/metrics/{code}/review", response_model=MetricResponse)
+@router.post("/metrics/{code}/review", response_model=MetricResponse, response_model_by_alias=False)
 @limiter.limit(WRITE_LIMIT)
 async def review_metric(
     request: Request,
@@ -613,7 +618,11 @@ async def review_metric(
     return _build_metric_response(db, metric)
 
 
-@router.post("/metrics/resolve", response_model=MetricResolveResponse)
+@router.post(
+    "/metrics/resolve",
+    response_model=MetricResolveResponse,
+    response_model_by_alias=False,
+)
 @limiter.limit(QUERY_LIMIT)
 async def resolve_metrics(
     request: Request,
