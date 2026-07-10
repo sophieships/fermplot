@@ -438,6 +438,11 @@ export function buildComparisonChartOption(
       type: 'scroll',
       top: 0,
       textStyle: { color: axisColor },
+      tooltip: {
+        show: true,
+        confine: true,
+        extraCssText: 'max-width: 320px; white-space: normal; overflow-wrap: anywhere;',
+      },
       show: showLegend,
     },
     grid: {
@@ -481,6 +486,46 @@ export function buildComparisonChartOption(
         emphasis: { focus: 'series' },
       };
     }),
+    media: [
+      {
+        query: { maxWidth: 600 },
+        option: {
+          legend: {
+            left: 8,
+            right: 8,
+            itemWidth: 18,
+            itemGap: 10,
+            pageIconSize: 10,
+            pageButtonGap: 6,
+            textStyle: {
+              color: axisColor,
+              width: 120,
+              overflow: 'truncate',
+              ellipsis: '…',
+            },
+          },
+        },
+      },
+      {
+        query: { minWidth: 601 },
+        option: {
+          legend: {
+            left: 8,
+            right: 8,
+            itemWidth: 25,
+            itemGap: 10,
+            pageIconSize: 15,
+            pageButtonGap: 6,
+            textStyle: {
+              color: axisColor,
+              width: 260,
+              overflow: 'truncate',
+              ellipsis: '…',
+            },
+          },
+        },
+      },
+    ],
   };
 }
 
