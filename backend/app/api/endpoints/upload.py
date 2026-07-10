@@ -45,7 +45,7 @@ from app.services.audit import (
 )
 from app.services.assay_csv import AssayCSVError, summarize_assay_csv
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
 from app.workers.ingestion import (
     IngestionWorker,
     enqueue_assay_ingestion_job,
@@ -805,6 +805,11 @@ async def upload_file(
                 ctx=ctx,
                 persist_failure=True,
             )
+        except AssayRowResolutionError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                str(exc),
+            ) from exc
         except Exception as exc:
             logger.exception(
                 "Ingestion pipeline failed for data source %s",
