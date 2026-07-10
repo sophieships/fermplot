@@ -19,6 +19,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
+from app.services.ingestion_pipeline import AssayRowResolutionError
 
 
 class _FakeQuery:
@@ -882,6 +883,69 @@ async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path
     db_file = next(obj for obj in db._added if isinstance(obj, UploadedFileModel))
     assert db_file.upload_metadata["file_kind"] == "assay"
     assert db_file.upload_metadata["assay_summary"] == {"sample_count": 1, "result_count": 1}
+
+
+@pytest.mark.asyncio
+async def test_upload_assay_row_resolution_error_returns_422(monkeypatch, tmp_path):
+    content = b"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,missing,4.2,g/L\n"
+    upload = UploadFile(
+        filename="assay.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+    monkeypatch.setattr(
+        upload_endpoint,
+        "summarize_assay_csv",
+        lambda file_path: {
+            "total_rows": 1,
+            "original_columns": ["sample_code", "sample_time_hours", "analyte", "value", "unit"],
+            "sample_count": 1,
+            "result_count": 1,
+        },
+    )
+
+    def fake_enqueue_assay(db, **kwargs):
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=kwargs["data_source_id"],
+            status="pending",
+            step_details={},
+        )
+        db.add(job)
+        return job
+
+    class _FailingWorker:
+        def __init__(self, db, pipeline_cls=None):
+            self.db = db
+
+        def run_job(self, job, **kwargs):
+            raise AssayRowResolutionError("Row 2: unknown analyte code 'missing'")
+
+    monkeypatch.setattr(upload_endpoint, "enqueue_assay_ingestion_job", fake_enqueue_assay)
+    monkeypatch.setattr(upload_endpoint, "IngestionWorker", _FailingWorker)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            file_kind="assay",
+            actor=make_principal(),
+            db=db,
+        )
+
+    assert caught.value.status_code == 422
+    assert caught.value.detail == "Row 2: unknown analyte code 'missing'"
 
 
 @pytest.mark.asyncio
