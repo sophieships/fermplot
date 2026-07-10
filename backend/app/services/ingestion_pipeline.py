@@ -37,6 +37,10 @@ from app.services.unit_conversion import normalize_value
 logger = logging.getLogger(__name__)
 
 
+class AssayRowResolutionError(ValueError):
+    """Report a row-level assay registry lookup failure."""
+
+
 class IngestionPipeline:
     """Orchestrates the 5-step staged ingestion pipeline."""
 
@@ -852,7 +856,7 @@ class IngestionPipeline:
                     code="unknown_analyte",
                     context={"row": row.row_number, "analyte": row.analyte},
                 )
-                raise ValueError(message)
+                raise AssayRowResolutionError(message)
             unit = units_by_symbol.get(row.unit)
             if unit is None:
                 message = f"Row {row.row_number}: unknown unit symbol {row.unit!r}"
@@ -863,7 +867,7 @@ class IngestionPipeline:
                     code="unknown_unit",
                     context={"row": row.row_number, "unit": row.unit},
                 )
-                raise ValueError(message)
+                raise AssayRowResolutionError(message)
 
             # Rows sharing a sample_code collapse to one Sample built from the
             # first occurrence; later rows only contribute results. Re-using a
