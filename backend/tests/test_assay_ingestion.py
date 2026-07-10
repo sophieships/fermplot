@@ -13,7 +13,7 @@ import pytest
 from app.models.domain import IngestionJob
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 
 
@@ -252,7 +252,7 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     ctx = AuditContext(actor_name="worker", source="worker")
 
-    with pytest.raises(ValueError, match="unknown analyte"):
+    with pytest.raises(AssayRowResolutionError, match="unknown analyte"):
         pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
 
     assert job.error_detail["code"] == "unknown_analyte"
@@ -274,7 +274,7 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     ctx = AuditContext(actor_name="worker", source="worker")
 
-    with pytest.raises(ValueError, match="unknown unit"):
+    with pytest.raises(AssayRowResolutionError, match="unknown unit"):
         pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
 
     assert job.error_detail["code"] == "unknown_unit"
@@ -450,7 +450,7 @@ def test_assay_upload_partial_failure_is_atomic(
     )
 
     response = _post_assay_upload(client, api_key, "assay-atomic.csv", csv_content, run_id)
-    assert response.status_code == 500, response.text
+    assert response.status_code == 422, response.text
     assert "unknown analyte" in response.json()["detail"]
 
     with SessionLocal() as db:
