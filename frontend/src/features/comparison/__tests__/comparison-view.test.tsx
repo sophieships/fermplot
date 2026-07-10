@@ -174,6 +174,49 @@ describe('ComparisonView', () => {
     expect(tooltip.axisPointer?.type).toBe('cross');
   });
 
+  it('keeps long overlay legend labels readable in narrow charts', () => {
+    const longRunName = 'Fermentation campaign with an exceptionally long batch name';
+    const option = buildComparisonChartOption(
+      {
+        ...mockComparison,
+        runs: mockComparison.runs.map((run, index) => ({
+          ...run,
+          name: index === 0 ? longRunName : run.name,
+        })),
+      } as never,
+      false
+    );
+    const legend = option.legend as {
+      tooltip?: { confine?: boolean; extraCssText?: string; show?: boolean };
+    };
+    const [narrowMedia, wideMedia] = option.media as Array<{
+      query: { maxWidth?: number; minWidth?: number };
+      option: {
+        legend: {
+          left: number;
+          right: number;
+          textStyle: { ellipsis: string; overflow: string; width: number };
+        };
+      };
+    }>;
+    const [series] = option.series as Array<{ name: string }>;
+
+    expect(legend.tooltip?.show).toBe(true);
+    expect(legend.tooltip?.confine).toBe(true);
+    expect(legend.tooltip?.extraCssText).toContain('white-space: normal');
+    expect(narrowMedia.query.maxWidth).toBe(600);
+    expect(narrowMedia.option.legend).toMatchObject({ left: 8, right: 8 });
+    expect(narrowMedia.option.legend.textStyle).toEqual({
+      color: '#333333',
+      width: 120,
+      overflow: 'truncate',
+      ellipsis: '…',
+    });
+    expect(wideMedia.query.minWidth).toBe(601);
+    expect(wideMedia.option.legend.textStyle.width).toBe(260);
+    expect(series.name).toContain(longRunName);
+  });
+
   it('filters absolute chart points without timestamps', () => {
     const option = buildComparisonChartOption(
       {
