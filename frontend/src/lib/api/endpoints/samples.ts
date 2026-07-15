@@ -77,7 +77,7 @@ async function listAllPages<T extends { id: string }>(
     }
 
     if (!response.hasMore) {
-      return { items, total, truncated: false };
+      return { items, total, truncated: items.length < total };
     }
     if (rawItemCount === 0) {
       throw new Error('Paginated assay request stalled on an empty page');

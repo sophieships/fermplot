@@ -260,6 +260,34 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(String(mockFetch.mock.calls[1][0])).toContain('offset=12');
   });
 
+  it('marks a deduplicated pagination gap as truncated', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          assay_results: [assayResultRead, { ...assayResultRead, id: uuid(2) }],
+          total: 4,
+          limit: 500,
+          offset: 0,
+          has_more: true,
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          assay_results: [assayResultRead, { ...assayResultRead, id: uuid(3) }],
+          total: 4,
+          limit: 500,
+          offset: 2,
+          has_more: false,
+        })
+      );
+
+    const result = await assayResultsAPI.listAllRun(RUN_ID);
+
+    expect(result.items.map((item) => item.id)).toEqual([RESULT_ID, uuid(2), uuid(3)]);
+    expect(result.total).toBe(4);
+    expect(result.truncated).toBe(true);
+  });
+
   it('fails explicitly when a sample page claims more items but is empty', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({ samples: [], total: 1, limit: 500, offset: 0, has_more: true })
