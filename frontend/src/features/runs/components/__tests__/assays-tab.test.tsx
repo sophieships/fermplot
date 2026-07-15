@@ -173,6 +173,32 @@ describe('AssaysTab', () => {
     expect(await screen.findByText('No assay results recorded for this run.')).toBeInTheDocument();
   });
 
+  it('withholds manual entry until samples for the current run are loaded', async () => {
+    let resolveSamples: (value: unknown) => void = () => undefined;
+    let resolveResults: (value: unknown) => void = () => undefined;
+    vi.mocked(samplesAPI.listAllRun).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSamples = resolve;
+      }) as never
+    );
+    vi.mocked(assayResultsAPI.listAllRun).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveResults = resolve;
+      }) as never
+    );
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(screen.queryByRole('button', { name: 'Save assay result' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveSamples({ items: samples, total: 2, truncated: false });
+      resolveResults({ items: results, total: 2, truncated: false });
+    });
+
+    expect(await screen.findByRole('button', { name: 'Save assay result' })).toBeInTheDocument();
+  });
+
   it('pages the rendered table at 100 rows and resets after sorting', async () => {
     const manyResults = Array.from({ length: 101 }, (_, index) => ({
       ...results[0],

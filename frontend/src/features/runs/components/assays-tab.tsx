@@ -94,8 +94,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const [samplesTruncated, setSamplesTruncated] = useState(false);
   const [resultsTruncated, setResultsTruncated] = useState(false);
   const loadGeneration = useRef(0);
+  const currentRunId = useRef(runId);
+  currentRunId.current = runId;
 
   const load = useCallback(async () => {
+    const requestedRunId = runId;
     const generation = ++loadGeneration.current;
     try {
       setLoading(true);
@@ -104,7 +107,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         samplesAPI.listAllRun(runId),
         assayResultsAPI.listAllRun(runId),
       ]);
-      if (generation !== loadGeneration.current) return;
+      if (generation !== loadGeneration.current || requestedRunId !== currentRunId.current) {
+        return false;
+      }
 
       setSamples(sampleResponse.items);
       setResults(resultResponse.items);
@@ -113,12 +118,18 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
       setSamplesTruncated(sampleResponse.truncated);
       setResultsTruncated(resultResponse.truncated);
       setTablePage(1);
+      return true;
     } catch (err) {
-      if (generation !== loadGeneration.current) return;
+      if (generation !== loadGeneration.current || requestedRunId !== currentRunId.current) {
+        return false;
+      }
       logError(err, { runId, operation: 'loadAssays' });
       setError(getApiErrorMessage(err));
+      return true;
     } finally {
-      if (generation === loadGeneration.current) setLoading(false);
+      if (generation === loadGeneration.current && requestedRunId === currentRunId.current) {
+        setLoading(false);
+      }
     }
   }, [runId]);
 
@@ -130,8 +141,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   }, [load]);
 
   const handleCreated = useCallback(async () => {
-    await load();
-    onAssaysChanged();
+    if (await load()) onAssaysChanged();
   }, [load, onAssaysChanged]);
 
   const rows = useMemo<AssayRow[]>(() => {
@@ -199,7 +209,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
 
   return (
     <div className="space-y-4">
-      <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
+      {!loading && !error && (
+        <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
+      )}
 
       <Card>
         <CardHeader>

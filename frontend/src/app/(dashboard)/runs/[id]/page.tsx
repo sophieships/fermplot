@@ -409,6 +409,7 @@ export default function RunDetailPage() {
         </TabsContent>
         <TabsContent value="assays" className="mt-4 min-w-0">
           <AssaysTab
+            key={runId}
             runId={runId}
             onAssaysChanged={() => setDataRefreshKey((value) => value + 1)}
           />
