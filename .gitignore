@@ -58,6 +58,7 @@ pip-delete-this-directory.txt
 backend/data/
 backend/generated-data/
 backend/uploads/
+backend/storage/uploads/
 backend/venv/
 
 # Sphinx documentation builds  
