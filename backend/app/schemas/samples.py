@@ -65,6 +65,7 @@ class SampleListResponse(BaseModel):
     limit: int = Field(..., ge=1)
     offset: int = Field(..., ge=0)
     has_more: bool
+    next_cursor: Optional[UUID] = None
 
 
 class AssayResultRead(BaseModel):
@@ -141,3 +142,4 @@ class AssayResultListResponse(BaseModel):
     limit: int = Field(..., ge=1)
     offset: int = Field(..., ge=0)
     has_more: bool
+    next_cursor: Optional[UUID] = None

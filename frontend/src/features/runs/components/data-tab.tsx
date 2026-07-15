@@ -1,0 +1,147 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
+import { logError } from '@/lib/error-utils';
+import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+
+interface DataTabProps {
+  runId: string;
+  refreshKey: number;
+}
+
+export function DataTab({ runId, refreshKey }: DataTabProps) {
+  const [data, setData] = useState<RunDataResponse | null>(null);
+  const [assayResults, setAssayResults] = useState<AssayResultRead[]>([]);
+  const [samples, setSamples] = useState<SampleRead[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [assayResultTotal, setAssayResultTotal] = useState(0);
+  const [sampleTotal, setSampleTotal] = useState(0);
+  const [assayResultsTruncated, setAssayResultsTruncated] = useState(false);
+  const [samplesTruncated, setSamplesTruncated] = useState(false);
+  const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
+  const [samplesUnavailable, setSamplesUnavailable] = useState(false);
+  const loadGeneration = useRef(0);
+
+  const load = useCallback(
+    async (refreshRequestKey: number) => {
+      const generation = ++loadGeneration.current;
+      try {
+        setLoading(true);
+        setError(null);
+        const [response, overlayResults, overlaySamples] = await Promise.all([
+          runsAPI.getData(runId),
+          assayResultsAPI
+            .listAllRun(runId)
+            .then((result) => ({ result, unavailable: false }))
+            .catch((overlayError) => {
+              logError(overlayError, {
+                runId,
+                refreshKey: refreshRequestKey,
+                operation: 'fetchAssayOverlay',
+              });
+              return {
+                result: {
+                  items: [],
+                  total: 0,
+                  truncated: false,
+                } satisfies BoundedListResult<AssayResultRead>,
+                unavailable: true,
+              };
+            }),
+          samplesAPI
+            .listAllRun(runId)
+            .then((result) => ({ result, unavailable: false }))
+            .catch((overlayError) => {
+              logError(overlayError, {
+                runId,
+                refreshKey: refreshRequestKey,
+                operation: 'fetchSampleOverlay',
+              });
+              return {
+                result: {
+                  items: [],
+                  total: 0,
+                  truncated: false,
+                } satisfies BoundedListResult<SampleRead>,
+                unavailable: true,
+              };
+            }),
+        ]);
+        if (generation !== loadGeneration.current) return;
+
+        setData(response);
+        setAssayResults(overlayResults.result.items);
+        setSamples(overlaySamples.result.items);
+        setAssayResultTotal(overlayResults.result.total);
+        setSampleTotal(overlaySamples.result.total);
+        setAssayResultsTruncated(overlayResults.result.truncated);
+        setSamplesTruncated(overlaySamples.result.truncated);
+        setAssayResultsUnavailable(overlayResults.unavailable);
+        setSamplesUnavailable(overlaySamples.unavailable);
+      } catch (err) {
+        if (generation !== loadGeneration.current) return;
+        logError(err, { runId, refreshKey: refreshRequestKey, operation: 'fetchData' });
+        setError(err instanceof Error ? err.message : 'Failed to load run data');
+      } finally {
+        if (generation === loadGeneration.current) setLoading(false);
+      }
+    },
+    [runId]
+  );
+
+  useEffect(() => {
+    void load(refreshKey);
+    return () => {
+      loadGeneration.current += 1;
+    };
+  }, [load, refreshKey]);
+
+  if (loading) return <Skeleton className="h-[450px] w-full" />;
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-8 text-center">
+        <p className="text-destructive mb-4">{error}</p>
+        <Button variant="outline" onClick={() => void load(refreshKey)}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="flex items-center justify-center py-16 text-muted-foreground">
+        No data available for this run.
+      </div>
+    );
+  }
+
+  return (
+    <FeatureErrorBoundary featureName="Chart">
+      <div className="min-w-0 space-y-3 overflow-hidden">
+        {(assayResultsTruncated ||
+          samplesTruncated ||
+          assayResultsUnavailable ||
+          samplesUnavailable) && (
+          <output className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+            The assay overlay is incomplete.
+            {assayResultsUnavailable && ' Assay results could not be loaded.'}
+            {samplesUnavailable && ' Samples could not be loaded.'}
+            {assayResultsTruncated &&
+              ` Loaded ${assayResults.length} of ${assayResultTotal} results.`}
+            {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
+            remaining records are not plotted.
+          </output>
+        )}
+        <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
+      </div>
+    </FeatureErrorBoundary>
+  );
+}
