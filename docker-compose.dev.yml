@@ -44,5 +44,5 @@ services:
       - ./frontend/next.config.ts:/app/next.config.ts
       - ./frontend/postcss.config.mjs:/app/postcss.config.mjs
       - ./frontend/tsconfig.json:/app/tsconfig.json
-    command: ["node", "node_modules/next/dist/bin/next", "dev"]
+    command: ["node", "node_modules/next/dist/bin/next", "dev", "--turbopack"]
     restart: on-failure:3

@@ -26,7 +26,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=development
 
 EXPOSE 3000
-CMD ["node", "node_modules/next/dist/bin/next", "dev"]
+CMD ["node", "node_modules/next/dist/bin/next", "dev", "--turbopack"]
 
 # Build stage - use Bun for faster builds
 FROM bun-base AS builder
