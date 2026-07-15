@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -22,9 +22,7 @@ import {
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { AssayEntryForm } from './assay-entry-form';
 
-// Backend caps a single page at 500 rows; request the max so the table and
-// chart overlay reflect the full result set rather than the default 100.
-const LIST_LIMIT = 500;
+const TABLE_PAGE_SIZE = 100;
 
 interface AssaysTabProps {
   runId: string;
@@ -90,27 +88,45 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const [error, setError] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [tablePage, setTablePage] = useState(1);
+  const [sampleTotal, setSampleTotal] = useState(0);
+  const [resultTotal, setResultTotal] = useState(0);
+  const [samplesTruncated, setSamplesTruncated] = useState(false);
+  const [resultsTruncated, setResultsTruncated] = useState(false);
+  const loadGeneration = useRef(0);
 
   const load = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     try {
       setLoading(true);
       setError(null);
       const [sampleResponse, resultResponse] = await Promise.all([
-        samplesAPI.listRun(runId, { limit: LIST_LIMIT }),
-        assayResultsAPI.listRun(runId, { limit: LIST_LIMIT }),
+        samplesAPI.listAllRun(runId),
+        assayResultsAPI.listAllRun(runId),
       ]);
-      setSamples(sampleResponse.samples);
-      setResults(resultResponse.assay_results);
+      if (generation !== loadGeneration.current) return;
+
+      setSamples(sampleResponse.items);
+      setResults(resultResponse.items);
+      setSampleTotal(sampleResponse.total);
+      setResultTotal(resultResponse.total);
+      setSamplesTruncated(sampleResponse.truncated);
+      setResultsTruncated(resultResponse.truncated);
+      setTablePage(1);
     } catch (err) {
+      if (generation !== loadGeneration.current) return;
       logError(err, { runId, operation: 'loadAssays' });
       setError(getApiErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current) setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
     void load();
+    return () => {
+      loadGeneration.current += 1;
+    };
   }, [load]);
 
   const handleCreated = useCallback(async () => {
@@ -140,7 +156,18 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     return sortDir === 'asc' ? sorted : sorted.reverse();
   }, [results, samples, sortKey, sortDir]);
 
+  const tablePageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
+  const displayedRows = useMemo(() => {
+    const start = (tablePage - 1) * TABLE_PAGE_SIZE;
+    return rows.slice(start, start + TABLE_PAGE_SIZE);
+  }, [rows, tablePage]);
+
+  useEffect(() => {
+    setTablePage((current) => Math.min(current, tablePageCount));
+  }, [tablePageCount]);
+
   function toggleSort(key: SortKey) {
+    setTablePage(1);
     if (key === sortKey) {
       setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -148,6 +175,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
       setSortDir('asc');
     }
   }
+
+  const firstDisplayedResult = (tablePage - 1) * TABLE_PAGE_SIZE + 1;
+  const lastDisplayedResult = Math.min(tablePage * TABLE_PAGE_SIZE, rows.length);
 
   function sortableHeader(key: SortKey, label: string) {
     const active = key === sortKey;
@@ -176,6 +206,14 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           <CardTitle>Assay Results</CardTitle>
         </CardHeader>
         <CardContent>
+          {!loading && !error && (samplesTruncated || resultsTruncated) && (
+            <output className="mb-3 block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+              Assay data is incomplete.
+              {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}
+              {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
+              remaining records are not shown.
+            </output>
+          )}
           {loading ? (
             <Skeleton className="h-40 w-full" />
           ) : error ? (
@@ -190,36 +228,68 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
               No assay results recorded for this run.
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  {sortableHeader('sample', 'Sample')}
-                  {sortableHeader('time', 'Time (h)')}
-                  {sortableHeader('analyte', 'Analyte')}
-                  {sortableHeader('value', 'Value')}
-                  <TableHead>Unit</TableHead>
-                  <TableHead>Method</TableHead>
-                  <TableHead>Dilution</TableHead>
-                  {sortableHeader('quality', 'Quality')}
-                  {sortableHeader('created', 'Created')}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-medium">{row.sampleCode}</TableCell>
-                    <TableCell>{row.sampleTime ?? '--'}</TableCell>
-                    <TableCell>{row.analyte}</TableCell>
-                    <TableCell>{displayValue(row)}</TableCell>
-                    <TableCell>{row.unit ?? '--'}</TableCell>
-                    <TableCell>{row.method ?? '--'}</TableCell>
-                    <TableCell>{row.dilution ?? '--'}</TableCell>
-                    <TableCell>{row.quality}</TableCell>
-                    <TableCell>{formatTimestamp(row.createdAt)}</TableCell>
+            <div className="space-y-3">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {sortableHeader('sample', 'Sample')}
+                    {sortableHeader('time', 'Time (h)')}
+                    {sortableHeader('analyte', 'Analyte')}
+                    {sortableHeader('value', 'Value')}
+                    <TableHead>Unit</TableHead>
+                    <TableHead>Method</TableHead>
+                    <TableHead>Dilution</TableHead>
+                    {sortableHeader('quality', 'Quality')}
+                    {sortableHeader('created', 'Created')}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {displayedRows.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell className="font-medium">{row.sampleCode}</TableCell>
+                      <TableCell>{row.sampleTime ?? '--'}</TableCell>
+                      <TableCell>{row.analyte}</TableCell>
+                      <TableCell>{displayValue(row)}</TableCell>
+                      <TableCell>{row.unit ?? '--'}</TableCell>
+                      <TableCell>{row.method ?? '--'}</TableCell>
+                      <TableCell>{row.dilution ?? '--'}</TableCell>
+                      <TableCell>{row.quality}</TableCell>
+                      <TableCell>{formatTimestamp(row.createdAt)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                <p aria-live="polite">
+                  Showing {firstDisplayedResult}&ndash;{lastDisplayedResult} of {rows.length} loaded
+                  results ({resultTotal} total)
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTablePage((page) => Math.max(1, page - 1))}
+                    disabled={tablePage === 1}
+                  >
+                    Previous
+                  </Button>
+                  <span>
+                    Page {tablePage} of {tablePageCount}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTablePage((page) => Math.min(tablePageCount, page + 1))}
+                    disabled={tablePage === tablePageCount}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            </div>
           )}
         </CardContent>
       </Card>

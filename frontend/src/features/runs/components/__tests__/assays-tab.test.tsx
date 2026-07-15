@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssaysTab } from '../assays-tab';
@@ -8,8 +8,8 @@ vi.mock('@/lib/api/endpoints/metrics', () => ({
 }));
 
 vi.mock('@/lib/api/endpoints/samples', () => ({
-  samplesAPI: { listRun: vi.fn(), create: vi.fn() },
-  assayResultsAPI: { listRun: vi.fn(), create: vi.fn() },
+  samplesAPI: { listAllRun: vi.fn(), create: vi.fn() },
+  assayResultsAPI: { listAllRun: vi.fn(), create: vi.fn() },
 }));
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -78,19 +78,15 @@ describe('AssaysTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
-    vi.mocked(samplesAPI.listRun).mockResolvedValue({
-      samples,
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: samples,
       total: 2,
-      limit: 100,
-      offset: 0,
-      has_more: false,
+      truncated: false,
     } as never);
-    vi.mocked(assayResultsAPI.listRun).mockResolvedValue({
-      assay_results: results,
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: results,
       total: 2,
-      limit: 100,
-      offset: 0,
-      has_more: false,
+      truncated: false,
     } as never);
   });
 
@@ -132,15 +128,13 @@ describe('AssaysTab', () => {
   });
 
   it('renders placeholders for join misses and text-only values', async () => {
-    vi.mocked(samplesAPI.listRun).mockResolvedValue({
-      samples: [],
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [],
       total: 0,
-      limit: 500,
-      offset: 0,
-      has_more: false,
+      truncated: false,
     } as never);
-    vi.mocked(assayResultsAPI.listRun).mockResolvedValue({
-      assay_results: [
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
         {
           id: 'r3',
           sample_id: 'missing',
@@ -157,9 +151,7 @@ describe('AssaysTab', () => {
         },
       ],
       total: 1,
-      limit: 500,
-      offset: 0,
-      has_more: false,
+      truncated: false,
     } as never);
 
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
@@ -170,17 +162,151 @@ describe('AssaysTab', () => {
   });
 
   it('shows an empty state when there are no assay results', async () => {
-    vi.mocked(assayResultsAPI.listRun).mockResolvedValue({
-      assay_results: [],
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [],
       total: 0,
-      limit: 500,
-      offset: 0,
-      has_more: false,
+      truncated: false,
     } as never);
 
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText('No assay results recorded for this run.')).toBeInTheDocument();
+  });
+
+  it('pages the rendered table at 100 rows and resets after sorting', async () => {
+    const manyResults = Array.from({ length: 101 }, (_, index) => ({
+      ...results[0],
+      id: `result-${index}`,
+      metric_display_name: `Analyte ${index.toString().padStart(3, '0')}`,
+    }));
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: manyResults,
+      total: 101,
+      truncated: false,
+    } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Analyte 000')).toBeInTheDocument());
+    expect(screen.getAllByRole('row')).toHaveLength(101);
+    expect(screen.queryByText('Analyte 100')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1–100 of 101 loaded results (101 total)')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Analyte 100')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Analyte' }));
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.queryByText('Analyte 100')).not.toBeInTheDocument();
+  });
+
+  it('shows loaded and total counts when bounded data is incomplete', async () => {
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: samples,
+      total: 5200,
+      truncated: true,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: results,
+      total: 5100,
+      truncated: true,
+    } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(await screen.findByText(/Assay data is incomplete/)).toHaveTextContent(
+      'Loaded 2 of 5100 results. Loaded 2 of 5200 samples.'
+    );
+  });
+
+  it('ignores a superseded load after the run changes', async () => {
+    let resolveOldSamples: (value: unknown) => void = () => undefined;
+    let resolveOldResults: (value: unknown) => void = () => undefined;
+    const oldSamples = new Promise((resolve) => {
+      resolveOldSamples = resolve;
+    });
+    const oldResults = new Promise((resolve) => {
+      resolveOldResults = resolve;
+    });
+    vi.mocked(samplesAPI.listAllRun)
+      .mockReturnValueOnce(oldSamples as never)
+      .mockResolvedValueOnce({ items: samples, total: 2, truncated: false } as never);
+    vi.mocked(assayResultsAPI.listAllRun)
+      .mockReturnValueOnce(oldResults as never)
+      .mockResolvedValueOnce({ items: results, total: 2, truncated: false } as never);
+    const { rerender } = render(<AssaysTab runId="old-run" onAssaysChanged={vi.fn()} />);
+
+    rerender(<AssaysTab runId="new-run" onAssaysChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+
+    await act(async () => {
+      resolveOldSamples({
+        items: [{ ...samples[0], sample_code: 'STALE-SAMPLE' }],
+        total: 1,
+        truncated: false,
+      });
+      resolveOldResults({
+        items: [{ ...results[0], metric_display_name: 'Stale analyte' }],
+        total: 1,
+        truncated: false,
+      });
+      await Promise.all([oldSamples, oldResults]);
+    });
+
+    expect(screen.queryByText('Stale analyte')).not.toBeInTheDocument();
+    expect(screen.getByText('Glucose')).toBeInTheDocument();
+  });
+
+  it('reuses a later-page sample for manual entry instead of creating a duplicate', async () => {
+    const laterSample = { ...samples[1], id: 's501', sample_code: 'S-501' };
+    const laterResult = {
+      ...results[0],
+      id: 'r501',
+      sample_id: laterSample.id,
+      metric_display_name: 'Later-page glucose',
+    };
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [...samples, laterSample],
+      total: 501,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [...results, laterResult],
+      total: 501,
+      truncated: false,
+    } as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      total: 1,
+      metrics: [
+        {
+          id: 'm1',
+          code: 'glucose',
+          display_name: 'Glucose',
+          measurement_category: 'offline_assay',
+          default_unit_id: null,
+          is_timeseries: false,
+          is_active: true,
+          is_reviewed: true,
+          updated_at: '2026-06-01T00:00:00Z',
+        },
+      ],
+    } as never);
+    vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'new-result' } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(await screen.findByText('Later-page glucose')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Sample code'), 'S-501');
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
+    await userEvent.selectOptions(screen.getByLabelText('Analyte'), 'glucose');
+    await userEvent.type(screen.getByLabelText('Value'), '3.3');
+    await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
+    await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
+
+    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalled());
+    expect(samplesAPI.create).not.toHaveBeenCalled();
+    expect(assayResultsAPI.create).toHaveBeenCalledWith('s501', expect.any(Object));
   });
 
   it('reloads and notifies the parent after a new assay is saved', async () => {
@@ -218,6 +344,6 @@ describe('AssaysTab', () => {
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledTimes(1));
     // Initial load + reload after save.
-    expect(vi.mocked(assayResultsAPI.listRun).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(vi.mocked(assayResultsAPI.listAllRun).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 });

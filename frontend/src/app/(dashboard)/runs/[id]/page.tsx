@@ -4,8 +4,6 @@ import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
-import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -29,15 +27,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
+import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
-import type { RunDataResponse, RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 
 function getStatusColor(status: RunStatus): string {
   switch (status) {
@@ -162,85 +159,6 @@ function OverviewTab({ run }: { run: RunDetail }) {
         </Card>
       )}
     </div>
-  );
-}
-
-function DataTab({ runId, refreshKey }: { runId: string; refreshKey: number }) {
-  const [data, setData] = useState<RunDataResponse | null>(null);
-  const [assayResults, setAssayResults] = useState<AssayResultRead[]>([]);
-  const [samples, setSamples] = useState<SampleRead[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      // Assay overlay is a best-effort enhancement; failures must not block the
-      // chart, but are logged so overlay/contract regressions stay observable.
-      const [response, overlayResults, overlaySamples] = await Promise.all([
-        runsAPI.getData(runId),
-        assayResultsAPI
-          .listRun(runId, { limit: 500 })
-          .then((result) => result.assay_results)
-          .catch((overlayError) => {
-            logError(overlayError, { runId, operation: 'fetchAssayOverlay' });
-            return [] as AssayResultRead[];
-          }),
-        samplesAPI
-          .listRun(runId, { limit: 500 })
-          .then((result) => result.samples)
-          .catch((overlayError) => {
-            logError(overlayError, { runId, operation: 'fetchSampleOverlay' });
-            return [] as SampleRead[];
-          }),
-      ]);
-      setData(response);
-      setAssayResults(overlayResults);
-      setSamples(overlaySamples);
-    } catch (err) {
-      logError(err, { runId, operation: 'fetchData' });
-      setError(err instanceof Error ? err.message : 'Failed to load run data');
-    } finally {
-      setLoading(false);
-    }
-  }, [runId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    if (refreshKey > 0) {
-      load();
-    }
-  }, [load, refreshKey]);
-
-  if (loading) return <Skeleton className="h-[450px] w-full" />;
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-8 text-center">
-        <p className="text-destructive mb-4">{error}</p>
-        <Button variant="outline" onClick={load}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="flex items-center justify-center py-16 text-muted-foreground">
-        No data available for this run.
-      </div>
-    );
-  }
-
-  return (
-    <FeatureErrorBoundary featureName="Chart">
-      <div className="min-w-0 overflow-hidden">
-        <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
-      </div>
-    </FeatureErrorBoundary>
   );
 }
 
