@@ -62,6 +62,71 @@ def test_parse_assay_csv_supports_timestamp_anchor():
     assert rows[0].sample_time_hours is None
 
 
+@pytest.mark.parametrize(
+    ("field", "first_metadata", "second_metadata", "first_value", "second_value"),
+    [
+        ("sample_name", "Alpha,8,,Seed", "Beta,8,,Seed", "Alpha", "Beta"),
+        ("sample_time_hours", "Alpha,8,,Seed", "Alpha,9,,Seed", 8.0, 9.0),
+        (
+            "sample_timestamp",
+            "Alpha,,2025-01-01T08:00:00Z,Seed",
+            "Alpha,,2025-01-01T09:00:00Z,Seed",
+            "2025-01-01T08:00:00Z",
+            "2025-01-01T09:00:00Z",
+        ),
+        ("phase_label", "Alpha,8,,Seed", "Alpha,8,,Production", "Seed", "Production"),
+    ],
+)
+def test_parse_assay_csv_rejects_conflicting_sample_metadata(
+    field, first_metadata, second_metadata, first_value, second_value
+):
+    """Conflicting sample metadata should identify values and physical rows."""
+    path = _write_csv(
+        "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
+        "analyte,value,unit\n"
+        f"S-1,{first_metadata},glucose,4.2,g/L\n"
+        "\n"
+        f"S-1,{second_metadata},lactate,1.1,g/L\n"
+    )
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    message = str(caught.value)
+    assert "S-1" in message
+    assert field in message
+    assert repr(first_value) in message
+    assert repr(second_value) in message
+    assert "row 2" in message
+    assert "row 4" in message
+
+
+def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata():
+    """Equivalent values, blanks, and complementary anchors should coexist."""
+    path = _write_csv(
+        "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
+        "analyte,value,unit\n"
+        "S-1, Alpha ,8,2025-01-01T08:00:00Z, Seed ,glucose,4.2,g/L\n"
+        "S-1,Alpha,8.0,2025-01-01T02:00:00-06:00,Seed,lactate,1.1,g/L\n"
+        "S-1,   ,8,   ,   ,ethanol,0.2,g/L\n"
+        "S-2,Later,24,,Production,glucose,3.0,g/L\n"
+        "S-2,Later,,2025-01-02T00:00:00Z,Production,lactate,0.8,g/L\n"
+    )
+
+    rows = parse_assay_csv(path)
+
+    assert len(rows) == 5
+    assert rows[0].sample_ts_raw == "2025-01-01T08:00:00Z"
+    assert rows[1].sample_ts_raw == "2025-01-01T02:00:00-06:00"
+    assert rows[2].sample_name is None
+    assert rows[2].sample_ts_utc is None
+    assert rows[2].phase_label is None
+    assert rows[3].sample_time_hours == 24.0
+    assert rows[3].sample_ts_utc is None
+    assert rows[4].sample_time_hours is None
+    assert rows[4].sample_ts_utc is not None
+
+
 def test_parse_assay_csv_missing_required_column():
     """Missing a required column should raise a clear structural error."""
     path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
@@ -237,3 +302,15 @@ def test_summarize_assay_csv_counts_samples_and_results():
         "value",
         "unit",
     ]
+
+
+def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
+    """Summary validation should enforce the same grouped sample rules as parsing."""
+    path = _write_csv(
+        "sample_code,sample_name,sample_time_hours,analyte,value,unit\n"
+        "S-1,Alpha,8,glucose,4.2,g/L\n"
+        "S-1,Beta,8,lactate,1.1,g/L\n"
+    )
+
+    with pytest.raises(AssayCSVError, match="conflicting sample_name"):
+        summarize_assay_csv(path)

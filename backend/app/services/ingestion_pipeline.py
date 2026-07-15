@@ -24,7 +24,12 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.services.assay_csv import AssayCSVError, ParsedAssayRow, parse_assay_csv
+from app.services.assay_csv import (
+    AssayCSVError,
+    ParsedAssayRow,
+    parse_assay_csv,
+    resolve_sample_metadata,
+)
 from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
@@ -841,6 +846,7 @@ class IngestionPipeline:
             self._fail_step(job, step, str(exc), code="assay_csv_invalid")
             raise ValueError(f"Assay CSV parse failed: {exc}") from exc
 
+        sample_metadata_by_code = resolve_sample_metadata(rows)
         metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
 
         samples_by_code: dict[str, Sample] = {}
@@ -869,25 +875,22 @@ class IngestionPipeline:
                 )
                 raise AssayRowResolutionError(message)
 
-            # Rows sharing a sample_code collapse to one Sample built from the
-            # first occurrence; later rows only contribute results. Re-using a
-            # sample_code already present in the run raises IntegrityError and
-            # fails the job (no silent upsert into existing samples).
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
+                sample_metadata = sample_metadata_by_code[row.sample_code]
                 sample = create_sample(
                     self._db,
                     ctx=ctx,
                     run_id=run_id,
                     sample_code=row.sample_code,
-                    sample_name=row.sample_name,
-                    sample_time_hours=row.sample_time_hours,
-                    sample_ts_utc=row.sample_ts_utc,
-                    sample_ts_raw=row.sample_ts_raw,
-                    timezone=timezone if row.sample_ts_utc is not None else None,
+                    sample_name=sample_metadata.sample_name,
+                    sample_time_hours=sample_metadata.sample_time_hours,
+                    sample_ts_utc=sample_metadata.sample_ts_utc,
+                    sample_ts_raw=sample_metadata.sample_ts_raw,
+                    timezone=timezone if sample_metadata.sample_ts_utc is not None else None,
                     time_source="export",
                     source_type="csv_upload",
-                    phase_label=row.phase_label,
+                    phase_label=sample_metadata.phase_label,
                     data_source_id=data_source_id,
                     operation="assay_ingest_sample",
                 )
