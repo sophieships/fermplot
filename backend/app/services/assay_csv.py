@@ -222,10 +222,39 @@ def _rows_from_records(
     _require_columns(column_set)
     if not records:
         raise AssayCSVError("Assay CSV contains no data rows")
-    return [
+    rows = [
         _parse_row(record, column_set, row_number=line_number)
         for line_number, record in records
     ]
+    _validate_sample_metadata(rows)
+    return rows
+
+
+def _validate_sample_metadata(rows: list[ParsedAssayRow]) -> None:
+    """Reject conflicting sample-scoped values repeated for one sample code."""
+    seen: dict[str, dict[str, tuple[object, object, int]]] = {}
+    for row in rows:
+        sample_values = (
+            ("sample_name", row.sample_name, row.sample_name),
+            ("sample_time_hours", row.sample_time_hours, row.sample_time_hours),
+            ("sample_timestamp", row.sample_ts_utc, row.sample_ts_raw),
+            ("phase_label", row.phase_label, row.phase_label),
+        )
+        values_by_field = seen.setdefault(row.sample_code, {})
+        for field, semantic_value, display_value in sample_values:
+            if semantic_value is None:
+                continue
+            previous = values_by_field.get(field)
+            if previous is None:
+                values_by_field[field] = (semantic_value, display_value, row.row_number)
+                continue
+            previous_value, previous_display, previous_row_number = previous
+            if semantic_value != previous_value:
+                raise AssayCSVError(
+                    f"Sample {row.sample_code!r} has conflicting {field} values "
+                    f"{previous_display!r} (row {previous_row_number}) and "
+                    f"{display_value!r} (row {row.row_number})"
+                )
 
 
 def parse_assay_csv(file_path: str) -> list[ParsedAssayRow]:
