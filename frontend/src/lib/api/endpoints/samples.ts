@@ -39,11 +39,72 @@ export interface AssayResultsListParams {
   offset?: number;
 }
 
+export interface BoundedListResult<T> {
+  items: T[];
+  total: number;
+  truncated: boolean;
+}
+
+const LIST_ALL_PAGE_SIZE = 500;
+const LIST_ALL_MAX_PAGES = 10;
+
+async function listAllPages<T extends { id: string }>(
+  fetchPage: (
+    limit: number,
+    offset: number
+  ) => Promise<{
+    items: T[];
+    total: number;
+    offset: number;
+    hasMore: boolean;
+  }>
+): Promise<BoundedListResult<T>> {
+  const items: T[] = [];
+  const seenIds = new Set<string>();
+  let offset = 0;
+  let total = 0;
+
+  for (let page = 0; page < LIST_ALL_MAX_PAGES; page += 1) {
+    const response = await fetchPage(LIST_ALL_PAGE_SIZE, offset);
+    const rawItemCount = response.items.length;
+    total = response.total;
+
+    for (const item of response.items) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        items.push(item);
+      }
+    }
+
+    if (!response.hasMore) {
+      return { items, total, truncated: false };
+    }
+    if (rawItemCount === 0) {
+      throw new Error('Paginated assay request stalled on an empty page');
+    }
+
+    offset = response.offset + rawItemCount;
+  }
+
+  return { items, total, truncated: true };
+}
+
 export const samplesAPI = {
   listRun: (runId: string, params?: SamplesListParams) =>
     apiClient.get<SampleListResponse>(`/runs/${encodeURIComponent(runId)}/samples`, {
       params: params as Record<string, string | number | boolean>,
       schema: SampleListResponseSchema,
+    }),
+
+  listAllRun: (runId: string, params?: SamplesListParams) =>
+    listAllPages<SampleRead>(async (limit, offset) => {
+      const response = await samplesAPI.listRun(runId, { ...params, limit, offset });
+      return {
+        items: response.samples,
+        total: response.total,
+        offset: response.offset,
+        hasMore: response.has_more,
+      };
     }),
 
   create: async (runId: string, request: SampleCreateRequest) => {
@@ -64,6 +125,17 @@ export const assayResultsAPI = {
     apiClient.get<AssayResultListResponse>(`/runs/${encodeURIComponent(runId)}/assay-results`, {
       params: params as Record<string, string | number | boolean>,
       schema: AssayResultListResponseSchema,
+    }),
+
+  listAllRun: (runId: string, params?: AssayResultsListParams) =>
+    listAllPages<AssayResultRead>(async (limit, offset) => {
+      const response = await assayResultsAPI.listRun(runId, { ...params, limit, offset });
+      return {
+        items: response.assay_results,
+        total: response.total,
+        offset: response.offset,
+        hasMore: response.has_more,
+      };
     }),
 
   create: async (sampleId: string, request: AssayResultCreateRequest) => {

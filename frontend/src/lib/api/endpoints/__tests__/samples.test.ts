@@ -14,6 +14,10 @@ const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const METRIC_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const RESULT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
+function uuid(index: number): string {
+  return `00000000-0000-4000-8000-${index.toString().padStart(12, '0')}`;
+}
+
 const sampleRead = {
   id: SAMPLE_ID,
   run_id: RUN_ID,
@@ -176,5 +180,115 @@ describe('samplesAPI / assayResultsAPI', () => {
     const [url] = mockFetch.mock.calls[0];
     expect(url).toContain('limit=500');
     expect(url).toContain('metric_code=glucose');
+  });
+
+  it('lists all samples sequentially with server-provided offsets', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        jsonResponse({ samples: [sampleRead], total: 2, limit: 500, offset: 40, has_more: true })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          samples: [{ ...sampleRead, id: uuid(2), sample_code: 'S-002' }],
+          total: 2,
+          limit: 500,
+          offset: 41,
+          has_more: false,
+        })
+      );
+
+    const result = await samplesAPI.listAllRun(RUN_ID, { limit: 1, offset: 40 });
+
+    expect(result).toEqual({
+      items: [sampleRead, { ...sampleRead, id: uuid(2), sample_code: 'S-002' }],
+      total: 2,
+      truncated: false,
+    });
+    expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('limit=500&offset=0'),
+      expect.stringContaining('limit=500&offset=41'),
+    ]);
+  });
+
+  it('preserves assay filters while overriding list-all pagination', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ assay_results: [], total: 0, limit: 500, offset: 0, has_more: false })
+    );
+
+    await assayResultsAPI.listAllRun(RUN_ID, {
+      sample_id: SAMPLE_ID,
+      metric_code: 'glucose',
+      quality: 'suspect',
+      limit: 12,
+      offset: 99,
+    });
+
+    const [url] = mockFetch.mock.calls[0];
+    expect(url).toContain(`sample_id=${SAMPLE_ID}`);
+    expect(url).toContain('metric_code=glucose');
+    expect(url).toContain('quality=suspect');
+    expect(url).toContain('limit=500');
+    expect(url).toContain('offset=0');
+    expect(url).not.toContain('limit=12');
+    expect(url).not.toContain('offset=99');
+  });
+
+  it('deduplicates assay results without changing raw-count offsets', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          assay_results: [assayResultRead, { ...assayResultRead, id: uuid(2) }],
+          total: 3,
+          limit: 500,
+          offset: 10,
+          has_more: true,
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          assay_results: [assayResultRead, { ...assayResultRead, id: uuid(3) }],
+          total: 3,
+          limit: 500,
+          offset: 12,
+          has_more: false,
+        })
+      );
+
+    const result = await assayResultsAPI.listAllRun(RUN_ID);
+
+    expect(result.items.map((item) => item.id)).toEqual([RESULT_ID, uuid(2), uuid(3)]);
+    expect(String(mockFetch.mock.calls[1][0])).toContain('offset=12');
+  });
+
+  it('fails explicitly when a sample page claims more items but is empty', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ samples: [], total: 1, limit: 500, offset: 0, has_more: true })
+    );
+
+    await expect(samplesAPI.listAllRun(RUN_ID)).rejects.toThrow(
+      'Paginated assay request stalled on an empty page'
+    );
+  });
+
+  it('marks assay results truncated at the ten-page ceiling', async () => {
+    for (let page = 0; page < 10; page += 1) {
+      mockFetch.mockResolvedValueOnce(
+        jsonResponse({
+          assay_results: [{ ...assayResultRead, id: uuid(page + 1) }],
+          total: 11,
+          limit: 500,
+          offset: page,
+          has_more: true,
+        })
+      );
+    }
+
+    const result = await assayResultsAPI.listAllRun(RUN_ID);
+
+    expect(result.items).toHaveLength(10);
+    expect(result.total).toBe(11);
+    expect(result.truncated).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(10);
+    expect(String(mockFetch.mock.calls[9][0])).toContain('offset=9');
   });
 });
