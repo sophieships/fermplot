@@ -190,6 +190,50 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     assert first_kwargs["result_metadata"] == {"deviation_note": "late draw"}
 
 
+def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
+    """Sample creation should retain compatible metadata contributed by later rows."""
+    path = _write_csv(
+        "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
+        "analyte,value,unit\n"
+        "S-1,,8,,,glucose,4.2,g/L\n"
+        "S-1,Enriched,,2025-01-01T02:00:00-06:00,Production,lactate,1.1,g/L\n"
+        "S-1,Enriched,8,2025-01-01T08:00:00Z,Production,ethanol,0.2,g/L\n"
+    )
+    metrics = {
+        code: SimpleNamespace(id=uuid4(), code=code, current_version=1)
+        for code in ("glucose", "lactate", "ethanol")
+    }
+    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    pipeline = IngestionPipeline(MagicMock())
+    monkeypatch.setattr(
+        pipeline,
+        "_resolve_assay_lookups",
+        lambda rows: (metrics, {"g/L": unit}),
+    )
+    created_samples, created_results = _fake_creators(monkeypatch)
+
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    ctx = AuditContext(actor_name="worker", source="worker")
+    pipeline._step_assay_ingest(
+        job,
+        path,
+        str(uuid4()),
+        "America/Chicago",
+        str(uuid4()),
+        ctx,
+    )
+
+    assert len(created_samples) == 1
+    assert len(created_results) == 3
+    _, kwargs = created_samples[0]
+    assert kwargs["sample_name"] == "Enriched"
+    assert kwargs["sample_time_hours"] == 8.0
+    assert kwargs["sample_ts_utc"] == datetime(2025, 1, 1, 8, tzinfo=timezone.utc)
+    assert kwargs["sample_ts_raw"] == "2025-01-01T02:00:00-06:00"
+    assert kwargs["timezone"] == "America/Chicago"
+    assert kwargs["phase_label"] == "Production"
+
+
 def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
     """A timestamp-anchored row should carry ts/timezone/provenance onto the sample."""
     path = _write_csv(
