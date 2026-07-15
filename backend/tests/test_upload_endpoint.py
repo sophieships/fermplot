@@ -987,3 +987,47 @@ async def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
     assert list(tmp_path.rglob("*")) == []
     assert db._added == []
     assert db.rolled_back is True
+
+
+@pytest.mark.asyncio
+async def test_upload_assay_conflicting_sample_metadata_returns_400(monkeypatch, tmp_path):
+    """Assay prevalidation should reject conflicts before creating upload artifacts."""
+    content = (
+        b"sample_code,sample_name,sample_time_hours,analyte,value,unit\n"
+        b"S-1,Alpha,8,glucose,4.2,g/L\n"
+        b"S-1,Beta,8,lactate,1.1,g/L\n"
+    )
+    upload = UploadFile(
+        filename="assay-conflict.csv",
+        file=io.BytesIO(content),
+        size=len(content),
+        headers=Headers({"content-type": "text/csv"}),
+    )
+    db = _FakeDB()
+
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+
+    handler = inspect.unwrap(upload_endpoint.upload_file)
+    with pytest.raises(HTTPException) as caught:
+        await handler(
+            request=SimpleNamespace(),
+            response=Response(),
+            file=upload,
+            run_id=None,
+            force_reprocess=False,
+            timezone="UTC",
+            file_kind="assay",
+            actor=make_principal(),
+            db=db,
+        )
+
+    assert caught.value.status_code == 400
+    assert "conflicting sample_name" in caught.value.detail
+    assert "row 2" in caught.value.detail
+    assert "row 3" in caught.value.detail
+    assert db._added == []
+    assert db.committed is False
+    assert db.rolled_back is True
+    assert list(tmp_path.rglob("*")) == []
