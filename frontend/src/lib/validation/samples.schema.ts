@@ -47,6 +47,7 @@ export const SampleListResponseSchema = z.object({
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
   has_more: z.boolean(),
+  next_cursor: UuidSchema.nullable().optional(),
 });
 
 export const AssayResultReadSchema = z.object({
@@ -116,6 +117,7 @@ export const AssayResultListResponseSchema = z.object({
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
   has_more: z.boolean(),
+  next_cursor: UuidSchema.nullable().optional(),
 });
 
 export type SampleRead = z.infer<typeof SampleReadSchema>;

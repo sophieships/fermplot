@@ -182,18 +182,26 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(url).toContain('metric_code=glucose');
   });
 
-  it('lists all samples sequentially with server-provided offsets', async () => {
+  it('lists all samples sequentially with server-provided cursors', async () => {
     mockFetch
       .mockResolvedValueOnce(
-        jsonResponse({ samples: [sampleRead], total: 2, limit: 500, offset: 40, has_more: true })
+        jsonResponse({
+          samples: [sampleRead],
+          total: 2,
+          limit: 500,
+          offset: 0,
+          has_more: true,
+          next_cursor: SAMPLE_ID,
+        })
       )
       .mockResolvedValueOnce(
         jsonResponse({
           samples: [{ ...sampleRead, id: uuid(2), sample_code: 'S-002' }],
           total: 2,
           limit: 500,
-          offset: 41,
+          offset: 0,
           has_more: false,
+          next_cursor: null,
         })
       );
 
@@ -205,8 +213,8 @@ describe('samplesAPI / assayResultsAPI', () => {
       truncated: false,
     });
     expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([
-      expect.stringContaining('limit=500&offset=0'),
-      expect.stringContaining('limit=500&offset=41'),
+      expect.stringContaining('limit=500&offset=0&cursor=true'),
+      expect.stringContaining(`after_id=${SAMPLE_ID}`),
     ]);
   });
 
@@ -233,7 +241,7 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(url).not.toContain('offset=99');
   });
 
-  it('deduplicates assay results without changing raw-count offsets', async () => {
+  it('deduplicates assay results while advancing by server cursors', async () => {
     mockFetch
       .mockResolvedValueOnce(
         jsonResponse({
@@ -242,6 +250,7 @@ describe('samplesAPI / assayResultsAPI', () => {
           limit: 500,
           offset: 10,
           has_more: true,
+          next_cursor: uuid(2),
         })
       )
       .mockResolvedValueOnce(
@@ -251,13 +260,14 @@ describe('samplesAPI / assayResultsAPI', () => {
           limit: 500,
           offset: 12,
           has_more: false,
+          next_cursor: null,
         })
       );
 
     const result = await assayResultsAPI.listAllRun(RUN_ID);
 
     expect(result.items.map((item) => item.id)).toEqual([RESULT_ID, uuid(2), uuid(3)]);
-    expect(String(mockFetch.mock.calls[1][0])).toContain('offset=12');
+    expect(String(mockFetch.mock.calls[1][0])).toContain(`after_id=${uuid(2)}`);
   });
 
   it('marks a deduplicated pagination gap as truncated', async () => {
@@ -269,6 +279,7 @@ describe('samplesAPI / assayResultsAPI', () => {
           limit: 500,
           offset: 0,
           has_more: true,
+          next_cursor: uuid(2),
         })
       )
       .mockResolvedValueOnce(
@@ -278,6 +289,7 @@ describe('samplesAPI / assayResultsAPI', () => {
           limit: 500,
           offset: 2,
           has_more: false,
+          next_cursor: null,
         })
       );
 
@@ -307,6 +319,7 @@ describe('samplesAPI / assayResultsAPI', () => {
           limit: 500,
           offset: page,
           has_more: true,
+          next_cursor: uuid(page + 1),
         })
       );
     }
@@ -317,6 +330,6 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(result.total).toBe(11);
     expect(result.truncated).toBe(true);
     expect(mockFetch).toHaveBeenCalledTimes(10);
-    expect(String(mockFetch.mock.calls[9][0])).toContain('offset=9');
+    expect(String(mockFetch.mock.calls[9][0])).toContain(`after_id=${uuid(9)}`);
   });
 });

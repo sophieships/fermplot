@@ -145,6 +145,31 @@ def test_list_run_assay_results_returns_metric_and_lineage_fields():
     assert assay_result["metadata"] == {"instrument": "hplc-01"}
 
 
+def test_list_run_assay_results_cursor_returns_stable_next_id():
+    """Cursor mode should page assay rows by immutable IDs."""
+    run, sample, first, metric, unit = _assay_fixture()
+    second = SimpleNamespace(**{**vars(first), "id": uuid4()})
+    db = FakeAssayDB(run, sample, [(first, metric, unit), (second, metric, unit)])
+    app.dependency_overrides[require_auth] = _principal
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                f"/api/runs/{run.id}/assay-results",
+                params={"cursor": "true", "limit": 1},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [result["id"] for result in body["assay_results"]] == [str(first.id)]
+    assert body["total"] == 2
+    assert body["has_more"] is True
+    assert body["next_cursor"] == str(first.id)
+    assert body["offset"] == 0
+
+
 def test_list_sample_assay_results_uses_sample_scope():
     """Sample-scoped assay result endpoint should return linked results."""
     run, sample, result, metric, unit = _assay_fixture()

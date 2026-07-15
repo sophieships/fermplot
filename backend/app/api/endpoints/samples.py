@@ -140,12 +140,32 @@ async def list_run_samples(
     run_id: UUID,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    cursor: bool = Query(False),
+    after_id: UUID | None = Query(None),
     db: Session = Depends(get_db),
 ):
     """List samples collected for a run."""
     _ensure_run_exists(db, run_id)
     query = db.query(Sample).filter(Sample.run_id == run_id)
     total = query.count()
+    if after_id is not None and not cursor:
+        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+    if cursor:
+        cursor_query = query
+        if after_id is not None:
+            cursor_query = cursor_query.filter(Sample.id > after_id)
+        page = cursor_query.order_by(Sample.id).limit(limit + 1).all()
+        has_more = len(page) > limit
+        samples = page[:limit]
+        return SampleListResponse(
+            samples=[_sample_read(sample) for sample in samples],
+            total=total,
+            limit=limit,
+            offset=0,
+            has_more=has_more,
+            next_cursor=samples[-1].id if has_more and samples else None,
+        )
+
     samples = (
         query.order_by(
             Sample.sample_time_hours.is_(None),
@@ -230,6 +250,8 @@ async def list_run_assay_results(
     quality: str | None = Query(None),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    cursor: bool = Query(False),
+    after_id: UUID | None = Query(None),
     db: Session = Depends(get_db),
 ):
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
@@ -251,6 +273,26 @@ async def list_run_assay_results(
         query = query.filter(MeasurementType.code == metric_code)
     if allowed_qualities is not None:
         query = query.filter(AssayResult.quality.in_(allowed_qualities))
+
+    if after_id is not None and not cursor:
+        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+    if cursor:
+        total = query.count()
+        if after_id is not None:
+            query = query.filter(AssayResult.id > after_id)
+        page = query.order_by(AssayResult.id).limit(limit + 1).all()
+        has_more = len(page) > limit
+        rows = page[:limit]
+        return AssayResultListResponse(
+            assay_results=[
+                _assay_result_read(result, metric, unit) for result, metric, unit in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=0,
+            has_more=has_more,
+            next_cursor=rows[-1][0].id if has_more and rows else None,
+        )
 
     return _assay_results_response(
         query.order_by(AssayResult.created_at, AssayResult.id),

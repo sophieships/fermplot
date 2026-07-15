@@ -115,6 +115,32 @@ def test_list_run_samples_returns_time_source_and_phase():
     assert body["samples"][0]["metadata"] == {"vessel": "A1"}
 
 
+def test_list_run_samples_cursor_returns_stable_next_id():
+    """Cursor mode should page by immutable IDs without offset shifting."""
+    run = SimpleNamespace(id=uuid4())
+    first = _sample(run_id=run.id, sample_code="S-001")
+    second = _sample(run_id=run.id, sample_code="S-002")
+    db = FakeSampleDB(run, [first, second])
+    app.dependency_overrides[require_auth] = _principal
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                f"/api/runs/{run.id}/samples",
+                params={"cursor": "true", "limit": 1},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [sample["id"] for sample in body["samples"]] == [str(first.id)]
+    assert body["total"] == 2
+    assert body["has_more"] is True
+    assert body["next_cursor"] == str(first.id)
+    assert body["offset"] == 0
+
+
 def test_get_sample_returns_one_sample():
     """Sample detail endpoint should return one sample by id."""
     run = SimpleNamespace(id=uuid4())

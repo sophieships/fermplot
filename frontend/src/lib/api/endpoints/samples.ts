@@ -29,6 +29,8 @@ export type {
 export interface SamplesListParams {
   limit?: number;
   offset?: number;
+  cursor?: boolean;
+  after_id?: string;
 }
 
 export interface AssayResultsListParams {
@@ -37,6 +39,8 @@ export interface AssayResultsListParams {
   quality?: string;
   limit?: number;
   offset?: number;
+  cursor?: boolean;
+  after_id?: string;
 }
 
 export interface BoundedListResult<T> {
@@ -51,21 +55,21 @@ const LIST_ALL_MAX_PAGES = 10;
 async function listAllPages<T extends { id: string }>(
   fetchPage: (
     limit: number,
-    offset: number
+    afterId?: string
   ) => Promise<{
     items: T[];
     total: number;
-    offset: number;
     hasMore: boolean;
+    nextCursor?: string | null;
   }>
 ): Promise<BoundedListResult<T>> {
   const items: T[] = [];
   const seenIds = new Set<string>();
-  let offset = 0;
+  let afterId: string | undefined;
   let total = 0;
 
   for (let page = 0; page < LIST_ALL_MAX_PAGES; page += 1) {
-    const response = await fetchPage(LIST_ALL_PAGE_SIZE, offset);
+    const response = await fetchPage(LIST_ALL_PAGE_SIZE, afterId);
     const rawItemCount = response.items.length;
     total = response.total;
 
@@ -77,13 +81,16 @@ async function listAllPages<T extends { id: string }>(
     }
 
     if (!response.hasMore) {
-      return { items, total, truncated: items.length < total };
+      return { items, total, truncated: items.length !== total };
     }
     if (rawItemCount === 0) {
       throw new Error('Paginated assay request stalled on an empty page');
     }
+    if (!response.nextCursor || response.nextCursor === afterId) {
+      throw new Error('Paginated assay request did not provide a new cursor');
+    }
 
-    offset = response.offset + rawItemCount;
+    afterId = response.nextCursor;
   }
 
   return { items, total, truncated: true };
@@ -97,13 +104,19 @@ export const samplesAPI = {
     }),
 
   listAllRun: (runId: string, params?: SamplesListParams) =>
-    listAllPages<SampleRead>(async (limit, offset) => {
-      const response = await samplesAPI.listRun(runId, { ...params, limit, offset });
+    listAllPages<SampleRead>(async (limit, afterId) => {
+      const response = await samplesAPI.listRun(runId, {
+        ...params,
+        limit,
+        offset: 0,
+        cursor: true,
+        after_id: afterId,
+      });
       return {
         items: response.samples,
         total: response.total,
-        offset: response.offset,
         hasMore: response.has_more,
+        nextCursor: response.next_cursor,
       };
     }),
 
@@ -128,13 +141,19 @@ export const assayResultsAPI = {
     }),
 
   listAllRun: (runId: string, params?: AssayResultsListParams) =>
-    listAllPages<AssayResultRead>(async (limit, offset) => {
-      const response = await assayResultsAPI.listRun(runId, { ...params, limit, offset });
+    listAllPages<AssayResultRead>(async (limit, afterId) => {
+      const response = await assayResultsAPI.listRun(runId, {
+        ...params,
+        limit,
+        offset: 0,
+        cursor: true,
+        after_id: afterId,
+      });
       return {
         items: response.assay_results,
         total: response.total,
-        offset: response.offset,
         hasMore: response.has_more,
+        nextCursor: response.next_cursor,
       };
     }),
 
