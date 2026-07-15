@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
         '**/scripts/performance/results/**',
       ],
     };
-    if (!isServer) {
+    if (!isServer && !isDev) {
       config.optimization.splitChunks = {
         ...config.optimization.splitChunks,
         cacheGroups: {
