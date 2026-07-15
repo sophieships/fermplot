@@ -15,17 +15,18 @@ FROM bun-base AS prod-deps
 COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile --production
 
-# Development stage using Bun
-FROM bun-base AS development
+# Development stage using Node with Bun for package management
+FROM node:20-bookworm-slim AS development
 WORKDIR /app
+COPY --from=bun-base /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json bun.lock* ./
+COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=development
 
 EXPOSE 3000
-CMD ["bun", "run", "dev"]
+CMD ["node", "node_modules/next/dist/bin/next", "dev"]
 
 # Build stage - use Bun for faster builds
 FROM bun-base AS builder
