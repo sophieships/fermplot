@@ -75,13 +75,16 @@ describe('DataTab assay overlay', () => {
     );
   });
 
-  it('keeps run data visible when an overlay request fails', async () => {
+  it('keeps run data visible and warns when a paginated overlay request fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(assayResultsAPI.listAllRun).mockRejectedValue(new Error('overlay failed'));
 
     render(<DataTab runId="run-1" refreshKey={0} />);
 
     expect(await screen.findByTestId('chart')).toHaveTextContent('run-1;;S-501');
+    expect(screen.getByText(/The assay overlay is incomplete/)).toHaveTextContent(
+      'Assay results could not be loaded.'
+    );
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });

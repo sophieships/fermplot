@@ -26,6 +26,8 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [sampleTotal, setSampleTotal] = useState(0);
   const [assayResultsTruncated, setAssayResultsTruncated] = useState(false);
   const [samplesTruncated, setSamplesTruncated] = useState(false);
+  const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
+  const [samplesUnavailable, setSamplesUnavailable] = useState(false);
   const loadGeneration = useRef(0);
 
   const load = useCallback(
@@ -36,40 +38,54 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         setError(null);
         const [response, overlayResults, overlaySamples] = await Promise.all([
           runsAPI.getData(runId),
-          assayResultsAPI.listAllRun(runId).catch((overlayError) => {
-            logError(overlayError, {
-              runId,
-              refreshKey: refreshRequestKey,
-              operation: 'fetchAssayOverlay',
-            });
-            return {
-              items: [],
-              total: 0,
-              truncated: false,
-            } satisfies BoundedListResult<AssayResultRead>;
-          }),
-          samplesAPI.listAllRun(runId).catch((overlayError) => {
-            logError(overlayError, {
-              runId,
-              refreshKey: refreshRequestKey,
-              operation: 'fetchSampleOverlay',
-            });
-            return {
-              items: [],
-              total: 0,
-              truncated: false,
-            } satisfies BoundedListResult<SampleRead>;
-          }),
+          assayResultsAPI
+            .listAllRun(runId)
+            .then((result) => ({ result, unavailable: false }))
+            .catch((overlayError) => {
+              logError(overlayError, {
+                runId,
+                refreshKey: refreshRequestKey,
+                operation: 'fetchAssayOverlay',
+              });
+              return {
+                result: {
+                  items: [],
+                  total: 0,
+                  truncated: false,
+                } satisfies BoundedListResult<AssayResultRead>,
+                unavailable: true,
+              };
+            }),
+          samplesAPI
+            .listAllRun(runId)
+            .then((result) => ({ result, unavailable: false }))
+            .catch((overlayError) => {
+              logError(overlayError, {
+                runId,
+                refreshKey: refreshRequestKey,
+                operation: 'fetchSampleOverlay',
+              });
+              return {
+                result: {
+                  items: [],
+                  total: 0,
+                  truncated: false,
+                } satisfies BoundedListResult<SampleRead>,
+                unavailable: true,
+              };
+            }),
         ]);
         if (generation !== loadGeneration.current) return;
 
         setData(response);
-        setAssayResults(overlayResults.items);
-        setSamples(overlaySamples.items);
-        setAssayResultTotal(overlayResults.total);
-        setSampleTotal(overlaySamples.total);
-        setAssayResultsTruncated(overlayResults.truncated);
-        setSamplesTruncated(overlaySamples.truncated);
+        setAssayResults(overlayResults.result.items);
+        setSamples(overlaySamples.result.items);
+        setAssayResultTotal(overlayResults.result.total);
+        setSampleTotal(overlaySamples.result.total);
+        setAssayResultsTruncated(overlayResults.result.truncated);
+        setSamplesTruncated(overlaySamples.result.truncated);
+        setAssayResultsUnavailable(overlayResults.unavailable);
+        setSamplesUnavailable(overlaySamples.unavailable);
       } catch (err) {
         if (generation !== loadGeneration.current) return;
         logError(err, { runId, refreshKey: refreshRequestKey, operation: 'fetchData' });
@@ -110,9 +126,14 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   return (
     <FeatureErrorBoundary featureName="Chart">
       <div className="min-w-0 space-y-3 overflow-hidden">
-        {(assayResultsTruncated || samplesTruncated) && (
+        {(assayResultsTruncated ||
+          samplesTruncated ||
+          assayResultsUnavailable ||
+          samplesUnavailable) && (
           <output className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
             The assay overlay is incomplete.
+            {assayResultsUnavailable && ' Assay results could not be loaded.'}
+            {samplesUnavailable && ' Samples could not be loaded.'}
             {assayResultsTruncated &&
               ` Loaded ${assayResults.length} of ${assayResultTotal} results.`}
             {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
