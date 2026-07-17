@@ -3,7 +3,7 @@
 import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -238,15 +238,21 @@ export default function RunDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dataRefreshKey, setDataRefreshKey] = useState(0);
+  const requestControllerRef = useRef<AbortController | null>(null);
 
   const loadRun = useCallback(async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     try {
       setLoading(true);
       setError(null);
       setNotFound(false);
-      const response = await runsAPI.get(runId);
+      const response = await runsAPI.get(runId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setRun(response);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchRun' });
       if (isAPIError(err) && err.status === 404) {
         setNotFound(true);
@@ -254,12 +260,13 @@ export default function RunDetailPage() {
         setError(err instanceof Error ? err.message : 'Failed to load run');
       }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
     loadRun();
+    return () => requestControllerRef.current?.abort();
   }, [loadRun]);
 
   if (loading) {
