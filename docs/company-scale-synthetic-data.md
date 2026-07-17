@@ -1,6 +1,6 @@
 # Company-Scale Synthetic Data
 
-Last reviewed: 2026-05-22.
+Last reviewed: 2026-07-17.
 
 The company-history synthetic corpus extends the v0.2 fixture generator into a
 larger demo and stress-test data source. It is generated on demand so the full
@@ -13,7 +13,10 @@ From `backend/`:
 
 ```bash
 uv run python -m scripts.synth_data.generate --campaign company_history_preview --out sample-data/v3/company_history_preview
-uv run python -m scripts.synth_data.generate --campaign company_history_1k --out generated-data/company_history_1k
+uv run python -m scripts.synth_data.demo_data bootstrap \
+  --profile company-full \
+  --workspace <workspace-slug> \
+  --actor <operator-label>
 ```
 
 Each run emits an upload-compatible multi-frequency CSV and a `.truth.json`
@@ -37,18 +40,50 @@ Default run mix:
 - 10% underperforming process batches
 - 5% sensor or process pathologies
 
+The company-full bootstrap owns the output location
+`backend/generated-data/company_history_1k/` and refuses generation unless git confirms that
+location is ignored. This prevents a caller from accidentally writing the large corpus into a
+tracked path.
+
 ## Local Demo Load
 
-With a local database configured, load a generated corpus through the existing
-ingestion pipeline:
+With a local database configured and the global metric catalog already seeded, validate or load a
+fixed profile through the ingestion pipeline:
 
 ```bash
-uv run python -m scripts.synth_data.load_corpus --manifest generated-data/company_history_1k/manifest.jsonl
+uv run python -m scripts.synth_data.demo_data bootstrap \
+  --profile company-preview \
+  --workspace <workspace-slug> \
+  --actor <operator-label> \
+  --dry-run
+
+uv run python -m scripts.synth_data.demo_data bootstrap \
+  --profile company-preview \
+  --workspace <workspace-slug> \
+  --actor <operator-label>
 ```
 
-The loader seeds metric definitions, creates runs/data sources, ingests CSV
-measurements, and materializes synthetic run events, phases, samples, and assay
-results from the manifest and truth sidecars.
+Profiles are `sandbox` (the exact eight curated development fixtures), `company-preview` (the
+checked-in 12-run company sample), and `company-full` (the generated 1,000-run history). Loading
+preview and then full adopts the first 12 stable run keys and ends with 1,000 runs, not 1,012.
+
+The loader never seeds metric definitions. It validates the target and artifacts, records a
+workspace-owned resumable ledger, creates runs/data sources, retains source CSV/truth files in the
+upload layout, ingests measurements, and materializes synthetic events, phases, samples, and assay
+results. Re-running the same corpus is idempotent; changed bytes under a stable key are rejected.
+
+To inspect or reset only workspace content while preserving the workspace, personas, memberships,
+roles, and audit rows:
+
+```bash
+uv run python -m scripts.synth_data.demo_data reset \
+  --workspace <workspace-slug> \
+  --dry-run
+
+uv run python -m scripts.synth_data.demo_data reset \
+  --workspace <workspace-slug> \
+  --confirm "RESET <workspace-slug>"
+```
 
 ## Visual QA
 
