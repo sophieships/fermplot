@@ -26,7 +26,13 @@ def upgrade() -> None:
         CREATE INDEX idx_runs_workspace_seed
         ON public.runs (
             workspace_id,
-            ((metadata ->> 'seed')::integer)
+            (
+                CASE
+                    WHEN jsonb_typeof(metadata -> 'seed') = 'number'
+                    THEN (metadata ->> 'seed')::integer
+                    ELSE NULL
+                END
+            )
         );
 
         CREATE INDEX idx_runs_metadata_tags_gin

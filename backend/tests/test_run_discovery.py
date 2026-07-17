@@ -120,6 +120,9 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert quarantine is not None
 
             company_runs = create_run_discovery_fixture(db, company.id)
+            malformed_metadata = dict(company_runs[-1].run_metadata)
+            malformed_metadata.update({"seed": "invalid", "scale_l": {"liters": 2000}})
+            company_runs[-1].run_metadata = malformed_metadata
             create_run_discovery_fixture(db, sandbox.id, name_prefix="Sandbox")
             create_run_discovery_fixture(db, quarantine.id, name_prefix="Quarantine")
             db.commit()
@@ -157,6 +160,13 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             )
             assert len(second_page.runs) == 5
             assert not ({run.id for run in first_page.runs} & {run.id for run in second_page.runs})
+            malformed_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-1].id)
+            )
+            assert malformed_summary.seed is None
+            assert malformed_summary.scale_l is None
             assert all(
                 not run.name.startswith(("Sandbox", "Quarantine")) for run in first_page.runs
             )
@@ -274,6 +284,8 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 run.run_metadata["site"] is None for run in company_runs
             )
             assert facets.facets.tags.missing_count == 0
+            assert facets.facets.seed.missing_count == 1
+            assert facets.facets.scale_l.missing_count == 1
             assert facets.facets.tags.buckets[0].value == "company_history"
             assert facets.facets.tags.buckets[0].count == 55
             assert len(facets.facets.seed.buckets) == 50

@@ -181,11 +181,33 @@ def _run_discovery_filters(
 
 
 def _metadata_text(field: str):
-    return Run.run_metadata[field].astext
+    return case(
+        (
+            func.jsonb_typeof(Run.run_metadata[field]) == "string",
+            Run.run_metadata[field].astext,
+        ),
+        else_=None,
+    )
 
 
 def _metadata_number(field: str, numeric_type):
-    return cast(_metadata_text(field), numeric_type)
+    return case(
+        (
+            func.jsonb_typeof(Run.run_metadata[field]) == "number",
+            cast(Run.run_metadata[field].astext, numeric_type),
+        ),
+        else_=None,
+    )
+
+
+def _metadata_tags():
+    return case(
+        (
+            func.jsonb_typeof(Run.run_metadata["tags"]) == "array",
+            Run.run_metadata["tags"],
+        ),
+        else_=None,
+    )
 
 
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
@@ -230,7 +252,7 @@ def _run_summary_columns():
         *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
         _metadata_number("scale_l", Float).label("scale_l"),
         _metadata_number("seed", Integer).label("seed"),
-        Run.run_metadata["tags"].label("tags"),
+        _metadata_tags().label("tags"),
     )
 
 
@@ -260,6 +282,7 @@ def _run_summary_from_row(row) -> RunSummary:
 
 def _run_summary_from_model(run: Run) -> RunSummary:
     metadata = run.run_metadata or {}
+    tags = metadata.get("tags")
     return RunSummary(
         id=str(run.id),
         name=run.name,
@@ -269,10 +292,22 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         run_end_ts_utc=run.run_end_ts_utc,
         created_at=run.created_at,
         experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        **{field: metadata.get(field) for field in DISCOVERY_STRING_FIELDS},
-        scale_l=metadata.get("scale_l"),
-        seed=metadata.get("seed"),
-        tags=metadata.get("tags"),
+        **{
+            field: value if isinstance((value := metadata.get(field)), str) else None
+            for field in DISCOVERY_STRING_FIELDS
+        },
+        scale_l=(
+            value
+            if isinstance((value := metadata.get("scale_l")), int | float)
+            and not isinstance(value, bool)
+            else None
+        ),
+        seed=(
+            value
+            if isinstance((value := metadata.get("seed")), int) and not isinstance(value, bool)
+            else None
+        ),
+        tags=tags if isinstance(tags, list) and all(isinstance(tag, str) for tag in tags) else None,
     )
 
 
@@ -280,7 +315,14 @@ def _facet_statements(filtered_runs):
     statements = []
     metadata = filtered_runs.c.metadata
     for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
-        value = metadata[field].astext
+        expected_type = "number" if field in {"scale_l", "seed"} else "string"
+        value = case(
+            (
+                func.jsonb_typeof(metadata[field]) == expected_type,
+                metadata[field].astext,
+            ),
+            else_=None,
+        )
         statements.extend(
             (
                 select(
