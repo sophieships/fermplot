@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
@@ -106,10 +107,14 @@ def _job_workspace_id(
     data_source_id: str | UUID,
     requested_workspace_id: str | UUID | None,
 ) -> str | None:
-    """Snapshot the source workspace when staged enforcement is active."""
-    if not workspace_enforcement_enabled():
-        return str(requested_workspace_id) if requested_workspace_id is not None else None
-    data_source = db.get(DataSource, data_source_id)
+    """Snapshot and validate the source workspace for queued work."""
+    get = getattr(db, "get", None)
+    data_source = get(DataSource, data_source_id) if callable(get) else None
+    if (
+        not workspace_enforcement_enabled()
+        and (data_source is None or data_source.workspace_id is None)
+    ):
+        return str(requested_workspace_id or LEGACY_QUARANTINE_ID)
     if data_source is None or data_source.workspace_id is None:
         raise CurationValidationError(
             f"DataSource {data_source_id} has no workspace owner"
@@ -466,11 +471,7 @@ class IngestionWorker:
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", payload.mapping_id)
-        workspace_id = (
-            UUID(payload.workspace_id)
-            if workspace_enforcement_enabled() and payload.workspace_id is not None
-            else None
-        )
+        workspace_id = UUID(payload.workspace_id) if payload.workspace_id is not None else None
         target = RemapTarget(
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
@@ -506,11 +507,7 @@ class IngestionWorker:
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:
             raise CurationNotFoundError("CurationAction", payload.action_id)
-        workspace_id = (
-            UUID(payload.workspace_id)
-            if workspace_enforcement_enabled() and payload.workspace_id is not None
-            else None
-        )
+        workspace_id = UUID(payload.workspace_id) if payload.workspace_id is not None else None
         reversal = RemapHandler(
             self._db,
             pipeline_cls=self._pipeline_cls,

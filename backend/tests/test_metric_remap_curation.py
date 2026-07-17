@@ -139,8 +139,9 @@ class FakePipeline:
     calls = []
     should_fail = False
 
-    def __init__(self, db):
+    def __init__(self, db, workspace_id=None):
         self.db = db
+        self.workspace_id = workspace_id
 
     def reprocess(self, data_source_id, actor, ctx=None, job=None):
         FakePipeline.calls.append(
@@ -267,8 +268,9 @@ class FakeCorrectionService:
 
     instances = []
 
-    def __init__(self, db):
+    def __init__(self, db, workspace_id=None):
         self.db = db
+        self.workspace_id = workspace_id
         self.calls = []
         FakeCorrectionService.instances.append(self)
 

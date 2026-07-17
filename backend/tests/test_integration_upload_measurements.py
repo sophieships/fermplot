@@ -8,6 +8,7 @@ from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 
 
@@ -37,7 +38,12 @@ def _post_upload(
 
 def _create_run(name: str, timezone: str | None = "UTC") -> str:
     with SessionLocal() as db:
-        run = Run(name=name, status="completed", timezone=timezone)
+        run = Run(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name=name,
+            status="completed",
+            timezone=timezone,
+        )
         db.add(run)
         db.commit()
         db.refresh(run)
@@ -301,6 +307,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
 
     with SessionLocal() as db:
         uploaded_file = UploadedFile(
+            workspace_id=LEGACY_QUARANTINE_ID,
             filename="duplicate-timezone.csv",
             file_size=len(csv_content.encode("utf-8")),
             status="completed",
@@ -321,6 +328,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
         db.flush()
 
         data_source = DataSource(
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file.id,
             source_type="csv_upload",

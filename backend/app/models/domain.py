@@ -583,7 +583,7 @@ class UploadedFile(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         filename: Original filename of uploaded CSV.
         file_path: Durable on-disk path for the stored source file.
         file_size: Size of uploaded file in bytes.
@@ -621,7 +621,7 @@ class UploadedFile(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     filename = Column(String(255), nullable=False)
     file_path = Column(Text, nullable=True)
@@ -667,7 +667,7 @@ class Measurement(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         file_id: Reference to source uploaded file (optional for manual entries).
         run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
@@ -760,7 +760,7 @@ class Measurement(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     file_id = Column(UUID(as_uuid=True), nullable=True)
     run_id = Column(UUID(as_uuid=True), nullable=True)
@@ -801,7 +801,7 @@ class CurationAction(Base):
 
     Attributes:
         id: Primary key UUID.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         action_type: Correction action such as ``mark_invalid`` or ``edit_value``.
         status: Action lifecycle status (applied or reversed).
         actor: Human or service actor responsible for the action.
@@ -861,7 +861,7 @@ class CurationAction(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     action_type = Column(String(50), nullable=False)
     status = Column(String(20), nullable=False, server_default="applied")
@@ -955,7 +955,7 @@ class AnalysisRun(Base):
 
     Attributes:
         id: Primary key UUID.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         uploaded_file_id: Optional uploaded file analyzed by the run.
         run_id: Optional run linked through analyzed measurements.
         analysis_type: Analysis family executed.
@@ -998,7 +998,7 @@ class AnalysisRun(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     uploaded_file_id = Column(
         UUID(as_uuid=True),
@@ -1220,7 +1220,7 @@ class Experiment(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         name: Experiment name.
         description: Detailed description.
         objective: Scientific/engineering objective.
@@ -1240,7 +1240,7 @@ class Experiment(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
@@ -1264,7 +1264,7 @@ class Run(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         experiment_id: Optional reference to parent experiment.
         name: Run name/identifier.
         description: Run description.
@@ -1295,7 +1295,7 @@ class Run(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     experiment_id = Column(
         UUID(as_uuid=True),
@@ -1418,7 +1418,7 @@ class DataSource(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
-        workspace_id: Initially nullable direct workspace owner.
+        workspace_id: Required direct workspace owner.
         run_id: Reference to parent run.
         uploaded_file_id: Optional reference to uploaded file.
         source_type: Type of source (csv_upload, api_import, historian, lims).
@@ -1459,7 +1459,7 @@ class DataSource(Base):
     workspace_id = Column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=True,
+        nullable=False,
     )
     run_id = Column(UUID(as_uuid=True), nullable=False)
     uploaded_file_id = Column(

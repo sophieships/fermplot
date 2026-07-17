@@ -32,12 +32,12 @@ DIRECT_OWNERS = (
 )
 
 
-def test_direct_owners_have_nullable_workspace_foreign_keys():
+def test_direct_owners_have_required_workspace_foreign_keys():
     for model in DIRECT_OWNERS:
         column = model.__table__.c.workspace_id
         foreign_keys = {fk.target_fullname for fk in column.foreign_keys}
 
-        assert column.nullable is True
+        assert column.nullable is False
         assert "workspaces.id" in foreign_keys
         assert any(
             isinstance(constraint, UniqueConstraint)

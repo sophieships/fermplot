@@ -14,6 +14,7 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
 )
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
@@ -331,6 +332,7 @@ def test_curation_actions_persist_in_postgres(requires_postgres):
         db.add(measurement_type)
         db.flush()
         measurement = Measurement(
+            workspace_id=LEGACY_QUARANTINE_ID,
             measurement_type_id=measurement_type.id,
             time_hours=1.0,
             quality="good",
@@ -340,7 +342,7 @@ def test_curation_actions_persist_in_postgres(requires_postgres):
         db.add(measurement)
         db.flush()
 
-        service = CorrectionService(db)
+        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
         mark_action = service.mark_invalid(
             [measurement.id],
             ctx=_ctx("integration-test"),

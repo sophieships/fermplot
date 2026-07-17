@@ -68,8 +68,9 @@ class FakeCorrectionService:
 
     instances = []
 
-    def __init__(self, db):
+    def __init__(self, db, workspace_id=None):
         self.db = db
+        self.workspace_id = workspace_id
         self.calls = []
         FakeCorrectionService.instances.append(self)
 

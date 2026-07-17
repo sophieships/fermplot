@@ -17,6 +17,7 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
 from app.schemas.curation import (
@@ -41,7 +42,7 @@ def _correction_service(
     actor: Principal,
 ) -> CorrectionService:
     if not workspace_enforcement_enabled():
-        return CorrectionService(db)
+        return CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
     return CorrectionService(db, workspace_id=active_workspace(actor).id)
 
 

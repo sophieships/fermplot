@@ -249,6 +249,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 )
                 db.add_all([raw, measurement, phase, assay, curation])
                 db.flush()
+                analysis.input_measurement_ids = [str(measurement.id)]
 
                 normalized = MeasurementNormalized(
                     id=uuid4(),
@@ -299,66 +300,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     "curation": curation,
                 }
 
-            nullable_source = DataSource(
-                id=uuid4(),
-                workspace_id=None,
-                run_id=sandbox_run.id,
-                uploaded_file_id=sandbox_file.id,
-                source_type="csv_upload",
-                source_name="nullable-owner.csv",
-            )
-            nullable_job = IngestionJob(
-                id=uuid4(),
-                data_source_id=nullable_source.id,
-                status="completed",
-            )
-            nullable_raw = MeasurementRaw(
-                id=uuid4(),
-                job_id=nullable_job.id,
-                data_source_id=nullable_source.id,
-                row_index=0,
-                column_name="nullable signal",
-                time_hours=2.0,
-                value_raw="999",
-                value_numeric=999,
-            )
-            nullable_measurement = Measurement(
-                id=uuid4(),
-                workspace_id=None,
-                file_id=sandbox_file.id,
-                run_id=sandbox_run.id,
-                measurement_type_id=metric.id,
-                measurement_type_version=1,
-                time_hours=2.0,
-                quality="good",
-                measurement_metadata={
-                    "variable_name": "workspace_read_test",
-                    "variable_display_name": "Workspace Read Test",
-                },
-                value_numeric=999,
-            )
-            db.add_all(
-                [
-                    nullable_source,
-                    nullable_job,
-                    nullable_raw,
-                    nullable_measurement,
-                ]
-            )
-            db.flush()
-            nullable_normalized = MeasurementNormalized(
-                id=uuid4(),
-                raw_measurement_id=nullable_raw.id,
-                job_id=nullable_job.id,
-                data_source_id=nullable_source.id,
-                measurement_type_id=metric.id,
-                measurement_type_version=1,
-                time_hours=2.0,
-                value_numeric=999,
-                original_value=999,
-                quality="good",
-            )
-            db.add(nullable_normalized)
             db.commit()
 
             return {

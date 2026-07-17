@@ -71,7 +71,10 @@ def test_audit_target_type_check_constraint_enforced(
 
     try:
         command.downgrade(_alembic_config(db_url), "base")
-        command.upgrade(_alembic_config(db_url), "head")
+        command.upgrade(
+            _alembic_config(db_url),
+            "0004_audit_target_type_check",
+        )
 
         assert CONSTRAINT_NAME in _constraint_names(engine, "audit_logs")
 
@@ -108,7 +111,10 @@ def test_audit_target_type_check_accepts_offline_assay_targets(
 
     try:
         command.downgrade(_alembic_config(db_url), "base")
-        command.upgrade(_alembic_config(db_url), "head")
+        command.upgrade(
+            _alembic_config(db_url),
+            "0005_audit_target_type_assay",
+        )
 
         assert CONSTRAINT_NAME in _constraint_names(engine, "audit_logs")
 

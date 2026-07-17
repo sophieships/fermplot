@@ -35,6 +35,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
@@ -609,7 +610,9 @@ async def upload_file(
         ) from exc
     ctx = AuditContext.from_request(request, actor)
     workspace_id = (
-        active_workspace(actor).id if workspace_enforcement_enabled() else None
+        active_workspace(actor).id
+        if workspace_enforcement_enabled()
+        else LEGACY_QUARANTINE_ID
     )
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
@@ -628,7 +631,8 @@ async def upload_file(
 
         existing_run = _get_run_or_404(db, run_id) if run_id else None
         if (
-            workspace_id is not None
+            workspace_enforcement_enabled()
+            and workspace_id is not None
             and existing_run is not None
             and existing_run.workspace_id != workspace_id
         ):
@@ -795,7 +799,8 @@ async def upload_file(
 
                 db_run = _get_run_or_404(db, existing_run_id)
                 if (
-                    workspace_id is not None
+                    workspace_enforcement_enabled()
+                    and workspace_id is not None
                     and db_run.workspace_id != workspace_id
                 ):
                     raise workspace_not_found(

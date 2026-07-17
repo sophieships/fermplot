@@ -32,6 +32,7 @@ from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, TargetType
 from app.schemas.audit import AuditLogEntry, AuditLogVerifyResponse
@@ -1405,11 +1406,12 @@ def test_create_run_event_endpoint_writes_audit_log(audit_db):
         run_id = db.execute(
             text(
                 """
-                INSERT INTO runs (name, status, timezone)
-                VALUES ('Audit run', 'draft', 'UTC')
+                INSERT INTO runs (workspace_id, name, status, timezone)
+                VALUES (:workspace_id, 'Audit run', 'draft', 'UTC')
                 RETURNING id
                 """
-            )
+            ),
+            {"workspace_id": LEGACY_QUARANTINE_ID},
         ).scalar_one()
         db.commit()
 
