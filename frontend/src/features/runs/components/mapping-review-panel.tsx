@@ -105,17 +105,25 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                 <TableRow key={mapping.id}>
                   <TableCell className="font-medium">{mapping.original_column}</TableCell>
                   <TableCell>
-                    <div className="font-medium">{mapping.current_metric.display_name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {mapping.current_metric.code}
-                    </div>
+                    {mapping.current_metric ? (
+                      <>
+                        <div className="font-medium">{mapping.current_metric.display_name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {mapping.current_metric.code}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">Unresolved</span>
+                    )}
                   </TableCell>
                   <TableCell>{unitLabel(mapping)}</TableCell>
                   <TableCell>{methodLabel(mapping.resolution_method)}</TableCell>
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>
                   <TableCell>{mapping.source_data_context.raw_count}</TableCell>
                   <TableCell className="text-right">
-                    {mapping.is_confirmed ? (
+                    {mapping.current_metric === null ? (
+                      <Badge variant="outline">Needs mapping</Badge>
+                    ) : mapping.is_confirmed ? (
                       <Badge variant="secondary">
                         <CheckCircle2 className="size-3" />
                         Confirmed

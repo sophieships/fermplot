@@ -221,6 +221,26 @@ def test_auto_create_adds_alternative_names():
     assert added_metric.assay_type is None
 
 
+def test_workspace_resolution_keeps_unknown_metric_private():
+    processor = CSVProcessor(
+        db=MagicMock(),
+        require_db=True,
+        allow_metric_creation=False,
+    )
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    code, status, candidates = processor._resolve_variable("Private Signal (AU)")
+
+    assert (code, status, candidates) == ("private_signal", "unresolved", None)
+    processor.db.add.assert_not_called()
+    processor.db.flush.assert_not_called()
+
+
 def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()

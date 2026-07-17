@@ -607,7 +607,11 @@ class IngestionPipeline:
         )
 
         resolver = MetricResolver(self._db)
-        processor = CSVProcessor(db=self._db, require_db=True)
+        processor = CSVProcessor(
+            db=self._db,
+            require_db=True,
+            allow_metric_creation=False,
+        )
         all_units = self._db.query(Unit).all()
         units_by_id = {unit.id: unit for unit in all_units}
         units_by_symbol = {unit.symbol: unit for unit in all_units}
@@ -640,12 +644,13 @@ class IngestionPipeline:
                 "auto_created": "auto_created",
                 "ambiguous": "fuzzy",
                 "fallback": "fallback",
+                "unresolved": "unresolved",
             }
             resolution_method = method_map.get(status, "fallback")
 
             # Look up metric type
             mt = self._db.query(MeasurementType).filter(MeasurementType.code == var_name).first()
-            if mt is None:
+            if mt is None and status != "unresolved":
                 logger.warning("No metric type found for code %s (column %s)", var_name, col_name)
                 continue
 
@@ -655,7 +660,7 @@ class IngestionPipeline:
             if unit_raw:
                 unit_row = units_by_symbol.get(unit_raw)
                 unit_id = unit_row.id if unit_row else None
-            if unit_id is None:
+            if unit_id is None and mt is not None:
                 unit_id = mt.default_unit_id
 
             # Resolve confidence from resolver
@@ -669,7 +674,7 @@ class IngestionPipeline:
             mapping = MetricMapping(
                 data_source_id=data_source_id,
                 column_name=col_name,
-                measurement_type_id=mt.id,
+                measurement_type_id=mt.id if mt is not None else None,
                 unit_id=unit_id,
                 resolution_method=resolution_method,
                 confidence=confidence,
@@ -681,7 +686,11 @@ class IngestionPipeline:
             mapping_cache[col_name] = mapping
 
         # Create normalized rows
-        measurement_type_ids = {mapping.measurement_type_id for mapping in mapping_cache.values()}
+        measurement_type_ids = {
+            mapping.measurement_type_id
+            for mapping in mapping_cache.values()
+            if mapping.measurement_type_id is not None
+        }
         measurement_types = (
             (
                 self._db.query(MeasurementType)

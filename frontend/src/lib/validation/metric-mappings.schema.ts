@@ -7,6 +7,7 @@ export const MappingResolutionMethodSchema = z.enum([
   'auto_created',
   'manual',
   'fallback',
+  'unresolved',
 ]);
 
 export const MappingConfirmationStateSchema = z.enum(['all', 'confirmed', 'unconfirmed']);
@@ -67,7 +68,7 @@ export const MetricMappingSchema = z.object({
   data_source_id: UuidSchema,
   run_id: UuidSchema,
   original_column: z.string().min(1),
-  current_metric: MetricMappingMetricSummarySchema,
+  current_metric: MetricMappingMetricSummarySchema.nullable(),
   unit: MetricMappingUnitSummarySchema.nullable().optional(),
   resolution_method: MappingResolutionMethodSchema,
   confidence: z.number().min(0).max(100),

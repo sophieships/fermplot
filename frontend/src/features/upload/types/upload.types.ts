@@ -8,6 +8,7 @@ export interface ResolutionStatus {
   auto_created: string[];
   ambiguous: Record<string, AmbiguousResolution>;
   fallback: string[];
+  unresolved?: string[];
 }
 
 export interface FileUploadResponse {

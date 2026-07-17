@@ -343,8 +343,10 @@ function ResolutionStatusDisplay({
   const hasAutoCreated = status.auto_created.length > 0;
   const hasAmbiguous = Object.keys(status.ambiguous).length > 0;
   const hasFallback = status.fallback.length > 0;
+  const unresolved = status.unresolved ?? [];
+  const hasUnresolved = unresolved.length > 0;
 
-  if (!hasAutoCreated && !hasAmbiguous && !hasFallback) {
+  if (!hasAutoCreated && !hasAmbiguous && !hasFallback && !hasUnresolved) {
     return null;
   }
 
@@ -377,6 +379,11 @@ function ResolutionStatusDisplay({
       {hasFallback && (
         <div>
           <span className="font-medium">Fallback:</span> {status.fallback.join(', ')}
+        </div>
+      )}
+      {hasUnresolved && (
+        <div>
+          <span className="font-medium">Needs mapping:</span> {unresolved.join(', ')}
         </div>
       )}
     </div>

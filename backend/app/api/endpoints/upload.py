@@ -119,6 +119,7 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
         auto_created=raw_status.get("auto_created", []),
         ambiguous=ambiguous_map,
         fallback=raw_status.get("fallback", []),
+        unresolved=raw_status.get("unresolved", []),
     )
 
 
@@ -278,12 +279,17 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
             )
         )
 
-    processor = CSVProcessor(db=db, require_db=True)
+    processor = CSVProcessor(
+        db=db,
+        require_db=True,
+        allow_metric_creation=False,
+    )
     resolved_status: dict[str, list[str] | dict[str, dict[str, list[str] | str]]] = {
         "resolved": [],
         "auto_created": [],
         "ambiguous": {},
         "fallback": [],
+        "unresolved": [],
     }
 
     for column_name in columns:
@@ -301,6 +307,8 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
                 }
         elif status == "fallback":
             resolved_status["fallback"].append(column_name)
+        elif status == "unresolved":
+            resolved_status["unresolved"].append(column_name)
 
     return _build_resolution_status(resolved_status)
 
@@ -517,6 +525,10 @@ def _build_upload_response(
     warnings: list[str] = []
     if resolution_status.fallback:
         warnings.append(f"Used fallback naming for {len(resolution_status.fallback)} columns")
+    if resolution_status.unresolved:
+        warnings.append(
+            f"Left {len(resolution_status.unresolved)} columns unresolved for mapping review"
+        )
 
     return FileUploadResponse(
         file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,

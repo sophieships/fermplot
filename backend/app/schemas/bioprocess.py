@@ -20,6 +20,7 @@ class ResolutionStatus(BaseModel):
     auto_created: list[str] = Field(default_factory=list)
     ambiguous: dict[str, AmbiguousResolution] = Field(default_factory=dict)
     fallback: list[str] = Field(default_factory=list)
+    unresolved: list[str] = Field(default_factory=list)
 
 
 class FileUploadResponse(BaseModel):
