@@ -327,6 +327,7 @@ def test_explicit_active_membership_selects_context():
     assert context.active_workspace.id == COMPANY_HISTORY_ID
 
 
+@pytest.mark.acceptance
 @pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
 def test_malformed_workspace_selector_returns_422(raw_workspace_id: str):
     with pytest.raises(HTTPException) as exc_info:
@@ -340,6 +341,7 @@ def test_malformed_workspace_selector_returns_422(raw_workspace_id: str):
     assert exc_info.value.detail == {"code": "invalid_workspace_id"}
 
 
+@pytest.mark.acceptance
 def test_unknown_or_unavailable_workspace_returns_generic_404():
     with pytest.raises(HTTPException) as exc_info:
         resolve_workspace_context(

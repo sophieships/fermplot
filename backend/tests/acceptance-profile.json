@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "expected_total_cases": 39,
+  "requirements": [
+    {
+      "requirement": "curation value reversal",
+      "node_id": "tests/test_curation_service.py::test_edit_value_preserves_before_state_and_reverse_restores",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "metric remap reversal",
+      "node_id": "tests/test_metric_remap_curation.py::test_reverse_remap_metric_restores_previous_mapping_and_reprocesses",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "two-workspace four-role paginated discovery",
+      "node_id": "tests/test_run_discovery.py::test_discovery_is_workspace_local_for_every_role",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "backend comparison cap",
+      "node_id": "tests/test_runs_api.py::TestRunSchemas::test_run_comparison_request_rejects_thirteenth_run",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "malformed workspace selector",
+      "node_id": "tests/test_workspace_auth.py::test_malformed_workspace_selector_returns_422",
+      "expected_cases": 3
+    },
+    {
+      "requirement": "unknown workspace selector",
+      "node_id": "tests/test_workspace_auth.py::test_unknown_or_unavailable_workspace_returns_generic_404",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "mixed audit hash versions",
+      "node_id": "tests/test_workspace_audit_hashes.py::test_mixed_audit_hash_versions_verify_without_rewriting",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "workspace audit list and export isolation",
+      "node_id": "tests/test_workspace_audit_hashes.py::test_workspace_audit_list_and_export_exclude_other_scopes",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "workspace role hierarchy",
+      "node_id": "tests/test_workspace_authorization.py::test_workspace_role_hierarchy",
+      "expected_cases": 16
+    },
+    {
+      "requirement": "stable missing and ambiguous context errors",
+      "node_id": "tests/test_workspace_authorization.py::test_workspace_context_failures_are_stable",
+      "expected_cases": 3
+    },
+    {
+      "requirement": "company scientist global mutation denial",
+      "node_id": "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces",
+      "expected_cases": 6
+    },
+    {
+      "requirement": "analysis input and materialization ownership",
+      "node_id": "tests/test_workspace_final_enforcement.py::test_analysis_inputs_and_materialization_stay_in_workspace",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "direct and list read isolation",
+      "node_id": "tests/test_workspace_read_scoping.py::test_workspace_read_routes_do_not_enumerate_other_workspaces",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "upload and mutation isolation",
+      "node_id": "tests/test_workspace_write_scoping.py::test_upload_and_mutation_paths_preserve_workspace_isolation",
+      "expected_cases": 1
+    },
+    {
+      "requirement": "worker claim and retry ownership",
+      "node_id": "tests/test_workspace_write_scoping.py::test_claim_and_retry_reuse_the_queued_workspace_snapshot",
+      "expected_cases": 1
+    }
+  ]
+}

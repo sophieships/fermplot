@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from app.db.test_database import (
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
 FRONTEND_ROOT = REPO_ROOT / "frontend"
+ACCEPTANCE_PROFILE = BACKEND_ROOT / "tests" / "acceptance-profile.json"
 FRONTEND_TESTS = (
     "src/providers/__tests__/auth-provider.test.tsx",
     "src/components/__tests__/workspace-app-shell.test.tsx",
@@ -63,6 +65,109 @@ def _run(
         raise AcceptanceFailure(
             f"{phase} failed with exit code {completed.returncode}"
         )
+
+
+def _validate_backend_profile(environment: dict[str, str]) -> None:
+    print("\n==> Validate backend acceptance coverage contract", flush=True)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-m",
+            "acceptance",
+        ],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        print(completed.stdout, end="")
+        print(completed.stderr, end="", file=sys.stderr)
+        raise AcceptanceFailure(
+            "Backend acceptance collection failed with exit code "
+            f"{completed.returncode}"
+        )
+
+    node_ids = [
+        line
+        for line in completed.stdout.splitlines()
+        if line.startswith("tests/") and "::" in line
+    ]
+    profile = json.loads(ACCEPTANCE_PROFILE.read_text())
+    errors = _acceptance_profile_errors(node_ids, profile)
+    if errors:
+        raise AcceptanceFailure(
+            "Backend acceptance coverage contract failed: " + "; ".join(errors)
+        )
+    print(f"Validated {len(node_ids)} checked-in backend acceptance cases.")
+
+
+def _acceptance_profile_errors(
+    node_ids: list[str],
+    profile: dict[str, object],
+) -> list[str]:
+    errors: list[str] = []
+    if profile.get("schema_version") != 1:
+        errors.append("unsupported profile schema version")
+        return errors
+
+    requirements = profile.get("requirements")
+    if not isinstance(requirements, list):
+        return ["requirements must be a list"]
+
+    prefixes: list[str] = []
+    expected_total = 0
+    for requirement in requirements:
+        if not isinstance(requirement, dict):
+            errors.append("each requirement must be an object")
+            continue
+        prefix = requirement.get("node_id")
+        expected_cases = requirement.get("expected_cases")
+        name = requirement.get("requirement", prefix)
+        if not isinstance(prefix, str) or not isinstance(expected_cases, int):
+            errors.append(f"invalid requirement entry {name!r}")
+            continue
+        prefixes.append(prefix)
+        expected_total += expected_cases
+        actual_cases = sum(
+            node_id == prefix or node_id.startswith(f"{prefix}[")
+            for node_id in node_ids
+        )
+        if actual_cases != expected_cases:
+            errors.append(
+                f"{name!r} expected {expected_cases} case(s), collected "
+                f"{actual_cases}"
+            )
+
+    declared_total = profile.get("expected_total_cases")
+    if declared_total != expected_total:
+        errors.append(
+            f"declared total {declared_total!r} does not equal requirement "
+            f"total {expected_total}"
+        )
+    if len(prefixes) != len(set(prefixes)):
+        errors.append("requirement node IDs must be unique")
+
+    unexpected = [
+        node_id
+        for node_id in node_ids
+        if not any(
+            node_id == prefix or node_id.startswith(f"{prefix}[")
+            for prefix in prefixes
+        )
+    ]
+    if unexpected:
+        errors.append("unexpected marked cases: " + ", ".join(unexpected))
+    if len(node_ids) != expected_total:
+        errors.append(
+            f"expected {expected_total} total case(s), collected {len(node_ids)}"
+        )
+    return errors
 
 
 def _migrate(config: TestDatabaseConfig, environment: dict[str, str]) -> None:
@@ -206,6 +311,7 @@ def main() -> int:
         environment = config.child_environment(os.environ)
         environment["FERMPLOT_TEST_UPLOAD_STORAGE_DIR"] = str(upload_path)
         try:
+            _validate_backend_profile(environment)
             for pass_number in range(1, ACCEPTANCE_PASSES + 1):
                 _run_acceptance_pass(
                     pass_number,

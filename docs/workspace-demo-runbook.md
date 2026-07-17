@@ -115,7 +115,7 @@ Reset preserves workspace IDs, personas, memberships, roles, and audit rows. It
 removes workspace-owned corpus content, ledger rows, retained files, and
 recognized orphan directories.
 
-Validate each profile before writing, then load it:
+Validate each checked-in profile before writing, then load it:
 
 ```bash
 uv run python -m scripts.synth_data.demo_data bootstrap \
@@ -140,10 +140,15 @@ uv run python -m scripts.synth_data.demo_data bootstrap \
 ```
 
 Use `--profile company-full` in the final two commands to generate/load the
-1,000-run history. Full generation is forced beneath the ignored
-`backend/generated-data/company_history_1k/` root. Preview and full share stable
-keys: preview then full ends at 1,000 runs, while full then preview is an
-idempotent no-op.
+1,000-run history. When full artifacts are absent, its first `--dry-run`
+validates only the ignored output policy and reports that generation would be
+required; it cannot preflight files that do not exist. The following real
+bootstrap generates beneath the ignored
+`backend/generated-data/company_history_1k/` root and then performs loader
+preflight before database or durable retained-source writes. Once the artifacts exist, rerun
+`company-full --dry-run` for a fully read-only artifact and metric preflight.
+Preview and full share stable keys: preview then full ends at 1,000 runs, while
+full then preview is an idempotent no-op.
 
 ### Expected Inventories
 

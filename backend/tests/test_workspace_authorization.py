@@ -111,6 +111,7 @@ async def test_workspace_role_hierarchy(
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
 
+@pytest.mark.acceptance
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("principal", "expected_status", "expected_code"),
