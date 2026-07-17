@@ -172,6 +172,34 @@ def test_runtime_readiness_probes_the_application_database(guarded_database):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    "drift_sql",
+    (
+        """
+        DROP TRIGGER trg_audit_log_hash_chain ON public.audit_logs;
+        CREATE TRIGGER trg_audit_log_hash_chain
+        BEFORE INSERT ON public.workspaces
+        FOR EACH ROW EXECUTE FUNCTION public.audit_log_hash_chain()
+        """,
+        "DROP FUNCTION public.audit_log_compute_hash_v2",
+    ),
+)
+def test_runtime_readiness_rejects_same_revision_schema_drift(
+    guarded_database,
+    drift_sql: str,
+):
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(drift_sql))
+        with engine.connect() as connection:
+            with pytest.raises(WorkspaceReadinessError, match="incomplete"):
+                assert_workspace_schema_ready(connection)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_final_migration_refuses_unowned_rows(guarded_database):
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
