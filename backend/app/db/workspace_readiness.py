@@ -118,7 +118,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
             },
         ).all()
     )
-    if trigger_bindings != REQUIRED_TRIGGER_BINDINGS:
+    if not REQUIRED_TRIGGER_BINDINGS.issubset(trigger_bindings):
         raise WorkspaceReadinessError(
             "Application database has incomplete workspace trigger bindings"
         )
