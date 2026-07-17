@@ -53,6 +53,9 @@ class FakeQuery:
     def all(self):
         return self.items
 
+    def first(self):
+        return self.items[0] if self.items else None
+
 
 class FakePhaseDB:
     """Small DB double for process phase endpoint tests."""
@@ -73,6 +76,8 @@ class FakePhaseDB:
         return None
 
     def query(self, model):
+        if model is Run:
+            return FakeQuery([self.run])
         if model is ProcessPhase:
             return FakeQuery(self.phases)
         if model is RunEvent:
