@@ -908,7 +908,8 @@ smaller correctness gaps that per-PR review had not exposed. The final fix PR th
   profile's intended target;
 - makes backup use the exact `DATABASE_URL` target and serializes reset with corpus loading;
 - makes foreign and unknown phase-event IDs indistinguishable;
-- moves metric-catalog collision policy out of schema migration and into explicit metric seeding;
+- records metric-catalog activation changes for reversible migration and keeps ongoing collision
+  policy in explicit metric seeding;
 - backfills and validates ingestion-job workspace snapshots;
 - fails the local acceptance profile on skips; and
 - closes the confirmed frontend header, stale-detail, and collapsed-selection gaps.
@@ -919,3 +920,8 @@ independently compares the resulting revision, all public table counts, sequence
 directory. The 1,000-run human scientific/visual gate, production authentication/RLS, production
 rollout locking/index strategy, and a future timezone-independent audit hash version remain
 explicit follow-up work.
+
+For databases that had already applied the original 0012 migration before this fix, 0013 records
+the only recoverable downgrade policy: currently inactive legacy collision rows are treated as
+having been deactivated by 0012. Fresh upgrades record exact pre-upgrade activity, so rows that
+were already inactive remain inactive after a round trip.

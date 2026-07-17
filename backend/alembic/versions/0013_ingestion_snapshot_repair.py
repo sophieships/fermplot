@@ -22,6 +22,32 @@ def upgrade() -> None:
         f"""
         DROP TRIGGER IF EXISTS {TRIGGER_NAME} ON ingestion_jobs;
 
+        DO $repair_metric_history$
+        BEGIN
+            IF to_regclass(
+                'public.corpus_metric_activation_changes'
+            ) IS NULL THEN
+                CREATE TABLE public.corpus_metric_activation_changes (
+                    measurement_type_id uuid PRIMARY KEY
+                        REFERENCES public.measurement_types(id) ON DELETE CASCADE
+                );
+                INSERT INTO public.corpus_metric_activation_changes (
+                    measurement_type_id
+                )
+                SELECT id
+                FROM public.measurement_types
+                WHERE code IN (
+                    'ph_online',
+                    'do_percent',
+                    'temperature_c',
+                    'agitation_rpm',
+                    'product_titer'
+                )
+                  AND is_active = false;
+            END IF;
+        END;
+        $repair_metric_history$;
+
         CREATE TABLE {REPAIR_TABLE} (
             job_id uuid PRIMARY KEY
                 REFERENCES ingestion_jobs(id) ON DELETE CASCADE,
@@ -50,29 +76,44 @@ def upgrade() -> None:
         CREATE OR REPLACE FUNCTION {FUNCTION_NAME}()
         RETURNS trigger AS $$
         DECLARE
-            old_workspace_id text;
-            new_workspace_id text;
+            old_top_workspace_id text;
+            old_worker_workspace_id text;
+            new_top_workspace_id text;
+            new_worker_workspace_id text;
             source_workspace_id text;
         BEGIN
             IF TG_OP = 'UPDATE' THEN
-                old_workspace_id := COALESCE(
-                    OLD.step_details ->> 'workspace_id',
-                    OLD.step_details #>> '{{worker,workspace_id}}'
-                );
+                old_top_workspace_id := OLD.step_details ->> 'workspace_id';
+                old_worker_workspace_id :=
+                    OLD.step_details #>> '{{worker,workspace_id}}';
             END IF;
-            new_workspace_id := COALESCE(
-                NEW.step_details ->> 'workspace_id',
-                NEW.step_details #>> '{{worker,workspace_id}}'
-            );
-            IF old_workspace_id IS NOT NULL
-               AND old_workspace_id IS DISTINCT FROM new_workspace_id THEN
+            new_top_workspace_id := NEW.step_details ->> 'workspace_id';
+            new_worker_workspace_id :=
+                NEW.step_details #>> '{{worker,workspace_id}}';
+
+            IF TG_OP = 'UPDATE'
+               AND (
+                   old_top_workspace_id IS DISTINCT FROM new_top_workspace_id
+                   OR old_worker_workspace_id
+                       IS DISTINCT FROM new_worker_workspace_id
+               ) THEN
                 RAISE EXCEPTION 'ingestion job workspace snapshot is immutable';
             END IF;
-            IF new_workspace_id IS NOT NULL THEN
+
+            IF new_top_workspace_id IS NOT NULL
+               OR new_worker_workspace_id IS NOT NULL THEN
                 SELECT workspace_id::text INTO source_workspace_id
-                FROM data_sources
+                FROM public.data_sources
                 WHERE id = NEW.data_source_id;
-                IF source_workspace_id IS DISTINCT FROM new_workspace_id THEN
+                IF (
+                    new_top_workspace_id IS NOT NULL
+                    AND source_workspace_id
+                        IS DISTINCT FROM new_top_workspace_id
+                ) OR (
+                    new_worker_workspace_id IS NOT NULL
+                    AND source_workspace_id
+                        IS DISTINCT FROM new_worker_workspace_id
+                ) THEN
                     RAISE EXCEPTION
                         'ingestion job workspace snapshot does not match source';
                 END IF;
@@ -96,7 +137,14 @@ def downgrade() -> None:
         DROP TRIGGER IF EXISTS {TRIGGER_NAME} ON ingestion_jobs;
 
         UPDATE ingestion_jobs AS job
-        SET step_details = repair.previous_step_details
+        SET step_details = CASE
+            WHEN repair.previous_step_details IS NULL
+             AND (
+                COALESCE(job.step_details, '{{}}'::jsonb) - 'workspace_id'
+             ) = '{{}}'::jsonb
+            THEN NULL
+            ELSE COALESCE(job.step_details, '{{}}'::jsonb) - 'workspace_id'
+        END
         FROM {REPAIR_TABLE} AS repair
         WHERE repair.job_id = job.id;
 

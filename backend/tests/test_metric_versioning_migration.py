@@ -153,7 +153,7 @@ def test_corpus_ledger_metric_policy_is_reversible(
                     )
                     VALUES
                         (:ph_id, 'ph_online', 'Legacy online pH', 'numeric', true),
-                        (:do_id, 'do_percent', 'Legacy DO percent', 'numeric', true)
+                        (:do_id, 'do_percent', 'Legacy DO percent', 'numeric', false)
                     """
                 ),
                 {"ph_id": str(uuid4()), "do_id": str(uuid4())},
@@ -174,7 +174,7 @@ def test_corpus_ledger_metric_policy_is_reversible(
                     ).all()
                 )
 
-        expected = {"do_percent": True, "ph_online": True}
+        expected = {"do_percent": False, "ph_online": True}
         assert activity() == expected
         command.upgrade(config, "0012_corpus_load_ledger")
         assert activity() == {"do_percent": False, "ph_online": False}

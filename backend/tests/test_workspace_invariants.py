@@ -1135,6 +1135,32 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
     try:
         command.downgrade(config, "0012_corpus_load_ledger")
         ids = _seed_workspace_graph(engine)
+        dual_form_job_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO ingestion_jobs (
+                        id, data_source_id, step_details
+                    )
+                    VALUES (
+                        :job_id,
+                        :source_id,
+                        jsonb_build_object(
+                            'workspace_id', CAST(:workspace_id AS text),
+                            'worker', jsonb_build_object(
+                                'workspace_id', CAST(:workspace_id AS text)
+                            )
+                        )
+                    )
+                    """
+                ),
+                {
+                    "job_id": dual_form_job_id,
+                    "source_id": ids["source_a"],
+                    "workspace_id": ids["workspace_a"],
+                },
+            )
 
         with engine.connect() as connection:
             assert connection.scalar(
@@ -1159,6 +1185,18 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                 {"job_id": ids["job_a"]},
             ) == str(ids["workspace_a"])
 
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    UPDATE ingestion_jobs
+                    SET step_details = step_details || '{"progress": 42}'::jsonb
+                    WHERE id = :job_id
+                    """
+                ),
+                {"job_id": ids["job_a"]},
+            )
+
         with pytest.raises(ProgrammingError) as exc_info:
             with engine.begin() as connection:
                 connection.execute(
@@ -1178,16 +1216,94 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                 )
         assert exc_info.value.orig.sqlstate == "P0001"
 
+        with pytest.raises(ProgrammingError) as exc_info:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        UPDATE ingestion_jobs
+                        SET step_details = jsonb_set(
+                            step_details,
+                            '{worker,workspace_id}',
+                            to_jsonb(CAST(:workspace_id AS text))
+                        )
+                        WHERE id = :job_id
+                        """
+                    ),
+                    {
+                        "job_id": dual_form_job_id,
+                        "workspace_id": ids["workspace_b"],
+                    },
+                )
+        assert exc_info.value.orig.sqlstate == "P0001"
+
+        with pytest.raises(ProgrammingError) as exc_info:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        CREATE TEMP TABLE data_sources (
+                            id uuid PRIMARY KEY,
+                            workspace_id uuid NOT NULL
+                        )
+                        """
+                    )
+                )
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO data_sources (id, workspace_id)
+                        VALUES (:source_id, :workspace_id)
+                        """
+                    ),
+                    {
+                        "source_id": ids["source_a"],
+                        "workspace_id": ids["workspace_b"],
+                    },
+                )
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO public.ingestion_jobs (
+                            id, data_source_id, step_details
+                        )
+                        VALUES (
+                            :job_id,
+                            :source_id,
+                            jsonb_build_object(
+                                'workspace_id', CAST(:workspace_id AS text)
+                            )
+                        )
+                        """
+                    ),
+                    {
+                        "job_id": uuid4(),
+                        "source_id": ids["source_a"],
+                        "workspace_id": ids["workspace_b"],
+                    },
+                )
+        assert exc_info.value.orig.sqlstate == "P0001"
+
         command.downgrade(config, "0012_corpus_load_ledger")
         with engine.connect() as connection:
-            assert connection.scalar(
+            details = connection.scalar(
                 text(
                     """
-                    SELECT step_details ->> 'workspace_id'
+                    SELECT step_details
                     FROM ingestion_jobs WHERE id = :job_id
                     """
                 ),
                 {"job_id": ids["job_a"]},
+            )
+            assert details == {"progress": 42}
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details
+                    FROM ingestion_jobs WHERE id = :job_id
+                    """
+                ),
+                {"job_id": ids["job_b"]},
             ) is None
     finally:
         engine.dispose()

@@ -157,6 +157,23 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE TABLE public.corpus_metric_activation_changes (
+            measurement_type_id uuid PRIMARY KEY
+                REFERENCES public.measurement_types(id) ON DELETE CASCADE
+        );
+
+        INSERT INTO public.corpus_metric_activation_changes (measurement_type_id)
+        SELECT id
+        FROM public.measurement_types
+        WHERE code IN (
+            'ph_online',
+            'do_percent',
+            'temperature_c',
+            'agitation_rpm',
+            'product_titer'
+        )
+          AND is_active = true;
+
         UPDATE public.measurement_types
         SET is_active = false
         WHERE code IN (
@@ -177,13 +194,12 @@ def downgrade() -> None:
         """
         UPDATE public.measurement_types
         SET is_active = true
-        WHERE code IN (
-            'ph_online',
-            'do_percent',
-            'temperature_c',
-            'agitation_rpm',
-            'product_titer'
+        WHERE id IN (
+            SELECT measurement_type_id
+            FROM public.corpus_metric_activation_changes
         );
+
+        DROP TABLE public.corpus_metric_activation_changes;
         """
     )
     op.drop_index("uq_runs_workspace_corpus_run_key", table_name="runs")
