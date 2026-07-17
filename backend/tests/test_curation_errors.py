@@ -42,7 +42,7 @@ def test_curation_not_found_error_maps_to_404():
     response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
 
     assert response.status_code == 404
-    assert json.loads(response.body) == {"detail": "Measurement m-1 not found"}
+    assert json.loads(response.body) == {"detail": {"code": "not_found"}}
 
 
 def test_curation_validation_error_maps_to_422():

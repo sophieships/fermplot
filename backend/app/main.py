@@ -77,7 +77,10 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
             },
         )
     if isinstance(exc, CurationNotFoundError):
-        status_code = 404
+        return JSONResponse(
+            status_code=404,
+            content={"detail": {"code": "not_found"}},
+        )
     elif isinstance(exc, CurationConflictError):
         status_code = 409
     else:
