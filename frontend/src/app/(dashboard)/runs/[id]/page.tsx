@@ -318,11 +318,11 @@ export default function RunDetailPage() {
     );
   }
 
-  if (error || !run) {
+  if (error) {
     return (
       <div className="px-4 lg:px-6 2xl:px-8 py-4">
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-destructive mb-4">{error ?? 'An unexpected error occurred'}</p>
+          <p className="text-destructive mb-4">{error}</p>
           <button
             type="button"
             onClick={loadRun}
@@ -331,6 +331,14 @@ export default function RunDetailPage() {
             Retry
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (!run || run.id !== runId) {
+    return (
+      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <RunDetailSkeleton />
       </div>
     );
   }
@@ -440,7 +448,7 @@ export default function RunDetailPage() {
           <MappingReviewPanel runId={runId} />
         </TabsContent>
         <TabsContent value="events" className="mt-4 min-w-0">
-          <EventsTab runId={runId} />
+          <EventsTab key={runId} runId={runId} />
         </TabsContent>
       </Tabs>
     </div>

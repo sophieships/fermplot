@@ -146,4 +146,38 @@ describe('RunDetailPage request ownership', () => {
     await waitFor(() => expect(screen.queryByText('Run A event')).not.toBeInTheDocument());
     expect(screen.getByText('Run B event')).toBeInTheDocument();
   });
+
+  it('hides prior detail and event state in the route-change render', async () => {
+    const user = userEvent.setup();
+    const secondRun = deferred<RunDetail>();
+    state.get.mockImplementation((runId: string) =>
+      runId === 'run-a' ? Promise.resolve(run('run-a', 'Run A')) : secondRun.promise
+    );
+    state.getEvents.mockResolvedValue({
+      run_id: 'run-a',
+      events: [
+        {
+          id: 'event-a',
+          event_type: 'sample',
+          event_ts_utc: '2026-07-17T00:00:00Z',
+          time_source: 'recorded',
+          description: 'Run A event',
+          created_at: '2026-07-17T00:00:00Z',
+          created_by: 'tester',
+        },
+      ],
+      total: 1,
+    });
+
+    const view = render(<RunDetailPage />);
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    await user.click(screen.getByRole('tab', { name: 'Events' }));
+    expect(await screen.findByText('Run A event')).toBeInTheDocument();
+
+    state.runId = 'run-b';
+    view.rerender(<RunDetailPage />);
+
+    expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
+    expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
+  });
 });
