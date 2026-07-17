@@ -67,8 +67,8 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
         <AppSidebar variant="inset" />
         <SidebarInset>
           <SiteHeader />
-          <FeatureErrorBoundary featureName="Application">
-            <div key={scopeKey}>{content}</div>
+          <FeatureErrorBoundary key={scopeKey} featureName="Application">
+            <div>{content}</div>
           </FeatureErrorBoundary>
         </SidebarInset>
         <KeyboardShortcutsModal />
