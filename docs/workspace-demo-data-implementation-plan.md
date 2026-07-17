@@ -68,7 +68,7 @@ and curation rows explicitly rather than manufacture detached history.
 
 ### Inherited workspace ownership and database invariants
 
-Analysis results, derived metrics, events, phases, ingestion jobs, metric mappings,
+Run metrics, analysis results, derived metrics, events, phases, ingestion jobs, metric mappings,
 raw/normalized measurements, samples, and assay results inherit through a direct owner. They do
 not receive a workspace column unless the mechanism table below explicitly calls for one.
 
@@ -81,10 +81,12 @@ Application checks are defense in depth, not the only enforcement:
 | `DataSource.run_id` / `uploaded_file_id` | Composite FKs to the matching workspace owners |
 | `Measurement.run_id` / `file_id` | Composite FKs from its direct `workspace_id`; both remain optional |
 | `AnalysisRun.run_id` / `uploaded_file_id` | Composite FKs from its direct `workspace_id` |
+| `RunMetric.run_id` | Existing FK plus immutable ownership-defining run key |
 | `DerivedMetric.run_id` / analysis lineage | Constraint trigger verifies the analysis run/result resolves to the same run/workspace |
 | `ProcessPhase` start/end events | Constraint trigger verifies both events belong to `ProcessPhase.run_id` |
 | `MeasurementRaw.job_id` / `data_source_id` | Composite FK or constraint trigger verifies the job's immutable source |
 | `MeasurementNormalized.raw_measurement_id` / job / source / mapping | Constraint trigger verifies one source/run lineage |
+| `Measurement.normalized_measurement_id` | Constraint trigger verifies the normalized source resolves to the curated row's run/workspace |
 | `Sample.run_id` / source / event | Constraint trigger verifies one run |
 | `AssayResult.run_id` / sample / source / materialized measurement | Constraint trigger verifies one run/workspace |
 | `CurationAction.reverses_action_id` | Composite self-FK using `(id, workspace_id)` |
@@ -377,8 +379,11 @@ either restricted persona.
    - Keep new owner fields nullable until PR 6 migrates all writers and finalizes constraints.
 7. `feat(data-model): enforce workspace links`
    - Implement every composite FK/constraint trigger in the locked mechanism table, including
-     derived lineage, phase anchors, raw/normalized lineage, samples/assays, and reversals.
-   - Change measurement run deletion to RESTRICT and test every direct-SQL negative path.
+     derived lineage, phase anchors, raw/normalized/curated lineage, samples/assays, and reversals.
+   - Lock ownership-defining lineage after its initial assignment, lock referenced rows during
+     validation, and reject contradictory inherited rows during upgrade.
+   - Preserve existing column-specific `SET NULL` behavior except for the locked measurement run
+     deletion change to RESTRICT; test every direct-SQL negative path and delete contract.
 
 **Validation**
 
@@ -391,7 +396,7 @@ either restricted persona.
   ownership fields are nullable; no intermediate PR is unwritable.
 - A genuine app role can update new tables without an owner-role fallback.
 - Workspace archival does not orphan owned data.
-- Downgrade refuses populated non-quarantine workspace data unless destructive mode is explicitly
+- Downgrade refuses any non-quarantine workspace root unless destructive mode is explicitly
   confirmed.
 
 API-level quarantine invisibility is validated in PR 4 after read scoping exists.

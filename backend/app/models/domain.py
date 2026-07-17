@@ -844,11 +844,15 @@ class CurationAction(Base):
             ["reversed_action_id", "workspace_id"],
             ["curation_actions.id", "curation_actions.workspace_id"],
             name="curation_actions_reversed_action_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("reversed_action_id",)},
         ),
         ForeignKeyConstraint(
             ["reversed_by_action_id", "workspace_id"],
             ["curation_actions.id", "curation_actions.workspace_id"],
             name="curation_actions_reversed_by_action_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("reversed_by_action_id",)},
         ),
     )
 
@@ -977,11 +981,15 @@ class AnalysisRun(Base):
             ["uploaded_file_id", "workspace_id"],
             ["uploaded_files.id", "uploaded_files.workspace_id"],
             name="analysis_runs_uploaded_file_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
         ),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
             name="analysis_runs_run_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("run_id",)},
         ),
     )
 
@@ -1265,6 +1273,8 @@ class Run(Base):
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
             name="runs_experiment_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("experiment_id",)},
         ),
     )
 
@@ -1427,6 +1437,8 @@ class DataSource(Base):
             ["uploaded_file_id", "workspace_id"],
             ["uploaded_files.id", "uploaded_files.workspace_id"],
             name="data_sources_uploaded_file_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
         ),
     )
 

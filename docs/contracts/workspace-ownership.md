@@ -28,7 +28,7 @@ custom role administration are outside this series.
 | `CurationAction` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner in PR 6 |
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner in PR 9 |
-| Analysis results, derived metrics, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
+| Run metrics, analysis results, derived metrics, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
 | Metrics, metric revisions, units, roles, system settings, identity principals | Global |
 
 PR 2 introduces nullable ownership for compatibility. PR 6 makes the direct
@@ -46,7 +46,9 @@ principal. Unique constraints prevent duplicate user or service memberships in
 one workspace.
 
 The deterministic built-in role names are `admin`, `scientist`, `technician`,
-and `viewer`. The role table remains extensible.
+and `viewer`. These shared platform/workspace role rows are inserted only when
+absent; a migration never overwrites an existing role description. The role
+table remains extensible.
 
 | Role | Minimum permission |
 | --- | --- |
@@ -90,16 +92,34 @@ lineage that spans several inherited tables.
 | Source → run/upload | Composite FKs |
 | Measurement → optional run/upload | Composite FKs |
 | Analysis run → optional run/upload | Composite FKs |
-| Derived metric → run/analysis run/result | Constraint trigger |
+| Run metric → run | FK plus immutable owner key |
+| Derived metric → same run/workspace analysis run/result | Constraint trigger |
 | Phase → start/end events | Constraint trigger |
 | Raw measurement → job/source | Constraint trigger |
 | Normalized measurement → raw/job/source/mapping | Constraint trigger |
+| Curated measurement → normalized source/run/workspace | Constraint trigger |
 | Sample → run/source/event | Constraint trigger |
 | Assay → run/sample/source/materialized measurement | Constraint trigger |
 | Curation reversal → original action | Composite self-FK |
 
 Application checks may improve error messages but are never the only
-same-workspace enforcement.
+same-workspace enforcement. Ownership-defining lineage keys are immutable after
+their initial assignment; the nullable transitional `Measurement.run_id` and
+normalized mapping may be assigned once. Mutable phase anchors and optional
+provenance links remain database-validated against that fixed owner. Trigger
+reads lock referenced rows so a competing parent update cannot create write
+skew. The migration validates existing inherited lineage and fails with the
+first contradictory row instead of grandfathering invalid data.
+Runtime trigger queries schema-qualify every relation as `public` so an
+application role cannot bypass checks with temporary-table name shadowing.
+
+Composite foreign keys preserve the pre-workspace column-specific `SET NULL`
+behavior for experiment, upload, analysis, and reversal links. The sole locked
+deletion change is `Measurement.run_id`, which uses `RESTRICT`.
+
+Until PR 6 makes ownership non-null, a legacy curated measurement with both
+`run_id` and `workspace_id` unset may retain its normalized lineage link.
+Explicitly owned or run-linked curated rows must match the normalized source.
 
 ## Lifecycle, Reset, and Downgrade
 
@@ -111,10 +131,10 @@ Demo reset preserves workspace, identity, membership, platform role, and audit
 records. It deletes workspace content and durable files in the documented
 dependency order after a dry-run inventory.
 
-Downgrade is allowed when only quarantine-owned legacy content exists.
-Non-quarantine workspace data blocks downgrade unless the operator sets the
-explicit destructive flag and types the ownership-loss confirmation documented
-by the migration.
+Downgrade is allowed when no non-quarantine workspace root exists. Even an empty
+non-quarantine workspace blocks downgrade unless the operator sets the explicit
+destructive flag and types the ownership-loss confirmation documented by the
+migration.
 
 ## Metric Identity Amendment
 

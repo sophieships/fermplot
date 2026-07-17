@@ -48,6 +48,7 @@ Paths in the tables are relative to `backend/`.
 | `scripts/backfill_runs.py` | PR 5 requires an explicit operator workspace ID/slug and refuses omission |
 | `scripts/backfill_temporal_boundaries.py` | PR 5 scopes its run selection to an explicit workspace |
 | `scripts/convert_sample_time_to_datetime.py` | Retire or require explicit workspace in PR 5 before ownership enforcement |
+| `RunMetric` / `run_metrics` | No active writer; ownership inherits through immutable `run_id`, PR 4 scopes reads, and any future writer must derive the run from workspace context |
 | `app/db/operator_database.py` | Read-only inventory/backup; no workspace mutation |
 | `app/db/test_database.py` | Disposable test-database lifecycle; never points at a product database |
 | Alembic migrations | Owner-role operator path; quarantine backfill is the only inference allowed |

@@ -31,9 +31,19 @@ def test_workspace_schema_upgrades_from_pre_workspace_head(guarded_database):
     database_url = guarded_database.migration_database_url
     config = _alembic_config(database_url)
     command.downgrade(config, "0005_audit_target_type_assay")
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                UPDATE roles
+                SET description = 'Custom platform administrator'
+                WHERE name = 'admin'
+                """
+            )
+        )
     command.upgrade(config, "head")
 
-    engine = create_engine(database_url)
     inspector = inspect(engine)
     try:
         assert {"workspaces", "workspace_memberships"} <= set(
@@ -52,26 +62,36 @@ def test_workspace_schema_upgrades_from_pre_workspace_head(guarded_database):
 
         with engine.connect() as connection:
             roles = connection.execute(
-                text("SELECT id, name FROM roles ORDER BY name")
+                text("SELECT id, name, description FROM roles ORDER BY name")
             ).all()
-        assert [name for _, name in roles] == [
+        assert [name for _, name, _ in roles] == [
             "admin",
             "scientist",
             "technician",
             "viewer",
         ]
+        assert next(
+            description
+            for _, name, description in roles
+            if name == "admin"
+        ) == "Custom platform administrator"
 
-        first_role_ids = {name: role_id for role_id, name in roles}
+        first_role_ids = {name: role_id for role_id, name, _ in roles}
         command.downgrade(config, "0005_audit_target_type_assay")
         command.upgrade(config, "head")
         with engine.connect() as connection:
-            second_role_ids = {
-                name: role_id
-                for role_id, name in connection.execute(
-                    text("SELECT id, name FROM roles")
-                )
-            }
+            second_roles = connection.execute(
+                text("SELECT id, name, description FROM roles")
+            ).all()
+        second_role_ids = {
+            name: role_id for role_id, name, _ in second_roles
+        }
         assert second_role_ids == first_role_ids
+        assert next(
+            description
+            for _, name, description in second_roles
+            if name == "admin"
+        ) == "Custom platform administrator"
     finally:
         engine.dispose()
 
@@ -414,6 +434,67 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
     command.downgrade(config, "0005_audit_target_type_assay")
     with engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM runs")).scalar_one() == 1
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_upgrade_rejects_contradictory_legacy_lineage(guarded_database):
+    database_url = guarded_database.migration_database_url
+    config = _alembic_config(database_url)
+    command.downgrade(config, "0005_audit_target_type_assay")
+    engine = create_engine(database_url)
+    ids = {name: uuid4() for name in ("run_a", "run_b", "source_a", "source_b", "job")}
+    with engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO runs (id, name) VALUES (:id, 'Run A')"),
+            {"id": ids["run_a"]},
+        )
+        connection.execute(
+            text("INSERT INTO runs (id, name) VALUES (:id, 'Run B')"),
+            {"id": ids["run_b"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO data_sources (id, run_id, source_type, source_name)
+                VALUES (:id, :run_id, 'csv_upload', 'Source A')
+                """
+            ),
+            {"id": ids["source_a"], "run_id": ids["run_a"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO data_sources (id, run_id, source_type, source_name)
+                VALUES (:id, :run_id, 'csv_upload', 'Source B')
+                """
+            ),
+            {"id": ids["source_b"], "run_id": ids["run_b"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO ingestion_jobs (id, data_source_id)
+                VALUES (:id, :source_id)
+                """
+            ),
+            {"id": ids["job"], "source_id": ids["source_a"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO measurements_raw (
+                    job_id, data_source_id, row_index, column_name
+                )
+                VALUES (:job_id, :source_id, 0, 'value')
+                """
+            ),
+            {"job_id": ids["job"], "source_id": ids["source_b"]},
+        )
+
+    with pytest.raises(RuntimeError, match="contradictory raw measurement lineage"):
+        command.upgrade(config, "head")
+    assert "workspaces" not in inspect(engine).get_table_names()
     engine.dispose()
 
 
