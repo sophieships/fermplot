@@ -166,23 +166,32 @@ function EventsTab({ runId }: { runId: string }) {
   const [events, setEvents] = useState<RunEventsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestControllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     try {
       setLoading(true);
       setError(null);
-      const response = await runsAPI.getEvents(runId);
+      const response = await runsAPI.getEvents(runId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setEvents(response);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchEvents' });
       setError(err instanceof Error ? err.message : 'Failed to load events');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
     load();
+    return () => requestControllerRef.current?.abort();
   }, [load]);
 
   if (loading) return <Skeleton className="h-48 w-full" />;

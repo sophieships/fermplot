@@ -1,13 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 
 const state = vi.hoisted(() => ({
   runId: 'run-a',
   push: vi.fn(),
   get: vi.fn(),
+  getEvents: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -18,7 +20,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    getEvents: vi.fn().mockResolvedValue({ events: [], total: 0 }),
+    getEvents: state.getEvents,
   },
 }));
 
@@ -45,6 +47,12 @@ describe('RunDetailPage request ownership', () => {
   beforeEach(() => {
     state.runId = 'run-a';
     state.get.mockReset();
+    state.getEvents.mockReset();
+    state.getEvents.mockResolvedValue({
+      run_id: state.runId,
+      events: [],
+      total: 0,
+    });
     state.push.mockReset();
   });
 
@@ -73,5 +81,69 @@ describe('RunDetailPage request ownership', () => {
 
     first.resolve(run('run-a', 'Run A'));
     await waitFor(() => expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Run B'));
+  });
+
+  it('aborts and ignores prior event responses after navigation', async () => {
+    const user = userEvent.setup();
+    const first = deferred<RunEventsResponse>();
+    const second = deferred<RunEventsResponse>();
+    let firstSignal: AbortSignal | undefined;
+    state.get.mockImplementation((runId: string) =>
+      Promise.resolve(run(runId, runId === 'run-a' ? 'Run A' : 'Run B'))
+    );
+    state.getEvents.mockImplementation((runId: string, config?: { signal?: AbortSignal }) => {
+      if (runId === 'run-a') {
+        firstSignal = config?.signal;
+        return first.promise;
+      }
+      return second.promise;
+    });
+
+    const view = render(<RunDetailPage />);
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    await user.click(screen.getByRole('tab', { name: 'Events' }));
+    await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-a', expect.anything()));
+
+    state.runId = 'run-b';
+    view.rerender(<RunDetailPage />);
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run B');
+    await user.click(screen.getByRole('tab', { name: 'Events' }));
+    await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-b', expect.anything()));
+
+    second.resolve({
+      run_id: 'run-b',
+      events: [
+        {
+          id: 'event-b',
+          event_type: 'sample',
+          event_ts_utc: '2026-07-17T01:00:00Z',
+          time_source: 'recorded',
+          description: 'Run B event',
+          created_at: '2026-07-17T01:00:00Z',
+          created_by: 'tester',
+        },
+      ],
+      total: 1,
+    });
+    expect(await screen.findByText('Run B event')).toBeInTheDocument();
+
+    first.resolve({
+      run_id: 'run-a',
+      events: [
+        {
+          id: 'event-a',
+          event_type: 'sample',
+          event_ts_utc: '2026-07-17T00:00:00Z',
+          time_source: 'recorded',
+          description: 'Run A event',
+          created_at: '2026-07-17T00:00:00Z',
+          created_by: 'tester',
+        },
+      ],
+      total: 1,
+    });
+    await waitFor(() => expect(screen.queryByText('Run A event')).not.toBeInTheDocument());
+    expect(screen.getByText('Run B event')).toBeInTheDocument();
   });
 });
