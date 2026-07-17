@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.seeds.runner import seed_metrics
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditAction,
     AuditLog,
@@ -28,6 +29,10 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
+from scripts.synth_data.demo_data import (
+    require_demo_environment,
+    require_demo_target,
+)
 from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST, build_sandbox_manifest
 from scripts.synth_data.demo_reset import (
     _workspace_orphan_directories,
@@ -67,6 +72,42 @@ def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
         1007,
     ]
     assert len({manifest.csv_sha256 for manifest in manifests}) == 8
+
+
+def test_demo_commands_require_development_environment(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    with pytest.raises(RuntimeError, match="ENV=development"):
+        require_demo_environment()
+
+    monkeypatch.setenv("ENV", "development")
+    require_demo_environment()
+
+
+def test_demo_profiles_are_fixed_to_stable_active_workspaces():
+    sandbox = Workspace(
+        id=DEVELOPMENT_SANDBOX_ID,
+        slug="development-sandbox",
+        status="active",
+    )
+    company = Workspace(
+        id=COMPANY_HISTORY_ID,
+        slug="fictional-company-history",
+        status="active",
+    )
+
+    require_demo_target(sandbox, profile="sandbox")
+    require_demo_target(company, profile="company-preview")
+    require_demo_target(company, profile="company-full")
+
+    with pytest.raises(ValueError, match="cannot target"):
+        require_demo_target(company, profile="sandbox")
+    with pytest.raises(ValueError, match="stable seeded"):
+        require_demo_target(
+            Workspace(slug="legacy-quarantine", status="active"),
+        )
+    sandbox.status = "archived"
+    with pytest.raises(ValueError, match="must be active"):
+        require_demo_target(sandbox)
 
 
 def test_full_profile_dry_run_reports_generation_without_writing(monkeypatch, tmp_path):

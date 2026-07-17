@@ -89,6 +89,10 @@ other platform-admin catalog preparation must finish before bootstrap.
 
 ## Reset and Rebuild Both Demo Workspaces
 
+All commands in this section require `ENV=development`. The demo CLI accepts
+only the two stable seeded workspace identities, requires them to be active,
+and fixes the sandbox and company profiles to their intended workspace.
+
 First inspect the exact deletion inventory:
 
 ```bash
