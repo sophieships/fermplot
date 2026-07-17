@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -50,6 +51,11 @@ interface PendingScopeTransition {
   reject: (error: Error) => void;
 }
 
+interface ObservedRoute {
+  pathname: string;
+  href: string;
+}
+
 function workspaceSafeHref(pathname: string): string | null {
   if (pathname.startsWith('/runs/')) return '/runs';
   if (pathname === '/analytics/compare') return '/analytics/compare';
@@ -57,14 +63,21 @@ function workspaceSafeHref(pathname: string): string | null {
   return null;
 }
 
-function RouteObserver({ onChange }: { onChange: (href: string) => void }) {
+function RouteObserver({
+  onChange,
+  routeRef,
+}: {
+  onChange: (href: string) => void;
+  routeRef: { current: ObservedRoute };
+}) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const href = searchParams.size > 0 ? `${pathname}?${searchParams.toString()}` : pathname;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    routeRef.current = { pathname, href };
     onChange(href);
-  }, [href, onChange]);
+  }, [href, onChange, pathname, routeRef]);
 
   return null;
 }
@@ -123,6 +136,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingScopeTransition, setPendingScopeTransition] =
     useState<PendingScopeTransition | null>(null);
   const transitionInProgressRef = useRef(false);
+  const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
+  const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
@@ -143,22 +158,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const activatePrincipal = useCallback(
     async (nextPrincipal: Principal): Promise<void> => {
-      const targetHref = workspaceSafeHref(pathname);
-      if (!targetHref || (pathname === targetHref && observedHref === targetHref)) {
+      const currentRoute = currentRouteRef.current;
+      const targetHref = workspaceSafeHref(currentRoute.pathname);
+      if (
+        !targetHref ||
+        (currentRoute.pathname === targetHref && currentRoute.href === targetHref)
+      ) {
         applyPrincipal(nextPrincipal);
         return;
       }
 
       await new Promise<void>((resolve, reject) => {
-        setPendingScopeTransition({
+        const transition = {
           principal: nextPrincipal,
           targetHref,
           resolve,
           reject,
-        });
+        };
+        pendingScopeTransitionRef.current = transition;
+        setPendingScopeTransition(transition);
         try {
           router.replace(targetHref);
         } catch (navigationError) {
+          pendingScopeTransitionRef.current = null;
           setPendingScopeTransition(null);
           reject(
             navigationError instanceof Error
@@ -168,13 +190,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
     },
-    [applyPrincipal, observedHref, pathname, router]
+    [applyPrincipal, router]
   );
 
   useEffect(() => {
     if (!pendingScopeTransition || observedHref !== pendingScopeTransition.targetHref) return;
     applyPrincipal(pendingScopeTransition.principal);
     pendingScopeTransition.resolve();
+    if (pendingScopeTransitionRef.current === pendingScopeTransition) {
+      pendingScopeTransitionRef.current = null;
+    }
     setPendingScopeTransition(null);
   }, [applyPrincipal, observedHref, pendingScopeTransition]);
 
@@ -182,10 +207,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!pendingScopeTransition) return;
     const timeoutId = setTimeout(() => {
       pendingScopeTransition.reject(new Error('Unable to complete workspace navigation'));
+      if (pendingScopeTransitionRef.current === pendingScopeTransition) {
+        pendingScopeTransitionRef.current = null;
+      }
       setPendingScopeTransition(null);
     }, 5000);
     return () => clearTimeout(timeoutId);
   }, [pendingScopeTransition]);
+
+  useEffect(
+    () => () => {
+      const pendingTransition = pendingScopeTransitionRef.current;
+      if (!pendingTransition) return;
+      pendingScopeTransitionRef.current = null;
+      pendingTransition.reject(new DOMException('Workspace navigation cancelled', 'AbortError'));
+    },
+    []
+  );
 
   const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
     const basePrincipal = await authAPI.me(null, { signal, retry: { times: 1 } });
@@ -365,7 +403,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider value={value}>
       <Suspense fallback={null}>
-        <RouteObserver onChange={setObservedHref} />
+        <RouteObserver onChange={setObservedHref} routeRef={currentRouteRef} />
       </Suspense>
       {children}
     </AuthContext.Provider>

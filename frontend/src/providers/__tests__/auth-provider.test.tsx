@@ -52,6 +52,7 @@ const company = {
   role: 'admin',
 };
 let overlappingTransitions: Promise<PromiseSettledResult<void>[]> | null = null;
+let unmountTransition: Promise<void> | null = null;
 
 function adminPrincipal(activeWorkspaceId: string | null): Principal {
   const activeWorkspace =
@@ -121,6 +122,15 @@ function AuthProbe(): React.ReactElement {
       >
         Start overlapping transitions
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          unmountTransition = selectWorkspace(companyId);
+          void unmountTransition.catch(() => undefined);
+        }}
+      >
+        Start unmount transition
+      </button>
     </div>
   );
 }
@@ -140,6 +150,7 @@ function renderProvider() {
   return {
     queryClient,
     rerender: () => rendered.rerender(providerTree()),
+    unmount: rendered.unmount,
   };
 }
 
@@ -150,6 +161,7 @@ describe('AuthProvider workspace resolution', () => {
     navigationMocks.search = '';
     navigationMocks.autoComplete = true;
     overlappingTransitions = null;
+    unmountTransition = null;
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
     // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
@@ -361,5 +373,57 @@ describe('AuthProvider workspace resolution', () => {
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(authAPI.me).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the route committed while workspace validation is pending', async () => {
+    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
+    const workspaceSelection = new Promise<Principal>((resolve) => {
+      resolveWorkspaceSelection = resolve;
+    });
+    navigationMocks.pathname = '/runs';
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockReturnValueOnce(workspaceSelection);
+    const { rerender } = renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select company' }));
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+
+    navigationMocks.pathname = '/analytics/compare';
+    navigationMocks.search = 'runs=old-workspace-run';
+    navigationMocks.autoComplete = false;
+    rerender();
+    await act(async () => {
+      resolveWorkspaceSelection(adminPrincipal(companyId));
+    });
+
+    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/analytics/compare'));
+    expect(screen.getByTestId('switching')).toHaveTextContent('switching');
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+
+    navigationMocks.search = '';
+    rerender();
+
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+  });
+
+  it('rejects a pending transition when the provider unmounts', async () => {
+    navigationMocks.pathname = '/runs/old-workspace-run';
+    navigationMocks.autoComplete = false;
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(adminPrincipal(companyId));
+    const { unmount } = renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
+    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    expect(unmountTransition).not.toBeNull();
+
+    unmount();
+
+    await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
