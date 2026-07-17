@@ -44,6 +44,19 @@ def upgrade() -> None:
                 f"Workspace enforcement found unowned {table_name} row {unowned_id}"
             )
 
+    invalid_analysis_id = _invalid_analysis_row(connection)
+    if invalid_analysis_id is not None:
+        raise RuntimeError(
+            "Workspace enforcement found invalid analysis_runs lineage "
+            f"for row {invalid_analysis_id}"
+        )
+    invalid_derived_id = _invalid_derived_metric_row(connection)
+    if invalid_derived_id is not None:
+        raise RuntimeError(
+            "Workspace enforcement found invalid derived_metrics lineage "
+            f"for row {invalid_derived_id}"
+        )
+
     _create_analysis_input_guards()
     for table_name in DIRECT_OWNER_TABLES:
         op.alter_column(
@@ -73,6 +86,162 @@ def downgrade() -> None:
         DROP FUNCTION IF EXISTS public.fermplot_check_analysis_inputs();
         """
     )
+
+
+def _invalid_analysis_row(connection) -> object | None:
+    shape_or_direct_id = connection.execute(
+        sa.text(
+            """
+            SELECT id
+            FROM public.analysis_runs
+            WHERE (
+                input_query IS NOT NULL
+                AND jsonb_typeof(input_query) <> 'object'
+            )
+            OR (
+                input_measurement_ids IS NOT NULL
+                AND jsonb_typeof(input_measurement_ids) <> 'array'
+            )
+            OR CASE
+                WHEN input_query ? 'run_id' THEN
+                    CASE
+                        WHEN jsonb_typeof(input_query -> 'run_id') = 'string'
+                             AND pg_input_is_valid(
+                                 input_query ->> 'run_id',
+                                 'uuid'
+                             )
+                        THEN run_id IS NULL
+                             OR (input_query ->> 'run_id')::uuid
+                                IS DISTINCT FROM run_id
+                        ELSE TRUE
+                    END
+                ELSE FALSE
+            END
+            OR CASE
+                WHEN input_query ? 'file_id' THEN
+                    CASE
+                        WHEN jsonb_typeof(input_query -> 'file_id') = 'string'
+                             AND pg_input_is_valid(
+                                 input_query ->> 'file_id',
+                                 'uuid'
+                             )
+                        THEN uploaded_file_id IS NULL
+                             OR (input_query ->> 'file_id')::uuid
+                                IS DISTINCT FROM uploaded_file_id
+                        ELSE TRUE
+                    END
+                ELSE FALSE
+            END
+            ORDER BY id
+            LIMIT 1
+            """
+        )
+    ).scalar_one_or_none()
+    if shape_or_direct_id is not None:
+        return shape_or_direct_id
+
+    return connection.execute(
+        sa.text(
+            """
+            SELECT analysis.id
+            FROM (
+                SELECT
+                    id,
+                    workspace_id,
+                    run_id,
+                    uploaded_file_id,
+                    input_measurement_ids
+                FROM public.analysis_runs
+                WHERE jsonb_typeof(input_measurement_ids) = 'array'
+            ) AS analysis
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+                analysis.input_measurement_ids
+            ) AS input(value)
+            LEFT JOIN public.measurements AS measurement
+              ON measurement.id = CASE
+                    WHEN pg_input_is_valid(input.value, 'uuid')
+                    THEN input.value::uuid
+                    ELSE NULL
+                 END
+            WHERE NOT pg_input_is_valid(input.value, 'uuid')
+               OR measurement.id IS NULL
+               OR measurement.workspace_id
+                  IS DISTINCT FROM analysis.workspace_id
+               OR (
+                    analysis.run_id IS NOT NULL
+                    AND measurement.run_id IS DISTINCT FROM analysis.run_id
+               )
+               OR (
+                    analysis.uploaded_file_id IS NOT NULL
+                    AND measurement.file_id
+                        IS DISTINCT FROM analysis.uploaded_file_id
+               )
+            ORDER BY analysis.id
+            LIMIT 1
+            """
+        )
+    ).scalar_one_or_none()
+
+
+def _invalid_derived_metric_row(connection) -> object | None:
+    shape_or_analysis_id = connection.execute(
+        sa.text(
+            """
+            SELECT derived.id
+            FROM public.derived_metrics AS derived
+            LEFT JOIN public.analysis_runs AS analysis
+              ON analysis.id = derived.analysis_run_id
+            WHERE (
+                derived.input_measurement_ids IS NOT NULL
+                AND jsonb_typeof(derived.input_measurement_ids) <> 'array'
+            )
+            OR (
+                derived.analysis_run_id IS NOT NULL
+                AND (
+                    analysis.id IS NULL
+                    OR derived.input_measurement_ids
+                       IS DISTINCT FROM analysis.input_measurement_ids
+                )
+            )
+            ORDER BY derived.id
+            LIMIT 1
+            """
+        )
+    ).scalar_one_or_none()
+    if shape_or_analysis_id is not None:
+        return shape_or_analysis_id
+
+    return connection.execute(
+        sa.text(
+            """
+            SELECT derived.id
+            FROM (
+                SELECT
+                    id,
+                    run_id,
+                    input_measurement_ids
+                FROM public.derived_metrics
+                WHERE jsonb_typeof(input_measurement_ids) = 'array'
+            ) AS derived
+            JOIN public.runs AS run ON run.id = derived.run_id
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+                derived.input_measurement_ids
+            ) AS input(value)
+            LEFT JOIN public.measurements AS measurement
+              ON measurement.id = CASE
+                    WHEN pg_input_is_valid(input.value, 'uuid')
+                    THEN input.value::uuid
+                    ELSE NULL
+                 END
+            WHERE NOT pg_input_is_valid(input.value, 'uuid')
+               OR measurement.id IS NULL
+               OR measurement.workspace_id IS DISTINCT FROM run.workspace_id
+               OR measurement.run_id IS DISTINCT FROM derived.run_id
+            ORDER BY derived.id
+            LIMIT 1
+            """
+        )
+    ).scalar_one_or_none()
 
 
 def _create_analysis_input_guards() -> None:

@@ -207,6 +207,90 @@ def test_final_migration_refuses_unowned_rows(guarded_database):
 
 
 @pytest.mark.integration
+def test_final_migration_refuses_existing_cross_workspace_analysis_inputs(
+    guarded_database,
+):
+    db_url = guarded_database.migration_database_url
+    engine = create_engine(db_url)
+    config = _alembic_config(db_url)
+    try:
+        command.downgrade(config, "0009_workspace_audit_hashes")
+        ids = _seed_analysis_graph(engine)
+        invalid_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO analysis_runs (
+                        id, workspace_id, run_id, analysis_type,
+                        method_version, input_measurement_ids
+                    )
+                    VALUES (
+                        :id, :workspace_id, :run_id, 'growth', 'legacy-invalid',
+                        jsonb_build_array(CAST(:measurement_id AS text))
+                    )
+                    """
+                ),
+                {
+                    "id": invalid_id,
+                    "workspace_id": ids["workspace_a"],
+                    "run_id": ids["run_a"],
+                    "measurement_id": ids["measurement_b"],
+                },
+            )
+
+        with pytest.raises(
+            RuntimeError,
+            match=f"invalid analysis_runs lineage for row {invalid_id}",
+        ):
+            command.upgrade(config, FINAL_REVISION)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_final_migration_refuses_existing_cross_workspace_derived_inputs(
+    guarded_database,
+):
+    db_url = guarded_database.migration_database_url
+    engine = create_engine(db_url)
+    config = _alembic_config(db_url)
+    try:
+        command.downgrade(config, "0009_workspace_audit_hashes")
+        ids = _seed_analysis_graph(engine)
+        invalid_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO derived_metrics (
+                        id, run_id, result_type, method_version,
+                        version, lineage_hash, input_measurement_ids
+                    )
+                    VALUES (
+                        :id, :run_id, 'yield', 'legacy-invalid',
+                        1, 'legacy-invalid',
+                        jsonb_build_array(CAST(:measurement_id AS text))
+                    )
+                    """
+                ),
+                {
+                    "id": invalid_id,
+                    "run_id": ids["run_a"],
+                    "measurement_id": ids["measurement_b"],
+                },
+            )
+
+        with pytest.raises(
+            RuntimeError,
+            match=f"invalid derived_metrics lineage for row {invalid_id}",
+        ):
+            command.upgrade(config, FINAL_REVISION)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_analysis_inputs_and_materialization_stay_in_workspace(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_analysis_graph(engine)
