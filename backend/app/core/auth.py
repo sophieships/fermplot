@@ -70,7 +70,17 @@ def get_auth_mode() -> AuthMode:
 
 def workspace_enforcement_enabled() -> bool:
     """Return whether the staged workspace authorization boundary is active."""
-    return os.getenv("WORKSPACE_ENFORCEMENT_ENABLED", "false").lower() == "true"
+    raw_value = os.getenv("WORKSPACE_ENFORCEMENT_ENABLED")
+    if raw_value in (None, ""):
+        return False
+    normalized = raw_value.lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise RuntimeError(
+        "WORKSPACE_ENFORCEMENT_ENABLED must be 'true' or 'false'"
+    )
 
 
 def dev_persona_selection_enabled() -> bool:
