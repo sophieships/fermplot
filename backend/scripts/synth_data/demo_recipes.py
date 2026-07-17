@@ -38,7 +38,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="synthetic_data_01.csv",
         truth_path=None,
-        run_name="Sandbox baseline",
+        run_name="synthetic_data_01",
         seed=1,
         anomaly_profile="normal",
         tags=("baseline", "legacy-v1", "golden_batch_candidate"),
@@ -46,7 +46,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1001_clean.csv",
         truth_path="v2/qa/run_1001_clean.truth.json",
-        run_name="QA clean",
+        run_name="run_1001_clean",
         seed=101,
         anomaly_profile="normal",
         tags=("qa", "clean", "golden_batch_candidate"),
@@ -54,7 +54,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1002_do_probe_spike.csv",
         truth_path="v2/qa/run_1002_do_probe_spike.truth.json",
-        run_name="QA DO probe spike",
+        run_name="run_1002_do_probe_spike",
         seed=102,
         anomaly_profile="pathology",
         tags=("qa", "do_probe_spike", "investigate"),
@@ -62,7 +62,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1003_ph_probe_flatline.csv",
         truth_path="v2/qa/run_1003_ph_probe_flatline.truth.json",
-        run_name="QA pH probe flatline",
+        run_name="run_1003_ph_probe_flatline",
         seed=103,
         anomaly_profile="pathology",
         tags=("qa", "ph_probe_flatline", "investigate"),
@@ -70,7 +70,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1004_temp_warmup.csv",
         truth_path="v2/qa/run_1004_temp_warmup.truth.json",
-        run_name="QA temperature warmup",
+        run_name="run_1004_temp_warmup",
         seed=104,
         anomaly_profile="pathology",
         tags=("qa", "temp_warmup", "investigate"),
@@ -78,7 +78,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1005_negative_glucose.csv",
         truth_path="v2/qa/run_1005_negative_glucose.truth.json",
-        run_name="QA negative glucose",
+        run_name="run_1005_negative_glucose",
         seed=105,
         anomaly_profile="pathology",
         tags=("qa", "negative_glucose", "investigate"),
@@ -86,7 +86,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1006_range_excursion.csv",
         truth_path="v2/qa/run_1006_range_excursion.truth.json",
-        run_name="QA range excursion",
+        run_name="run_1006_range_excursion",
         seed=106,
         anomaly_profile="pathology",
         tags=("qa", "range_excursion", "investigate"),
@@ -94,7 +94,7 @@ SANDBOX_FIXTURES = (
     SandboxFixture(
         csv_path="v2/qa/run_1007_dropout.csv",
         truth_path="v2/qa/run_1007_dropout.truth.json",
-        run_name="QA signal dropout",
+        run_name="run_1007_dropout",
         seed=107,
         anomaly_profile="pathology",
         tags=("qa", "dropout", "investigate"),
