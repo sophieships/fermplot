@@ -73,19 +73,22 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: fermplot
+          POSTGRES_DB: fermplot_test
           POSTGRES_USER: fermplot
           POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U fermplot -d fermplot"
+          --health-cmd "pg_isready -U fermplot -d fermplot_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
 
     env:
-      DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot
+      TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
+      TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
+      DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
       RATE_LIMIT_UPLOAD: "100/minute"
       RATE_LIMIT_VERIFY: "100/minute"
       # See note in unit job. Prevents `uv run` from re-adding the dev group and
@@ -110,7 +113,7 @@ jobs:
         run: |
           pg_ready=false
           for i in {1..30}; do
-            if pg_isready -h localhost -p 5432 -U fermplot -d fermplot; then
+            if pg_isready -h localhost -p 5432 -U fermplot -d fermplot_test; then
               pg_ready=true
               break
             fi
@@ -124,7 +127,7 @@ jobs:
           import psycopg
           # DATABASE_URL uses SQLAlchemy dialect (postgresql+psycopg://);
           # strip the dialect suffix for raw psycopg.connect().
-          url = os.environ.get("DATABASE_URL", "postgresql://fermplot:fermplot@localhost:5432/fermplot")
+          url = os.environ["TEST_DATABASE_URL"]
           url = url.replace("+psycopg", "")
           last_err = None
           for i in range(60):
@@ -141,10 +144,10 @@ jobs:
           PY
 
       - name: Run Alembic migrations
-        run: uv run alembic upgrade head
+        run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
       - name: Run integration tests with coverage
-        run: uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+        run: uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
       - name: Upload integration coverage reports
         uses: actions/upload-artifact@v6
