@@ -32,9 +32,23 @@ This contract defines how metrics are identified, versioned, auto-created, and n
 
 ### Auto-created metrics
 
-- CSV ingestion may continue auto-creating `MeasurementType` rows for unknown columns.
-- Auto-created metrics default to an unreviewed state using the existing review workflow rather than a second temporary-identity system.
-- When qualifiers cannot be resolved from the upload, the auto-created metric remains reviewable and may be enriched later without creating a new family abstraction.
+- Platform-admin catalog workflows may create `MeasurementType` rows and mark them
+  unreviewed for later review.
+- Ordinary workspace ingestion must never create or mutate a global
+  `MeasurementType` from a private CSV header.
+- An unknown workspace column remains unresolved in workspace-owned ingestion
+  metadata until a platform admin promotes a definition. Raw rows remain
+  reprocessable; normalized and curated rows are skipped until a global metric
+  can be resolved or a technician confirms a mapping to an existing metric.
+- A slug collision with an existing global metric never adopts or changes that
+  metric's qualifiers, ranges, quality rules, or unit.
+
+#### Workspace amendment (2026-07-17)
+
+This amendment supersedes the original pre-workspace rule that allowed CSV
+ingestion to auto-create unreviewed global metrics. Global codes remain unique,
+and promotion continues to use the existing review/revision workflow; the
+workspace ingestion path does not introduce a private `MeasurementType` family.
 
 ### Versioning strategy
 
@@ -61,6 +75,8 @@ This contract defines how metrics are identified, versioned, auto-created, and n
 
 - Add qualifier fields to the model, schemas, metrics API, CSV processor, and metric resolver.
 - Explicitly document how resolver logic matches qualifier-aware metrics.
+- Treat unknown workspace CSV columns as unresolved metadata rather than
+  auto-created global catalog rows.
 
 ### `#166`
 
