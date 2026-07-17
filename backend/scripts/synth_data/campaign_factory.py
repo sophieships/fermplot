@@ -180,6 +180,7 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
             CampaignRun(
                 name=run_name,
                 seed=seed,
+                corpus_run_key=f"company_history:{run_number:04d}",
                 recipe=program["model_key"],
                 overrides=overrides,
                 pathologies=pathologies,

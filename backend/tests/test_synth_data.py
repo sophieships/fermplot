@@ -307,6 +307,9 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
     assert len(campaign.runs) == 1000
     assert len({run.seed for run in campaign.runs}) == 1000
     assert len({run.name for run in campaign.runs}) == 1000
+    assert [run.corpus_run_key for run in campaign.runs[:12]] == [
+        run.corpus_run_key for run in build_campaign("company_history_preview").runs
+    ]
     assert {run.overrides["site"] for run in campaign.runs} == {
         "Redwood City PD",
         "Durham GMP",
@@ -315,6 +318,24 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
         "Cork Supply",
     }
     assert {run.overrides["scale_l"] for run in campaign.runs} == {2.0, 15.0, 250.0, 2000.0}
+
+
+def test_generated_manifest_has_canonical_identity_and_artifact_hashes(tmp_path):
+    campaign = build_campaign("company_history_preview")
+    artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    fingerprints = {artifact.manifest.corpus_fingerprint for artifact in artifacts}
+    assert len(fingerprints) == 1
+    assert len(next(iter(fingerprints))) == 64
+    assert [artifact.manifest.corpus_run_key for artifact in artifacts] == [
+        run.corpus_run_key for run in campaign.runs
+    ]
+    for artifact in artifacts:
+        manifest = artifact.manifest
+        assert manifest.expected_run_count == 12
+        assert manifest.csv_sha256 == hashlib.sha256(artifact.csv_path.read_bytes()).hexdigest()
+        assert manifest.truth_sha256 == hashlib.sha256(artifact.truth_path.read_bytes()).hexdigest()
+        assert len(manifest.entry_fingerprint) == 64
 
 
 def test_company_history_preview_csvs_parse_with_assay_metrics():

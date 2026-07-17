@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -30,6 +31,8 @@ def simulate_recipe(
     out_dir: Path,
     *,
     campaign: str = "single_run",
+    corpus_run_key: str | None = None,
+    expected_run_count: int = 1,
 ) -> Artifact:
     """Generate one observed CSV and truth JSON sidecar."""
     clean = get_simulator(recipe.model_key)(recipe)
@@ -70,10 +73,15 @@ def simulate_recipe(
         truth_path=truth_path,
         out_dir=out_dir,
         campaign=campaign,
+        corpus_run_key=corpus_run_key or f"{campaign}:{recipe.seed}:{_safe_slug(recipe.name)}",
+        expected_run_count=expected_run_count,
         phases=phases,
         events=events,
     )
-    return Artifact(csv_path=csv_path, truth_path=truth_path, truth=truth, manifest=manifest)
+    artifact = Artifact(csv_path=csv_path, truth_path=truth_path, truth=truth, manifest=manifest)
+    if expected_run_count == 1:
+        _finalize_manifests([artifact])
+    return artifact
 
 
 def simulate_campaign(
@@ -83,7 +91,7 @@ def simulate_campaign(
 ) -> list[Artifact]:
     """Generate all runs in a campaign."""
     artifacts: list[Artifact] = []
-    for run in campaign.runs:
+    for index, run in enumerate(campaign.runs, start=1):
         recipe_data = base_recipe.model_dump()
         recipe_data.update(run.overrides)
         recipe_data["name"] = run.name
@@ -95,8 +103,11 @@ def simulate_campaign(
                 RunRecipe.model_validate(recipe_data),
                 out_dir,
                 campaign=campaign.name,
+                corpus_run_key=run.corpus_run_key or f"{campaign.name}:{index:04d}",
+                expected_run_count=len(campaign.runs),
             )
         )
+    _finalize_manifests(artifacts)
     _write_manifest(out_dir / "manifest.jsonl", artifacts)
     return artifacts
 
@@ -137,6 +148,8 @@ def _manifest_entry(
     truth_path: Path,
     out_dir: Path,
     campaign: str,
+    corpus_run_key: str,
+    expected_run_count: int,
     phases: list[Phase],
     events: list[Event],
 ) -> SyntheticRunManifest:
@@ -145,7 +158,13 @@ def _manifest_entry(
         recipe.model_key,
         "golden_batch_candidate" if recipe.anomaly_profile == "normal" else "investigate",
     ]
-    return SyntheticRunManifest(
+    placeholder = "0" * 64
+    manifest = SyntheticRunManifest(
+        corpus_name=campaign,
+        corpus_run_key=corpus_run_key,
+        corpus_fingerprint=placeholder,
+        entry_fingerprint=placeholder,
+        expected_run_count=expected_run_count,
         campaign=campaign,
         generator_revision=GENERATOR_REVISION,
         run_name=recipe.name,
@@ -161,11 +180,49 @@ def _manifest_entry(
         run_start_day=recipe.run_start_day,
         csv_path=str(csv_path.relative_to(out_dir)),
         truth_path=str(truth_path.relative_to(out_dir)),
+        csv_sha256=_sha256_file(csv_path),
+        truth_sha256=_sha256_file(truth_path),
         tags=recipe.tags,
         phases=phases,
         events=events,
         expected_demo_tags=expected_tags,
     )
+    return manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
+
+
+def _manifest_fingerprint_payload(manifest: SyntheticRunManifest) -> dict[str, object]:
+    return manifest.model_dump(exclude={"corpus_fingerprint"})
+
+
+def _entry_fingerprint(manifest: SyntheticRunManifest) -> str:
+    payload = manifest.model_dump(exclude={"corpus_fingerprint", "entry_fingerprint"})
+    return _sha256_json(payload)
+
+
+def _finalize_manifests(artifacts: list[Artifact]) -> str:
+    manifests = [artifact.manifest for artifact in artifacts if artifact.manifest is not None]
+    if len(manifests) != len(artifacts):
+        raise ValueError("every generated artifact must have a manifest entry")
+    payload = [
+        _manifest_fingerprint_payload(manifest)
+        for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
+    ]
+    corpus_fingerprint = _sha256_json(payload)
+    for artifact in artifacts:
+        assert artifact.manifest is not None
+        artifact.manifest = artifact.manifest.model_copy(
+            update={"corpus_fingerprint": corpus_fingerprint}
+        )
+    return corpus_fingerprint
+
+
+def _sha256_json(payload: object) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _write_manifest(path: Path, artifacts: list[Artifact]) -> None:
