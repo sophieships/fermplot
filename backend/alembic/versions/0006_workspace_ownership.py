@@ -6,6 +6,8 @@ Revises: 0005_audit_target_type_assay
 
 from __future__ import annotations
 
+import os
+
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -42,6 +44,11 @@ WORKSPACE_ROLES = (
         "Read-only access within an assigned workspace",
     ),
 )
+LEGACY_QUARANTINE_ID = "00000000-0000-4000-8000-000000000099"
+LEGACY_QUARANTINE_SLUG = "legacy-quarantine"
+DESTRUCTIVE_DOWNGRADE_FLAG = "FERMPLOT_ALLOW_WORKSPACE_OWNERSHIP_LOSS"
+DESTRUCTIVE_DOWNGRADE_CONFIRMATION = "FERMPLOT_WORKSPACE_DOWNGRADE_CONFIRM"
+DESTRUCTIVE_DOWNGRADE_CONFIRMATION_VALUE = "DROP WORKSPACE OWNERSHIP"
 
 
 def upgrade() -> None:
@@ -230,10 +237,12 @@ def upgrade() -> None:
         ["workspace_id", "created_at"],
     )
     _seed_workspace_roles()
+    _quarantine_legacy_data()
 
 
 def downgrade() -> None:
     """Remove nullable workspace ownership foundations."""
+    _assert_downgrade_safe()
     op.drop_index(
         "idx_curation_actions_workspace_created",
         table_name="curation_actions",
@@ -291,3 +300,68 @@ def _seed_workspace_roles() -> None:
                 set_={"description": description},
             )
         )
+
+
+def _quarantine_legacy_data() -> None:
+    connection = op.get_bind()
+    connection.execute(
+        sa.text(
+            """
+            INSERT INTO workspaces (id, slug, name, status)
+            VALUES (
+                CAST(:workspace_id AS uuid),
+                :slug,
+                'Legacy Quarantine',
+                'quarantined'
+            )
+            ON CONFLICT (slug) DO NOTHING
+            """
+        ),
+        {
+            "workspace_id": LEGACY_QUARANTINE_ID,
+            "slug": LEGACY_QUARANTINE_SLUG,
+        },
+    )
+    for table_name in DIRECT_OWNER_TABLES:
+        connection.execute(
+            sa.text(
+                f"""
+                UPDATE {table_name}
+                SET workspace_id = CAST(:workspace_id AS uuid)
+                WHERE workspace_id IS NULL
+                """
+            ),
+            {"workspace_id": LEGACY_QUARANTINE_ID},
+        )
+
+
+def _assert_downgrade_safe() -> None:
+    connection = op.get_bind()
+    non_quarantine_exists = connection.execute(
+        sa.text(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM workspaces
+                WHERE slug <> :quarantine_slug
+            )
+            """
+        ),
+        {"quarantine_slug": LEGACY_QUARANTINE_SLUG},
+    ).scalar_one()
+    if not non_quarantine_exists:
+        return
+
+    destructive = os.getenv(DESTRUCTIVE_DOWNGRADE_FLAG) == "1"
+    confirmed = (
+        os.getenv(DESTRUCTIVE_DOWNGRADE_CONFIRMATION)
+        == DESTRUCTIVE_DOWNGRADE_CONFIRMATION_VALUE
+    )
+    if destructive and confirmed:
+        return
+    raise RuntimeError(
+        "Workspace ownership downgrade refused: non-quarantine workspaces exist. "
+        f"Set {DESTRUCTIVE_DOWNGRADE_FLAG}=1 and "
+        f"{DESTRUCTIVE_DOWNGRADE_CONFIRMATION}="
+        f"{DESTRUCTIVE_DOWNGRADE_CONFIRMATION_VALUE!r} to confirm ownership loss."
+    )
