@@ -45,20 +45,18 @@ def list_run_ingestions(
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
-    run = (
-        db.get(Run, run_id)
-        if not workspace_enforcement_enabled()
-        else (
+    run = None
+    if workspace_enforcement_enabled():
+        run = (
             scope_workspace_query(db.query(Run), Run.workspace_id, principal)
             .filter(Run.id == run_id)
             .first()
         )
-    )
-    if run is None:
-        raise HTTPException(404, "Run not found")
+        if run is None:
+            raise HTTPException(404, "Run not found")
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
-        .filter(DataSource.run_id == run.id)
+        .filter(DataSource.run_id == (run.id if run is not None else run_id))
         .all()
     )
     ds_ids = [str(ds.id) for ds in data_sources]
