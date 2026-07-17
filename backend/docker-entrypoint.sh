@@ -81,6 +81,10 @@ fi
 if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   echo "Validating workspace enforcement schema through DATABASE_URL..."
   python -m app.db.workspace_readiness
+  if [ "${ENV:-production}" = "development" ]; then
+    echo "Ensuring deterministic development personas..."
+    python -m app.db.seeds.runner development
+  fi
 fi
 
 echo "Starting app: $@"

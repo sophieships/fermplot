@@ -16,6 +16,9 @@ def _failing_python(tmp_path: Path) -> Path:
     executable = tmp_path / "python"
     executable.write_text(
         """#!/bin/sh
+if [ -n "${PYTHON_CALL_LOG:-}" ]; then
+  echo "$*" >> "$PYTHON_CALL_LOG"
+fi
 if [ "$1" = "-m" ] && [ "$2" = "alembic" ]; then
   exit 17
 fi
@@ -84,3 +87,33 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
     assert completed.returncode == 23
     assert "Validating workspace enforcement schema" in completed.stdout
     assert "Starting app" not in completed.stdout
+
+
+def test_entrypoint_seeds_personas_after_runtime_readiness(tmp_path: Path):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
+        "DATABASE_URL": "postgresql://app@database/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "ENV": "development",
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0
+    calls = call_log.read_text().splitlines()
+    assert calls.index("-m app.db.workspace_readiness") < calls.index(
+        "-m app.db.seeds.runner development"
+    )
