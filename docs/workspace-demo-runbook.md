@@ -51,6 +51,11 @@ The frontend profile covers workspace cache/state/URL clearing, request
 ownership and cancellation, late-response rejection, later-page comparison,
 and the 12-run comparison cap.
 
+Audit hash verification must use the database session's canonical UTC timezone;
+the version-2 format predates a timezone-independent timestamp encoding. Treat
+this as a production-rollout migration requirement rather than changing the
+format of already-hashed rows in place.
+
 This is intentionally a local command. It is not part of a workflow, schedule,
 matrix, nightly job, or required check.
 
