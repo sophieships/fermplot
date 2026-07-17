@@ -19,6 +19,9 @@ def _failing_python(tmp_path: Path) -> Path:
 if [ "$1" = "-m" ] && [ "$2" = "alembic" ]; then
   exit 17
 fi
+if [ "$1" = "-m" ] && [ "$2" = "app.db.workspace_readiness" ]; then
+  exit "${READINESS_EXIT:-0}"
+fi
 exit 0
 """
     )
@@ -55,3 +58,29 @@ def test_entrypoint_migration_failure_respects_enforcement(
     assert completed.returncode == expected_returncode
     if enforcement == "invalid":
         assert "must be 'true' or 'false'" in completed.stderr
+
+
+def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MIGRATION_DATABASE_URL": "postgresql://owner@migration-db/fermplot",
+        "DATABASE_URL": "postgresql://app@app-db/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "READINESS_EXIT": "23",
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 23
+    assert "Validating workspace enforcement schema" in completed.stdout
+    assert "Starting app" not in completed.stdout

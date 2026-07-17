@@ -9,6 +9,11 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from app.db.workspace_readiness import (
+    WorkspaceReadinessError,
+    assert_workspace_schema_ready,
+)
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 FINAL_REVISION = "0010_enforce_workspace_ownership"
 DIRECT_OWNER_TABLES = (
@@ -145,6 +150,23 @@ def test_final_owner_columns_are_non_nullable(guarded_database):
         assert nullable_by_table == {
             table_name: "NO" for table_name in DIRECT_OWNER_TABLES
         }
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_runtime_readiness_probes_the_application_database(guarded_database):
+    db_url = guarded_database.migration_database_url
+    engine = create_engine(db_url)
+    config = _alembic_config(db_url)
+    try:
+        with engine.connect() as connection:
+            assert_workspace_schema_ready(connection)
+
+        command.downgrade(config, "0009_workspace_audit_hashes")
+        with engine.connect() as connection:
+            with pytest.raises(WorkspaceReadinessError, match=FINAL_REVISION):
+                assert_workspace_schema_ready(connection)
     finally:
         engine.dispose()
 

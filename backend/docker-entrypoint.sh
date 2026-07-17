@@ -78,5 +78,10 @@ if [ "${REPAIR_APP_DB_ROLE:-0}" = "1" ] && [ -n "$MIGRATION_DATABASE_URL" ] && [
   python -m app.db.app_role
 fi
 
+if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+  echo "Validating workspace enforcement schema through DATABASE_URL..."
+  python -m app.db.workspace_readiness
+fi
+
 echo "Starting app: $@"
 exec "$@"
