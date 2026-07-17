@@ -22,6 +22,37 @@ PERMISSIONS = {
     "workspace_scientist",
     "workspace_admin",
 }
+READ_SCOPES = {
+    "public",
+    "identity",
+    "global",
+    "platform_admin",
+    "workspace",
+}
+ACCESS_PATHS_BY_SCOPE = {
+    "public": {"public"},
+    "identity": {"principal_context"},
+    "global": {"authenticated_global"},
+    "platform_admin": {"platform_admin_global"},
+    "workspace": {
+        "workspace_query_filter",
+        "workspace_parent_guard",
+        "workspace_batch_guard",
+    },
+}
+PERMISSION_BY_SCOPE = {
+    "public": "public",
+    "identity": "authenticated",
+    "global": "authenticated",
+    "platform_admin": "platform_admin",
+    "workspace": "workspace_viewer",
+}
+HIDDEN_SEMANTICS_BY_SCOPE = {
+    "public": "public",
+    "identity": "authenticated_principal",
+    "global": "authenticated_global",
+    "platform_admin": "platform_admin_global",
+}
 
 
 def test_every_openapi_operation_has_one_permission():
@@ -44,6 +75,7 @@ def test_row_count_surface_requires_platform_admin():
 
 
 def test_every_read_operation_has_one_scope_classification():
+    permissions = json.loads(CONTRACT_PATH.read_text())
     read_scopes = json.loads(READ_SCOPE_PATH.read_text())
     read_operations = {
         f"{method.upper()} {path}"
@@ -56,11 +88,40 @@ def test_every_read_operation_has_one_scope_classification():
     }
 
     assert set(read_scopes) == read_operations
-    assert {entry["scope"] for entry in read_scopes.values()} <= {
-        "public",
-        "identity",
-        "global",
-        "platform_admin",
-        "workspace",
-    }
-    assert all(entry["owner"] for entry in read_scopes.values())
+    for operation, entry in read_scopes.items():
+        assert set(entry) == {
+            "scope",
+            "owner",
+            "access_path",
+            "permission",
+            "hidden_behavior",
+        }
+        assert entry["scope"] in READ_SCOPES
+        assert entry["owner"]
+        assert entry["access_path"] in ACCESS_PATHS_BY_SCOPE[entry["scope"]]
+        assert entry["permission"] == PERMISSION_BY_SCOPE[entry["scope"]]
+        assert entry["permission"] == permissions[operation]
+
+        hidden_behavior = entry["hidden_behavior"]
+        if entry["scope"] != "workspace":
+            assert hidden_behavior == {
+                "semantics": HIDDEN_SEMANTICS_BY_SCOPE[entry["scope"]]
+            }
+            continue
+
+        if hidden_behavior.get("semantics") == "foreign_rows_excluded":
+            assert hidden_behavior == {"semantics": "foreign_rows_excluded"}
+            assert entry["access_path"] == "workspace_query_filter"
+        else:
+            assert hidden_behavior["status"] == 404
+            assert hidden_behavior["code"] in {
+                "not_found",
+                "comparison_runs_not_found",
+            }
+            assert set(hidden_behavior) == {"status", "code"}
+
+        if entry["access_path"] == "workspace_batch_guard":
+            assert hidden_behavior == {
+                "status": 404,
+                "code": "comparison_runs_not_found",
+            }
