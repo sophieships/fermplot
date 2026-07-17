@@ -10,12 +10,14 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.workspace_readiness import (
+    REQUIRED_REVISION,
     WorkspaceReadinessError,
+    _revision_contains_workspace_boundary,
     assert_workspace_schema_ready,
 )
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-FINAL_REVISION = "0010_enforce_workspace_ownership"
+FINAL_REVISION = REQUIRED_REVISION
 DIRECT_OWNER_TABLES = (
     "analysis_runs",
     "curation_actions",
@@ -40,6 +42,12 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
             connection.execute(text(statement), parameters)
 
     assert exc_info.value.orig.sqlstate == "23514"
+
+
+def test_runtime_readiness_accepts_descendant_revisions():
+    assert _revision_contains_workspace_boundary("0010_enforce_workspace_ownership")
+    assert _revision_contains_workspace_boundary("0012_corpus_load_ledger")
+    assert not _revision_contains_workspace_boundary("0009_workspace_audit_hashes")
 
 
 def _seed_analysis_graph(engine) -> dict[str, object]:
