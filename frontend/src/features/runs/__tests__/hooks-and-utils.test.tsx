@@ -199,6 +199,23 @@ describe('Hooks and Utilities Tests', () => {
       // Selected run details remain cached when the visible server page changes.
       expect(result.current.selectedRuns).toHaveLength(2);
     });
+
+    it('ignores stale selected nodes from an off-page grid', () => {
+      const { result, rerender } = renderHookWithProviders(({ runs }) => useRunsSelection(runs), {
+        initialProps: { runs: mockRuns.slice(0, 2) },
+      });
+
+      act(() => {
+        result.current.updateSelection(new Set(['test-run-1']));
+      });
+      rerender({ runs: mockRuns.slice(2, 4) });
+      act(() => {
+        result.current.clearSelection();
+        result.current.updateSelection(new Set(['test-run-1', 'test-run-3']));
+      });
+
+      expect(result.current.selectedRunIds).toEqual(new Set(['test-run-3']));
+    });
   });
 
   describe('useRunsFilters Hook', () => {

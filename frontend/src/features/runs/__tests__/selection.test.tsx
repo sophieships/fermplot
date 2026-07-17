@@ -213,6 +213,22 @@ describe('Selection Functionality', () => {
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
+    it('visibly describes why comparison is disabled', () => {
+      const reason = 'Comparisons are limited to 12 runs. Clear selections to continue.';
+      renderWithProviders(
+        <SelectionToolbar
+          selectedCount={13}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onCompare={vi.fn()}
+          compareDisabledReason={reason}
+        />
+      );
+
+      expect(screen.getByText(reason)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(reason);
+    });
+
     it('should call export with correct format when export buttons are clicked', async () => {
       const user = userEvent.setup();
       const mockOnExport = vi.fn();

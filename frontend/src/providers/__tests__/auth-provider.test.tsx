@@ -293,6 +293,23 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
+  it('clears run discovery filters before switching workspaces', async () => {
+    navigationMocks.pathname = '/runs';
+    navigationMocks.search =
+      'program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only';
+    navigationMocks.autoComplete = false;
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(adminPrincipal(companyId));
+    const user = userEvent.setup();
+    renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    await user.click(screen.getByRole('button', { name: 'Select company' }));
+
+    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+  });
+
   it('rolls back a persona when safe navigation times out', async () => {
     navigationMocks.pathname = '/runs/old-workspace-run';
     navigationMocks.autoComplete = false;

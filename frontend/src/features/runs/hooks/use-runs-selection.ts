@@ -51,7 +51,9 @@ export function useRunsSelection(runs: RunView[]) {
       const pageIds = new Set(runs.map((run) => run.id));
       setSelectedRunIds((previous) => {
         const next = new Set([...previous].filter((id) => !pageIds.has(id)));
-        for (const id of newPageSelection) next.add(id);
+        for (const id of newPageSelection) {
+          if (pageIds.has(id)) next.add(id);
+        }
         return next;
       });
       setSelectedRunLookup((previous) => {

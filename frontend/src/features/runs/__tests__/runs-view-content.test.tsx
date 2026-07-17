@@ -8,6 +8,10 @@ import RunsView from '../runs-view';
 import { RunStatus } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
+const navigationMocks = vi.hoisted(() => ({
+  push: vi.fn(),
+}));
+
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
@@ -16,7 +20,7 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
   usePathname: () => '/runs',
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -131,6 +135,15 @@ describe('RunsViewContent', () => {
     );
     expect(screen.getByText('2 runs selected')).toBeInTheDocument();
     expect(screen.getByText('Showing 51–51 of 51')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Page Two Run' })).toHaveAttribute(
+      'href',
+      '/runs/page-two'
+    );
+
+    await user.click(screen.getByTestId('compare-runs-button'));
+    expect(navigationMocks.push).toHaveBeenCalledWith(
+      '/analytics/compare?runs=page-one%2Cpage-two'
+    );
   });
 });
 

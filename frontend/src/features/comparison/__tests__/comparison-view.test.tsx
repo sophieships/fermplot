@@ -515,6 +515,15 @@ describe('ComparisonView', () => {
       expect(screen.getByText('Run C')).toBeInTheDocument();
       expect(screen.queryByText('Run A')).not.toBeInTheDocument();
     });
+
+    const runLabel = screen.getByText('Run C').closest('label');
+    const checkbox = runLabel?.querySelector('input');
+    expect(checkbox).toBeTruthy();
+    await userEvent.click(checkbox as HTMLInputElement);
+
+    expect(mockReplace).toHaveBeenCalledWith(
+      `/analytics/compare?runs=${encodeURIComponent(runCId)}`
+    );
   });
 
   it('blocks selection after twelve runs', async () => {

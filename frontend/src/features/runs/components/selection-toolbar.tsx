@@ -24,6 +24,7 @@ export function SelectionToolbar({
   className,
 }: SelectionToolbarProps) {
   if (selectedCount === 0) return null;
+  const compareReasonId = compareDisabledReason ? 'compare-disabled-reason' : undefined;
 
   return (
     <div
@@ -59,12 +60,18 @@ export function SelectionToolbar({
             onClick={onCompare}
             disabled={Boolean(compareDisabledReason)}
             title={compareDisabledReason}
+            aria-describedby={compareReasonId}
             className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
             data-testid="compare-runs-button"
           >
             <IconChartLine className="h-4 w-4 mr-2" />
             Compare
           </Button>
+        )}
+        {compareDisabledReason && (
+          <span id={compareReasonId} className="max-w-48 text-xs text-blue-700 dark:text-blue-300">
+            {compareDisabledReason}
+          </span>
         )}
 
         <Button
