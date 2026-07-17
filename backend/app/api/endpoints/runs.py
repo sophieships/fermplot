@@ -200,6 +200,16 @@ def _metadata_number(field: str, numeric_type):
     )
 
 
+def _metadata_tags():
+    return case(
+        (
+            func.jsonb_typeof(Run.run_metadata["tags"]) == "array",
+            Run.run_metadata["tags"],
+        ),
+        else_=None,
+    )
+
+
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.status is not None:
         query = query.filter(Run.status == filters.status)
@@ -227,6 +237,47 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     for tag in filters.tags:
         query = query.filter(Run.run_metadata["tags"].contains([tag]))
     return query
+
+
+def _run_summary_columns():
+    return (
+        Run.id.label("id"),
+        Run.name.label("name"),
+        Run.status.label("status"),
+        Run.timezone.label("timezone"),
+        Run.run_start_ts_utc.label("run_start_ts_utc"),
+        Run.run_end_ts_utc.label("run_end_ts_utc"),
+        Run.created_at.label("created_at"),
+        Run.experiment_id.label("experiment_id"),
+        *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+        _metadata_number("scale_l", Float).label("scale_l"),
+        _metadata_number("seed", Integer).label("seed"),
+        _metadata_tags().label("tags"),
+    )
+
+
+def _run_summary_from_row(row) -> RunSummary:
+    return RunSummary(
+        id=str(row.id),
+        name=row.name,
+        status=row.status,
+        timezone=row.timezone,
+        run_start_ts_utc=row.run_start_ts_utc,
+        run_end_ts_utc=row.run_end_ts_utc,
+        created_at=row.created_at,
+        experiment_id=str(row.experiment_id) if row.experiment_id else None,
+        program=row.program,
+        site=row.site,
+        scale_l=row.scale_l,
+        organism=row.organism,
+        product=row.product,
+        model_key=row.model_key,
+        operation_mode=row.operation_mode,
+        anomaly_profile=row.anomaly_profile,
+        campaign=row.campaign,
+        seed=row.seed,
+        tags=row.tags,
+    )
 
 
 def _run_summary_from_model(run: Run) -> RunSummary:
@@ -531,7 +582,11 @@ async def list_runs(
     )
     total = total_query.count()
     summary_query = _apply_run_discovery_filters(
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor),
+        scope_workspace_query(
+            db.query(*_run_summary_columns()),
+            Run.workspace_id,
+            actor,
+        ),
         filters,
     )
     rows = (
@@ -542,7 +597,7 @@ async def list_runs(
     )
 
     return RunListResponse(
-        runs=[_run_summary_from_model(run) for run in rows],
+        runs=[_run_summary_from_row(row) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
