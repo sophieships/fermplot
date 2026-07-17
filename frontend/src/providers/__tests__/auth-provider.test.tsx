@@ -51,6 +51,7 @@ const company = {
   name: 'Fictional Company History',
   role: 'admin',
 };
+let overlappingTransitions: Promise<PromiseSettledResult<void>[]> | null = null;
 
 function adminPrincipal(activeWorkspaceId: string | null): Principal {
   const activeWorkspace =
@@ -109,6 +110,17 @@ function AuthProbe(): React.ReactElement {
       <button type="button" onClick={retry}>
         Retry identity
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          overlappingTransitions = Promise.allSettled([
+            selectWorkspace(companyId),
+            selectDevPersona('company-scientist'),
+          ]);
+        }}
+      >
+        Start overlapping transitions
+      </button>
     </div>
   );
 }
@@ -137,6 +149,7 @@ describe('AuthProvider workspace resolution', () => {
     navigationMocks.pathname = '/analytics/compare';
     navigationMocks.search = '';
     navigationMocks.autoComplete = true;
+    overlappingTransitions = null;
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
     // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
@@ -316,5 +329,37 @@ describe('AuthProvider workspace resolution', () => {
     rerender();
     expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+  });
+
+  it('settles overlapping selections and lets only the first transition activate', async () => {
+    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
+    const workspaceSelection = new Promise<Principal>((resolve) => {
+      resolveWorkspaceSelection = resolve;
+    });
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockReturnValueOnce(workspaceSelection);
+    renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start overlapping transitions' }));
+
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    expect(document.cookie).not.toContain('fermplot_dev_persona=company-scientist');
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+
+    await act(async () => {
+      resolveWorkspaceSelection(adminPrincipal(companyId));
+      await overlappingTransitions;
+    });
+
+    expect(overlappingTransitions).not.toBeNull();
+    await expect(overlappingTransitions).resolves.toEqual([
+      expect.objectContaining({ status: 'fulfilled' }),
+      expect.objectContaining({ status: 'fulfilled' }),
+    ]);
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(authAPI.me).toHaveBeenCalledTimes(2);
   });
 });

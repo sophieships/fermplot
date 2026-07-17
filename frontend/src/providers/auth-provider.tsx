@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { apiClient } from '@/lib/api/client';
@@ -121,6 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [observedHref, setObservedHref] = useState<string | null>(null);
   const [pendingScopeTransition, setPendingScopeTransition] =
     useState<PendingScopeTransition | null>(null);
+  const transitionInProgressRef = useRef(false);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
@@ -142,9 +144,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const activatePrincipal = useCallback(
     async (nextPrincipal: Principal): Promise<void> => {
       const targetHref = workspaceSafeHref(pathname);
-      if (!targetHref || observedHref === targetHref) {
+      if (!targetHref || (pathname === targetHref && observedHref === targetHref)) {
         applyPrincipal(nextPrincipal);
-        setIsSwitching(false);
         return;
       }
 
@@ -175,7 +176,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     applyPrincipal(pendingScopeTransition.principal);
     pendingScopeTransition.resolve();
     setPendingScopeTransition(null);
-    setIsSwitching(false);
   }, [applyPrincipal, observedHref, pendingScopeTransition]);
 
   useEffect(() => {
@@ -247,7 +247,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
+        if (!controller.signal.aborted) {
+          transitionInProgressRef.current = false;
+          setIsLoading(false);
+        }
       });
 
     return () => controller.abort();
@@ -255,7 +258,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const selectWorkspace = useCallback(
     async (workspaceId: string) => {
-      if (!principal || isSwitching) return;
+      if (!principal || transitionInProgressRef.current) return;
+      transitionInProgressRef.current = true;
       setIsSwitching(true);
       setError(null);
       try {
@@ -273,11 +277,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ? selectionError
             : new Error('Unable to switch workspace');
         setError(normalizedError);
-        setIsSwitching(false);
         throw normalizedError;
+      } finally {
+        transitionInProgressRef.current = false;
+        setIsSwitching(false);
       }
     },
-    [activatePrincipal, clearWorkspaceState, isSwitching, principal]
+    [activatePrincipal, clearWorkspaceState, principal]
   );
 
   const selectDevPersona = useCallback(
@@ -285,10 +291,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!devPersonaSelectionEnabled) {
         throw new Error('Development persona selection is disabled');
       }
-      if (!principal || isSwitching || devPersonaKeyForPrincipal(principal.id) === personaKey) {
+      if (
+        !principal ||
+        transitionInProgressRef.current ||
+        devPersonaKeyForPrincipal(principal.id) === personaKey
+      ) {
         return;
       }
 
+      transitionInProgressRef.current = true;
       const previousPersonaKey = devPersonaKeyForPrincipal(principal.id);
       setIsSwitching(true);
       setError(null);
@@ -309,14 +320,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ? selectionError
             : new Error('Unable to switch development persona');
         setError(normalizedError);
-        setIsSwitching(false);
         throw normalizedError;
+      } finally {
+        transitionInProgressRef.current = false;
+        setIsSwitching(false);
       }
     },
-    [activatePrincipal, clearWorkspaceState, isSwitching, principal, resolvePrincipal]
+    [activatePrincipal, clearWorkspaceState, principal, resolvePrincipal]
   );
 
   const retry = useCallback(() => {
+    if (transitionInProgressRef.current) return;
+    transitionInProgressRef.current = true;
     setReloadToken((current) => current + 1);
   }, []);
 
