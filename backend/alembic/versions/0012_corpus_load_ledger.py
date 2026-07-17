@@ -119,12 +119,6 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["run_id", "workspace_id"],
-            ["runs.id", "runs.workspace_id"],
-            name="corpus_load_items_run_id_fkey",
-            ondelete="SET NULL",
-        ),
-        sa.ForeignKeyConstraint(
             ["workspace_id"],
             ["workspaces.id"],
             name="corpus_load_items_workspace_id_fkey",
@@ -142,6 +136,15 @@ def upgrade() -> None:
         "idx_corpus_load_items_workspace_status",
         "corpus_load_items",
         ["workspace_id", "status"],
+    )
+    op.execute(
+        """
+        ALTER TABLE public.corpus_load_items
+        ADD CONSTRAINT corpus_load_items_run_id_fkey
+        FOREIGN KEY (run_id, workspace_id)
+        REFERENCES public.runs (id, workspace_id)
+        ON DELETE SET NULL (run_id);
+        """
     )
     op.execute(
         """
