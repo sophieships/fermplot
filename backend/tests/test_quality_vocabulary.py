@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-ADMIN_DATABASE_URL = "postgresql+psycopg://fermplot:fermplot@localhost:5532/postgres"
+pytestmark = pytest.mark.integration
 
 
 def _alembic_config(database_url: str) -> Config:
@@ -40,32 +40,6 @@ def _alembic_database_url(database_url: str):
 def _upgrade(database_url: str, revision: str) -> None:
     with _alembic_database_url(database_url):
         command.upgrade(_alembic_config(database_url), revision)
-
-
-@contextmanager
-def _temporary_database():
-    db_name = f"quality_vocab_{uuid4().hex}"
-    admin_engine = sa.create_engine(ADMIN_DATABASE_URL, isolation_level="AUTOCOMMIT")
-    with admin_engine.connect() as conn:
-        conn.execute(text(f'CREATE DATABASE "{db_name}"'))
-
-    database_url = f"postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-    try:
-        yield database_url
-    finally:
-        with admin_engine.connect() as conn:
-            conn.execute(
-                text(
-                    """
-                    SELECT pg_terminate_backend(pid)
-                    FROM pg_stat_activity
-                    WHERE datname = :db_name AND pid <> pg_backend_pid()
-                    """
-                ),
-                {"db_name": db_name},
-            )
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
-        admin_engine.dispose()
 
 
 def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
@@ -254,140 +228,140 @@ def _insert_measurement(
     return measurement_id
 
 
-def test_quality_constraints_accept_valid_values(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
+def test_quality_constraints_accept_valid_values(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
 
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+        for quality in ("good", "suspect", "bad"):
+            norm_id = _insert_normalized_measurement(
+                conn,
+                deps,
+                quality,
+            )
+            _insert_measurement(
+                conn,
+                deps,
+                quality,
+                norm_id,
+            )
+
+    # Verify all three values persisted
+    with engine.connect() as conn:
+        norm_count = conn.execute(
+            text("SELECT count(*) FROM measurements_normalized")
+        ).scalar_one()
+        meas_count = conn.execute(text("SELECT count(*) FROM measurements")).scalar_one()
+
+    assert norm_count == 3
+    assert meas_count == 3
+    engine.dispose()
+
+
+def test_quality_constraints_reject_invalid_values(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
+
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+        normalized_measurement_id = _insert_normalized_measurement(conn, deps, "good")
+
+    with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
-            for quality in ("good", "suspect", "bad"):
-                norm_id = _insert_normalized_measurement(
-                    conn,
-                    deps,
-                    quality,
-                )
-                _insert_measurement(
-                    conn,
-                    deps,
-                    quality,
-                    norm_id,
-                )
+            _insert_normalized_measurement(conn, deps, "questionable")
 
-        # Verify all three values persisted
-        with engine.connect() as conn:
-            norm_count = conn.execute(
-                text("SELECT count(*) FROM measurements_normalized")
-            ).scalar_one()
-            meas_count = conn.execute(text("SELECT count(*) FROM measurements")).scalar_one()
-
-        assert norm_count == 3
-        assert meas_count == 3
-        engine.dispose()
-
-
-def test_quality_constraints_reject_invalid_values(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
-
+    with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
-            normalized_measurement_id = _insert_normalized_measurement(conn, deps, "good")
+            _insert_measurement(conn, deps, "questionable", normalized_measurement_id)
 
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_normalized_measurement(conn, deps, "questionable")
-
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_measurement(conn, deps, "questionable", normalized_measurement_id)
-
-        engine.dispose()
+    engine.dispose()
 
 
-def test_validation_flags_constraints_accept_null_and_empty_array(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
+def test_validation_flags_constraints_accept_null_and_empty_array(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
 
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+        empty_flags_id = _insert_normalized_measurement(conn, deps, "good", [])
+        null_flags_id = _insert_normalized_measurement(conn, deps, "good", None)
+
+    with engine.connect() as conn:
+        empty_flags = conn.execute(
+            text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
+            {"id": empty_flags_id},
+        ).scalar_one()
+        null_flags = conn.execute(
+            text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
+            {"id": null_flags_id},
+        ).scalar_one()
+
+    assert empty_flags == []
+    assert null_flags is None
+    engine.dispose()
+
+
+def test_validation_flags_constraints_reject_invalid_shape(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
+
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+
+    with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
-            empty_flags_id = _insert_normalized_measurement(conn, deps, "good", [])
-            null_flags_id = _insert_normalized_measurement(conn, deps, "good", None)
+            _insert_normalized_measurement(
+                conn,
+                deps,
+                "suspect",
+                [
+                    {
+                        "rule": "above_range",
+                        "severity": "warning",
+                        "message": "Bad severity",
+                        "params": {},
+                    }
+                ],
+            )
 
-        with engine.connect() as conn:
-            empty_flags = conn.execute(
-                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
-                {"id": empty_flags_id},
-            ).scalar_one()
-            null_flags = conn.execute(
-                text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
-                {"id": null_flags_id},
-            ).scalar_one()
-
-        assert empty_flags == []
-        assert null_flags is None
-        engine.dispose()
+    engine.dispose()
 
 
-def test_validation_flags_constraints_reject_invalid_shape(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
+def test_quality_vocab_baseline_rejects_legacy_questionable_rows(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
 
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+
+    with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
+            _insert_normalized_measurement(conn, deps, "questionable")
 
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_normalized_measurement(
-                    conn,
-                    deps,
-                    "suspect",
-                    [
-                        {
-                            "rule": "above_range",
-                            "severity": "warning",
-                            "message": "Bad severity",
-                            "params": {},
-                        }
-                    ],
-                )
-
-        engine.dispose()
+    engine.dispose()
 
 
-def test_quality_vocab_baseline_rejects_legacy_questionable_rows(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
+def test_validation_flags_baseline_rejects_legacy_rule_dicts(guarded_database):
+    database_url = guarded_database.migration_database_url
+    _upgrade(database_url, "head")
+    engine = sa.create_engine(database_url)
 
+    with engine.begin() as conn:
+        deps = _seed_measurement_dependencies(conn)
+
+    with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
+            _insert_normalized_measurement(
+                conn,
+                deps,
+                "suspect",
+                {"above_range": {"value": 100.0, "max": 50.0}},
+            )
 
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_normalized_measurement(conn, deps, "questionable")
-
-        engine.dispose()
-
-
-def test_validation_flags_baseline_rejects_legacy_rule_dicts(requires_postgres):
-    with _temporary_database() as database_url:
-        _upgrade(database_url, "head")
-        engine = sa.create_engine(database_url)
-
-        with engine.begin() as conn:
-            deps = _seed_measurement_dependencies(conn)
-
-        with pytest.raises(IntegrityError):
-            with engine.begin() as conn:
-                _insert_normalized_measurement(
-                    conn,
-                    deps,
-                    "suspect",
-                    {"above_range": {"value": 100.0, "max": 50.0}},
-                )
-
-        engine.dispose()
+    engine.dispose()

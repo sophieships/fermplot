@@ -1,4 +1,6 @@
-.PHONY: help ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security
+.PHONY: help ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate db-inventory db-backup
+
+FERMPLOT_DB_CONTAINER ?= fermplot-db
 
 help:
 	@echo "Local CI targets:"
@@ -11,6 +13,12 @@ help:
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks"
 	@echo "  make ci-security           Run backend dependency audit"
+	@echo "  make test-db-check         Validate explicit disposable test DSNs"
+	@echo "  make test-db-create        Create the validated test database"
+	@echo "  make test-db-reset         Recreate only the validated test database"
+	@echo "  make test-db-migrate       Migrate only the validated test database"
+	@echo "  make db-inventory          Read-only development database inventory"
+	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 
 ci: ci-backend ci-frontend ci-docs
 
@@ -45,8 +53,27 @@ ci-docs:
 
 ci-integration:
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && UV_NO_SYNC=1 uv run alembic upgrade head
-	cd backend && UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+	$(MAKE) test-db-reset
+	$(MAKE) test-db-migrate
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+
+test-db-check:
+	cd backend && uv run python -m app.db.test_database check
+
+test-db-create:
+	cd backend && uv run python -m app.db.test_database create
+
+test-db-reset:
+	cd backend && uv run python -m app.db.test_database reset
+
+test-db-migrate:
+	cd backend && uv run python -m app.db.test_database run -- uv run alembic upgrade head
+
+db-inventory:
+	cd backend && uv run python -m app.db.operator_database inventory
+
+db-backup:
+	cd backend && FERMPLOT_DB_CONTAINER="$(FERMPLOT_DB_CONTAINER)" uv run python -m app.db.operator_database backup
 
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt

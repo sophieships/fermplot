@@ -9,6 +9,8 @@ This directory is intentionally small. Older planning docs were removed because 
 - `api-inventory.md` - Current API surface orientation and planned/unavailable frontend surfaces.
 - `verification-commands.md` - Source-backed local and CI verification command matrix.
 - `company-scale-synthetic-data.md` - Generated company-history demo corpus and loader.
+- `workspace-demo-data-implementation-plan.md` - PR-by-PR plan for workspace isolation,
+  development personas, company-scale demo data, and essential acceptance coverage.
 - `pre-v0-1-migration-policy.md` - Record of the pre-v0.1 migration squash allowance.
 - `v0-1-release-readiness.md` - v0.1 schema baseline, release checklist, and happy path.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.

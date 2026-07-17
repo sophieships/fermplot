@@ -11,13 +11,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
@@ -49,28 +48,11 @@ from app.services.audit import (
 )
 from app.services.audit_context import AuditContext
 
-try:
-    import psycopg
-    import psycopg.sql
-except ImportError:  # pragma: no cover - optional local dependency
-    psycopg = None
+import psycopg
+import psycopg.sql
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
-TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-POSTGRES_AVAILABLE = False
-
-if psycopg is not None:
-    try:
-        with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
-            POSTGRES_AVAILABLE = True
-    except psycopg.Error:
-        POSTGRES_AVAILABLE = False
-
-requires_local_postgres = pytest.mark.skipif(
-    not POSTGRES_AVAILABLE,
-    reason="Local Postgres not available for audit tests",
-)
+requires_guarded_postgres = pytest.mark.integration
 
 
 class AuditDbHarness:
@@ -85,48 +67,10 @@ class AuditDbHarness:
         return self.session_factory()
 
 
-def _alembic_config(db_url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", db_url)
-    return config
-
-
-def _create_temp_database() -> str:
-    db_name = f"audit_tests_{uuid4().hex}"
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
-            )
-    return db_name
-
-
-def _drop_temp_database(db_name: str) -> None:
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = %s AND pid <> pg_backend_pid()
-                """,
-                (db_name,),
-            )
-            cur.execute(
-                psycopg.sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
-            )
-
-
 @pytest.fixture
-def audit_db(monkeypatch: pytest.MonkeyPatch):
-    if not POSTGRES_AVAILABLE:
-        pytest.skip("Local Postgres not available for audit tests")
-
-    db_name = _create_temp_database()
-    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+def audit_db(guarded_database, monkeypatch: pytest.MonkeyPatch):
+    db_url = guarded_database.migration_database_url
+    db_name = make_url(db_url).database
     engine = create_engine(db_url)
     session_factory = sessionmaker(
         bind=engine,
@@ -137,11 +81,9 @@ def audit_db(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.upgrade(_alembic_config(db_url), "head")
         yield AuditDbHarness(session_factory, db_name, db_url)
     finally:
         engine.dispose()
-        _drop_temp_database(db_name)
 
 
 def _make_request(
@@ -293,17 +235,40 @@ def _runs_api_client(audit_db: AuditDbHarness) -> TestClient:
     return TestClient(app)
 
 
-def _set_app_role_password(password: str) -> None:
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                psycopg.sql.SQL("ALTER ROLE fermplot_app WITH PASSWORD {}").format(
-                    psycopg.sql.Literal(password)
+@contextmanager
+def _temporary_app_role(audit_db: AuditDbHarness):
+    role_name = f"fermplot_test_app_{uuid4().hex[:12]}"
+    password = f"pw-{uuid4().hex}"
+    app_url = make_url(audit_db.db_url).set(
+        drivername="postgresql",
+        username=role_name,
+        password=password,
+    )
+    app_role_dsn = app_url.render_as_string(hide_password=False)
+    ensure_app_role(app_dsn=app_role_dsn, migration_dsn=audit_db.db_url)
+    try:
+        yield app_role_dsn
+    finally:
+        owner_dsn = (
+            make_url(audit_db.db_url)
+            .set(drivername="postgresql")
+            .render_as_string(hide_password=False)
+        )
+        with psycopg.connect(owner_dsn, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    psycopg.sql.SQL("DROP OWNED BY {}").format(
+                        psycopg.sql.Identifier(role_name)
+                    )
                 )
-            )
+                cur.execute(
+                    psycopg.sql.SQL("DROP ROLE IF EXISTS {}").format(
+                        psycopg.sql.Identifier(role_name)
+                    )
+                )
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_log_event_creates_audit_log_row(audit_db):
     """Should persist a basic audit event and request context."""
     with audit_db() as db:
@@ -329,7 +294,7 @@ def test_log_event_creates_audit_log_row(audit_db):
         assert row.user_agent == "pytest-agent"
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_log_event_truncates_large_payloads(audit_db):
     """Should replace oversized JSON payloads with a truncation marker."""
     oversized = {"payload": "x" * (11 * 1024)}
@@ -772,7 +737,7 @@ def test_verify_response_rejects_zero_row_ids(field_name: str):
         AuditLogVerifyResponse(**kwargs)
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_requires_admin_role(audit_db):
     """Should reject non-admin callers."""
@@ -796,7 +761,7 @@ async def test_get_audit_logs_requires_admin_role(audit_db):
     assert exc_info.value.status_code == 403
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_returns_paginated_results(audit_db):
     """Should return ordered results with pagination metadata."""
@@ -838,7 +803,7 @@ async def test_get_audit_logs_returns_paginated_results(audit_db):
     assert [log.target_id for log in result.logs] == ["3", "2"]
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_filters_by_actor(audit_db):
     """Should filter rows by exact actor match."""
@@ -865,7 +830,7 @@ async def test_get_audit_logs_filters_by_actor(audit_db):
     assert result.logs[0].actor == "filter-me"
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_filters_by_action(audit_db):
     """Should filter rows by exact action match."""
@@ -945,7 +910,7 @@ def test_get_audit_logs_rejects_invalid_target_type_over_http():
     assert response.status_code == 422
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_filters_by_target_type(audit_db):
     """Should filter rows by exact target type match."""
@@ -972,7 +937,7 @@ async def test_get_audit_logs_filters_by_target_type(audit_db):
     assert result.logs[0].target_type == "upload"
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_filters_by_date_range(audit_db):
     """Should return only rows inside the requested datetime window."""
@@ -1001,7 +966,7 @@ async def test_get_audit_logs_filters_by_date_range(audit_db):
     assert result.logs[0].target_id == "2"
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_csv_export(audit_db):
     """Should stream CSV output when requested."""
@@ -1035,7 +1000,7 @@ async def test_get_audit_logs_csv_export(audit_db):
     assert "row_hash" in body.splitlines()[0]
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_returns_valid_for_untampered_chain(audit_db):
     """Should validate a healthy hash chain."""
@@ -1057,7 +1022,7 @@ async def test_verify_returns_valid_for_untampered_chain(audit_db):
     assert result.last_id == second.id
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_returns_valid_for_empty_table(audit_db):
     """Should treat an empty audit table as a valid chain."""
@@ -1109,7 +1074,7 @@ def test_verification_error_detail_generic_fallback():
     assert "audit_log_compute_hash" not in detail
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_detects_tampered_payload(audit_db):
     """Should detect row payload updates that invalidate the stored hash."""
@@ -1143,7 +1108,7 @@ async def test_verify_detects_tampered_payload(audit_db):
     assert result.actual_hash == tampered.row_hash
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_detects_broken_prev_hash_link(audit_db):
     """Should detect when a row points at the wrong previous hash."""
@@ -1177,7 +1142,7 @@ async def test_verify_detects_broken_prev_hash_link(audit_db):
     assert result.actual_hash == broken.row_hash
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_supports_from_id(audit_db):
     """Should verify a bounded suffix while checking the prior anchor hash."""
@@ -1200,7 +1165,7 @@ async def test_verify_supports_from_id(audit_db):
     assert result.last_id == third.id
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_verify_requires_admin_role(audit_db):
     """Should reject non-admin callers for verification."""
@@ -1219,7 +1184,7 @@ async def test_verify_requires_admin_role(audit_db):
     assert exc_info.value.status_code == 403
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_audit_log_row_hash_is_computed_on_insert(audit_db):
     """Should let the trigger populate row_hash on insert."""
     with audit_db() as db:
@@ -1230,7 +1195,7 @@ def test_audit_log_row_hash_is_computed_on_insert(audit_db):
     assert row.prev_hash is None
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_audit_log_prev_hash_links_to_previous(audit_db):
     """Should chain each new row to the immediately previous row hash."""
     with audit_db() as db:
@@ -1240,63 +1205,51 @@ def test_audit_log_prev_hash_links_to_previous(audit_db):
     assert second.prev_hash == first.row_hash
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
     """Should enforce append-only permissions for the application role."""
     with audit_db() as db:
         row = _insert_audit_log(db, target_id="immutable-1")
 
-    password = "fermplot-app-test"
-    _set_app_role_password(password)
-    app_role_dsn = f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
-
-    with psycopg.connect(app_role_dsn, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            with pytest.raises(psycopg.Error, match="permission denied"):
-                cur.execute(
-                    "UPDATE audit_logs SET actor = 'tampered' WHERE id = %s",
-                    (row.id,),
-                )
-            with pytest.raises(psycopg.Error, match="permission denied"):
-                cur.execute("DELETE FROM audit_logs WHERE id = %s", (row.id,))
+    with _temporary_app_role(audit_db) as app_role_dsn:
+        with psycopg.connect(app_role_dsn, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                with pytest.raises(psycopg.Error, match="permission denied"):
+                    cur.execute(
+                        "UPDATE audit_logs SET actor = 'tampered' WHERE id = %s",
+                        (row.id,),
+                    )
+                with pytest.raises(psycopg.Error, match="permission denied"):
+                    cur.execute("DELETE FROM audit_logs WHERE id = %s", (row.id,))
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
     """Should repair dev grants without allowing audit-log mutation."""
-    password = f"fermplot-app-{uuid4().hex}"
-    ensure_app_role(
-        app_dsn=(
-            f"postgresql+psycopg://fermplot_app:{password}"
-            f"@localhost:5532/{audit_db.db_name}"
-        ),
-        migration_dsn=audit_db.db_url,
-    )
-    with audit_db() as db:
-        db.execute(
-            text(
-                """
-                CREATE TABLE audit_logs_2099_01
-                PARTITION OF audit_logs
-                FOR VALUES FROM ('2099-01-01') TO ('2099-02-01')
-                """
+    with _temporary_app_role(audit_db) as app_role_dsn:
+        with audit_db() as db:
+            db.execute(
+                text(
+                    """
+                    CREATE TABLE audit_logs_2099_01
+                    PARTITION OF audit_logs
+                    FOR VALUES FROM ('2099-01-01') TO ('2099-02-01')
+                    """
+                )
             )
-        )
-        db.commit()
+            db.commit()
 
-    app_role_dsn = f"postgresql://fermplot_app:{password}@localhost:5532/{audit_db.db_name}"
+        with psycopg.connect(app_role_dsn, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM measurement_types")
+                assert cur.fetchone()[0] >= 0
 
-    with psycopg.connect(app_role_dsn, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM measurement_types")
-            assert cur.fetchone()[0] >= 0
-
-            with pytest.raises(psycopg.Error, match="permission denied"):
-                cur.execute("UPDATE audit_logs SET actor = 'tampered'")
-            with pytest.raises(psycopg.Error, match="permission denied"):
-                cur.execute("UPDATE audit_logs_2099_01 SET actor = 'tampered'")
-            with pytest.raises(psycopg.Error, match="permission denied"):
-                cur.execute("SELECT setval('audit_logs_id_seq', 1, false)")
+                with pytest.raises(psycopg.Error, match="permission denied"):
+                    cur.execute("UPDATE audit_logs SET actor = 'tampered'")
+                with pytest.raises(psycopg.Error, match="permission denied"):
+                    cur.execute("UPDATE audit_logs_2099_01 SET actor = 'tampered'")
+                with pytest.raises(psycopg.Error, match="permission denied"):
+                    cur.execute("SELECT setval('audit_logs_id_seq', 1, false)")
 
 
 def test_verify_response_rejects_impossible_valid_state():
@@ -1445,7 +1398,7 @@ def test_middleware_catches_attribute_error_on_state():
     assert response.headers["X-Request-ID"]
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_create_run_event_endpoint_writes_audit_log(audit_db):
     """Should emit an audit row when a real mutating endpoint succeeds."""
     with audit_db() as db:
@@ -1488,7 +1441,7 @@ def test_create_run_event_endpoint_writes_audit_log(audit_db):
     assert audit_row.request_id is not None
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
     """Should expose tampering through the verification API response."""
     with audit_db() as db:
@@ -1516,7 +1469,7 @@ def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
     assert body["broken_at_id"] == tampered.id
 
 
-@requires_local_postgres
+@requires_guarded_postgres
 def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
     """Should return a successful verification payload for an empty table."""
     with _audit_api_client(audit_db) as client:

@@ -1,0 +1,307 @@
+"""Safety checks and lifecycle helpers for disposable PostgreSQL test databases."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Mapping, MutableMapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from urllib.parse import unquote
+
+import psycopg
+from psycopg import sql
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+
+_ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(_[a-z0-9]+)?$")
+_SYSTEM_DATABASE_NAMES = frozenset({"fermplot", "postgres", "template0", "template1"})
+_ROUTING_QUERY_KEYS = frozenset(
+    {"database", "dbname", "host", "hostaddr", "port", "service"}
+)
+_CONFIGURED_NON_TEST_URLS = (
+    "DEVELOPMENT_DATABASE_URL",
+    "DEMO_DATABASE_URL",
+)
+_LIBPQ_ROUTING_ENVIRONMENT = frozenset(
+    {
+        "PGDATABASE",
+        "PGHOST",
+        "PGHOSTADDR",
+        "PGPASSFILE",
+        "PGPASSWORD",
+        "PGPORT",
+        "PGSERVICE",
+        "PGSERVICEFILE",
+        "PGUSER",
+    }
+)
+
+
+class TestDatabaseSafetyError(RuntimeError):
+    """Raised before an unsafe or ambiguous test database operation can run."""
+
+
+@dataclass(frozen=True)
+class DatabaseTarget:
+    """Connection-independent identity for a PostgreSQL database target."""
+
+    host: str
+    port: int
+    database: str
+
+
+@dataclass(frozen=True)
+class TestDatabaseConfig:
+    """Validated application and migration URLs for one disposable database."""
+
+    database_url: str
+    migration_database_url: str
+    target: DatabaseTarget
+
+    def child_environment(
+        self, environ: Mapping[str, str] | None = None
+    ) -> dict[str, str]:
+        """Return an environment that cannot inherit a non-test runtime DSN."""
+        child = dict(os.environ if environ is None else environ)
+        for variable_name in _LIBPQ_ROUTING_ENVIRONMENT:
+            child.pop(variable_name, None)
+        child["TEST_DATABASE_URL"] = self.database_url
+        child["TEST_MIGRATION_DATABASE_URL"] = self.migration_database_url
+        child["DATABASE_URL"] = self.database_url
+        child["MIGRATION_DATABASE_URL"] = self.migration_database_url
+        return child
+
+
+def validate_test_database_environment(
+    environ: Mapping[str, str] | None = None,
+) -> TestDatabaseConfig:
+    """Validate explicit test URLs without opening a network connection."""
+    values = os.environ if environ is None else environ
+    database_url = _required(values, "TEST_DATABASE_URL")
+    migration_database_url = _required(values, "TEST_MIGRATION_DATABASE_URL")
+
+    app_url, app_target = _parse_test_url("TEST_DATABASE_URL", database_url)
+    migration_url, migration_target = _parse_test_url(
+        "TEST_MIGRATION_DATABASE_URL", migration_database_url
+    )
+    if app_target != migration_target:
+        raise TestDatabaseSafetyError(
+            "TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL must target "
+            "the same host, port, and database"
+        )
+
+    for variable_name in _CONFIGURED_NON_TEST_URLS:
+        configured = values.get(variable_name)
+        if configured and _parse_target(variable_name, configured)[1] == app_target:
+            raise TestDatabaseSafetyError(
+                f"{variable_name} targets the requested test database"
+            )
+
+    # Keep the parsed URLs alive through validation so malformed credentials or
+    # routing query parameters cannot be hidden in the raw values.
+    if not app_url.username or not migration_url.username:
+        raise TestDatabaseSafetyError("Test database URLs must include a role name")
+
+    return TestDatabaseConfig(
+        database_url=database_url,
+        migration_database_url=migration_database_url,
+        target=app_target,
+    )
+
+
+def create_test_database(config: TestDatabaseConfig) -> bool:
+    """Create the validated database, returning whether a database was created."""
+    with _without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM pg_database WHERE datname = %s",
+                    (config.target.database,),
+                )
+                if cursor.fetchone() is not None:
+                    return False
+                cursor.execute(
+                    sql.SQL("CREATE DATABASE {}").format(
+                        sql.Identifier(config.target.database)
+                    )
+                )
+    return True
+
+
+def reset_test_database(config: TestDatabaseConfig) -> None:
+    """Drop and recreate only the validated disposable test database."""
+    with _without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT pg_terminate_backend(pid)
+                    FROM pg_stat_activity
+                    WHERE datname = %s AND pid <> pg_backend_pid()
+                    """,
+                    (config.target.database,),
+                )
+                cursor.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                        sql.Identifier(config.target.database)
+                    )
+                )
+                cursor.execute(
+                    sql.SQL("CREATE DATABASE {}").format(
+                        sql.Identifier(config.target.database)
+                    )
+                )
+
+
+def run_guarded(
+    command: Sequence[str],
+    config: TestDatabaseConfig,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> int:
+    """Run a child process with validated test URLs replacing ambient DSNs."""
+    if not command:
+        raise TestDatabaseSafetyError("A command is required after --")
+    completed = subprocess.run(
+        list(command),
+        env=config.child_environment(environ),
+        check=False,
+    )
+    return completed.returncode
+
+
+def apply_test_database_environment(
+    environ: MutableMapping[str, str] | None = None,
+) -> TestDatabaseConfig:
+    """Validate and install test URLs as the active process URLs."""
+    target = os.environ if environ is None else environ
+    config = validate_test_database_environment(target)
+    target.update(config.child_environment(target))
+    return config
+
+
+def _required(environ: Mapping[str, str], name: str) -> str:
+    value = environ.get(name)
+    if not value:
+        raise TestDatabaseSafetyError(
+            f"{name} is required; ambient DATABASE_URL values are never used"
+        )
+    return value
+
+
+def _parse_test_url(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
+    parsed, target = _parse_target(variable_name, value)
+    if target.database in _SYSTEM_DATABASE_NAMES:
+        raise TestDatabaseSafetyError(
+            f"{variable_name} cannot target protected database {target.database!r}"
+        )
+    if not _ALLOWED_DATABASE_NAME.fullmatch(target.database):
+        raise TestDatabaseSafetyError(
+            f"{variable_name} database must match "
+            "^(test|fermplot_test)(_[a-z0-9]+)?$"
+        )
+    return parsed, target
+
+
+def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
+    try:
+        parsed = make_url(value)
+    except ArgumentError as exc:
+        raise TestDatabaseSafetyError(
+            f"{variable_name} must be a valid PostgreSQL URL"
+        ) from exc
+
+    if not (
+        parsed.drivername == "postgres"
+        or parsed.drivername == "postgresql"
+        or parsed.drivername.startswith("postgresql+")
+    ):
+        raise TestDatabaseSafetyError(
+            f"{variable_name} must use a PostgreSQL driver"
+        )
+    if not parsed.host:
+        raise TestDatabaseSafetyError(f"{variable_name} must include a host")
+    if not parsed.database:
+        raise TestDatabaseSafetyError(f"{variable_name} must include a database name")
+
+    routing_keys = _ROUTING_QUERY_KEYS.intersection(parsed.query)
+    if routing_keys:
+        names = ", ".join(sorted(routing_keys))
+        raise TestDatabaseSafetyError(
+            f"{variable_name} cannot route through query parameter(s): {names}"
+        )
+
+    database = unquote(parsed.database)
+    return parsed, DatabaseTarget(
+        host=parsed.host.casefold(),
+        port=parsed.port or 5432,
+        database=database,
+    )
+
+
+def _admin_dsn(config: TestDatabaseConfig) -> str:
+    parsed = make_url(config.migration_database_url).set(database="postgres")
+    driver = "postgresql" if parsed.drivername.startswith("postgres") else parsed.drivername
+    return parsed.set(drivername=driver).render_as_string(hide_password=False)
+
+
+@contextmanager
+def _without_libpq_routing_environment():
+    saved = {
+        name: os.environ[name]
+        for name in _LIBPQ_ROUTING_ENVIRONMENT
+        if name in os.environ
+    }
+    for name in _LIBPQ_ROUTING_ENVIRONMENT:
+        os.environ.pop(name, None)
+    try:
+        yield
+    finally:
+        for name in _LIBPQ_ROUTING_ENVIRONMENT:
+            os.environ.pop(name, None)
+        os.environ.update(saved)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the guarded test-database command-line interface."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    subparsers = parser.add_subparsers(dest="action", required=True)
+    subparsers.add_parser("check", help="validate and print the target name")
+    subparsers.add_parser("create", help="create the test database if absent")
+    subparsers.add_parser("reset", help="drop and recreate the test database")
+    run_parser = subparsers.add_parser("run", help="run a command with guarded URLs")
+    run_parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+
+    try:
+        config = validate_test_database_environment()
+        if args.action == "check":
+            print(f"Validated disposable test database: {config.target.database}")
+            return 0
+        if args.action == "create":
+            created = create_test_database(config)
+            print(
+                f"{'Created' if created else 'Found'} disposable test database: "
+                f"{config.target.database}"
+            )
+            return 0
+        if args.action == "reset":
+            reset_test_database(config)
+            print(f"Reset disposable test database: {config.target.database}")
+            return 0
+        command = args.command
+        if command[:1] == ["--"]:
+            command = command[1:]
+        return run_guarded(command, config)
+    except TestDatabaseSafetyError as exc:
+        print(f"Refusing unsafe test database operation: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

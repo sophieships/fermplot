@@ -28,8 +28,9 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Set SQLAlchemy URL from env var if present
-db_url = os.getenv("DATABASE_URL")
+# Migration credentials take precedence so application-role restrictions cannot
+# be mistaken for a migration failure.
+db_url = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
 if db_url:
     config.set_main_option("sqlalchemy.url", db_url)
 
