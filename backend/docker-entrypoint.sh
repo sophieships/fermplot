@@ -1,6 +1,19 @@
 #!/usr/bin/env sh
 set -e
 
+case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
+  [Tt][Rr][Uu][Ee])
+    WORKSPACE_ENFORCEMENT_ACTIVE=1
+    ;;
+  [Ff][Aa][Ll][Ss][Ee]|"")
+    WORKSPACE_ENFORCEMENT_ACTIVE=0
+    ;;
+  *)
+    echo "WORKSPACE_ENFORCEMENT_ENABLED must be 'true' or 'false'" >&2
+    exit 1
+    ;;
+esac
+
 if [ "${SYNC_DEV_VENV:-0}" = "1" ]; then
   DEV_VENV="${UV_PROJECT_ENVIRONMENT:-/opt/fermplot-venv}"
   export UV_PROJECT_ENVIRONMENT="$DEV_VENV"
@@ -21,7 +34,7 @@ PY
 then
   if [ -n "$MIGRATION_DATABASE_URL" ]; then
     echo "Running Alembic migrations with MIGRATION_DATABASE_URL..."
-    if [ "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" = "true" ]; then
+    if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
       DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head
     else
       DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head || \
@@ -38,13 +51,13 @@ PY
     if [ "$DB_USER" = "fermplot_app" ]; then
       echo "Skipping Alembic migrations: DATABASE_URL uses fermplot_app."
       echo "Set MIGRATION_DATABASE_URL to run migrations with owner role."
-      if [ "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" = "true" ]; then
+      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
         echo "Workspace enforcement requires MIGRATION_DATABASE_URL." >&2
         exit 1
       fi
     else
       echo "Running Alembic migrations with DATABASE_URL..."
-      if [ "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" = "true" ]; then
+      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
         python -m alembic upgrade head
       else
         python -m alembic upgrade head || \
@@ -54,7 +67,7 @@ PY
   fi
 else
   echo "Alembic not found; skipping migrations"
-  if [ "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" = "true" ]; then
+  if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
     echo "Workspace enforcement requires Alembic migrations." >&2
     exit 1
   fi

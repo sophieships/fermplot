@@ -28,7 +28,7 @@ exit 0
 
 @pytest.mark.parametrize(
     ("enforcement", "expected_returncode"),
-    (("true", 17), ("false", 0)),
+    (("true", 17), ("TRUE", 17), ("false", 0), ("invalid", 1)),
 )
 def test_entrypoint_migration_failure_respects_enforcement(
     tmp_path: Path,
@@ -53,3 +53,5 @@ def test_entrypoint_migration_failure_respects_enforcement(
     )
 
     assert completed.returncode == expected_returncode
+    if enforcement == "invalid":
+        assert "must be 'true' or 'false'" in completed.stderr
