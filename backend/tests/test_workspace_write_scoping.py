@@ -37,6 +37,25 @@ UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
 COMPANY_HEADERS = {"X-Dev-Persona": "company-scientist"}
 
 
+class _RetryPipeline:
+    """Record worker snapshots while simulating one transient failure."""
+
+    calls: list[dict] = []
+    fail = True
+
+    def __init__(self, db: Session):
+        self.db = db
+
+    def reprocess(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("transient retry probe")
+        job = kwargs["job"]
+        job.status = "completed"
+        self.db.flush()
+        return job
+
+
 def _upload(
     client: TestClient,
     filename: str,
@@ -337,5 +356,114 @@ def test_worker_rejects_workspace_snapshot_drift_on_retry(
             assert job.status == "failed"
             assert job.job_attempt == 2
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    _seed_catalog(guarded_database.database_url)
+    _RetryPipeline.calls = []
+    _RetryPipeline.fail = True
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            run = Run(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Claim snapshot run",
+                status="completed",
+            )
+            db.add(run)
+            db.flush()
+            source = DataSource(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                run_id=run.id,
+                source_type="api_import",
+                source_name="claim-snapshot-source",
+            )
+            db.add(source)
+            db.flush()
+            job = IngestionJob(
+                data_source_id=source.id,
+                status="pending",
+                current_step="queued",
+                actor="snapshot-test",
+                step_details={
+                    "worker": {
+                        "kind": "reprocess",
+                        "workspace_id": str(DEVELOPMENT_SANDBOX_ID),
+                    }
+                },
+            )
+            db.add(job)
+            db.flush()
+
+            worker = IngestionWorker(db, pipeline_cls=_RetryPipeline)
+            with pytest.raises(RuntimeError, match="transient retry probe"):
+                worker.run_once()
+            assert job.status == "failed"
+            assert job.job_attempt == 1
+            assert _RetryPipeline.calls[0]["workspace_id"] == str(
+                DEVELOPMENT_SANDBOX_ID
+            )
+
+            _RetryPipeline.fail = False
+            result = worker.run_job(job)
+            assert result is job
+            assert job.status == "completed"
+            assert job.job_attempt == 2
+            assert _RetryPipeline.calls[1]["workspace_id"] == str(
+                DEVELOPMENT_SANDBOX_ID
+            )
+            assert job.step_details["worker"]["workspace_id"] == str(
+                DEVELOPMENT_SANDBOX_ID
+            )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_owned_upload_reprocesses_from_its_durable_path(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    _seed_catalog(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        upload_response = _upload(client, "durable-reprocess.csv")
+        assert upload_response.status_code == 201, upload_response.text
+        payload = upload_response.json()
+
+        response = client.post(
+            f"/api/ingestions/{payload['data_source_id']}/reprocess"
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "completed"
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            uploaded_file = db.get(UploadedFile, UUID(payload["file_id"]))
+            assert uploaded_file.workspace_id == DEVELOPMENT_SANDBOX_ID
+            assert uploaded_file.file_path.endswith("/durable-reprocess.csv")
+            measurements = (
+                db.query(Measurement)
+                .filter(Measurement.run_id == UUID(payload["run_id"]))
+                .all()
+            )
+            assert measurements
+            assert {row.workspace_id for row in measurements} == {
+                DEVELOPMENT_SANDBOX_ID
+            }
     finally:
         engine.dispose()
