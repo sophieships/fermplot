@@ -269,9 +269,7 @@ describe('RunComparisonRequestSchema', () => {
       (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
     );
 
-    expect(() => RunComparisonRequestSchema.parse({ run_ids: runIds })).toThrow(
-      /less than or equal to 12/
-    );
+    expect(() => RunComparisonRequestSchema.parse({ run_ids: runIds })).toThrow(/at most 12/);
   });
 });
 

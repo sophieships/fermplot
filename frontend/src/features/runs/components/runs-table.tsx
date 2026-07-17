@@ -265,18 +265,22 @@ export function RunsTable({
     [runs, groupBy, expandedGroups]
   );
 
-  useEffect(() => {
-    if (gridRef.current?.api) {
-      setTimeout(autoSizeColumns, 100);
-    }
-  }, [autoSizeColumns, displayData]);
-
-  useEffect(() => {
+  const syncSelection = useCallback(() => {
     gridRef.current?.api?.forEachNode((node) => {
       const runId = node.data?.rowType === 'data' ? node.data.data.id : null;
       node.setSelected(Boolean(runId && selectedRunIds.has(runId)));
     });
-  }, [displayData, selectedRunIds]);
+  }, [selectedRunIds]);
+
+  useEffect(() => {
+    if (gridRef.current?.api) {
+      setTimeout(autoSizeColumns, 100);
+    }
+  }, [autoSizeColumns]);
+
+  useEffect(() => {
+    syncSelection();
+  }, [syncSelection]);
 
   const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
 
@@ -303,6 +307,7 @@ export function RunsTable({
         animateRows={true}
         loading={loading}
         onGridReady={onGridReady}
+        onRowDataUpdated={syncSelection}
         rowHeight={rowHeight}
         headerHeight={headerHeight}
         loadingOverlayComponent={() => <div>Loading runs...</div>}

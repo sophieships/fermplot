@@ -3,14 +3,14 @@
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { runsAPI, type RunsListParams } from '@/lib/api/endpoints/runs';
+import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
+import { RunsPagination } from './components/runs-pagination';
 import { RunsSkeleton } from './components/runs-skeleton';
 import { RunsTable } from './components/runs-table';
-import { RunsPagination } from './components/runs-pagination';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';

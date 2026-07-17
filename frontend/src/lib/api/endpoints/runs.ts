@@ -10,10 +10,10 @@ import {
   RunDetailSchema,
   type RunEventsResponse,
   RunEventsResponseSchema,
-  type RunListResponse,
-  RunListResponseSchema,
   type RunFacetsResponse,
   RunFacetsResponseSchema,
+  type RunListResponse,
+  RunListResponseSchema,
 } from '@/lib/validation/runs.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';

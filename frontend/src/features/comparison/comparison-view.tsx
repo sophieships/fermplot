@@ -21,8 +21,8 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useDebounce } from 'use-debounce';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
+import { useDebounce } from 'use-debounce';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,13 +40,13 @@ import { Toggle } from '@/components/ui/toggle';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import type {
   RunComparisonMetric,
   RunComparisonResponse,
   RunComparisonSeries,
   RunSummary,
 } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useComparisonParams } from './hooks/use-comparison-params';
 
 echarts.use([
@@ -1428,9 +1428,7 @@ export default function ComparisonView() {
                 <span>{runsTotal} matching runs</span>
               </div>
               {selectionNotice && (
-                <p className="text-xs text-destructive" role="status">
-                  {selectionNotice}
-                </p>
+                <output className="block text-xs text-destructive">{selectionNotice}</output>
               )}
 
               {loadError ? (
