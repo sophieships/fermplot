@@ -20,12 +20,20 @@ vi.mock('@/lib/dev-auth', async (importOriginal) => ({
 
 const navigationMocks = vi.hoisted(() => ({
   pathname: '/analytics/compare',
-  replace: vi.fn(),
+  search: '',
+  autoComplete: true,
+  replace: vi.fn((href: string) => {
+    if (!navigationMocks.autoComplete) return;
+    const url = new URL(href, 'http://localhost:3100');
+    navigationMocks.pathname = url.pathname;
+    navigationMocks.search = url.search.slice(1);
+  }),
 }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => navigationMocks.pathname,
   useRouter: () => ({ replace: navigationMocks.replace }),
+  useSearchParams: () => new URLSearchParams(navigationMocks.search),
 }));
 
 const principalId = '00000000-0000-0000-0000-000000000202';
@@ -75,10 +83,11 @@ function companyScientistPrincipal(): Principal {
 }
 
 function AuthProbe(): React.ReactElement {
-  const { isLoading, principal, selectDevPersona, selectWorkspace } = useCurrentUser();
+  const { isLoading, isSwitching, principal, selectDevPersona, selectWorkspace } = useCurrentUser();
   return (
     <div>
       <span>{isLoading ? 'loading' : (principal?.active_workspace?.name ?? 'choose')}</span>
+      <span data-testid="switching">{isSwitching ? 'switching' : 'idle'}</span>
       <button type="button" onClick={() => selectWorkspace(companyId)}>
         Select company
       </button>
@@ -89,24 +98,30 @@ function AuthProbe(): React.ReactElement {
   );
 }
 
-function renderProvider(): QueryClient {
+function renderProvider() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const providerTree = () => (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AuthProbe />
       </AuthProvider>
     </QueryClientProvider>
   );
-  return queryClient;
+  const rendered = render(providerTree());
+  return {
+    queryClient,
+    rerender: () => rendered.rerender(providerTree()),
+  };
 }
 
 describe('AuthProvider workspace resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigationMocks.pathname = '/analytics/compare';
+    navigationMocks.search = '';
+    navigationMocks.autoComplete = true;
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
     // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
@@ -155,7 +170,8 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(null))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    const queryClient = renderProvider();
+    navigationMocks.search = 'runs=old-run';
+    const { queryClient } = renderProvider();
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('choose');
 
@@ -177,7 +193,7 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(sandboxId))
       .mockResolvedValueOnce(companyScientistPrincipal());
     const user = userEvent.setup();
-    const queryClient = renderProvider();
+    const { queryClient } = renderProvider();
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
@@ -192,5 +208,34 @@ describe('AuthProvider workspace resolution', () => {
     expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
+  });
+
+  it('keeps the old scope blocked until a safe route commits', async () => {
+    navigationMocks.pathname = '/runs/old-workspace-run';
+    navigationMocks.autoComplete = false;
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(adminPrincipal(companyId));
+    const user = userEvent.setup();
+    const { rerender } = renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    await user.click(screen.getByRole('button', { name: 'Select company' }));
+
+    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    expect(screen.getByTestId('switching')).toHaveTextContent('switching');
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(localStorage.setItem).not.toHaveBeenCalledWith(
+      `fermplot.workspace.${principalId}`,
+      companyId
+    );
+
+    navigationMocks.pathname = '/runs';
+    rerender();
+
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(screen.getByTestId('switching')).toHaveTextContent('idle');
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 });

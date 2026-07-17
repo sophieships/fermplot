@@ -1,8 +1,16 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  createContext,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
@@ -33,6 +41,30 @@ interface CurrentUser {
 }
 
 const AuthContext = createContext<CurrentUser | null>(null);
+
+interface PendingScopeTransition {
+  principal: Principal;
+  targetHref: string;
+}
+
+function workspaceSafeHref(pathname: string): string | null {
+  if (pathname.startsWith('/runs/')) return '/runs';
+  if (pathname === '/analytics/compare') return '/analytics/compare';
+  if (pathname === '/analytics') return '/analytics';
+  return null;
+}
+
+function RouteObserver({ onChange }: { onChange: (href: string) => void }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const href = searchParams.size > 0 ? `${pathname}?${searchParams.toString()}` : pathname;
+
+  useEffect(() => {
+    onChange(href);
+  }, [href, onChange]);
+
+  return null;
+}
 
 function workspaceStorageKey(principalId: string): string {
   return `fermplot.workspace.${principalId}`;
@@ -84,6 +116,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isSwitching, setIsSwitching] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [observedHref, setObservedHref] = useState<string | null>(null);
+  const [pendingScopeTransition, setPendingScopeTransition] =
+    useState<PendingScopeTransition | null>(null);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
@@ -98,16 +133,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await queryClient.cancelQueries();
       queryClient.removeQueries();
-      if (pathname.startsWith('/runs/')) {
-        router.replace('/runs');
-      } else if (pathname === '/analytics/compare') {
-        router.replace('/analytics/compare');
-      } else if (pathname === '/analytics') {
-        router.replace('/analytics');
-      }
     },
-    [pathname, queryClient, router]
+    [queryClient]
   );
+
+  const activatePrincipal = useCallback(
+    (nextPrincipal: Principal) => {
+      const targetHref = workspaceSafeHref(pathname);
+      if (!targetHref || observedHref === targetHref) {
+        applyPrincipal(nextPrincipal);
+        setIsSwitching(false);
+        return;
+      }
+      setPendingScopeTransition({ principal: nextPrincipal, targetHref });
+      router.replace(targetHref);
+    },
+    [applyPrincipal, observedHref, pathname, router]
+  );
+
+  useEffect(() => {
+    if (!pendingScopeTransition || observedHref !== pendingScopeTransition.targetHref) return;
+    applyPrincipal(pendingScopeTransition.principal);
+    setPendingScopeTransition(null);
+    setIsSwitching(false);
+  }, [applyPrincipal, observedHref, pendingScopeTransition]);
+
+  useEffect(() => {
+    if (!pendingScopeTransition) return;
+    const timeoutId = setTimeout(() => {
+      setPendingScopeTransition(null);
+      setIsSwitching(false);
+      setError(new Error('Unable to complete workspace navigation'));
+    }, 5000);
+    return () => clearTimeout(timeoutId);
+  }, [pendingScopeTransition]);
 
   const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
     const basePrincipal = await authAPI.me(null, { signal, retry: { times: 1 } });
@@ -188,19 +247,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Workspace validation returned an inconsistent principal');
         }
         await clearWorkspaceState(principal.active_workspace?.id);
-        applyPrincipal(validatedPrincipal);
+        activatePrincipal(validatedPrincipal);
       } catch (selectionError) {
         const normalizedError =
           selectionError instanceof Error
             ? selectionError
             : new Error('Unable to switch workspace');
         setError(normalizedError);
-        throw normalizedError;
-      } finally {
         setIsSwitching(false);
+        throw normalizedError;
       }
     },
-    [applyPrincipal, clearWorkspaceState, isSwitching, principal]
+    [activatePrincipal, clearWorkspaceState, isSwitching, principal]
   );
 
   const selectDevPersona = useCallback(
@@ -222,7 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Persona validation returned an inconsistent principal');
         }
         await clearWorkspaceState(principal.active_workspace?.id);
-        applyPrincipal(nextPrincipal);
+        activatePrincipal(nextPrincipal);
       } catch (selectionError) {
         if (previousPersonaKey) {
           setDevPersonaCookie(previousPersonaKey);
@@ -232,12 +290,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ? selectionError
             : new Error('Unable to switch development persona');
         setError(normalizedError);
-        throw normalizedError;
-      } finally {
         setIsSwitching(false);
+        throw normalizedError;
       }
     },
-    [applyPrincipal, clearWorkspaceState, isSwitching, principal, resolvePrincipal]
+    [activatePrincipal, clearWorkspaceState, isSwitching, principal, resolvePrincipal]
   );
 
   const retry = useCallback(() => {
@@ -271,7 +328,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [principal, isLoading, isSwitching, selectDevPersona, selectWorkspace, retry, error]
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <RouteObserver onChange={setObservedHref} />
+      </Suspense>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useCurrentUser(): CurrentUser {
