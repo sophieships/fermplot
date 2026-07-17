@@ -419,7 +419,8 @@ class CSVProcessor:
                     f"Column '{repr(column_name)}' produced empty code; "
                     f"using fallback '{fallback_code}'"
                 )
-                return (fallback_code, "fallback", None)
+                status = "fallback" if self.allow_metric_creation else "unresolved"
+                return (fallback_code, status, None)
             if not self.allow_metric_creation:
                 return (new_code, "unresolved", None)
 

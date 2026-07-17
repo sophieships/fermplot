@@ -241,6 +241,26 @@ def test_workspace_resolution_keeps_unknown_metric_private():
     processor.db.flush.assert_not_called()
 
 
+def test_workspace_resolution_keeps_punctuation_header_for_review():
+    processor = CSVProcessor(
+        db=MagicMock(),
+        require_db=True,
+        allow_metric_creation=False,
+    )
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=None,
+        confidence=0.0,
+        candidates=[],
+    )
+
+    code, status, candidates = processor._resolve_variable("!!!")
+
+    assert code.startswith("unknown_")
+    assert (status, candidates) == ("unresolved", None)
+    processor.db.add.assert_not_called()
+
+
 def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate():
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()

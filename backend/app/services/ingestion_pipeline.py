@@ -648,11 +648,22 @@ class IngestionPipeline:
             }
             resolution_method = method_map.get(status, "fallback")
 
-            # Look up metric type
-            mt = self._db.query(MeasurementType).filter(MeasurementType.code == var_name).first()
-            if mt is None and status != "unresolved":
-                logger.warning("No metric type found for code %s (column %s)", var_name, col_name)
-                continue
+            # Only the resolver may bind a private header to a global metric.
+            # A standardized review slug can collide with a global code.
+            mt = None
+            if status == "resolved":
+                mt = (
+                    self._db.query(MeasurementType)
+                    .filter(MeasurementType.code == var_name)
+                    .first()
+                )
+                if mt is None:
+                    logger.warning(
+                        "No metric type found for resolved code %s (column %s)",
+                        var_name,
+                        col_name,
+                    )
+                    continue
 
             # Look up unit from column header
             unit_raw = processor._extract_unit(col_name)
