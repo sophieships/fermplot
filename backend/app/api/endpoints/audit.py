@@ -15,7 +15,11 @@ from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.authorization import require_platform_admin
+from app.core.authorization import (
+    active_workspace,
+    require_platform_admin,
+    require_workspace_admin,
+)
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, AuditLog, TargetType
@@ -178,6 +182,62 @@ async def get_audit_logs(
             headers={"Content-Disposition": 'attachment; filename="audit_logs.csv"'},
         )
 
+    return AuditLogListResponse(
+        total=total,
+        logs=[AuditLogEntry.model_validate(log) for log in logs],
+        has_more=offset + len(logs) < total,
+    )
+
+
+@router.get(
+    "/workspace-audit-logs",
+    response_model=AuditLogListResponse,
+    dependencies=[Depends(require_workspace_admin)],
+)
+@limiter.limit(DATA_LIMIT)
+async def get_workspace_audit_logs(
+    request: Request,
+    actor_filter: str | None = Query(None, alias="actor"),
+    action: AuditAction | None = Query(None),
+    target_type: TargetType | None = Query(None),
+    target_id: str | None = Query(None),
+    from_date: datetime | None = Query(None),
+    to_date: datetime | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    response_format: str | None = Query(None, alias="format"),
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+):
+    """List only active-workspace v2 audit rows without chain-proof claims."""
+    workspace = active_workspace(actor)
+    base_query = _apply_filters(
+        db.query(AuditLog).filter(
+            AuditLog.workspace_id == workspace.id,
+            AuditLog.hash_version == 2,
+        ),
+        actor=actor_filter,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    total = base_query.count()
+    logs = (
+        base_query.order_by(AuditLog.event_time.desc(), AuditLog.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    if response_format == "csv":
+        return StreamingResponse(
+            iter([_serialize_csv(logs)]),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'
+            },
+        )
     return AuditLogListResponse(
         total=total,
         logs=[AuditLogEntry.model_validate(log) for log in logs],
