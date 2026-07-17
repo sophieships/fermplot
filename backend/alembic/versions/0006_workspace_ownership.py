@@ -1,0 +1,257 @@
+"""Add workspace ownership and membership foundations.
+
+Revision ID: 0006_workspace_ownership
+Revises: 0005_audit_target_type_assay
+"""
+
+from __future__ import annotations
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+revision = "0006_workspace_ownership"
+down_revision = "0005_audit_target_type_assay"
+branch_labels = None
+depends_on = None
+
+DIRECT_OWNER_TABLES = (
+    "experiments",
+    "runs",
+    "uploaded_files",
+    "data_sources",
+    "measurements",
+    "analysis_runs",
+    "curation_actions",
+)
+
+
+def upgrade() -> None:
+    """Create workspace roots, memberships, and nullable direct ownership."""
+    op.create_table(
+        "workspaces",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            server_default=sa.text("uuid_generate_v4()"),
+            nullable=False,
+        ),
+        sa.Column("slug", sa.String(length=100), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column(
+            "status",
+            sa.String(length=20),
+            server_default="active",
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            postgresql.TIMESTAMP(timezone=True),
+            server_default=sa.text("CURRENT_TIMESTAMP"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            postgresql.TIMESTAMP(timezone=True),
+            server_default=sa.text("CURRENT_TIMESTAMP"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "status IN ('active','archived','quarantined')",
+            name="chk_workspaces_status",
+        ),
+        sa.PrimaryKeyConstraint("id", name="workspaces_pkey"),
+        sa.UniqueConstraint("slug", name="workspaces_slug_key"),
+    )
+    op.create_index("idx_workspaces_status", "workspaces", ["status"])
+
+    op.create_table(
+        "workspace_memberships",
+        sa.Column(
+            "id",
+            postgresql.UUID(as_uuid=True),
+            server_default=sa.text("uuid_generate_v4()"),
+            nullable=False,
+        ),
+        sa.Column("workspace_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("role_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "service_principal_id",
+            postgresql.UUID(as_uuid=True),
+            nullable=True,
+        ),
+        sa.Column(
+            "is_active",
+            sa.Boolean(),
+            server_default=sa.text("true"),
+            nullable=False,
+        ),
+        sa.Column(
+            "created_at",
+            postgresql.TIMESTAMP(timezone=True),
+            server_default=sa.text("CURRENT_TIMESTAMP"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            postgresql.TIMESTAMP(timezone=True),
+            server_default=sa.text("CURRENT_TIMESTAMP"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "(user_id IS NOT NULL AND service_principal_id IS NULL) OR "
+            "(user_id IS NULL AND service_principal_id IS NOT NULL)",
+            name="chk_workspace_memberships_one_principal",
+        ),
+        sa.ForeignKeyConstraint(
+            ["role_id"],
+            ["roles.id"],
+            name="workspace_memberships_role_id_fkey",
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["service_principal_id"],
+            ["service_principals.id"],
+            name="workspace_memberships_service_principal_id_fkey",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name="workspace_memberships_user_id_fkey",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["workspace_id"],
+            ["workspaces.id"],
+            name="workspace_memberships_workspace_id_fkey",
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name="workspace_memberships_pkey"),
+        sa.UniqueConstraint(
+            "workspace_id",
+            "service_principal_id",
+            name="uq_workspace_memberships_service",
+        ),
+        sa.UniqueConstraint(
+            "workspace_id",
+            "user_id",
+            name="uq_workspace_memberships_user",
+        ),
+    )
+    op.create_index(
+        "idx_workspace_memberships_service_active",
+        "workspace_memberships",
+        ["service_principal_id", "is_active"],
+    )
+    op.create_index(
+        "idx_workspace_memberships_user_active",
+        "workspace_memberships",
+        ["user_id", "is_active"],
+    )
+    op.create_index(
+        "idx_workspace_memberships_workspace_active",
+        "workspace_memberships",
+        ["workspace_id", "is_active"],
+    )
+
+    for table_name in DIRECT_OWNER_TABLES:
+        op.add_column(
+            table_name,
+            sa.Column("workspace_id", postgresql.UUID(as_uuid=True), nullable=True),
+        )
+        op.create_foreign_key(
+            f"{table_name}_workspace_id_fkey",
+            table_name,
+            "workspaces",
+            ["workspace_id"],
+            ["id"],
+            ondelete="RESTRICT",
+        )
+        op.create_unique_constraint(
+            f"uq_{table_name}_id_workspace",
+            table_name,
+            ["id", "workspace_id"],
+        )
+
+    op.create_index(
+        "idx_experiments_workspace_name",
+        "experiments",
+        ["workspace_id", "name"],
+    )
+    op.create_index(
+        "idx_runs_workspace_created",
+        "runs",
+        ["workspace_id", "created_at"],
+    )
+    op.create_index("idx_runs_workspace_name", "runs", ["workspace_id", "name"])
+    op.create_index(
+        "idx_uploaded_files_workspace_created",
+        "uploaded_files",
+        ["workspace_id", "created_at"],
+    )
+    op.create_index(
+        "idx_data_sources_workspace_created",
+        "data_sources",
+        ["workspace_id", "created_at"],
+    )
+    op.create_index(
+        "idx_measurements_workspace_time",
+        "measurements",
+        ["workspace_id", sa.text("time_hours DESC")],
+    )
+    op.create_index(
+        "idx_analysis_runs_workspace_created",
+        "analysis_runs",
+        ["workspace_id", "created_at"],
+    )
+    op.create_index(
+        "idx_curation_actions_workspace_created",
+        "curation_actions",
+        ["workspace_id", "created_at"],
+    )
+
+
+def downgrade() -> None:
+    """Remove nullable workspace ownership foundations."""
+    op.drop_index(
+        "idx_curation_actions_workspace_created",
+        table_name="curation_actions",
+    )
+    op.drop_index("idx_analysis_runs_workspace_created", table_name="analysis_runs")
+    op.drop_index("idx_measurements_workspace_time", table_name="measurements")
+    op.drop_index("idx_data_sources_workspace_created", table_name="data_sources")
+    op.drop_index("idx_uploaded_files_workspace_created", table_name="uploaded_files")
+    op.drop_index("idx_runs_workspace_name", table_name="runs")
+    op.drop_index("idx_runs_workspace_created", table_name="runs")
+    op.drop_index("idx_experiments_workspace_name", table_name="experiments")
+
+    for table_name in reversed(DIRECT_OWNER_TABLES):
+        op.drop_constraint(
+            f"uq_{table_name}_id_workspace",
+            table_name,
+            type_="unique",
+        )
+        op.drop_constraint(
+            f"{table_name}_workspace_id_fkey",
+            table_name,
+            type_="foreignkey",
+        )
+        op.drop_column(table_name, "workspace_id")
+
+    op.drop_index(
+        "idx_workspace_memberships_workspace_active",
+        table_name="workspace_memberships",
+    )
+    op.drop_index(
+        "idx_workspace_memberships_user_active",
+        table_name="workspace_memberships",
+    )
+    op.drop_index(
+        "idx_workspace_memberships_service_active",
+        table_name="workspace_memberships",
+    )
+    op.drop_table("workspace_memberships")
+    op.drop_index("idx_workspaces_status", table_name="workspaces")
+    op.drop_table("workspaces")
