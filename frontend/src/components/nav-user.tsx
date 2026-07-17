@@ -1,19 +1,11 @@
 'use client';
 
-import {
-  IconCreditCard,
-  IconDotsVertical,
-  IconLogout,
-  IconNotification,
-  IconUserCircle,
-} from '@tabler/icons-react';
+import { IconDotsVertical, IconRefresh } from '@tabler/icons-react';
 
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -24,15 +16,83 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { useCurrentUser } from '@/providers/auth-provider';
 
-interface User {
-  name: string;
-  email: string;
-  avatar: string;
+function initials(displayName: string): string {
+  const letters = displayName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('');
+  return letters || 'FP';
 }
 
-export function NavUser({ user }: { user: User }): React.ReactElement {
+export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
+  const { error, isAuthenticated, isLoading, principal, retry } = useCurrentUser();
+
+  if (isLoading) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton size="lg" disabled aria-label="Loading profile">
+            <span className="bg-sidebar-accent size-8 animate-pulse rounded-lg" />
+            <span className="bg-sidebar-accent h-3 w-28 animate-pulse rounded" />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
+
+  if (error) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            size="lg"
+            onClick={retry}
+            tooltip="Retry identity"
+            aria-label="Retry identity"
+          >
+            <Avatar className="size-8 rounded-lg">
+              <AvatarFallback className="rounded-lg">!</AvatarFallback>
+            </Avatar>
+            <div className="grid flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-medium">Identity unavailable</span>
+              <span className="text-muted-foreground truncate text-xs">Select to retry</span>
+            </div>
+            <IconRefresh className="ml-auto size-4" />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
+
+  if (!isAuthenticated || !principal) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton size="lg" disabled aria-label="Not signed in">
+            <Avatar className="size-8 rounded-lg">
+              <AvatarFallback className="rounded-lg">—</AvatarFallback>
+            </Avatar>
+            <div className="grid flex-1 text-left text-sm leading-tight">
+              <span className="truncate font-medium">Not signed in</span>
+              <span className="text-muted-foreground truncate text-xs">
+                Authentication required
+              </span>
+            </div>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
+
+  const workspaceLabel =
+    principal.active_workspace?.name ??
+    (principal.context_required ? 'Choose a workspace' : 'No workspace access');
+  const principalInitials = initials(principal.display_name);
 
   return (
     <SidebarMenu>
@@ -41,15 +101,19 @@ export function NavUser({ user }: { user: User }): React.ReactElement {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="h-auto min-h-12 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
-              <Avatar className="h-8 w-8 rounded-lg grayscale">
-                <AvatarImage src={user.avatar} alt={user.name} />
-                <AvatarFallback className="rounded-lg">CN</AvatarFallback>
+              <Avatar className="size-8 rounded-lg">
+                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground rounded-lg text-xs font-semibold">
+                  {principalInitials}
+                </AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{user.name}</span>
-                <span className="text-muted-foreground truncate text-xs">{user.email}</span>
+                <span className="truncate font-medium">{principal.display_name}</span>
+                {principal.email && (
+                  <span className="text-muted-foreground truncate text-xs">{principal.email}</span>
+                )}
+                <span className="text-muted-foreground truncate text-xs">{workspaceLabel}</span>
               </div>
               <IconDotsVertical className="ml-auto size-4" />
             </SidebarMenuButton>
@@ -62,36 +126,46 @@ export function NavUser({ user }: { user: User }): React.ReactElement {
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <Avatar className="h-8 w-8 rounded-lg">
-                  <AvatarImage src={user.avatar} alt={user.name} />
-                  <AvatarFallback className="rounded-lg">CN</AvatarFallback>
+                <Avatar className="size-8 rounded-lg">
+                  <AvatarFallback className="rounded-lg text-xs font-semibold">
+                    {principalInitials}
+                  </AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">{user.name}</span>
-                  <span className="text-muted-foreground truncate text-xs">{user.email}</span>
+                  <span className="truncate font-medium">{principal.display_name}</span>
+                  {principal.email && (
+                    <span className="text-muted-foreground truncate text-xs">
+                      {principal.email}
+                    </span>
+                  )}
                 </div>
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem>
-                <IconUserCircle />
-                Account
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <IconCreditCard />
-                Billing
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <IconNotification />
-                Notifications
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <IconLogout />
-              Log out
-            </DropdownMenuItem>
+            <DropdownMenuLabel className="font-normal">
+              <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
+                Workspace
+              </span>
+              <span className="mt-1 block truncate">{workspaceLabel}</span>
+              {principal.active_workspace && (
+                <span className="text-muted-foreground block text-xs capitalize">
+                  {principal.active_workspace.role}
+                </span>
+              )}
+            </DropdownMenuLabel>
+            {principal.platform_roles.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="font-normal">
+                  <span className="text-muted-foreground block text-[11px] font-medium uppercase tracking-wide">
+                    Platform role
+                  </span>
+                  <span className="mt-1 block capitalize">
+                    {principal.platform_roles.join(', ')}
+                  </span>
+                </DropdownMenuLabel>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>

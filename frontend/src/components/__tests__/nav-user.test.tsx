@@ -1,0 +1,107 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NavUser } from '@/components/nav-user';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import type { Principal } from '@/lib/validation/auth.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: vi.fn(),
+}));
+
+const workspace = {
+  id: '00000000-0000-0000-0000-000000000100',
+  slug: 'development-sandbox',
+  name: 'Development Sandbox',
+  role: 'scientist',
+};
+
+function principal(email: string | null): Principal {
+  return {
+    id: '00000000-0000-0000-0000-000000000200',
+    display_name: 'Developer',
+    principal_type: 'user',
+    roles: [],
+    email,
+    platform_roles: [],
+    workspaces: [workspace],
+    active_workspace: workspace,
+    context_required: false,
+  };
+}
+
+function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {}) {
+  return {
+    principal: principal('developer@fermplot.local'),
+    isLoading: false,
+    isSwitching: false,
+    isAuthenticated: true,
+    isWorkspaceReady: true,
+    scopeKey: 'developer:sandbox',
+    hasRole: () => false,
+    selectWorkspace: vi.fn(),
+    retry: vi.fn(),
+    error: null,
+    ...overrides,
+  } satisfies ReturnType<typeof useCurrentUser>;
+}
+
+function renderNav(): void {
+  render(
+    <SidebarProvider>
+      <NavUser />
+    </SidebarProvider>
+  );
+}
+
+describe('NavUser', () => {
+  afterEach(() => cleanup());
+
+  it('renders the server principal and removes unsupported account actions', async () => {
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser());
+    const user = userEvent.setup();
+    renderNav();
+
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+    expect(screen.getByText('developer@fermplot.local')).toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.queryByText('Account')).not.toBeInTheDocument();
+    expect(screen.queryByText('Billing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Log out')).not.toBeInTheDocument();
+  });
+
+  it('omits the email row when the principal has no email', () => {
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser({ principal: principal(null) }));
+    renderNav();
+
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+    expect(screen.queryByText('developer@fermplot.local')).not.toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+  });
+
+  it('shows an honest retry state when identity loading fails', async () => {
+    const retry = vi.fn();
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({
+        principal: null,
+        isAuthenticated: false,
+        isWorkspaceReady: false,
+        retry,
+        error: new Error('offline'),
+      })
+    );
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(screen.getByRole('button', { name: 'Retry identity' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
