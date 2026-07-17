@@ -60,7 +60,11 @@ class IngestionPipeline:
 
     def _job_workspace_id(self, job: IngestionJob) -> UUID | None:
         """Read the immutable workspace snapshot carried by an ingestion job."""
-        value = (job.step_details or {}).get("workspace_id")
+        step_details = job.step_details or {}
+        value = step_details.get("workspace_id")
+        worker_details = step_details.get("worker")
+        if value is None and isinstance(worker_details, dict):
+            value = worker_details.get("workspace_id")
         return UUID(str(value)) if value is not None else None
 
     def run(
