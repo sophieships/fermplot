@@ -16,6 +16,7 @@ from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
+from app.core.rate_limit import limiter
 from app.main import app
 from app.models.domain import (
     AssayResult,
@@ -38,6 +39,14 @@ from app.workers.ingestion import IngestionWorker
 UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
 COLLIDING_COLUMN = "glucose!!!"
 COMPANY_HEADERS = {"X-Dev-Persona": "company-scientist"}
+
+
+@pytest.fixture(autouse=True)
+def _disable_rate_limits():
+    enabled = limiter.enabled
+    limiter.enabled = False
+    yield
+    limiter.enabled = enabled
 
 
 class _RetryPipeline:
@@ -256,6 +265,22 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
             )
             assert hidden_upload.status_code == 404
             assert hidden_upload.json() == {"detail": {"code": "not_found"}}
+            unknown_upload = _upload(
+                client,
+                "unknown-attach.csv",
+                run_id=str(UUID(int=999)),
+            )
+            malformed_upload = _upload(
+                client,
+                "malformed-attach.csv",
+                run_id="not-a-uuid",
+            )
+            assert unknown_upload.status_code == malformed_upload.status_code == 404
+            assert (
+                unknown_upload.json()
+                == malformed_upload.json()
+                == hidden_upload.json()
+            )
 
             hidden_writes = (
                 client.post(

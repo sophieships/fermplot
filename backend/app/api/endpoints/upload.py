@@ -221,10 +221,14 @@ def _get_run_or_404(db: Session, run_id: str) -> Run:
     try:
         run_uuid = uuid.UUID(run_id)
     except ValueError as exc:
+        if workspace_enforcement_enabled():
+            raise workspace_not_found(f"Run {run_id} not found") from exc
         raise HTTPException(404, f"Run {run_id} not found") from exc
 
     run = db.query(Run).filter(Run.id == run_uuid).first()
     if run is None:
+        if workspace_enforcement_enabled():
+            raise workspace_not_found(f"Run {run_id} not found")
         raise HTTPException(404, f"Run {run_id} not found")
     return run
 
