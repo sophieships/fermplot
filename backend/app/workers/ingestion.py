@@ -444,7 +444,13 @@ class IngestionWorker:
             raise CurationValidationError(
                 f"Ingestion job {job.id} source has no workspace owner"
             )
-        if source.workspace_id != UUID(payload.workspace_id):
+        try:
+            payload_workspace_id = UUID(payload.workspace_id)
+        except (TypeError, ValueError) as exc:
+            raise CurationValidationError(
+                f"Ingestion job {job.id} has an invalid workspace snapshot"
+            ) from exc
+        if source.workspace_id != payload_workspace_id:
             raise CurationValidationError(
                 f"Ingestion job {job.id} workspace snapshot does not match its source"
             )
@@ -460,6 +466,11 @@ class IngestionWorker:
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", payload.mapping_id)
+        workspace_id = (
+            UUID(payload.workspace_id)
+            if workspace_enforcement_enabled() and payload.workspace_id is not None
+            else None
+        )
         target = RemapTarget(
             measurement_type_code=payload.measurement_type_code,
             unit_id=payload.unit_id,
@@ -468,7 +479,11 @@ class IngestionWorker:
             confirm_mapping=payload.confirm_mapping is not False,
             selection_query=payload.selection_query or {"metric_mapping_id": str(mapping.id)},
         )
-        action = RemapHandler(self._db, pipeline_cls=self._pipeline_cls).apply(
+        action = RemapHandler(
+            self._db,
+            pipeline_cls=self._pipeline_cls,
+            workspace_id=workspace_id,
+        ).apply(
             mapping,
             ctx=ctx,
             target=target,
@@ -491,7 +506,16 @@ class IngestionWorker:
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:
             raise CurationNotFoundError("CurationAction", payload.action_id)
-        reversal = RemapHandler(self._db, pipeline_cls=self._pipeline_cls).reverse(
+        workspace_id = (
+            UUID(payload.workspace_id)
+            if workspace_enforcement_enabled() and payload.workspace_id is not None
+            else None
+        )
+        reversal = RemapHandler(
+            self._db,
+            pipeline_cls=self._pipeline_cls,
+            workspace_id=workspace_id,
+        ).reverse(
             action,
             ctx=ctx,
             reason=payload.reason,

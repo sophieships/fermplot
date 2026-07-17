@@ -7,8 +7,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
+    active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,
@@ -33,6 +34,15 @@ from app.services.correction_service import CorrectionService
 from app.services.curation_errors import CurationError, RemapMetricError
 
 router = APIRouter()
+
+
+def _correction_service(
+    db: Session,
+    actor: Principal,
+) -> CorrectionService:
+    if not workspace_enforcement_enabled():
+        return CorrectionService(db)
+    return CorrectionService(db, workspace_id=active_workspace(actor).id)
 
 
 def _action_response(action: CurationAction) -> CurationActionResponse:
@@ -69,13 +79,13 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
 async def mark_measurements_invalid(
     request: Request,
     payload: MeasurementSelectionRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as invalid through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).mark_invalid(
+        action = _correction_service(db, actor).mark_invalid(
             payload.measurement_ids,
             ctx=ctx,
             reason=payload.reason,
@@ -97,13 +107,13 @@ async def mark_measurements_invalid(
 async def mark_measurements_suspect(
     request: Request,
     payload: MeasurementSelectionRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as suspect through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).mark_suspect(
+        action = _correction_service(db, actor).mark_suspect(
             payload.measurement_ids,
             ctx=ctx,
             reason=payload.reason,
@@ -125,13 +135,13 @@ async def mark_measurements_suspect(
 async def restore_measurement_quality(
     request: Request,
     payload: MeasurementSelectionRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Restore curated measurements to good quality through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).restore_quality(
+        action = _correction_service(db, actor).restore_quality(
             payload.measurement_ids,
             ctx=ctx,
             reason=payload.reason,
@@ -153,13 +163,13 @@ async def restore_measurement_quality(
 async def add_deviation_note(
     request: Request,
     payload: DeviationNoteRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Record a ledger-only deviation note through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).add_deviation_note(
+        action = _correction_service(db, actor).add_deviation_note(
             payload.measurement_ids,
             ctx=ctx,
             note=payload.note,
@@ -183,13 +193,13 @@ async def edit_measurement_value(
     request: Request,
     measurement_id: UUID,
     payload: EditValueRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Edit one curated measurement value through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).edit_value(
+        action = _correction_service(db, actor).edit_value(
             measurement_id,
             ctx=ctx,
             reason=payload.reason,
@@ -214,13 +224,13 @@ async def remap_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricRemapRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Remap one persisted metric mapping through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).remap_metric(
+        action = _correction_service(db, actor).remap_metric(
             mapping_id,
             ctx=ctx,
             reason=payload.reason,
@@ -250,13 +260,13 @@ async def remap_data_source_column_metric(
     request: Request,
     data_source_id: UUID,
     payload: DataSourceColumnMetricRemapRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Remap the metric mapping for one data-source column."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).remap_data_source_column(
+        action = _correction_service(db, actor).remap_data_source_column(
             data_source_id,
             payload.column_name,
             ctx=ctx,
@@ -287,13 +297,13 @@ async def reverse_curation_action(
     request: Request,
     action_id: UUID,
     payload: ReverseActionRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Reverse a prior correction through CorrectionService."""
     ctx = AuditContext.from_request(request, actor)
     try:
-        action = CorrectionService(db).reverse_action(
+        action = _correction_service(db, actor).reverse_action(
             action_id,
             ctx=ctx,
             reason=payload.reason,

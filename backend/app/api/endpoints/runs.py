@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
@@ -906,13 +906,11 @@ async def create_run_event(
     request: Request,
     run_id: str,
     event: RunEventCreate,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Create a new event for a run (requires authentication)."""
-    run = db.query(Run).filter(Run.id == run_id).first()
-    if not run:
-        raise HTTPException(404, "Run not found")
+    run = _get_scoped_run_or_404(db, run_id, actor)
 
     ctx = AuditContext.from_request(request, actor)
     db_event = RunEvent(
@@ -999,11 +997,11 @@ async def create_run_phase(
     request: Request,
     run_id: UUID,
     phase: ProcessPhaseCreate,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Create a process phase for a run."""
-    run = _get_run_or_404(db, run_id)
+    run = _get_scoped_run_or_404(db, run_id, actor)
     _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
     _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
 
@@ -1047,11 +1045,11 @@ async def update_run_phase(
     run_id: UUID,
     phase_id: UUID,
     phase_update: ProcessPhaseUpdate,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Update a process phase for a run."""
-    run = _get_run_or_404(db, run_id)
+    run = _get_scoped_run_or_404(db, run_id, actor)
     phase = _get_process_phase_or_404(db, run.id, phase_id)
     before = _phase_audit_payload(phase)
 

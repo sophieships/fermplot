@@ -7,11 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.auth import (
-    get_current_actor,
-    require_auth,
-    workspace_enforcement_enabled,
-)
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
@@ -397,13 +393,29 @@ def _list_mappings_for_data_sources(
     )
 
 
-def _get_mapping_or_404(db: Session, mapping_id: UUID) -> MetricMapping:
-    mapping = db.get(MetricMapping, mapping_id)
-    if mapping is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"MetricMapping {mapping_id} not found",
+def _get_mapping_or_404(
+    db: Session,
+    mapping_id: UUID,
+    principal: Principal,
+) -> MetricMapping:
+    mapping = (
+        db.get(MetricMapping, mapping_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(
+                db.query(MetricMapping).join(
+                    DataSource,
+                    MetricMapping.data_source_id == DataSource.id,
+                ),
+                DataSource.workspace_id,
+                principal,
+            )
+            .filter(MetricMapping.id == mapping_id)
+            .first()
         )
+    )
+    if mapping is None:
+        raise workspace_not_found(f"MetricMapping {mapping_id} not found")
     return mapping
 
 
@@ -511,11 +523,11 @@ def update_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricMappingUpdate,
-    actor: Principal = Depends(get_current_actor),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Update a persisted mapping to existing metric/unit identities."""
-    mapping = _get_mapping_or_404(db, mapping_id)
+    mapping = _get_mapping_or_404(db, mapping_id, actor)
     before = mapping_snapshot(
         mapping,
         metric=db.get(MeasurementType, mapping.measurement_type_id),
@@ -626,11 +638,11 @@ def confirm_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricMappingConfirmRequest | None = None,
-    actor: Principal = Depends(get_current_actor),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Confirm a mapping so data-source reprocess preserves it."""
-    mapping = _get_mapping_or_404(db, mapping_id)
+    mapping = _get_mapping_or_404(db, mapping_id, actor)
     if mapping.measurement_type_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

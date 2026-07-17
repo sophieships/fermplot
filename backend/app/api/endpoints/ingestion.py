@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
-    get_current_actor,
     require_auth,
     workspace_enforcement_enabled,
 )
 from app.core.authorization import (
+    active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -146,13 +146,28 @@ def get_ingestion_job(
 def reprocess_data_source(
     request: Request,
     data_source_id: str,
-    actor: Principal = Depends(get_current_actor),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Trigger reprocessing of a data source through the full pipeline."""
-    data_source = db.get(DataSource, data_source_id)
+    data_source = (
+        db.get(DataSource, data_source_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(
+                db.query(DataSource),
+                DataSource.workspace_id,
+                actor,
+            )
+            .filter(DataSource.id == data_source_id)
+            .first()
+        )
+    )
     if data_source is None:
-        raise HTTPException(404, f"DataSource {data_source_id} not found")
+        raise workspace_not_found(f"DataSource {data_source_id} not found")
+    workspace_id = (
+        active_workspace(actor).id if workspace_enforcement_enabled() else None
+    )
 
     ctx = AuditContext.from_request(request, actor)
     try:
@@ -160,6 +175,7 @@ def reprocess_data_source(
             db,
             data_source_id=data_source_id,
             actor=ctx.actor_name,
+            workspace_id=workspace_id,
         )
         db.commit()
         IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
