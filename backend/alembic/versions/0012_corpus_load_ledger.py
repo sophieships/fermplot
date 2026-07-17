@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("manifest_schema_version", sa.Integer(), nullable=False),
         sa.Column("generator_revision", sa.String(length=100), nullable=False),
         sa.Column("expected_run_count", sa.Integer(), nullable=False),
+        sa.Column("expected_measurement_count", sa.BigInteger(), nullable=True),
         sa.Column("actor_label", sa.String(length=255), nullable=False),
         sa.Column("status", sa.String(length=20), server_default="pending", nullable=False),
         sa.Column("created_count", sa.Integer(), server_default="0", nullable=False),

@@ -1915,6 +1915,7 @@ class CorpusLoad(Base):
     manifest_schema_version = Column(Integer, nullable=False)
     generator_revision = Column(String(100), nullable=False)
     expected_run_count = Column(Integer, nullable=False)
+    expected_measurement_count = Column(BigInteger, nullable=True)
     actor_label = Column(String(255), nullable=False)
     status = Column(String(20), nullable=False, server_default="pending")
     created_count = Column(Integer, nullable=False, server_default="0")

@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from app.core.csv_processor import CSVProcessor
 from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
     Artifact,
@@ -182,6 +183,7 @@ def _manifest_entry(
         truth_path=str(truth_path.relative_to(out_dir)),
         csv_sha256=_sha256_file(csv_path),
         truth_sha256=_sha256_file(truth_path),
+        expected_measurement_count=_measurement_count(csv_path),
         tags=recipe.tags,
         phases=phases,
         events=events,
@@ -223,6 +225,13 @@ def _sha256_json(payload: object) -> str:
 
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _measurement_count(path: Path) -> int:
+    parsed = CSVProcessor(require_db=False).parse_to_raw(str(path))
+    if not parsed.get("success"):
+        raise RuntimeError(f"could not inventory generated CSV {path}: {parsed.get('error')}")
+    return len(parsed["raw_records"])
 
 
 def _write_manifest(path: Path, artifacts: list[Artifact]) -> None:

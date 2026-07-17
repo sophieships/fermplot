@@ -278,6 +278,8 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     }
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
+    assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
+    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 74661
 
 
 def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
