@@ -20,6 +20,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend Biome check | `frontend` | `npm run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | Backend unit/style/doc checks, frontend checks, and docs build |
 | Local integration CI | repo root | `make ci-integration` | Reset, migrate, and test only an explicitly named disposable PostgreSQL database |
+| Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
 | Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
 | Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
@@ -78,3 +79,8 @@ which is cleared between cases and removed when pytest exits.
 PostgreSQL 16 adds a random `\restrict` token to otherwise deterministic plain
 schema dumps. Remove the `\restrict` and `\unrestrict` lines before comparing
 schema fingerprints across runs.
+
+`make acceptance` uses the same explicit test URLs and never falls back to
+`DATABASE_URL`. It is intentionally local-only; see
+[`workspace-demo-runbook.md`](workspace-demo-runbook.md) for prerequisites,
+coverage, demo rebuild, and operator recovery.
