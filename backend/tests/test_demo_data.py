@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import os
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -38,6 +41,7 @@ from scripts.synth_data.demo_reset import (
     _workspace_orphan_directories,
     reset_workspace,
 )
+from scripts.synth_data.workspace_lock import workspace_corpus_lock
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
@@ -207,6 +211,43 @@ def test_orphan_marker_must_match_its_directory(tmp_path):
     )
 
     assert _workspace_orphan_directories(tmp_path, workspace_id) == set()
+
+
+@pytest.mark.integration
+def test_reset_waits_for_active_workspace_corpus_lock(requires_postgres):
+    engine = create_engine(os.environ["DATABASE_URL"])
+    session_factory = sessionmaker(bind=engine)
+    owner = session_factory()
+    workspace = Workspace(slug="serialized-reset", name="Serialized", status="active")
+    owner.add(workspace)
+    owner.commit()
+    target = SimpleNamespace(id=workspace.id, slug=workspace.slug)
+    started = threading.Event()
+
+    def inventory_after_lock():
+        worker = session_factory()
+        try:
+            started.set()
+            return reset_workspace(
+                worker,
+                workspace=target,
+                confirmation=None,
+                dry_run=True,
+            )
+        finally:
+            worker.close()
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with workspace_corpus_lock(owner, workspace.id):
+                future = executor.submit(inventory_after_lock)
+                assert started.wait(timeout=1)
+                time.sleep(0.1)
+                assert not future.done()
+            assert future.result(timeout=2).workspace_id == target.id
+    finally:
+        owner.close()
+        engine.dispose()
 
 
 @pytest.mark.integration
