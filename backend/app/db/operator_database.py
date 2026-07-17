@@ -65,8 +65,6 @@ def inventory(database_url: str) -> dict[str, object]:
 def backup(
     database_url: str,
     output: Path | None = None,
-    *,
-    container: str | None = None,
 ) -> Path:
     """Create a custom-format pg_dump without changing the source database."""
     target = output or _default_backup_path(database_url)
@@ -79,7 +77,7 @@ def backup(
     if not parsed.username:
         raise OperatorDatabaseError("DATABASE_URL must include a role name")
 
-    command = _backup_command(parsed, container)
+    command = _backup_command(parsed)
     child_environment = os.environ.copy()
     if parsed.password is not None:
         child_environment["PGPASSWORD"] = unquote(parsed.password)
@@ -136,7 +134,7 @@ def _psycopg_dsn(value: str) -> str:
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
 
 
-def _backup_command(parsed, container: str | None) -> list[str]:
+def _backup_command(parsed) -> list[str]:
     common = [
         "pg_dump",
         "--format=custom",
@@ -146,10 +144,6 @@ def _backup_command(parsed, container: str | None) -> list[str]:
         "--dbname",
         unquote(parsed.database),
     ]
-    if container:
-        # Passing only the environment-variable name keeps the password out of
-        # process arguments while Docker copies its value into the container.
-        return ["docker", "exec", "--env", "PGPASSWORD", container, *common]
     return [
         *common,
         "--host",
@@ -183,7 +177,6 @@ def main() -> int:
                 backup(
                     database_url,
                     args.output,
-                    container=os.getenv("FERMPLOT_DB_CONTAINER") or None,
                 )
             )
     except (OperatorDatabaseError, OSError, psycopg.Error) as exc:

@@ -66,8 +66,9 @@ make db-backup
 
 `db-inventory` is read-only. `db-backup` writes a custom-format dump beneath the
 ignored `backend/backups/` directory and refuses to overwrite an existing file.
-The default `fermplot-db` container supplies a PostgreSQL client matching the
-server. Preserve the printed backup path in the operator notes.
+It invokes `pg_dump` against the exact host, port, database, and role in
+`DATABASE_URL`; install a compatible PostgreSQL client on the host first.
+Preserve the printed backup path in the operator notes.
 
 ## Seed Identities and the Metric Catalog
 
