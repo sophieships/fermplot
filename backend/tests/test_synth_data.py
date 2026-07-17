@@ -468,10 +468,22 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
         run = db.query(Run).filter(Run.name == entry["run_name"]).one()
         assert run.workspace_id == workspace.id
-        assert run.run_metadata["model_key"] == entry["model_key"]
-        assert run.run_metadata["site"] == entry["site"]
-        assert run.run_metadata["scale_l"] == entry["scale_l"]
-        assert run.run_metadata["tags"] == entry["tags"]
+        for field in (
+            "manifest_schema_version",
+            "campaign",
+            "generator_revision",
+            "program",
+            "site",
+            "scale_l",
+            "organism",
+            "product",
+            "model_key",
+            "operation_mode",
+            "anomaly_profile",
+            "seed",
+            "tags",
+        ):
+            assert run.run_metadata[field] == entry[field]
 
         source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
         assert source.workspace_id == workspace.id
