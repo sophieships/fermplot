@@ -25,8 +25,12 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
-from app.core.authorization import require_workspace_technician
+from app.core.auth import workspace_enforcement_enabled
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_technician,
+    workspace_not_found,
+)
 from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
@@ -200,14 +204,15 @@ def _find_duplicate_datasource(
     checksum: str,
 ) -> DataSource | None:
     """Return an existing data source with the same checksum in the target run."""
-    return (
-        db.query(DataSource)
-        .filter(
-            DataSource.run_id == run_id,
-            DataSource.checksum == checksum,
+    query = db.query(DataSource)
+    if workspace_enforcement_enabled():
+        query = query.join(Run, DataSource.run_id == Run.id).filter(
+            DataSource.workspace_id == Run.workspace_id
         )
-        .first()
-    )
+    return query.filter(
+        DataSource.run_id == run_id,
+        DataSource.checksum == checksum,
+    ).first()
 
 
 def _get_run_or_404(db: Session, run_id: str) -> Run:
@@ -307,10 +312,12 @@ def _create_run_and_datasource(
     effective_timezone: str,
     uploaded_file: UploadedFile,
     checksum: str,
+    workspace_id: uuid.UUID | None = None,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file."""
     run_name = Path(safe_name).stem
     db_run = Run(
+        workspace_id=workspace_id,
         name=run_name,
         status="completed",
         timezone=effective_timezone,
@@ -320,6 +327,7 @@ def _create_run_and_datasource(
     db.flush()
 
     db_data_source = DataSource(
+        workspace_id=workspace_id,
         run_id=db_run.id,
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
@@ -340,9 +348,11 @@ def _attach_to_existing_run(
     safe_name: str,
     uploaded_file: UploadedFile,
     checksum: str,
+    workspace_id: uuid.UUID | None = None,
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
+        workspace_id=workspace_id,
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
@@ -540,7 +550,7 @@ async def upload_file(
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
     file_kind: Literal["timeseries", "assay"] = Form("timeseries"),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Upload a CSV file, deduplicate existing run attachments, and start ingestion.
@@ -582,6 +592,9 @@ async def upload_file(
             detail=f"Cannot determine upload actor identity: {exc}",
         ) from exc
     ctx = AuditContext.from_request(request, actor)
+    workspace_id = (
+        active_workspace(actor).id if workspace_enforcement_enabled() else None
+    )
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
@@ -598,6 +611,12 @@ async def upload_file(
             temp_file_path = Path(buffer.name)
 
         existing_run = _get_run_or_404(db, run_id) if run_id else None
+        if (
+            workspace_id is not None
+            and existing_run is not None
+            and existing_run.workspace_id != workspace_id
+        ):
+            raise workspace_not_found(f"Run {run_id} not found")
         existing_run_id = str(existing_run.id) if existing_run is not None else None
         effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
         if existing_run is not None and not existing_run.timezone:
@@ -642,6 +661,7 @@ async def upload_file(
                     db,
                     data_source_id=str(existing_duplicate.id),
                     actor=actor_name,
+                    workspace_id=workspace_id,
                 )
                 db.commit()
                 IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
@@ -717,6 +737,7 @@ async def upload_file(
             )
 
         db_file = UploadedFile(
+            workspace_id=workspace_id,
             filename=safe_name,
             file_size=temp_file_path.stat().st_size,
             status="completed",
@@ -732,6 +753,7 @@ async def upload_file(
                 effective_timezone=effective_timezone,
                 uploaded_file=db_file,
                 checksum=checksum,
+                workspace_id=workspace_id,
             )
         else:
             db_run = existing_run
@@ -742,6 +764,7 @@ async def upload_file(
                     safe_name=safe_name,
                     uploaded_file=db_file,
                     checksum=checksum,
+                    workspace_id=workspace_id,
                 )
             except IntegrityError as exc:
                 if not _is_duplicate_checksum_integrity_error(exc):
@@ -755,6 +778,13 @@ async def upload_file(
                     ) from exc
 
                 db_run = _get_run_or_404(db, existing_run_id)
+                if (
+                    workspace_id is not None
+                    and db_run.workspace_id != workspace_id
+                ):
+                    raise workspace_not_found(
+                        f"Run {existing_run_id} not found"
+                    )
                 existing_duplicate = _find_duplicate_datasource(
                     db,
                     existing_run_id,
@@ -799,6 +829,7 @@ async def upload_file(
                 run_id=str(db_run.id),
                 timezone_name=effective_timezone,
                 actor=actor_name,
+                workspace_id=workspace_id,
             )
             db.commit()
             IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(

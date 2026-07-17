@@ -11,7 +11,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import CurationAction, IngestionJob, MetricMapping
+from app.core.auth import workspace_enforcement_enabled
+from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
@@ -44,6 +45,7 @@ class WorkerJobPayload:
     clear_unit: bool | None = None
     confirm_mapping: bool | None = None
     selection_query: Mapping[str, object] | None = None
+    workspace_id: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         """Serialize payload fields for JSON storage."""
@@ -61,6 +63,7 @@ class WorkerJobPayload:
             "clear_unit": self.clear_unit,
             "confirm_mapping": self.confirm_mapping,
             "selection_query": dict(self.selection_query or {}),
+            "workspace_id": self.workspace_id,
         }
 
 
@@ -88,6 +91,7 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
         clear_unit=raw_payload.get("clear_unit"),
         confirm_mapping=raw_payload.get("confirm_mapping"),
         selection_query=raw_payload.get("selection_query"),
+        workspace_id=raw_payload.get("workspace_id"),
     )
 
 
@@ -95,6 +99,29 @@ def _set_worker_payload(job: IngestionJob, payload: WorkerJobPayload) -> None:
     details = dict(job.step_details or {})
     details["worker"] = payload.as_dict()
     job.step_details = details
+
+
+def _job_workspace_id(
+    db: Session,
+    data_source_id: str | UUID,
+    requested_workspace_id: str | UUID | None,
+) -> str | None:
+    """Snapshot the source workspace when staged enforcement is active."""
+    if not workspace_enforcement_enabled():
+        return str(requested_workspace_id) if requested_workspace_id is not None else None
+    data_source = db.get(DataSource, data_source_id)
+    if data_source is None or data_source.workspace_id is None:
+        raise CurationValidationError(
+            f"DataSource {data_source_id} has no workspace owner"
+        )
+    if (
+        requested_workspace_id is not None
+        and UUID(str(requested_workspace_id)) != data_source.workspace_id
+    ):
+        raise CurationValidationError(
+            f"DataSource {data_source_id} does not belong to the requested workspace"
+        )
+    return str(data_source.workspace_id)
 
 
 def enqueue_ingestion_job(
@@ -105,6 +132,7 @@ def enqueue_ingestion_job(
     run_id: str,
     timezone_name: str,
     actor: str,
+    workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
     """Create a pending ingestion job for worker execution."""
     job = IngestionJob(
@@ -121,6 +149,7 @@ def enqueue_ingestion_job(
             file_path=file_path,
             run_id=run_id,
             timezone=timezone_name,
+            workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
         ),
     )
     db.add(job)
@@ -136,6 +165,7 @@ def enqueue_assay_ingestion_job(
     run_id: str,
     timezone_name: str,
     actor: str,
+    workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
     """Create a pending assay-ingestion job for worker execution."""
     job = IngestionJob(
@@ -152,6 +182,7 @@ def enqueue_assay_ingestion_job(
             file_path=file_path,
             run_id=run_id,
             timezone=timezone_name,
+            workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
         ),
     )
     db.add(job)
@@ -164,6 +195,7 @@ def enqueue_reprocess_job(
     *,
     data_source_id: str,
     actor: str,
+    workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
     """Create a pending reprocess job for worker execution."""
     job = IngestionJob(
@@ -173,7 +205,13 @@ def enqueue_reprocess_job(
         step_details={},
         actor=actor,
     )
-    _set_worker_payload(job, WorkerJobPayload(kind="reprocess"))
+    _set_worker_payload(
+        job,
+        WorkerJobPayload(
+            kind="reprocess",
+            workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
+        ),
+    )
     db.add(job)
     db.flush()
     return job
@@ -191,6 +229,7 @@ def enqueue_remap_metric_job(
     clear_unit: bool = False,
     confirm_mapping: bool = True,
     selection_query: Mapping[str, object] | None = None,
+    workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
     """Create a pending metric-remap job for worker execution."""
     job = IngestionJob(
@@ -212,6 +251,11 @@ def enqueue_remap_metric_job(
             clear_unit=clear_unit,
             confirm_mapping=confirm_mapping,
             selection_query=selection_query,
+            workspace_id=_job_workspace_id(
+                db,
+                mapping.data_source_id,
+                workspace_id,
+            ),
         ),
     )
     db.add(job)
@@ -225,6 +269,7 @@ def enqueue_reverse_remap_job(
     action: CurationAction,
     actor: str,
     reason: str,
+    workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
     """Create a pending remap reversal job for worker execution."""
     data_source_id = (action.audit_target_metadata or {}).get("data_source_id")
@@ -243,6 +288,11 @@ def enqueue_reverse_remap_job(
             kind="reverse_remap",
             action_id=str(action.id),
             reason=reason,
+            workspace_id=_job_workspace_id(
+                db,
+                data_source_id,
+                workspace_id or action.workspace_id,
+            ),
         ),
     )
     db.add(job)
@@ -322,6 +372,7 @@ class IngestionWorker:
         pipeline_actor = job.actor or worker_actor
         try:
             payload = _worker_payload(job)
+            self._validate_job_workspace(job, payload)
             ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
             pipeline = self._pipeline_cls(self._db)
             if payload.kind == "ingest":
@@ -337,6 +388,7 @@ class IngestionWorker:
                     actor=pipeline_actor,
                     ctx=ctx,
                     job=job,
+                    workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "assay":
                 if not payload.file_path or not payload.run_id or not payload.timezone:
@@ -351,6 +403,7 @@ class IngestionWorker:
                     actor=pipeline_actor,
                     ctx=ctx,
                     job=job,
+                    workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "reprocess":
                 pipeline.reprocess(
@@ -358,6 +411,7 @@ class IngestionWorker:
                     actor=pipeline_actor,
                     ctx=ctx,
                     job=job,
+                    workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "remap_metric":
                 return self._run_remap_metric(job, payload, ctx)
@@ -372,6 +426,28 @@ class IngestionWorker:
                 self._record_failure(job, exc)
             raise
         return job
+
+    def _validate_job_workspace(
+        self,
+        job: IngestionJob,
+        payload: WorkerJobPayload,
+    ) -> None:
+        """Reject jobs whose immutable workspace snapshot drifted from the source."""
+        if not workspace_enforcement_enabled():
+            return
+        if payload.workspace_id is None:
+            raise CurationValidationError(
+                f"Ingestion job {job.id} has no workspace snapshot"
+            )
+        source = self._db.get(DataSource, job.data_source_id)
+        if source is None or source.workspace_id is None:
+            raise CurationValidationError(
+                f"Ingestion job {job.id} source has no workspace owner"
+            )
+        if source.workspace_id != UUID(payload.workspace_id):
+            raise CurationValidationError(
+                f"Ingestion job {job.id} workspace snapshot does not match its source"
+            )
 
     def _run_remap_metric(
         self,
