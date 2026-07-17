@@ -153,7 +153,7 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
     persona = PERSONAS_BY_KEY.get(persona_key)
     if persona is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_dev_persona"},
         )
     try:
@@ -280,7 +280,7 @@ def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:
         return UUID(raw_workspace_id)
     except (TypeError, ValueError, AttributeError):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_workspace_id"},
         ) from None
 
