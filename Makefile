@@ -1,5 +1,7 @@
 .PHONY: help ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate db-inventory db-backup
 
+FERMPLOT_DB_CONTAINER ?= fermplot-db
+
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run local CI without services"
@@ -71,7 +73,7 @@ db-inventory:
 	cd backend && uv run python -m app.db.operator_database inventory
 
 db-backup:
-	cd backend && uv run python -m app.db.operator_database backup
+	cd backend && FERMPLOT_DB_CONTAINER="$(FERMPLOT_DB_CONTAINER)" uv run python -m app.db.operator_database backup
 
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
