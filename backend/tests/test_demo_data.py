@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -27,7 +29,10 @@ from app.services.audit_context import AuditContext
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST, build_sandbox_manifest
-from scripts.synth_data.demo_reset import reset_workspace
+from scripts.synth_data.demo_reset import (
+    _workspace_orphan_directories,
+    reset_workspace,
+)
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
@@ -50,6 +55,16 @@ def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
         "run_1005_negative_glucose",
         "run_1006_range_excursion",
         "run_1007_dropout",
+    ]
+    assert [manifest.seed for manifest in manifests] == [
+        1,
+        1001,
+        1002,
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
     ]
     assert len({manifest.csv_sha256 for manifest in manifests}) == 8
 
@@ -134,6 +149,23 @@ def test_company_bootstrap_refuses_nonignored_root(monkeypatch, tmp_path):
 
     with pytest.raises(RuntimeError, match="is not ignored by git"):
         demo_bootstrap._require_ignored_full_corpus_path()
+
+
+def test_orphan_marker_must_match_its_directory(tmp_path):
+    """A forged or stale marker cannot authorize deletion of another path."""
+    workspace_id = uuid4()
+    directory = tmp_path / str(uuid4())
+    directory.mkdir()
+    (directory / ".fermplot-source.json").write_text(
+        json.dumps(
+            {
+                "workspace_id": str(workspace_id),
+                "data_source_id": str(uuid4()),
+            }
+        )
+    )
+
+    assert _workspace_orphan_directories(tmp_path, workspace_id) == set()
 
 
 @pytest.mark.integration

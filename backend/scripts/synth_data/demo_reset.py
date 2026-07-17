@@ -192,9 +192,18 @@ def _workspace_orphan_directories(storage_root: Path, workspace_id: UUID) -> set
         identity_path = directory / ".fermplot-source.json"
         try:
             identity = json.loads(identity_path.read_text())
-        except (FileNotFoundError, OSError, json.JSONDecodeError):
+            identity_workspace_id = UUID(identity["workspace_id"])
+            data_source_id = UUID(identity["data_source_id"])
+        except (
+            FileNotFoundError,
+            KeyError,
+            OSError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+        ):
             continue
-        if identity.get("workspace_id") == str(workspace_id):
+        if identity_workspace_id == workspace_id and directory.name == str(data_source_id):
             matches.add(directory)
     return matches
 
