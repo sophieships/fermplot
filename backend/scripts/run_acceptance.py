@@ -112,7 +112,7 @@ def _acceptance_profile_errors(
     profile: dict[str, object],
 ) -> list[str]:
     errors: list[str] = []
-    if profile.get("schema_version") != 1:
+    if profile.get("schema_version") != 2:
         errors.append("unsupported profile schema version")
         return errors
 
@@ -120,53 +120,36 @@ def _acceptance_profile_errors(
     if not isinstance(requirements, list):
         return ["requirements must be a list"]
 
-    prefixes: list[str] = []
-    expected_total = 0
+    expected_node_ids: list[str] = []
     for requirement in requirements:
         if not isinstance(requirement, dict):
             errors.append("each requirement must be an object")
             continue
-        prefix = requirement.get("node_id")
-        expected_cases = requirement.get("expected_cases")
-        name = requirement.get("requirement", prefix)
-        if not isinstance(prefix, str) or not isinstance(expected_cases, int):
+        name = requirement.get("requirement")
+        requirement_node_ids = requirement.get("node_ids")
+        if (
+            not isinstance(name, str)
+            or not isinstance(requirement_node_ids, list)
+            or not requirement_node_ids
+            or not all(isinstance(node_id, str) for node_id in requirement_node_ids)
+        ):
             errors.append(f"invalid requirement entry {name!r}")
             continue
-        prefixes.append(prefix)
-        expected_total += expected_cases
-        actual_cases = sum(
-            node_id == prefix or node_id.startswith(f"{prefix}[")
-            for node_id in node_ids
-        )
-        if actual_cases != expected_cases:
-            errors.append(
-                f"{name!r} expected {expected_cases} case(s), collected "
-                f"{actual_cases}"
-            )
+        expected_node_ids.extend(requirement_node_ids)
 
-    declared_total = profile.get("expected_total_cases")
-    if declared_total != expected_total:
-        errors.append(
-            f"declared total {declared_total!r} does not equal requirement "
-            f"total {expected_total}"
-        )
-    if len(prefixes) != len(set(prefixes)):
-        errors.append("requirement node IDs must be unique")
+    if len(expected_node_ids) != len(set(expected_node_ids)):
+        errors.append("expected node IDs must be unique")
+    if len(node_ids) != len(set(node_ids)):
+        errors.append("collected node IDs must be unique")
 
-    unexpected = [
-        node_id
-        for node_id in node_ids
-        if not any(
-            node_id == prefix or node_id.startswith(f"{prefix}[")
-            for prefix in prefixes
-        )
-    ]
+    expected = set(expected_node_ids)
+    collected = set(node_ids)
+    missing = sorted(expected - collected)
+    unexpected = sorted(collected - expected)
+    if missing:
+        errors.append("missing checked-in cases: " + ", ".join(missing))
     if unexpected:
         errors.append("unexpected marked cases: " + ", ".join(unexpected))
-    if len(node_ids) != expected_total:
-        errors.append(
-            f"expected {expected_total} total case(s), collected {len(node_ids)}"
-        )
     return errors
 
 

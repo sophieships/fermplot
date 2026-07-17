@@ -200,7 +200,7 @@ def test_every_route_is_wired_to_its_contract_permission():
     ("method", "path", "payload"),
     [
         ("put", "/api/settings/default_timezone", {"value": "UTC"}),
-        ("put", f"/api/units/{uuid4()}", {}),
+        ("put", "/api/units/00000000-0000-4000-8000-000000000099", {}),
         ("post", "/api/metrics", {}),
         ("post", "/api/docs/build", None),
         ("get", "/api/docs/schema/tables", None),

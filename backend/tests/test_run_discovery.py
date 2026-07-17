@@ -218,6 +218,21 @@ async def test_discovery_is_workspace_local_for_every_role(
                         not run.name.startswith("Quarantine")
                         for run in visible_runs
                     )
+                    assert facets.facets.program.missing_count == 3
+                    assert facets.facets.site.missing_count == 3
+                    assert facets.facets.tags.missing_count == 0
+                    assert facets.facets.seed.missing_count == 0
+                    assert facets.facets.scale_l.missing_count == 0
+                    company_history = next(
+                        bucket
+                        for bucket in facets.facets.tags.buckets
+                        if bucket.value == "company_history"
+                    )
+                    assert company_history.count == 51
+                    assert len(facets.facets.seed.buckets) == 50
+                    assert all(
+                        bucket.count == 1 for bucket in facets.facets.seed.buckets
+                    )
     finally:
         engine.dispose()
 
