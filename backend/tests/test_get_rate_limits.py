@@ -79,6 +79,15 @@ class FakeDB:
 
     def query(self, *models):
         key = models[0] if len(models) == 1 else models
+        if (
+            key not in self._query_map
+            and isinstance(key, tuple)
+            and Run in self._query_map
+            and {"id", "name", "status", "created_at"}.issubset(
+                {getattr(model, "name", None) for model in key}
+            )
+        ):
+            return self._query_map[Run]
         if key not in self._query_map:
             raise AssertionError(f"Unexpected query for {key!r}")
         return self._query_map[key]
@@ -164,6 +173,17 @@ def _build_runs_db() -> FakeDB:
         run_end_ts_utc=now,
         run_metadata={"source": "test"},
         experiment_id=None,
+        program=None,
+        site=None,
+        scale_l=None,
+        organism=None,
+        product=None,
+        model_key=None,
+        operation_mode=None,
+        anomaly_profile=None,
+        campaign=None,
+        seed=None,
+        tags=None,
         created_at=now,
         updated_at=now,
     )

@@ -196,25 +196,40 @@ describe('Hooks and Utilities Tests', () => {
       // Selection should be maintained for runs that still exist
       expect(result.current.selectedRunIds.has('test-run-1')).toBe(true);
       expect(result.current.selectedRunIds.has('test-run-2')).toBe(true);
-      // But selectedRuns should only include runs that exist in new array (none in this case)
-      expect(result.current.selectedRuns).toHaveLength(0); // test-run-1 and test-run-2 don't exist in new array
+      // Selected run details remain cached when the visible server page changes.
+      expect(result.current.selectedRuns).toHaveLength(2);
+    });
+
+    it('ignores stale selected nodes from an off-page grid', () => {
+      const { result, rerender } = renderHookWithProviders(({ runs }) => useRunsSelection(runs), {
+        initialProps: { runs: mockRuns.slice(0, 2) },
+      });
+
+      act(() => {
+        result.current.updateSelection(new Set(['test-run-1']));
+      });
+      rerender({ runs: mockRuns.slice(2, 4) });
+      act(() => {
+        result.current.clearSelection();
+        result.current.updateSelection(new Set(['test-run-1', 'test-run-3']));
+      });
+
+      expect(result.current.selectedRunIds).toEqual(new Set(['test-run-3']));
     });
   });
 
   describe('useRunsFilters Hook', () => {
     it('should initialize with default filters', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
+      const { result } = renderHookWithProviders(() => useRunsFilters());
 
       expect(result.current.filters.status).toBe('all');
       expect(result.current.filters.searchQuery).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);
-      expect(result.current.filteredRuns).toHaveLength(mockRuns.length);
-      expect(result.current.totalCount).toBe(mockRuns.length);
-      expect(result.current.filteredCount).toBe(mockRuns.length);
+      expect(result.current.debouncedSearch).toBe('');
     });
 
-    it('should filter by status', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
+    it('should capture a server status filter', () => {
+      const { result } = renderHookWithProviders(() => useRunsFilters());
 
       act(() => {
         result.current.updateFilters({ status: RunStatus.COMPLETED });
@@ -222,14 +237,10 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.status).toBe(RunStatus.COMPLETED);
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every((run) => run.status === RunStatus.COMPLETED)).toBe(
-        true
-      );
-      expect(result.current.filteredCount).toBeLessThan(result.current.totalCount);
     });
 
-    it('should filter by search query', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
+    it('should capture a server search query', () => {
+      const { result } = renderHookWithProviders(() => useRunsFilters());
 
       act(() => {
         result.current.updateFilters({ searchQuery: 'BPR-2024-001' });
@@ -237,13 +248,10 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.searchQuery).toBe('BPR-2024-001');
       expect(result.current.hasActiveFilters).toBe(true);
-      expect(result.current.filteredRuns.every((run) => run.name.includes('BPR-2024-001'))).toBe(
-        true
-      );
     });
 
     it('should clear filters', () => {
-      const { result } = renderHookWithProviders(() => useRunsFilters(mockRuns));
+      const { result } = renderHookWithProviders(() => useRunsFilters());
 
       // First apply some filters
       act(() => {
@@ -262,8 +270,8 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.filters.status).toBe('all');
       expect(result.current.filters.searchQuery).toBe('');
+      expect(result.current.filters.program).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);
-      expect(result.current.filteredRuns).toHaveLength(mockRuns.length);
     });
   });
 

@@ -22,6 +22,7 @@ import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
+import { useDebounce } from 'use-debounce';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -45,6 +46,7 @@ import type {
   RunComparisonSeries,
   RunSummary,
 } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useComparisonParams } from './hooks/use-comparison-params';
 
 echarts.use([
@@ -85,6 +87,7 @@ const SERIES_COLORS_DARK = [
 
 const GRID_PANEL_HEIGHT = 320;
 const GRID_ROW_GAP = 16;
+const RUN_SELECTOR_PAGE_SIZE = 50;
 const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
   'Absolute time had no plottable timestamps, so this view switched to relative time.';
 
@@ -103,19 +106,22 @@ function RunSelectorRow({
   run,
   isSelected,
   onToggle,
+  disabled,
 }: {
   run: RunSummary;
   isSelected: boolean;
   onToggle: (id: string) => void;
+  disabled: boolean;
 }) {
   return (
     <label
       data-testid="run-selector-row"
-      className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-muted/50 cursor-pointer min-w-0"
+      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 hover:bg-muted/50 has-disabled:cursor-not-allowed has-disabled:opacity-50"
     >
       <input
         type="checkbox"
         checked={isSelected}
+        disabled={disabled}
         onChange={() => onToggle(String(run.id))}
         className="shrink-0"
       />
@@ -930,10 +936,15 @@ export default function ComparisonView() {
   } = useComparisonParams();
 
   const [allRuns, setAllRuns] = useState<RunSummary[]>([]);
+  const [runCache, setRunCache] = useState<Map<string, RunSummary>>(new Map());
+  const [runsTotal, setRunsTotal] = useState(0);
+  const [runsOffset, setRunsOffset] = useState(0);
   const [availableMetrics, setAvailableMetrics] = useState<RunComparisonMetric[]>([]);
   const [comparison, setComparison] = useState<RunComparisonResponse | null>(null);
   const [alignmentFallbackNotice, setAlignmentFallbackNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [debouncedSearch] = useDebounce(search, 300);
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
@@ -955,9 +966,28 @@ export default function ComparisonView() {
     setLoadError(null);
     setLoading(true);
     try {
-      const response = await runsAPI.list(undefined, { signal: controller.signal });
+      const response = await runsAPI.list(
+        {
+          limit: RUN_SELECTOR_PAGE_SIZE,
+          offset: runsOffset,
+          ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+        },
+        { signal: controller.signal }
+      );
       if (controller.signal.aborted) return;
+      if (response.total > 0 && runsOffset >= response.total) {
+        setRunsOffset(
+          Math.floor((response.total - 1) / RUN_SELECTOR_PAGE_SIZE) * RUN_SELECTOR_PAGE_SIZE
+        );
+        return;
+      }
       setAllRuns(response.runs ?? []);
+      setRunsTotal(response.total);
+      setRunCache((previous) => {
+        const next = new Map(previous);
+        for (const run of response.runs) next.set(String(run.id), run);
+        return next;
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'ComparisonView.loadRuns' });
@@ -968,7 +998,7 @@ export default function ComparisonView() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, []);
+  }, [debouncedSearch, runsOffset]);
 
   useEffect(() => {
     void loadRuns();
@@ -1132,20 +1162,16 @@ export default function ComparisonView() {
     return () => comparisonRequestControllerRef.current?.abort();
   }, [loadComparison]);
 
-  const filteredRuns = allRuns.filter((run) =>
-    run.name.toLowerCase().includes(search.toLowerCase())
-  );
-
   const runLookup = useMemo(() => {
     const lookup = new Map<string, { id: string; name: string }>();
     for (const run of comparison?.runs ?? []) {
       lookup.set(String(run.id), { id: String(run.id), name: run.name });
     }
-    for (const run of allRuns) {
+    for (const run of runCache.values()) {
       lookup.set(String(run.id), { id: String(run.id), name: run.name });
     }
     return lookup;
-  }, [allRuns, comparison]);
+  }, [comparison, runCache]);
   const selectedRuns = selectedRunIds.map(
     (runId) => runLookup.get(runId) ?? { id: runId, name: runId }
   );
@@ -1161,8 +1187,12 @@ export default function ComparisonView() {
     (runId: string) => {
       if (selectedRunIds.includes(runId)) {
         removeRun(runId);
+        setSelectionNotice(null);
+      } else if (selectedRunIds.length >= MAX_COMPARISON_RUNS) {
+        setSelectionNotice(`Comparisons are limited to ${MAX_COMPARISON_RUNS} runs.`);
       } else {
         addRun(runId);
+        setSelectionNotice(null);
       }
     },
     [selectedRunIds, addRun, removeRun]
@@ -1385,9 +1415,21 @@ export default function ComparisonView() {
               <Input
                 placeholder="Search runs..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setRunsOffset(0);
+                }}
                 data-testid="run-search-input"
               />
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {selectedRunIds.length} of {MAX_COMPARISON_RUNS} selected
+                </span>
+                <span>{runsTotal} matching runs</span>
+              </div>
+              {selectionNotice && (
+                <output className="block text-xs text-destructive">{selectionNotice}</output>
+              )}
 
               {loadError ? (
                 <div className="flex flex-col items-center gap-2 py-4 text-center">
@@ -1405,21 +1447,53 @@ export default function ComparisonView() {
                   className="m-0 max-h-72 min-w-0 space-y-0.5 overflow-y-auto border-0 p-0"
                   aria-label="Available runs"
                 >
-                  {filteredRuns.length === 0 ? (
+                  {allRuns.length === 0 ? (
                     <p className="py-4 text-center text-sm text-muted-foreground">
                       {search ? 'No runs match your search' : 'No runs available'}
                     </p>
                   ) : (
-                    filteredRuns.map((run) => (
+                    allRuns.map((run) => (
                       <RunSelectorRow
                         key={run.id}
                         run={run}
                         isSelected={selectedRunIds.includes(String(run.id))}
                         onToggle={toggleRun}
+                        disabled={
+                          !selectedRunIds.includes(String(run.id)) &&
+                          selectedRunIds.length >= MAX_COMPARISON_RUNS
+                        }
                       />
                     ))
                   )}
                 </fieldset>
+              )}
+              {runsTotal > 0 && (
+                <div className="flex items-center justify-between border-t pt-3">
+                  <span className="text-xs text-muted-foreground">
+                    Page {Math.floor(runsOffset / RUN_SELECTOR_PAGE_SIZE) + 1} of{' '}
+                    {Math.ceil(runsTotal / RUN_SELECTOR_PAGE_SIZE)}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={runsOffset === 0}
+                      onClick={() =>
+                        setRunsOffset(Math.max(0, runsOffset - RUN_SELECTOR_PAGE_SIZE))
+                      }
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={runsOffset + RUN_SELECTOR_PAGE_SIZE >= runsTotal}
+                      onClick={() => setRunsOffset(runsOffset + RUN_SELECTOR_PAGE_SIZE)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
               )}
             </CardContent>
           </Card>

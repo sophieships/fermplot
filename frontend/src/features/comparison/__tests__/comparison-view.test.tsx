@@ -474,13 +474,73 @@ describe('ComparisonView', () => {
   });
 
   it('filters runs when searching', async () => {
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
+      runs: (params?.search ? [mockRuns[0]] : mockRuns) as never,
+      total: params?.search ? 1 : 3,
+      limit: 50,
+      offset: 0,
+    }));
     renderWithProviders(<ComparisonView />);
     await waitFor(() => screen.getByText('Run A'));
 
     await userEvent.type(screen.getByTestId('run-search-input'), 'Run A');
 
-    expect(screen.getByText('Run A')).toBeInTheDocument();
-    expect(screen.queryByText('Run B')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'Run A' }),
+        expect.anything()
+      );
+      expect(screen.getByText('Run A')).toBeInTheDocument();
+      expect(screen.queryByText('Run B')).not.toBeInTheDocument();
+    });
+  });
+
+  it('loads later server pages in the run selector', async () => {
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
+      runs: (params?.offset === 50 ? [mockRuns[2]] : [mockRuns[0]]) as never,
+      total: 51,
+      limit: 50,
+      offset: params?.offset ?? 0,
+    }));
+    renderWithProviders(<ComparisonView />);
+    await waitFor(() => expect(screen.getByText('Run A')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() => {
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ limit: 50, offset: 50 }),
+        expect.anything()
+      );
+      expect(screen.getByText('Run C')).toBeInTheDocument();
+      expect(screen.queryByText('Run A')).not.toBeInTheDocument();
+    });
+
+    const runLabel = screen.getByText('Run C').closest('label');
+    const checkbox = runLabel?.querySelector('input');
+    expect(checkbox).toBeTruthy();
+    await userEvent.click(checkbox as HTMLInputElement);
+
+    expect(mockReplace).toHaveBeenCalledWith(
+      `/analytics/compare?runs=${encodeURIComponent(runCId)}`
+    );
+  });
+
+  it('blocks selection after twelve runs', async () => {
+    mockSearchParams = new URLSearchParams({
+      runs: Array.from(
+        { length: 12 },
+        (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+      ).join(','),
+    });
+    renderWithProviders(<ComparisonView />);
+    const runLabel = (await screen.findAllByText('Run A')).find((element) =>
+      element.closest('label')
+    );
+    const checkbox = runLabel?.closest('label')?.querySelector('input');
+
+    expect(screen.getByText('12 of 12 selected')).toBeInTheDocument();
+    expect(checkbox).toBeDisabled();
   });
 
   it('renders alignment mode toggle', async () => {

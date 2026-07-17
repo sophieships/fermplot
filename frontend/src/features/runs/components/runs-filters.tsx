@@ -1,6 +1,7 @@
 'use client';
 
 import { IconDownload, IconFilter, IconSearch, IconX } from '@tabler/icons-react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { RunFacets } from '@/lib/validation/runs.schema';
 import { type GroupingOption, RunStatus, type RunsFilterState } from '../types';
 
 interface RunsFiltersProps {
@@ -18,8 +20,10 @@ interface RunsFiltersProps {
   onFiltersChange: (filters: Partial<RunsFilterState>) => void;
   groupBy: GroupingOption;
   onGroupByChange: (groupBy: GroupingOption) => void;
-  totalCount: number;
-  filteredCount: number;
+  facets?: RunFacets;
+  rangeStart: number;
+  rangeEnd: number;
+  filteredTotal: number;
   onExport: () => void;
   showExport: boolean;
 }
@@ -29,11 +33,14 @@ export function RunsFilters({
   onFiltersChange,
   groupBy,
   onGroupByChange,
-  totalCount,
-  filteredCount,
+  facets,
+  rangeStart,
+  rangeEnd,
+  filteredTotal,
   onExport,
   showExport,
 }: RunsFiltersProps) {
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const handleSearchChange = (value: string) => {
     onFiltersChange({ searchQuery: value });
   };
@@ -42,10 +49,27 @@ export function RunsFilters({
     onFiltersChange({
       status: 'all',
       searchQuery: '',
+      program: '',
+      site: '',
+      modelKey: '',
+      anomalyProfile: '',
+      tag: '',
     });
   };
 
-  const hasActiveFilters = filters.status !== 'all' || filters.searchQuery.length > 0;
+  const hasActiveFilters =
+    filters.status !== 'all' ||
+    filters.searchQuery.length > 0 ||
+    filters.program.length > 0 ||
+    filters.site.length > 0 ||
+    filters.modelKey.length > 0 ||
+    filters.anomalyProfile.length > 0 ||
+    filters.tag.length > 0;
+
+  const facetOptions = (field: 'program' | 'site' | 'model_key' | 'anomaly_profile') =>
+    (facets?.[field].buckets ?? [])
+      .map((bucket) => bucket.value)
+      .filter((value): value is string => typeof value === 'string');
 
   return (
     <div className="space-y-2">
@@ -92,7 +116,13 @@ export function RunsFilters({
             </SelectContent>
           </Select>
 
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMoreFilters((shown) => !shown)}
+            aria-expanded={showMoreFilters}
+            aria-controls="run-discovery-filters"
+          >
             <IconFilter className="h-4 w-4 mr-1" />
             More filters
           </Button>
@@ -100,7 +130,9 @@ export function RunsFilters({
 
         <div className="flex items-center justify-end gap-2 shrink-0">
           <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
-            Showing {filteredCount} of {totalCount}
+            {filteredTotal === 0
+              ? 'No matching runs'
+              : `Showing ${rangeStart}–${rangeEnd} of ${filteredTotal}`}
           </p>
           {showExport && (
             <Button variant="outline" size="sm" onClick={onExport}>
@@ -110,6 +142,48 @@ export function RunsFilters({
           )}
         </div>
       </div>
+
+      {showMoreFilters && (
+        <div
+          id="run-discovery-filters"
+          className="grid gap-2 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 xl:grid-cols-5"
+        >
+          {(
+            [
+              ['program', 'program', 'All programs'],
+              ['site', 'site', 'All sites'],
+              ['modelKey', 'model_key', 'All models'],
+              ['anomalyProfile', 'anomaly_profile', 'All anomaly profiles'],
+            ] as const
+          ).map(([filterKey, facetKey, allLabel]) => (
+            <Select
+              key={filterKey}
+              value={filters[filterKey] || 'all'}
+              onValueChange={(value) =>
+                onFiltersChange({ [filterKey]: value === 'all' ? '' : value })
+              }
+            >
+              <SelectTrigger aria-label={allLabel}>
+                <SelectValue placeholder={allLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{allLabel}</SelectItem>
+                {facetOptions(facetKey).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ))}
+          <Input
+            aria-label="Filter by tag"
+            placeholder="Tag (exact match)"
+            value={filters.tag}
+            onChange={(event) => onFiltersChange({ tag: event.target.value })}
+          />
+        </div>
+      )}
 
       {hasActiveFilters && (
         <div className="flex items-center justify-between gap-2">
@@ -139,6 +213,32 @@ export function RunsFilters({
                   <IconX className="h-3 w-3" />
                 </button>
               </Badge>
+            )}
+            {(
+              [
+                ['program', 'Program'],
+                ['site', 'Site'],
+                ['modelKey', 'Model'],
+                ['anomalyProfile', 'Anomaly'],
+                ['tag', 'Tag'],
+              ] as const
+            ).map(
+              ([key, label]) =>
+                filters[key] && (
+                  <Badge key={key} variant="outline" className="pl-2 pr-1">
+                    <span>
+                      {label}: {filters[key]}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Clear ${label.toLowerCase()} filter`}
+                      className="ml-1 rounded p-0.5 hover:bg-accent/50"
+                      onClick={() => onFiltersChange({ [key]: '' })}
+                    >
+                      <IconX className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                )
             )}
           </div>
           <Button variant="ghost" size="sm" onClick={handleClearFilters} className="text-xs">

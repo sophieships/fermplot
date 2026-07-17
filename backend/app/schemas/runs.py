@@ -1,7 +1,7 @@
 """Pydantic schemas for run-centric API endpoints."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
@@ -27,6 +27,9 @@ RunComparisonWarningCode = Literal[
     "missing_relative_time",
     "non_numeric_skipped",
 ]
+MIN_SEED = -(2**63)
+MAX_SEED = 2**63 - 1
+DiscoveryText = Annotated[str, Field(min_length=1)]
 
 
 class RunSummary(BaseModel):
@@ -40,6 +43,17 @@ class RunSummary(BaseModel):
     run_end_ts_utc: Optional[datetime] = None
     created_at: datetime
     experiment_id: Optional[str] = None
+    program: Optional[DiscoveryText] = None
+    site: Optional[DiscoveryText] = None
+    scale_l: Optional[float] = Field(default=None, allow_inf_nan=False)
+    organism: Optional[DiscoveryText] = None
+    product: Optional[DiscoveryText] = None
+    model_key: Optional[DiscoveryText] = None
+    operation_mode: Optional[DiscoveryText] = None
+    anomaly_profile: Optional[DiscoveryText] = None
+    campaign: Optional[DiscoveryText] = None
+    seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
+    tags: Optional[list[DiscoveryText]] = None
 
 
 class RunDetail(BaseModel):
@@ -67,6 +81,43 @@ class RunListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunFacetBucket(BaseModel):
+    """One run-discovery facet value and its filtered run count."""
+
+    value: str | float | int
+    count: int = Field(ge=1)
+
+
+class RunFacetField(BaseModel):
+    """Bounded facet buckets plus a separate count for absent values."""
+
+    buckets: list[RunFacetBucket]
+    missing_count: int = Field(ge=0)
+
+
+class RunFacets(BaseModel):
+    """Fixed run-discovery facet dimensions."""
+
+    program: RunFacetField
+    site: RunFacetField
+    scale_l: RunFacetField
+    organism: RunFacetField
+    product: RunFacetField
+    model_key: RunFacetField
+    operation_mode: RunFacetField
+    anomaly_profile: RunFacetField
+    campaign: RunFacetField
+    seed: RunFacetField
+    tags: RunFacetField
+
+
+class RunFacetsResponse(BaseModel):
+    """Workspace-local facets for the current run filters."""
+
+    total: int = Field(ge=0)
+    facets: RunFacets
 
 
 class RunComparisonRequest(BaseModel):

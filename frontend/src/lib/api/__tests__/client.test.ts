@@ -57,6 +57,24 @@ describe('APIClient', () => {
       );
     });
 
+    it('repeats array query parameters', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      await client.get('/runs', {
+        params: { tag: ['late-stage', 'priority'] },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://api.example.com/runs?tag=late-stage&tag=priority',
+        expect.any(Object)
+      );
+    });
+
     it('captures the active workspace when a request starts', async () => {
       const workspaceA = '00000000-0000-0000-0000-000000000100';
       const workspaceB = '00000000-0000-0000-0000-000000000101';

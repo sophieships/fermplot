@@ -17,6 +17,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
+    facets: vi.fn(),
     get: vi.fn(),
     getData: vi.fn(),
     getEvents: vi.fn(),
@@ -71,6 +72,7 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
 describe('SelectionToolbar — Compare entry point', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: {}, total: 2 } as never);
   });
 
   it('renders Compare button when onCompare is provided', () => {
@@ -173,10 +175,8 @@ describe('Run detail Compare button', () => {
   it('contains the run detail tabs in a mobile-safe scroll region', async () => {
     const longRunName =
       'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens';
-    const longExperimentId =
-      'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
-    const longMetadataKey =
-      'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
+    const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
+    const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
       id: 42,
       name: longRunName,
@@ -189,8 +189,7 @@ describe('Run detail Compare button', () => {
       experiment_id: longExperimentId,
       description: null,
       run_metadata: {
-        [longMetadataKey]:
-          'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
+        [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     } as never);
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;

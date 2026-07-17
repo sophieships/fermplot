@@ -711,6 +711,17 @@ fully isolated.
    - Search the full workspace but lock submission to 12 visible runs.
    - Use the 25-run fixture to test discovery/cohort selection, not a 25-run API request.
    - Update documentation that currently implies 25 simultaneous comparisons.
+8. `fix(runs-api): harden discovery values`
+   - Treat decimal/out-of-range seeds, malformed scale values, and non-string tag arrays as missing
+     instead of allowing casts or response validation to fail.
+   - Lock seed projection/filtering to signed `BIGINT`, group numeric facets by normalized numeric
+     values, reject non-finite scale bounds, and keep ORM index metadata aligned with the migration.
+9. `fix(runs-ui): preserve scoped selections`
+   - Ignore stale off-page AG Grid nodes, clear discovery query state across workspace switches,
+     and expose comparison-limit recovery guidance as visible accessible text.
+10. `test(runs-ui): cover later-page actions`
+    - Exercise later-page detail links and propagation into the comparison selector, in addition to
+      paging and cross-page selection state.
 
 **Validation**
 
@@ -720,6 +731,9 @@ fully isolated.
 - Exact filter, tag, null, sort, pagination, facet ordering/bounds, and workspace-local totals are
   contract-tested without per-run query loops.
 - Paging/filtering does not silently lose valid selections.
+- Malformed discovery metadata is counted as missing without breaking list, facet, filter, or index
+  queries; numerically equivalent facet values share one bucket.
+- Workspace switches clear metadata filters from the previous scope.
 - UI and backend both enforce 12 comparison runs; raising the cap is separate measured work.
 
 ### PR 9 — Add corpus identity, resilient loading, and reproducible bootstrap commands

@@ -21,6 +21,7 @@
   "GET /api/settings/timezone/default": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings/{key}": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/runs": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
+  "GET /api/runs/facets": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs/{run_id}": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/runs/{run_id}/data": {"scope": "workspace", "owner": "Run.workspace_id -> Measurement.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "POST /api/runs/compare": {"scope": "workspace", "owner": "Run.workspace_id -> related run records", "access_path": "workspace_batch_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "comparison_runs_not_found"}},

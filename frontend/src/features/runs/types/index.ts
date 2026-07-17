@@ -15,15 +15,27 @@ export interface RunView {
   endTime?: Date;
   createdAt: Date | undefined;
   experimentId?: string;
+  program?: string;
+  site?: string;
+  scaleL?: number;
+  organism?: string;
+  product?: string;
+  modelKey?: string;
+  operationMode?: string;
+  anomalyProfile?: string;
+  campaign?: string;
+  seed?: number;
+  tags: string[];
 }
 
 export interface RunsFilterState {
   status: RunStatus | 'all';
   searchQuery: string;
-  dateRange?: {
-    start: Date;
-    end: Date;
-  };
+  program: string;
+  site: string;
+  modelKey: string;
+  anomalyProfile: string;
+  tag: string;
 }
 
 export type GroupingOption = 'experiment' | 'status' | 'none';

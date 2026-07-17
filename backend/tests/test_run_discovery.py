@@ -1,0 +1,425 @@
+"""PostgreSQL contract coverage for company-scale run discovery."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from app.api.endpoints.runs import (
+    RunDiscoveryFilters,
+    _run_discovery_filters,
+    _run_summary_from_model,
+    list_run_facets,
+    list_runs,
+)
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
+from app.models.domain import Run, Workspace
+from app.schemas.auth import Principal, WorkspaceAccess
+from tests.factories.run_discovery import create_run_discovery_fixture
+
+
+def _filters(**overrides) -> RunDiscoveryFilters:
+    values = {
+        "status": None,
+        "experiment_id": None,
+        "search": None,
+        "program": None,
+        "site": None,
+        "organism": None,
+        "product": None,
+        "model_key": None,
+        "operation_mode": None,
+        "anomaly_profile": None,
+        "campaign": None,
+        "seed": None,
+        "scale_l_min": None,
+        "scale_l_max": None,
+        "tags": (),
+    }
+    values.update(overrides)
+    return RunDiscoveryFilters(**values)
+
+
+def _actor(workspace: Workspace) -> Principal:
+    access = WorkspaceAccess(
+        id=workspace.id,
+        slug=workspace.slug,
+        name=workspace.name,
+        role="scientist",
+    )
+    return Principal(
+        id=UUID("00000000-0000-0000-0000-000000000201"),
+        display_name="Discovery Scientist",
+        principal_type="user",
+        roles=[],
+        workspaces=[access],
+        active_workspace=access,
+    )
+
+
+@pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
+def test_discovery_rejects_non_finite_scale_bounds(bound: float):
+    """Range filtering should reject values without meaningful ordering."""
+    with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
+        _run_discovery_filters(
+            status=None,
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=bound,
+            scale_l_max=None,
+            tag=None,
+        )
+
+    assert error.value.status_code == 422
+
+
+def test_model_summary_treats_malformed_discovery_values_as_missing():
+    """Detail-backed summaries follow the same tolerant contract as list projections."""
+    summary = _run_summary_from_model(
+        Run(
+            id=uuid4(),
+            workspace_id=uuid4(),
+            name="Malformed metadata",
+            status="completed",
+            created_at=datetime.now(timezone.utc),
+            run_metadata={
+                "program": "",
+                "scale_l": 10**1000,
+                "seed": 2**63,
+                "tags": [""],
+            },
+        )
+    )
+
+    assert summary.program is None
+    assert summary.scale_l is None
+    assert summary.seed is None
+    assert summary.tags is None
+
+
+@contextmanager
+def _count_statements(engine) -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def record_statement(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record_statement)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record_statement)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_discovery_contract_is_workspace_local_and_bounded(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Exercise pagination, filters, facets, and query bounds against PostgreSQL."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            index_names = set(
+                db.scalars(
+                    text(
+                        """
+                        SELECT indexname
+                        FROM pg_indexes
+                        WHERE schemaname = 'public'
+                          AND tablename = 'runs'
+                        """
+                    )
+                )
+            )
+            assert {
+                "idx_runs_workspace_created_id",
+                "idx_runs_workspace_status_created",
+                "idx_runs_workspace_seed",
+                "idx_runs_metadata_tags_gin",
+            }.issubset(index_names)
+            assert "idx_runs_workspace_created" not in index_names
+            model_index_names = {index.name for index in Run.__table__.indexes}
+            assert "idx_runs_workspace_created_id" in model_index_names
+            assert "idx_runs_workspace_created" not in model_index_names
+            company = db.get(Workspace, COMPANY_HISTORY_ID)
+            sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+            quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
+            assert company is not None
+            assert sandbox is not None
+            assert quarantine is not None
+
+            company_runs = create_run_discovery_fixture(db, company.id)
+            malformed_metadata = dict(company_runs[-1].run_metadata)
+            malformed_metadata.update(
+                {
+                    "seed": 1.5,
+                    "scale_l": {"liters": 2000},
+                    "tags": ["company_history", 7],
+                    "program": "",
+                }
+            )
+            company_runs[-1].run_metadata = malformed_metadata
+            overflow_metadata = dict(company_runs[-2].run_metadata)
+            overflow_metadata["seed"] = 2**63
+            company_runs[-2].run_metadata = overflow_metadata
+            normalized_scale_metadata = dict(company_runs[-3].run_metadata)
+            normalized_scale_metadata["scale_l"] = 2
+            company_runs[-3].run_metadata = normalized_scale_metadata
+            empty_metadata = dict(company_runs[-4].run_metadata)
+            empty_metadata["tags"] = [""]
+            company_runs[-4].run_metadata = empty_metadata
+            create_run_discovery_fixture(db, sandbox.id, name_prefix="Sandbox")
+            create_run_discovery_fixture(db, quarantine.id, name_prefix="Quarantine")
+            db.flush()
+            db.execute(
+                text(
+                    """
+                    UPDATE runs
+                    SET metadata = jsonb_set(metadata, '{scale_l}', '1e1000'::jsonb)
+                    WHERE id = :run_id
+                    """
+                ),
+                {"run_id": company_runs[-5].id},
+            )
+            db.commit()
+            actor = _actor(company)
+            request = MagicMock(spec=Request)
+
+            with _count_statements(engine) as statements:
+                first_page = await list_runs(
+                    request=request,
+                    filters=_filters(),
+                    limit=50,
+                    offset=0,
+                    actor=actor,
+                    db=db,
+                )
+            assert len(statements) == 2
+            assert first_page.total == 55
+            assert len(first_page.runs) == 50
+            assert [run.created_at for run in first_page.runs] == sorted(
+                (run.created_at for run in first_page.runs),
+                reverse=True,
+            )
+            assert [run.id for run in first_page.runs[:2]] == sorted(
+                (str(company_runs[-2].id), str(company_runs[-1].id)),
+                reverse=True,
+            )
+
+            second_page = await list_runs(
+                request=request,
+                filters=_filters(),
+                limit=50,
+                offset=50,
+                actor=actor,
+                db=db,
+            )
+            assert len(second_page.runs) == 5
+            assert not ({run.id for run in first_page.runs} & {run.id for run in second_page.runs})
+            malformed_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-1].id)
+            )
+            assert malformed_summary.seed is None
+            assert malformed_summary.scale_l is None
+            assert malformed_summary.tags is None
+            overflow_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-2].id)
+            )
+            assert overflow_summary.seed is None
+            huge_scale_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-5].id)
+            )
+            assert huge_scale_summary.scale_l is None
+            empty_tag_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-4].id)
+            )
+            assert empty_tag_summary.tags is None
+            assert all(
+                not run.name.startswith(("Sandbox", "Quarantine")) for run in first_page.runs
+            )
+
+            needle = await list_runs(
+                request=request,
+                filters=_filters(search="Needle % Run"),
+                limit=50,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert [run.name for run in needle.runs] == ["Discovery Needle % Run 001"]
+            assert needle.runs[0].seed == 900_001
+
+            program_zero = await list_runs(
+                request=request,
+                filters=_filters(program="Program 0"),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert program_zero.total == sum(
+                run.run_metadata["program"] == "Program 0" for run in company_runs
+            )
+            assert all(run.program == "Program 0" for run in program_zero.runs)
+
+            scalar_filters = {
+                "status": "running",
+                "site": "Durham GMP",
+                "organism": "CHO-K1",
+                "product": "Product 3",
+                "model_key": "ecoli_recombinant",
+                "operation_mode": "fed_batch",
+                "anomaly_profile": "underperforming",
+                "campaign": "company_history_test",
+                "seed": 900_023,
+            }
+            for field, value in scalar_filters.items():
+                response = await list_runs(
+                    request=request,
+                    filters=_filters(**{field: value}),
+                    limit=200,
+                    offset=0,
+                    actor=actor,
+                    db=db,
+                )
+                expected = [
+                    run
+                    for run in company_runs
+                    if (getattr(run, field) if field == "status" else run.run_metadata[field])
+                    == value
+                ]
+                assert response.total == len(expected), field
+                assert all(getattr(run, field) == value for run in response.runs), field
+
+            bounded_scale = await list_runs(
+                request=request,
+                filters=_filters(scale_l_min=15.0, scale_l_max=250.0),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert {run.scale_l for run in bounded_scale.runs} == {15.0, 250.0}
+
+            tagged = await list_runs(
+                request=request,
+                filters=_filters(tags=("company_history", "cohort_2")),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert tagged.total == sum(
+                {"company_history", "cohort_2"}.issubset(run.run_metadata["tags"])
+                for run in company_runs
+            )
+            assert all(
+                {"company_history", "cohort_2"}.issubset(run.tags or []) for run in tagged.runs
+            )
+            company_history = await list_runs(
+                request=request,
+                filters=_filters(tags=("company_history",)),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert company_history.total == 53
+            combined = await list_runs(
+                request=request,
+                filters=_filters(
+                    program="Program 0",
+                    site="Durham GMP",
+                    tags=("company_history", "cohort_2"),
+                ),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert all(
+                run.program == "Program 0"
+                and run.site == "Durham GMP"
+                and {"company_history", "cohort_2"}.issubset(run.tags or [])
+                for run in combined.runs
+            )
+
+            with _count_statements(engine) as statements:
+                facets = await list_run_facets(
+                    request=request,
+                    filters=_filters(),
+                    actor=actor,
+                    db=db,
+                )
+            assert len(statements) == 2
+            assert facets.total == 55
+            assert facets.facets.program.missing_count == sum(
+                not run.run_metadata["program"] for run in company_runs
+            )
+            assert facets.facets.site.missing_count == sum(
+                run.run_metadata["site"] is None for run in company_runs
+            )
+            assert facets.facets.tags.missing_count == 2
+            assert facets.facets.seed.missing_count == 2
+            assert facets.facets.scale_l.missing_count == 2
+            assert facets.facets.tags.buckets[0].value == "company_history"
+            assert facets.facets.tags.buckets[0].count == 53
+            scale_two = [bucket for bucket in facets.facets.scale_l.buckets if bucket.value == 2.0]
+            assert len(scale_two) == 1
+            assert scale_two[0].count == 14
+            assert len(facets.facets.seed.buckets) == 50
+            assert [bucket.value for bucket in facets.facets.seed.buckets] == list(
+                range(900_001, 900_051)
+            )
+            for facet in facets.facets.model_dump().values():
+                ordering = [(-bucket["count"], bucket["value"]) for bucket in facet["buckets"]]
+                assert ordering == sorted(ordering)
+
+            filtered_facets = await list_run_facets(
+                request=request,
+                filters=_filters(program="Program 0"),
+                actor=actor,
+                db=db,
+            )
+            assert filtered_facets.total == program_zero.total
+            assert [bucket.value for bucket in filtered_facets.facets.program.buckets] == [
+                "Program 0"
+            ]
+            assert filtered_facets.facets.program.missing_count == 0
+    finally:
+        engine.dispose()

@@ -3,6 +3,7 @@ import {
   RunComparisonRequestSchema,
   RunComparisonResponseSchema,
   RunDataResponseSchema,
+  RunFacetsResponseSchema,
 } from '../runs.schema';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -260,6 +261,40 @@ describe('RunComparisonRequestSchema', () => {
         quality: ['questionable'],
       })
     ).toThrow(/Invalid enum value/);
+  });
+
+  it('rejects a thirteenth comparison run', () => {
+    const runIds = Array.from(
+      { length: 13 },
+      (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+    );
+
+    expect(() => RunComparisonRequestSchema.parse({ run_ids: runIds })).toThrow(/at most 12/);
+  });
+});
+
+describe('RunFacetsResponseSchema', () => {
+  it('preserves string and numeric facet values', () => {
+    const empty = { buckets: [], missing_count: 0 };
+    const response = RunFacetsResponseSchema.parse({
+      facets: {
+        program: { buckets: [{ value: 'mAb', count: 4 }], missing_count: 1 },
+        site: empty,
+        scale_l: { buckets: [{ value: 2000, count: 3 }], missing_count: 2 },
+        organism: empty,
+        product: empty,
+        model_key: empty,
+        operation_mode: empty,
+        anomaly_profile: empty,
+        campaign: empty,
+        seed: empty,
+        tags: empty,
+      },
+      total: 5,
+    });
+
+    expect(response.facets.program.buckets[0].value).toBe('mAb');
+    expect(response.facets.scale_l.buckets[0].value).toBe(2000);
   });
 });
 

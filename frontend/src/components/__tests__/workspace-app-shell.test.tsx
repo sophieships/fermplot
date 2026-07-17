@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
@@ -53,6 +54,15 @@ function BrokenWorkspace({ shouldThrow }: { shouldThrow: boolean }): React.React
   return <p>Workspace B content</p>;
 }
 
+function StatefulWorkspace(): React.ReactElement {
+  const [selectionCount, setSelectionCount] = useState(0);
+  return (
+    <button type="button" onClick={() => setSelectionCount((count) => count + 1)}>
+      Selected {selectionCount}
+    </button>
+  );
+}
+
 describe('WorkspaceAppShell', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -80,5 +90,25 @@ describe('WorkspaceAppShell', () => {
 
     expect(screen.getByText('Workspace B content')).toBeInTheDocument();
     expect(screen.queryByText('Application is temporarily unavailable')).not.toBeInTheDocument();
+  });
+
+  it('remounts route state when the workspace scope changes', () => {
+    const rendered = render(
+      <WorkspaceAppShell>
+        <StatefulWorkspace />
+      </WorkspaceAppShell>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Selected 0' }));
+    expect(screen.getByRole('button', { name: 'Selected 1' })).toBeInTheDocument();
+
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-b') as never);
+    rendered.rerender(
+      <WorkspaceAppShell>
+        <StatefulWorkspace />
+      </WorkspaceAppShell>
+    );
+
+    expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
   });
 });

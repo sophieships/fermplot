@@ -296,6 +296,45 @@ class TestRunSchemas:
         with pytest.raises(ValidationError, match="invalid UUID"):
             RunComparisonRequest(run_ids=["run-a"])
 
+    def test_run_comparison_request_rejects_thirteenth_run(self):
+        """Backend validation should preserve the bounded cohort contract."""
+        run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
+
+        with pytest.raises(ValidationError, match="at most 12"):
+            RunComparisonRequest(run_ids=run_ids)
+
+    @pytest.mark.parametrize("seed", [-(2**63) - 1, 2**63])
+    def test_run_summary_rejects_seed_outside_signed_bigint(self, seed):
+        """Discovery seed values have one explicit database-safe range."""
+        with pytest.raises(ValidationError, match="seed"):
+            RunSummary(
+                id=RUN_A_ID,
+                name="Run A",
+                status="completed",
+                created_at=datetime.now(timezone.utc),
+                seed=seed,
+            )
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("program", ""),
+            ("scale_l", float("inf")),
+            ("scale_l", float("nan")),
+            ("tags", [""]),
+        ],
+    )
+    def test_run_summary_rejects_invalid_discovery_values(self, field, value):
+        """Backend response validation stays aligned with the frontend schema."""
+        with pytest.raises(ValidationError, match=field):
+            RunSummary(
+                id=RUN_A_ID,
+                name="Run A",
+                status="completed",
+                created_at=datetime.now(timezone.utc),
+                **{field: value},
+            )
+
     def test_run_comparison_request_rejects_empty_metric_filter(self):
         """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):
@@ -426,6 +465,20 @@ class TestRunEndpointsWithMocks:
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
         run.run_metadata = overrides.get("run_metadata", {"source": "test"})
+        for field in (
+            "program",
+            "site",
+            "organism",
+            "product",
+            "model_key",
+            "operation_mode",
+            "anomaly_profile",
+            "campaign",
+            "scale_l",
+            "seed",
+            "tags",
+        ):
+            setattr(run, field, run.run_metadata.get(field))
         run.experiment_id = overrides.get("experiment_id", uuid4())
         run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
         run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
@@ -509,7 +562,7 @@ class TestRunEndpointsWithMocks:
     @pytest.mark.asyncio
     async def test_list_runs_returns_runs(self):
         """Should return runs from list endpoint."""
-        from app.api.endpoints.runs import list_runs
+        from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
 
         mock_db = MagicMock()
         mock_query = MagicMock()
@@ -524,8 +577,23 @@ class TestRunEndpointsWithMocks:
 
         result = await list_runs(
             request=make_mock_request(),
-            status=None,
-            experiment_id=None,
+            filters=RunDiscoveryFilters(
+                status=None,
+                experiment_id=None,
+                search=None,
+                program=None,
+                site=None,
+                organism=None,
+                product=None,
+                model_key=None,
+                operation_mode=None,
+                anomaly_profile=None,
+                campaign=None,
+                seed=None,
+                scale_l_min=None,
+                scale_l_max=None,
+                tags=(),
+            ),
             limit=50,
             offset=0,
             db=mock_db,

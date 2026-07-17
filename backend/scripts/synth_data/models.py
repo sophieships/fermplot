@@ -14,6 +14,8 @@ OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 SamplingProfile = Literal["standard", "company_history"]
 PhaseType = Literal["batch", "feed", "production"]
 EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
+MANIFEST_SCHEMA_VERSION = 1
+GENERATOR_REVISION = "v3-discovery-1"
 
 
 class PathologySpec(BaseModel):
@@ -138,6 +140,9 @@ class SyntheticRunManifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    manifest_schema_version: Literal[1] = MANIFEST_SCHEMA_VERSION
+    campaign: str = Field(min_length=1)
+    generator_revision: str = Field(min_length=1)
     run_name: str
     seed: int
     model_key: str

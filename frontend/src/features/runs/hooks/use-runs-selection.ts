@@ -5,30 +5,70 @@ import type { RunView } from '../types';
 
 export function useRunsSelection(runs: RunView[]) {
   const [selectedRunIds, setSelectedRunIds] = useState<Set<string>>(new Set());
+  const [selectedRunLookup, setSelectedRunLookup] = useState<Map<string, RunView>>(new Map());
 
-  const toggleRunSelection = useCallback((runId: string) => {
-    setSelectedRunIds((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(runId)) {
-        newSet.delete(runId);
-      } else {
-        newSet.add(runId);
-      }
-      return newSet;
-    });
-  }, []);
+  const toggleRunSelection = useCallback(
+    (runId: string) => {
+      setSelectedRunIds((prev) => {
+        const newSet = new Set(prev);
+        if (newSet.has(runId)) {
+          newSet.delete(runId);
+          setSelectedRunLookup((lookup) => {
+            const next = new Map(lookup);
+            next.delete(runId);
+            return next;
+          });
+        } else {
+          newSet.add(runId);
+          const run = runs.find((candidate) => candidate.id === runId);
+          if (run) {
+            setSelectedRunLookup((lookup) => new Map(lookup).set(runId, run));
+          }
+        }
+        return newSet;
+      });
+    },
+    [runs]
+  );
 
-  const selectAll = useCallback((runIds: string[]) => {
-    setSelectedRunIds(new Set(runIds));
-  }, []);
+  const selectAll = useCallback(
+    (runIds: string[]) => {
+      setSelectedRunIds(new Set(runIds));
+      setSelectedRunLookup(
+        new Map(runs.filter((run) => runIds.includes(run.id)).map((run) => [run.id, run]))
+      );
+    },
+    [runs]
+  );
 
   const clearSelection = useCallback(() => {
     setSelectedRunIds(new Set());
+    setSelectedRunLookup(new Map());
   }, []);
 
-  const updateSelection = useCallback((newSelection: Set<string>) => {
-    setSelectedRunIds(newSelection);
-  }, []);
+  const updatePageSelection = useCallback(
+    (newPageSelection: Set<string>) => {
+      const pageIds = new Set(runs.map((run) => run.id));
+      setSelectedRunIds((previous) => {
+        const next = new Set([...previous].filter((id) => !pageIds.has(id)));
+        for (const id of newPageSelection) {
+          if (pageIds.has(id)) next.add(id);
+        }
+        return next;
+      });
+      setSelectedRunLookup((previous) => {
+        const next = new Map(previous);
+        for (const id of pageIds) {
+          if (!newPageSelection.has(id)) next.delete(id);
+        }
+        for (const run of runs) {
+          if (newPageSelection.has(run.id)) next.set(run.id, run);
+        }
+        return next;
+      });
+    },
+    [runs]
+  );
 
   const isAllSelected = useMemo(() => {
     if (runs.length === 0) return false;
@@ -41,9 +81,13 @@ export function useRunsSelection(runs: RunView[]) {
     return someSelected && !isAllSelected;
   }, [runs, selectedRunIds, isAllSelected]);
 
-  const selectedRuns = useMemo(() => {
-    return runs.filter((run) => selectedRunIds.has(run.id));
-  }, [runs, selectedRunIds]);
+  const selectedRuns = useMemo(
+    () =>
+      [...selectedRunIds]
+        .map((id) => selectedRunLookup.get(id))
+        .filter((run): run is RunView => run !== undefined),
+    [selectedRunIds, selectedRunLookup]
+  );
 
   return {
     selectedRunIds,
@@ -51,7 +95,7 @@ export function useRunsSelection(runs: RunView[]) {
     toggleRunSelection,
     selectAll,
     clearSelection,
-    updateSelection,
+    updateSelection: updatePageSelection,
     isAllSelected,
     isIndeterminate,
     selectionCount: selectedRunIds.size,

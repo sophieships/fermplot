@@ -8,6 +8,16 @@ import { useRunsSelection } from '../hooks/use-runs-selection';
 import { RunStatus, type RunsFilterState, type RunView } from '../types';
 import { generateTestRuns, renderWithProviders } from './test-utils';
 
+const EMPTY_FILTERS: RunsFilterState = {
+  status: 'all',
+  searchQuery: '',
+  program: '',
+  site: '',
+  modelKey: '',
+  anomalyProfile: '',
+  tag: '',
+};
+
 describe('Integration Tests', () => {
   let mockRuns: RunView[];
 
@@ -35,10 +45,7 @@ describe('Integration Tests', () => {
 
       function IntegratedRunsInterface() {
         // Mock filtering logic without router dependency
-        const [filters, setFilters] = React.useState<RunsFilterState>({
-          status: 'all',
-          searchQuery: '',
-        });
+        const [filters, setFilters] = React.useState<RunsFilterState>(EMPTY_FILTERS);
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
@@ -189,10 +196,7 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
 
       function FilterTestComponent() {
-        const [filters, setFilters] = React.useState<RunsFilterState>({
-          status: 'all',
-          searchQuery: '',
-        });
+        const [filters, setFilters] = React.useState<RunsFilterState>(EMPTY_FILTERS);
 
         const updateFilters = (newFilters: Partial<RunsFilterState>) => {
           setFilters((prev) => ({ ...prev, ...newFilters }));
@@ -308,10 +312,7 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
 
       function RapidFilterComponent() {
-        const [filterState, setFilterState] = React.useState<RunsFilterState>({
-          status: 'all',
-          searchQuery: '',
-        });
+        const [filterState, setFilterState] = React.useState<RunsFilterState>(EMPTY_FILTERS);
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {

@@ -11,9 +11,12 @@ view toggle in the page toolbar. The URL state is:
 Overlay remains the default and renders all returned run/metric traces on a
 single chart. Grid mode reuses the same sparse `POST /api/runs/compare`
 response, renders one run/metric panel per available metric, synchronizes
-y-axis extents per metric, and virtualizes rows for the 25-run synthetic
-comparison campaign. Grid chart instances are connected so inside zoom, pan,
-and crosshair hover interactions stay synchronized across visible panels.
+y-axis extents per metric, and virtualizes rows for the selected cohort. The
+run selector can discover every run in larger synthetic campaigns through
+server-side search and pagination, while the comparison contract intentionally
+caps each selected cohort at 12 runs. Grid chart instances are connected so
+inside zoom, pan, and crosshair hover interactions stay synchronized across
+visible panels.
 
 The context controls send the existing backend comparison contract fields when
 populated: `event_anchor`, `phase_filter`, `requested_unit`, and strict

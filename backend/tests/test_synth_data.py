@@ -33,7 +33,12 @@ from scripts.synth_data.load_corpus import (
     _load_entry,
 )
 from scripts.synth_data.load_corpus import _read_manifest as _read_corpus_manifest
-from scripts.synth_data.models import PathologySpec, RunRecipe
+from scripts.synth_data.models import (
+    GENERATOR_REVISION,
+    MANIFEST_SCHEMA_VERSION,
+    PathologySpec,
+    RunRecipe,
+)
 from scripts.synth_data.organisms.ecoli_glucose import (
     _independent_carbon_audit,
     simulate_clean,
@@ -254,6 +259,20 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
         "bacillus_secreted",
         "penicillium_penicillin",
     }
+    assert {
+        (
+            row["manifest_schema_version"],
+            row["campaign"],
+            row["generator_revision"],
+        )
+        for row in manifest_rows
+    } == {
+        (
+            MANIFEST_SCHEMA_VERSION,
+            "company_history_preview",
+            GENERATOR_REVISION,
+        )
+    }
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
 
@@ -449,10 +468,22 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
         run = db.query(Run).filter(Run.name == entry["run_name"]).one()
         assert run.workspace_id == workspace.id
-        assert run.run_metadata["model_key"] == entry["model_key"]
-        assert run.run_metadata["site"] == entry["site"]
-        assert run.run_metadata["scale_l"] == entry["scale_l"]
-        assert run.run_metadata["tags"] == entry["tags"]
+        for field in (
+            "manifest_schema_version",
+            "campaign",
+            "generator_revision",
+            "program",
+            "site",
+            "scale_l",
+            "organism",
+            "product",
+            "model_key",
+            "operation_mode",
+            "anomaly_profile",
+            "seed",
+            "tags",
+        ):
+            assert run.run_metadata[field] == entry[field]
 
         source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
         assert source.workspace_id == workspace.id

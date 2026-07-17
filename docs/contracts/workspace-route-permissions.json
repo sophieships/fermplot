@@ -29,6 +29,7 @@
   "GET /api/settings/{key}": "authenticated",
   "PUT /api/settings/{key}": "platform_admin",
   "GET /api/runs": "workspace_viewer",
+  "GET /api/runs/facets": "workspace_viewer",
   "GET /api/runs/{run_id}": "workspace_viewer",
   "GET /api/runs/{run_id}/data": "workspace_viewer",
   "POST /api/runs/compare": "workspace_viewer",

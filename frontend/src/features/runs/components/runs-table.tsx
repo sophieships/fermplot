@@ -11,7 +11,6 @@ import {
   type ICellRendererParams,
   ModuleRegistry,
   NumberFilterModule,
-  PaginationModule,
   RowSelectionModule,
   type RowSelectionOptions,
   RowStyleModule,
@@ -46,7 +45,6 @@ ModuleRegistry.registerModules([
   RowStyleModule,
   TooltipModule,
   RowSelectionModule,
-  PaginationModule,
   ColumnAutoSizeModule,
 ]);
 
@@ -84,6 +82,7 @@ export function RunsTable({
   runs,
   loading = false,
   onRowClick,
+  selectedRunIds = new Set(),
   onSelectionChange,
   groupBy,
   density = 'comfortable',
@@ -179,14 +178,36 @@ export function RunsTable({
         },
       },
       {
-        field: 'experimentId',
-        headerName: 'Experiment',
-        flex: 1.5,
-        minWidth: 120,
-        valueGetter: (params) => getRunField<string>(params, 'experimentId'),
+        field: 'program',
+        headerName: 'Program',
+        flex: 1.2,
+        minWidth: 110,
+        valueGetter: (params) => getRunField<string>(params, 'program'),
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
-          return params.data?.data?.experimentId || '--';
+          return params.data?.data?.program || '--';
+        },
+      },
+      {
+        field: 'site',
+        headerName: 'Site',
+        flex: 1,
+        minWidth: 90,
+        valueGetter: (params) => getRunField<string>(params, 'site'),
+        cellRenderer: (params: ICellRendererParams) => {
+          if (!isDataRow(params)) return null;
+          return params.data?.data?.site || '--';
+        },
+      },
+      {
+        field: 'scaleL',
+        headerName: 'Scale (L)',
+        flex: 0.8,
+        minWidth: 90,
+        valueGetter: (params) => getRunField<number>(params, 'scaleL'),
+        cellRenderer: (params: ICellRendererParams) => {
+          if (!isDataRow(params)) return null;
+          return params.data?.data?.scaleL ?? '--';
         },
       },
     ],
@@ -195,8 +216,8 @@ export function RunsTable({
 
   const defaultColDef = useMemo(
     () => ({
-      sortable: true,
-      filter: true,
+      sortable: false,
+      filter: false,
       resizable: true,
       suppressHeaderMenuButton: true,
     }),
@@ -244,11 +265,22 @@ export function RunsTable({
     [runs, groupBy, expandedGroups]
   );
 
+  const syncSelection = useCallback(() => {
+    gridRef.current?.api?.forEachNode((node) => {
+      const runId = node.data?.rowType === 'data' ? node.data.data.id : null;
+      node.setSelected(Boolean(runId && selectedRunIds.has(runId)));
+    });
+  }, [selectedRunIds]);
+
   useEffect(() => {
     if (gridRef.current?.api) {
       setTimeout(autoSizeColumns, 100);
     }
   }, [autoSizeColumns]);
+
+  useEffect(() => {
+    syncSelection();
+  }, [syncSelection]);
 
   const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
 
@@ -264,12 +296,6 @@ export function RunsTable({
   const rowHeight = density === 'compact' ? 28 : 38;
   const headerHeight = density === 'compact' ? 30 : 40;
 
-  function getDefaultPageSize(): number {
-    if (viewportHeight >= 1200) return 50;
-    if (viewportHeight >= 900) return 20;
-    return 10;
-  }
-
   return (
     <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
       <AgGridReact
@@ -281,6 +307,7 @@ export function RunsTable({
         animateRows={true}
         loading={loading}
         onGridReady={onGridReady}
+        onRowDataUpdated={syncSelection}
         rowHeight={rowHeight}
         headerHeight={headerHeight}
         loadingOverlayComponent={() => <div>Loading runs...</div>}
@@ -293,10 +320,9 @@ export function RunsTable({
         rowSelection={rowSelection}
         selectionColumnDef={selectionColumnDef}
         onSelectionChanged={onSelectionChanged}
-        pagination={true}
-        paginationPageSize={getDefaultPageSize()}
-        paginationPageSizeSelector={[10, 20, 50, 100]}
-        paginationAutoPageSize={false}
+        getRowId={(params) =>
+          params.data.rowType === 'data' ? `run-${params.data.data.id}` : params.data.id
+        }
       />
     </div>
   );
