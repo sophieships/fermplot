@@ -78,6 +78,18 @@ function StatusCellRenderer({ data }: ICellRendererParams) {
   return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
 }
 
+export function mergeVisibleSelection(
+  selectedIds: Set<string>,
+  representedIds: Set<string>,
+  previousSelection: Set<string>
+): Set<string> {
+  const merged = new Set(selectedIds);
+  for (const runId of previousSelection) {
+    if (!representedIds.has(runId)) merged.add(runId);
+  }
+  return merged;
+}
+
 export function RunsTable({
   runs,
   loading = false,
@@ -261,10 +273,7 @@ export function RunsTable({
           representedIds.add(node.data.data.id);
         }
       });
-      for (const runId of selectedRunIds) {
-        if (!representedIds.has(runId)) selectedIds.add(runId);
-      }
-      onSelectionChange(selectedIds);
+      onSelectionChange(mergeVisibleSelection(selectedIds, representedIds, selectedRunIds));
     },
     [onSelectionChange, selectedRunIds]
   );
