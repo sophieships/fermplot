@@ -24,6 +24,24 @@ DIRECT_OWNER_TABLES = (
     "analysis_runs",
     "curation_actions",
 )
+WORKSPACE_ROLES = (
+    (
+        "admin",
+        "Full administrative access within an assigned workspace",
+    ),
+    (
+        "scientist",
+        "Workspace analysis, materialization, and curation access",
+    ),
+    (
+        "technician",
+        "Workspace upload, mapping, event, phase, sample, and assay access",
+    ),
+    (
+        "viewer",
+        "Read-only access within an assigned workspace",
+    ),
+)
 
 
 def upgrade() -> None:
@@ -211,6 +229,7 @@ def upgrade() -> None:
         "curation_actions",
         ["workspace_id", "created_at"],
     )
+    _seed_workspace_roles()
 
 
 def downgrade() -> None:
@@ -255,3 +274,20 @@ def downgrade() -> None:
     op.drop_table("workspace_memberships")
     op.drop_index("idx_workspaces_status", table_name="workspaces")
     op.drop_table("workspaces")
+
+
+def _seed_workspace_roles() -> None:
+    role_rows = sa.table(
+        "roles",
+        sa.column("name", sa.String()),
+        sa.column("description", sa.Text()),
+    )
+    for name, description in WORKSPACE_ROLES:
+        op.execute(
+            postgresql.insert(role_rows)
+            .values(name=name, description=description)
+            .on_conflict_do_update(
+                index_elements=[role_rows.c.name],
+                set_={"description": description},
+            )
+        )

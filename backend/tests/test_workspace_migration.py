@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,5 +46,28 @@ def test_workspace_schema_upgrades_from_pre_workspace_head(guarded_database):
             "curation_actions",
         ):
             assert "workspace_id" in _column_names(inspector, table_name)
+
+        with engine.connect() as connection:
+            roles = connection.execute(
+                text("SELECT id, name FROM roles ORDER BY name")
+            ).all()
+        assert [name for _, name in roles] == [
+            "admin",
+            "scientist",
+            "technician",
+            "viewer",
+        ]
+
+        first_role_ids = {name: role_id for role_id, name in roles}
+        command.downgrade(config, "0005_audit_target_type_assay")
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            second_role_ids = {
+                name: role_id
+                for role_id, name in connection.execute(
+                    text("SELECT id, name FROM roles")
+                )
+            }
+        assert second_role_ids == first_role_ids
     finally:
         engine.dispose()
