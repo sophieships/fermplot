@@ -40,6 +40,17 @@ class RunSummary(BaseModel):
     run_end_ts_utc: Optional[datetime] = None
     created_at: datetime
     experiment_id: Optional[str] = None
+    program: Optional[str] = None
+    site: Optional[str] = None
+    scale_l: Optional[float] = None
+    organism: Optional[str] = None
+    product: Optional[str] = None
+    model_key: Optional[str] = None
+    operation_mode: Optional[str] = None
+    anomaly_profile: Optional[str] = None
+    campaign: Optional[str] = None
+    seed: Optional[int] = None
+    tags: Optional[list[str]] = None
 
 
 class RunDetail(BaseModel):
@@ -67,6 +78,43 @@ class RunListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RunFacetBucket(BaseModel):
+    """One run-discovery facet value and its filtered run count."""
+
+    value: str | float | int
+    count: int = Field(ge=1)
+
+
+class RunFacetField(BaseModel):
+    """Bounded facet buckets plus a separate count for absent values."""
+
+    buckets: list[RunFacetBucket]
+    missing_count: int = Field(ge=0)
+
+
+class RunFacets(BaseModel):
+    """Fixed run-discovery facet dimensions."""
+
+    program: RunFacetField
+    site: RunFacetField
+    scale_l: RunFacetField
+    organism: RunFacetField
+    product: RunFacetField
+    model_key: RunFacetField
+    operation_mode: RunFacetField
+    anomaly_profile: RunFacetField
+    campaign: RunFacetField
+    seed: RunFacetField
+    tags: RunFacetField
+
+
+class RunFacetsResponse(BaseModel):
+    """Workspace-local facets for the current run filters."""
+
+    total: int = Field(ge=0)
+    facets: RunFacets
 
 
 class RunComparisonRequest(BaseModel):

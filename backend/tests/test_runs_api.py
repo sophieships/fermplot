@@ -426,6 +426,20 @@ class TestRunEndpointsWithMocks:
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
         run.run_metadata = overrides.get("run_metadata", {"source": "test"})
+        for field in (
+            "program",
+            "site",
+            "organism",
+            "product",
+            "model_key",
+            "operation_mode",
+            "anomaly_profile",
+            "campaign",
+            "scale_l",
+            "seed",
+            "tags",
+        ):
+            setattr(run, field, run.run_metadata.get(field))
         run.experiment_id = overrides.get("experiment_id", uuid4())
         run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
         run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
@@ -509,7 +523,7 @@ class TestRunEndpointsWithMocks:
     @pytest.mark.asyncio
     async def test_list_runs_returns_runs(self):
         """Should return runs from list endpoint."""
-        from app.api.endpoints.runs import list_runs
+        from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
 
         mock_db = MagicMock()
         mock_query = MagicMock()
@@ -524,8 +538,23 @@ class TestRunEndpointsWithMocks:
 
         result = await list_runs(
             request=make_mock_request(),
-            status=None,
-            experiment_id=None,
+            filters=RunDiscoveryFilters(
+                status=None,
+                experiment_id=None,
+                search=None,
+                program=None,
+                site=None,
+                organism=None,
+                product=None,
+                model_key=None,
+                operation_mode=None,
+                anomaly_profile=None,
+                campaign=None,
+                seed=None,
+                scale_l_min=None,
+                scale_l_max=None,
+                tags=(),
+            ),
             limit=50,
             offset=0,
             db=mock_db,

@@ -1,10 +1,25 @@
 """Endpoints for run-centric data access."""
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import (
+    Float,
+    Integer,
+    String,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -46,6 +61,10 @@ from app.schemas.runs import (
     RunDetail,
     RunEventCreate,
     RunEventsResponse,
+    RunFacetBucket,
+    RunFacetField,
+    RunFacets,
+    RunFacetsResponse,
     RunEventSummary,
     RunListResponse,
     RunSummary,
@@ -73,6 +92,263 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.MISSING_PHASE.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
+DISCOVERY_STRING_FIELDS = (
+    "program",
+    "site",
+    "organism",
+    "product",
+    "model_key",
+    "operation_mode",
+    "anomaly_profile",
+    "campaign",
+)
+DISCOVERY_FACET_FIELDS = (
+    *DISCOVERY_STRING_FIELDS[:2],
+    "scale_l",
+    *DISCOVERY_STRING_FIELDS[2:],
+    "seed",
+    "tags",
+)
+
+
+@dataclass(frozen=True)
+class RunDiscoveryFilters:
+    """Validated filters shared by run lists and facets."""
+
+    status: str | None
+    experiment_id: UUID | None
+    search: str | None
+    program: str | None
+    site: str | None
+    organism: str | None
+    product: str | None
+    model_key: str | None
+    operation_mode: str | None
+    anomaly_profile: str | None
+    campaign: str | None
+    seed: int | None
+    scale_l_min: float | None
+    scale_l_max: float | None
+    tags: tuple[str, ...]
+
+
+def _run_discovery_filters(
+    status: str | None = Query(None, min_length=1),
+    experiment_id: UUID | None = Query(None),
+    search: str | None = Query(None, min_length=1),
+    program: str | None = Query(None, min_length=1),
+    site: str | None = Query(None, min_length=1),
+    organism: str | None = Query(None, min_length=1),
+    product: str | None = Query(None, min_length=1),
+    model_key: str | None = Query(None, min_length=1),
+    operation_mode: str | None = Query(None, min_length=1),
+    anomaly_profile: str | None = Query(None, min_length=1),
+    campaign: str | None = Query(None, min_length=1),
+    seed: int | None = Query(None),
+    scale_l_min: float | None = Query(None),
+    scale_l_max: float | None = Query(None),
+    tag: list[str] | None = Query(None),
+) -> RunDiscoveryFilters:
+    normalized_tags: list[str] = []
+    for raw_tag in tag or []:
+        normalized = raw_tag.strip()
+        if not normalized:
+            raise HTTPException(status_code=422, detail="tag values cannot be empty")
+        if normalized not in normalized_tags:
+            normalized_tags.append(normalized)
+    if scale_l_min is not None and scale_l_max is not None and scale_l_min > scale_l_max:
+        raise HTTPException(
+            status_code=422,
+            detail="scale_l_min must be less than or equal to scale_l_max",
+        )
+    return RunDiscoveryFilters(
+        status=status,
+        experiment_id=experiment_id,
+        search=search,
+        program=program,
+        site=site,
+        organism=organism,
+        product=product,
+        model_key=model_key,
+        operation_mode=operation_mode,
+        anomaly_profile=anomaly_profile,
+        campaign=campaign,
+        seed=seed,
+        scale_l_min=scale_l_min,
+        scale_l_max=scale_l_max,
+        tags=tuple(normalized_tags),
+    )
+
+
+def _metadata_text(field: str):
+    return Run.run_metadata[field].astext
+
+
+def _metadata_number(field: str, numeric_type):
+    return cast(_metadata_text(field), numeric_type)
+
+
+def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
+    if filters.status is not None:
+        query = query.filter(Run.status == filters.status)
+    if filters.experiment_id is not None:
+        query = query.filter(Run.experiment_id == filters.experiment_id)
+    if filters.search is not None:
+        escaped = filters.search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                Run.name.ilike(pattern, escape="\\"),
+                Run.description.ilike(pattern, escape="\\"),
+            )
+        )
+    for field in DISCOVERY_STRING_FIELDS:
+        value = getattr(filters, field)
+        if value is not None:
+            query = query.filter(_metadata_text(field) == value)
+    if filters.seed is not None:
+        query = query.filter(_metadata_number("seed", Integer) == filters.seed)
+    if filters.scale_l_min is not None:
+        query = query.filter(_metadata_number("scale_l", Float) >= filters.scale_l_min)
+    if filters.scale_l_max is not None:
+        query = query.filter(_metadata_number("scale_l", Float) <= filters.scale_l_max)
+    for tag in filters.tags:
+        query = query.filter(Run.run_metadata["tags"].contains([tag]))
+    return query
+
+
+def _run_summary_columns():
+    return (
+        Run.id.label("id"),
+        Run.name.label("name"),
+        Run.status.label("status"),
+        Run.timezone.label("timezone"),
+        Run.run_start_ts_utc.label("run_start_ts_utc"),
+        Run.run_end_ts_utc.label("run_end_ts_utc"),
+        Run.created_at.label("created_at"),
+        Run.experiment_id.label("experiment_id"),
+        *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+        _metadata_number("scale_l", Float).label("scale_l"),
+        _metadata_number("seed", Integer).label("seed"),
+        Run.run_metadata["tags"].label("tags"),
+    )
+
+
+def _run_summary_from_row(row) -> RunSummary:
+    return RunSummary(
+        id=str(row.id),
+        name=row.name,
+        status=row.status,
+        timezone=row.timezone,
+        run_start_ts_utc=row.run_start_ts_utc,
+        run_end_ts_utc=row.run_end_ts_utc,
+        created_at=row.created_at,
+        experiment_id=str(row.experiment_id) if row.experiment_id else None,
+        program=row.program,
+        site=row.site,
+        scale_l=row.scale_l,
+        organism=row.organism,
+        product=row.product,
+        model_key=row.model_key,
+        operation_mode=row.operation_mode,
+        anomaly_profile=row.anomaly_profile,
+        campaign=row.campaign,
+        seed=row.seed,
+        tags=row.tags,
+    )
+
+
+def _run_summary_from_model(run: Run) -> RunSummary:
+    metadata = run.run_metadata or {}
+    return RunSummary(
+        id=str(run.id),
+        name=run.name,
+        status=run.status,
+        timezone=run.timezone,
+        run_start_ts_utc=run.run_start_ts_utc,
+        run_end_ts_utc=run.run_end_ts_utc,
+        created_at=run.created_at,
+        experiment_id=str(run.experiment_id) if run.experiment_id else None,
+        **{field: metadata.get(field) for field in DISCOVERY_STRING_FIELDS},
+        scale_l=metadata.get("scale_l"),
+        seed=metadata.get("seed"),
+        tags=metadata.get("tags"),
+    )
+
+
+def _facet_statements(filtered_runs):
+    statements = []
+    metadata = filtered_runs.c.metadata
+    for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
+        value = metadata[field].astext
+        statements.extend(
+            (
+                select(
+                    literal(field).label("field"),
+                    value.label("value"),
+                    func.count(func.distinct(filtered_runs.c.id)).label("count"),
+                    literal(False).label("missing"),
+                )
+                .select_from(filtered_runs)
+                .where(value.is_not(None))
+                .group_by(value),
+                select(
+                    literal(field).label("field"),
+                    cast(literal(None), String).label("value"),
+                    func.count().label("count"),
+                    literal(True).label("missing"),
+                )
+                .select_from(filtered_runs)
+                .where(value.is_(None)),
+            )
+        )
+
+    safe_tags = case(
+        (
+            func.jsonb_typeof(metadata["tags"]) == "array",
+            metadata["tags"],
+        ),
+        else_=cast(literal("[]"), JSONB),
+    )
+    tag_values = func.jsonb_array_elements_text(safe_tags).table_valued("value").lateral()
+    statements.extend(
+        (
+            select(
+                literal("tags").label("field"),
+                tag_values.c.value.label("value"),
+                func.count(func.distinct(filtered_runs.c.id)).label("count"),
+                literal(False).label("missing"),
+            )
+            .select_from(filtered_runs.join(tag_values, true()))
+            .group_by(tag_values.c.value),
+            select(
+                literal("tags").label("field"),
+                cast(literal(None), String).label("value"),
+                func.count().label("count"),
+                literal(True).label("missing"),
+            )
+            .select_from(filtered_runs)
+            .where(
+                case(
+                    (
+                        func.jsonb_typeof(metadata["tags"]) == "array",
+                        func.jsonb_array_length(metadata["tags"]),
+                    ),
+                    else_=0,
+                )
+                == 0
+            ),
+        )
+    )
+    return statements
+
+
+def _facet_value(field: str, value: str) -> str | float | int:
+    if field == "scale_l":
+        return float(value)
+    if field == "seed":
+        return int(value)
+    return value
 
 
 def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool]:
@@ -251,41 +527,95 @@ def _get_scoped_run_or_404(
 @limiter.limit(DATA_LIMIT)
 async def list_runs(
     request: Request,
-    status: str | None = Query(None),
-    experiment_id: str | None = Query(None),
+    filters: RunDiscoveryFilters = Depends(_run_discovery_filters),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List runs with optional filtering and pagination."""
-    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-
-    if status:
-        query = query.filter(Run.status == status)
-    if experiment_id:
-        query = query.filter(Run.experiment_id == experiment_id)
-
-    total = query.count()
-    runs = query.order_by(Run.created_at.desc()).offset(offset).limit(limit).all()
+    """List workspace runs with server-side discovery filters and pagination."""
+    total_query = _apply_run_discovery_filters(
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor),
+        filters,
+    )
+    total = total_query.count()
+    summary_query = _apply_run_discovery_filters(
+        scope_workspace_query(
+            db.query(*_run_summary_columns()),
+            Run.workspace_id,
+            actor,
+        ),
+        filters,
+    )
+    rows = (
+        summary_query.order_by(Run.created_at.desc(), Run.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
     return RunListResponse(
-        runs=[
-            RunSummary(
-                id=str(r.id),
-                name=r.name,
-                status=r.status,
-                timezone=r.timezone,
-                run_start_ts_utc=r.run_start_ts_utc,
-                run_end_ts_utc=r.run_end_ts_utc,
-                created_at=r.created_at,
-                experiment_id=str(r.experiment_id) if r.experiment_id else None,
-            )
-            for r in runs
-        ],
+        runs=[_run_summary_from_row(row) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get(
+    "/runs/facets",
+    response_model=RunFacetsResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def list_run_facets(
+    request: Request,
+    filters: RunDiscoveryFilters = Depends(_run_discovery_filters),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """Return bounded workspace-local facets for the current run filters."""
+    filtered_query = _apply_run_discovery_filters(
+        scope_workspace_query(
+            db.query(
+                Run.id.label("id"),
+                Run.run_metadata.label("metadata"),
+            ),
+            Run.workspace_id,
+            actor,
+        ),
+        filters,
+    )
+    filtered_runs = filtered_query.cte("filtered_runs")
+    rows = db.execute(union_all(*_facet_statements(filtered_runs))).all()
+    buckets: dict[str, list[RunFacetBucket]] = {field: [] for field in DISCOVERY_FACET_FIELDS}
+    missing_counts = {field: 0 for field in DISCOVERY_FACET_FIELDS}
+    for row in rows:
+        if row.missing:
+            missing_counts[row.field] = row.count
+            continue
+        buckets[row.field].append(
+            RunFacetBucket(
+                value=_facet_value(row.field, row.value),
+                count=row.count,
+            )
+        )
+    for field in DISCOVERY_FACET_FIELDS:
+        buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
+        buckets[field] = buckets[field][:50]
+
+    total = filtered_query.count()
+    return RunFacetsResponse(
+        total=total,
+        facets=RunFacets(
+            **{
+                field: RunFacetField(
+                    buckets=buckets[field],
+                    missing_count=missing_counts[field],
+                )
+                for field in DISCOVERY_FACET_FIELDS
+            }
+        ),
     )
 
 
@@ -308,9 +638,7 @@ async def compare_runs(
         .all()
     )
     runs_by_id = {str(run.id): run for run in runs}
-    missing_run_ids = [
-        run_id for run_id in comparison.run_ids if run_id not in runs_by_id
-    ]
+    missing_run_ids = [run_id for run_id in comparison.run_ids if run_id not in runs_by_id]
     if missing_run_ids:
         if not workspace_enforcement_enabled():
             raise HTTPException(
@@ -682,16 +1010,7 @@ async def compare_runs(
             x_field="ts_utc" if comparison.alignment == "absolute" else "time_hours",
         ),
         runs=[
-            RunSummary(
-                id=str(run.id),
-                name=run.name,
-                status=run.status,
-                timezone=run.timezone,
-                run_start_ts_utc=run.run_start_ts_utc,
-                run_end_ts_utc=run.run_end_ts_utc,
-                created_at=run.created_at,
-                experiment_id=str(run.experiment_id) if run.experiment_id else None,
-            )
+            _run_summary_from_model(run)
             for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
         ],
         metrics=[
