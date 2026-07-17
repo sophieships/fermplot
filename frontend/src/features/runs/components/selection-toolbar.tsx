@@ -9,6 +9,7 @@ interface SelectionToolbarProps {
   onClearSelection: () => void;
   onExport: (format: 'csv' | 'json') => void;
   onCompare?: () => void;
+  compareDisabledReason?: string;
   onDelete?: () => void;
   className?: string;
 }
@@ -18,6 +19,7 @@ export function SelectionToolbar({
   onClearSelection,
   onExport,
   onCompare,
+  compareDisabledReason,
   onDelete,
   className,
 }: SelectionToolbarProps) {
@@ -55,6 +57,8 @@ export function SelectionToolbar({
             variant="outline"
             size="sm"
             onClick={onCompare}
+            disabled={Boolean(compareDisabledReason)}
+            title={compareDisabledReason}
             className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
             data-testid="compare-runs-button"
           >

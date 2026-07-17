@@ -12,6 +12,8 @@ import {
   RunEventsResponseSchema,
   type RunListResponse,
   RunListResponseSchema,
+  type RunFacetsResponse,
+  RunFacetsResponseSchema,
 } from '@/lib/validation/runs.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
@@ -22,6 +24,19 @@ export type { RunComparisonRequest, RunComparisonResponse } from '@/lib/validati
 export interface RunsListParams {
   experiment_id?: string;
   status?: string;
+  search?: string;
+  program?: string;
+  site?: string;
+  scale_l_min?: number;
+  scale_l_max?: number;
+  organism?: string;
+  product?: string;
+  model_key?: string;
+  operation_mode?: string;
+  anomaly_profile?: string;
+  campaign?: string;
+  seed?: number;
+  tag?: readonly string[];
   limit?: number;
   offset?: number;
 }
@@ -35,8 +50,15 @@ export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     apiClient.get<RunListResponse>('/runs', {
       ...config,
-      params: params as Record<string, string | number | boolean>,
+      params: params ? { ...params } : undefined,
       schema: RunListResponseSchema,
+    }),
+
+  facets: (params?: Omit<RunsListParams, 'limit' | 'offset'>, config: RequestConfig = {}) =>
+    apiClient.get<RunFacetsResponse>('/runs/facets', {
+      ...config,
+      params: params ? { ...params } : undefined,
+      schema: RunFacetsResponseSchema,
     }),
 
   compare: async (request: RunComparisonRequest, config: RequestConfig = {}) => {
@@ -61,7 +83,7 @@ export const runsAPI = {
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
       ...config,
-      params: params as Record<string, string | number | boolean>,
+      params: params ? { ...params } : undefined,
       schema: RunDataResponseSchema,
     }),
 

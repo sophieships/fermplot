@@ -1,6 +1,21 @@
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
 
+export const MAX_COMPARISON_RUNS = 12;
+
+const NullableDiscoveryStringSchema = z
+  .string()
+  .min(1)
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+const NullableDiscoveryNumberSchema = z
+  .number()
+  .finite()
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
 export const RunSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -10,6 +25,26 @@ export const RunSummarySchema = z.object({
   run_end_ts_utc: z.string().nullable().optional(),
   created_at: z.string(),
   experiment_id: z.string().min(1).nullable().optional(),
+  program: NullableDiscoveryStringSchema,
+  site: NullableDiscoveryStringSchema,
+  scale_l: NullableDiscoveryNumberSchema,
+  organism: NullableDiscoveryStringSchema,
+  product: NullableDiscoveryStringSchema,
+  model_key: NullableDiscoveryStringSchema,
+  operation_mode: NullableDiscoveryStringSchema,
+  anomaly_profile: NullableDiscoveryStringSchema,
+  campaign: NullableDiscoveryStringSchema,
+  seed: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  tags: z
+    .array(z.string().min(1))
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
 });
 
 export const RunDetailSchema = z.object({
@@ -33,6 +68,37 @@ export const RunListResponseSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
+export const RunFacetValueSchema = z.union([z.string(), z.number().finite()]);
+
+export const RunFacetBucketSchema = z.object({
+  value: RunFacetValueSchema,
+  count: z.number().int().nonnegative(),
+});
+
+export const RunFacetFieldSchema = z.object({
+  buckets: z.array(RunFacetBucketSchema).max(50),
+  missing_count: z.number().int().nonnegative(),
+});
+
+export const RunFacetsSchema = z.object({
+  program: RunFacetFieldSchema,
+  site: RunFacetFieldSchema,
+  scale_l: RunFacetFieldSchema,
+  organism: RunFacetFieldSchema,
+  product: RunFacetFieldSchema,
+  model_key: RunFacetFieldSchema,
+  operation_mode: RunFacetFieldSchema,
+  anomaly_profile: RunFacetFieldSchema,
+  campaign: RunFacetFieldSchema,
+  seed: RunFacetFieldSchema,
+  tags: RunFacetFieldSchema,
+});
+
+export const RunFacetsResponseSchema = z.object({
+  facets: RunFacetsSchema,
+  total: z.number().int().nonnegative(),
+});
+
 export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 export const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
 export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
@@ -52,7 +118,7 @@ export const RunComparisonWarningCodeSchema = z.enum([
 ]);
 
 export const RunComparisonRequestSchema = z.object({
-  run_ids: z.array(z.string().uuid()).min(1).max(12),
+  run_ids: z.array(z.string().uuid()).min(1).max(MAX_COMPARISON_RUNS),
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
@@ -297,6 +363,11 @@ export const RunEventsResponseSchema = z.object({
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;
+export type RunFacetValue = z.infer<typeof RunFacetValueSchema>;
+export type RunFacetBucket = z.infer<typeof RunFacetBucketSchema>;
+export type RunFacetField = z.infer<typeof RunFacetFieldSchema>;
+export type RunFacets = z.infer<typeof RunFacetsSchema>;
+export type RunFacetsResponse = z.infer<typeof RunFacetsResponseSchema>;
 export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;
 export type RunComparisonQuality = z.infer<typeof RunComparisonQualitySchema>;
 export type RunComparisonRequest = z.input<typeof RunComparisonRequestSchema>;

@@ -1,21 +1,24 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunsListParams } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsSkeleton } from './components/runs-skeleton';
 import { RunsTable } from './components/runs-table';
+import { RunsPagination } from './components/runs-pagination';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
-import type { GroupingOption, RunView } from './types';
+import type { GroupingOption, RunsFilterState, RunView } from './types';
+
+const RUNS_PAGE_SIZE = 50;
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
@@ -33,6 +36,17 @@ export function toRunView(summary: RunSummary): RunView {
     endTime: parseDateOrUndefined(summary.run_end_ts_utc),
     createdAt: parseDateOrUndefined(summary.created_at),
     experimentId: summary.experiment_id ?? undefined,
+    program: summary.program ?? undefined,
+    site: summary.site ?? undefined,
+    scaleL: summary.scale_l ?? undefined,
+    organism: summary.organism ?? undefined,
+    product: summary.product ?? undefined,
+    modelKey: summary.model_key ?? undefined,
+    operationMode: summary.operation_mode ?? undefined,
+    anomalyProfile: summary.anomaly_profile ?? undefined,
+    campaign: summary.campaign ?? undefined,
+    seed: summary.seed ?? undefined,
+    tags: summary.tags ?? [],
   };
 }
 
@@ -49,42 +63,99 @@ function getDensityFromStorage(): 'comfortable' | 'compact' {
 
 function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
+  const [facets, setFacets] = useState<RunFacets>();
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
+  const requestControllerRef = useRef<AbortController | null>(null);
+
+  const { filters, debouncedSearch, updateFilters, clearFilters, hasActiveFilters } =
+    useRunsFilters();
+
+  const discoveryParams = useMemo<RunsListParams>(
+    () => ({
+      limit: RUNS_PAGE_SIZE,
+      offset,
+      ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+      ...(filters.status !== 'all' ? { status: filters.status } : {}),
+      ...(filters.program ? { program: filters.program } : {}),
+      ...(filters.site ? { site: filters.site } : {}),
+      ...(filters.modelKey ? { model_key: filters.modelKey } : {}),
+      ...(filters.anomalyProfile ? { anomaly_profile: filters.anomalyProfile } : {}),
+      ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
+    }),
+    [
+      debouncedSearch,
+      filters.anomalyProfile,
+      filters.modelKey,
+      filters.program,
+      filters.site,
+      filters.status,
+      filters.tag,
+      offset,
+    ]
+  );
 
   const loadData = useCallback(async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     try {
       setLoading(true);
       setError(null);
-      const response = await runsAPI.list();
+      const facetParams = { ...discoveryParams };
+      delete facetParams.limit;
+      delete facetParams.offset;
+      const [response, facetResponse] = await Promise.all([
+        runsAPI.list(discoveryParams, { signal: controller.signal }),
+        runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
+          if (!controller.signal.aborted) {
+            logError(facetError, { context: 'RunsView.loadFacets' });
+          }
+          return null;
+        }),
+      ]);
+      if (controller.signal.aborted) return;
+      if (response.total > 0 && offset >= response.total) {
+        setOffset(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) * RUNS_PAGE_SIZE);
+        return;
+      }
       setRuns(response.runs.map(toRunView));
+      setTotal(response.total);
+      if (facetResponse) setFacets(facetResponse.facets);
+      setHasLoaded(true);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err);
       const message = err instanceof Error ? err.message : 'Failed to load runs';
       setError(message);
     } finally {
-      setLoading(false);
+      if (requestControllerRef.current === controller) {
+        requestControllerRef.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
-  }, []);
+  }, [discoveryParams, offset]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    return () => requestControllerRef.current?.abort();
   }, [loadData]);
 
-  const {
-    filters,
-    updateFilters,
-    clearFilters,
-    filteredRuns,
-    hasActiveFilters,
-    totalCount,
-    filteredCount,
-  } = useRunsFilters(runs);
+  const handleFiltersChange = useCallback(
+    (nextFilters: Partial<RunsFilterState>) => {
+      setOffset(0);
+      updateFilters(nextFilters);
+    },
+    [updateFilters]
+  );
 
   const router = useRouter();
   const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
-    useRunsSelection(filteredRuns);
+    useRunsSelection(runs);
 
   const handleCompare = useCallback(() => {
     const params = new URLSearchParams();
@@ -93,7 +164,7 @@ function RunsViewContent() {
   }, [selectedRunIds, router]);
 
   const handleExport = async (format: 'csv' | 'json') => {
-    const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
+    const runsToExport = selectionCount > 0 ? selectedRuns : runs;
     try {
       await exportRuns(runsToExport, { format });
     } catch (err) {
@@ -103,7 +174,7 @@ function RunsViewContent() {
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 
-  if (loading) {
+  if (loading && !hasLoaded) {
     return <RunsSkeleton />;
   }
 
@@ -122,11 +193,13 @@ function RunsViewContent() {
     <div className="space-y-4">
       <RunsFilters
         filters={filters}
-        onFiltersChange={updateFilters}
+        onFiltersChange={handleFiltersChange}
         groupBy={groupBy}
         onGroupByChange={setGroupBy}
-        totalCount={totalCount}
-        filteredCount={filteredCount}
+        facets={facets}
+        rangeStart={total === 0 ? 0 : offset + 1}
+        rangeEnd={Math.min(offset + runs.length, total)}
+        filteredTotal={total}
         onExport={() => handleExport('csv')}
         showExport={selectionCount === 0}
       />
@@ -137,21 +210,40 @@ function RunsViewContent() {
           onClearSelection={clearSelection}
           onExport={handleExport}
           onCompare={handleCompare}
+          compareDisabledReason={
+            selectionCount > MAX_COMPARISON_RUNS
+              ? `Select no more than ${MAX_COMPARISON_RUNS} runs to compare`
+              : undefined
+          }
         />
       )}
 
-      {filteredRuns.length === 0 ? (
-        <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
-      ) : (
-        <RunsTable
-          runs={filteredRuns}
-          loading={loading}
-          onRowClick={() => {}}
-          selectedRunIds={selectedRunIds}
-          onSelectionChange={updateSelection}
-          groupBy={groupBy}
-          density={density}
+      {runs.length === 0 ? (
+        <RunsEmptyState
+          hasFilters={hasActiveFilters}
+          onClearFilters={() => {
+            setOffset(0);
+            clearFilters();
+          }}
         />
+      ) : (
+        <>
+          <RunsTable
+            runs={runs}
+            loading={loading}
+            onRowClick={() => {}}
+            selectedRunIds={selectedRunIds}
+            onSelectionChange={updateSelection}
+            groupBy={groupBy}
+            density={density}
+          />
+          <RunsPagination
+            offset={offset}
+            limit={RUNS_PAGE_SIZE}
+            total={total}
+            onOffsetChange={setOffset}
+          />
+        </>
       )}
     </div>
   );

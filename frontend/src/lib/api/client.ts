@@ -91,7 +91,13 @@ class APIClient {
     };
   }
 
-  private buildURL(endpoint: string, params?: Record<string, string | number | boolean>): string {
+  private buildURL(
+    endpoint: string,
+    params?: Record<
+      string,
+      string | number | boolean | readonly (string | number | boolean)[] | undefined
+    >
+  ): string {
     let baseUrl: string;
     if (this.baseURL.startsWith('http')) {
       baseUrl = this.baseURL;
@@ -106,7 +112,10 @@ class APIClient {
     if (params) {
       for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null) {
-          url.searchParams.append(key, String(value));
+          const values = Array.isArray(value) ? value : [value];
+          for (const item of values) {
+            url.searchParams.append(key, String(item));
+          }
         }
       }
     }

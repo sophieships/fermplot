@@ -2,31 +2,44 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { useDebouncedCallback } from 'use-debounce';
-import type { RunsFilterState, RunView } from '../types';
+import { useDebounce, useDebouncedCallback } from 'use-debounce';
+import type { RunsFilterState } from '../types';
 import { RunStatus } from '../types';
 
-export function useRunsFilters(runs: RunView[]) {
+function initialFilters(searchParams: URLSearchParams): RunsFilterState {
+  const statusParam = searchParams.get('status');
+  const validStatuses = Object.values(RunStatus) as string[];
+  const status: RunStatus | 'all' =
+    statusParam && validStatuses.includes(statusParam) ? (statusParam as RunStatus) : 'all';
+  return {
+    status,
+    searchQuery: searchParams.get('search') || '',
+    program: searchParams.get('program') || '',
+    site: searchParams.get('site') || '',
+    modelKey: searchParams.get('model') || '',
+    anomalyProfile: searchParams.get('anomaly') || '',
+    tag: searchParams.get('tag') || '',
+  };
+}
+
+export function useRunsFilters() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const [filters, setFilters] = useState<RunsFilterState>(() => {
-    const statusParam = searchParams.get('status');
-    const validStatuses = Object.values(RunStatus) as string[];
-    const status: RunStatus | 'all' =
-      statusParam && validStatuses.includes(statusParam) ? (statusParam as RunStatus) : 'all';
-    return {
-      status,
-      searchQuery: searchParams.get('search') || '',
-    };
-  });
+  const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
+  const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
 
   const updateUrl = useDebouncedCallback((newFilters: RunsFilterState) => {
     const params = new URLSearchParams();
 
     if (newFilters.status !== 'all') params.set('status', newFilters.status);
     if (newFilters.searchQuery) params.set('search', newFilters.searchQuery);
+    if (newFilters.program) params.set('program', newFilters.program);
+    if (newFilters.site) params.set('site', newFilters.site);
+    if (newFilters.modelKey) params.set('model', newFilters.modelKey);
+    if (newFilters.anomalyProfile) params.set('anomaly', newFilters.anomalyProfile);
+    if (newFilters.tag) params.set('tag', newFilters.tag);
 
     const queryString = params.toString();
     const url = queryString ? `${pathname}?${queryString}` : pathname;
@@ -47,40 +60,33 @@ export function useRunsFilters(runs: RunView[]) {
     const clearedFilters: RunsFilterState = {
       status: 'all',
       searchQuery: '',
+      program: '',
+      site: '',
+      modelKey: '',
+      anomalyProfile: '',
+      tag: '',
     };
     setFilters(clearedFilters);
     router.replace(pathname);
   }, [pathname, router]);
 
-  const filteredRuns = useMemo(() => {
-    return runs.filter((run) => {
-      if (filters.status !== 'all' && run.status !== filters.status) return false;
-
-      if (filters.searchQuery) {
-        const query = filters.searchQuery.toLowerCase();
-        const searchableText = [run.name, run.status, run.experimentId || '']
-          .join(' ')
-          .toLowerCase();
-
-        if (!searchableText.includes(query)) return false;
-      }
-
-      return true;
-    });
-  }, [runs, filters]);
-
   const hasActiveFilters = useMemo(
-    () => filters.status !== 'all' || filters.searchQuery.length > 0,
+    () =>
+      filters.status !== 'all' ||
+      filters.searchQuery.length > 0 ||
+      filters.program.length > 0 ||
+      filters.site.length > 0 ||
+      filters.modelKey.length > 0 ||
+      filters.anomalyProfile.length > 0 ||
+      filters.tag.length > 0,
     [filters]
   );
 
   return {
     filters,
+    debouncedSearch,
     updateFilters,
     clearFilters,
-    filteredRuns,
     hasActiveFilters,
-    totalCount: runs.length,
-    filteredCount: filteredRuns.length,
   };
 }

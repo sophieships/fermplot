@@ -71,6 +71,7 @@ export function generateTestRun(overrides: Partial<RunView> = {}): RunView {
     endTime: new Date('2024-01-22T20:30:00Z'),
     createdAt: new Date('2024-01-14T10:00:00Z'),
     experimentId: 'test-exp-1',
+    tags: [],
   };
 
   return { ...baseRun, ...overrides };
