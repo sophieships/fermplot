@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
+import { APIError } from '@/lib/api/errors';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 
@@ -179,5 +180,35 @@ describe('RunDetailPage request ownership', () => {
 
     expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
     expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
+  });
+
+  it('hides a prior 404 state in the route-change render', async () => {
+    const secondRun = deferred<RunDetail>();
+    state.get.mockImplementation((runId: string) =>
+      runId === 'run-a' ? Promise.reject(new APIError(404, 'Not Found')) : secondRun.promise
+    );
+
+    const view = render(<RunDetailPage />);
+    expect(await screen.findByText('Run not found')).toBeInTheDocument();
+
+    state.runId = 'run-b';
+    view.rerender(<RunDetailPage />);
+
+    expect(screen.queryByText('Run not found')).not.toBeInTheDocument();
+  });
+
+  it('hides a prior error state in the route-change render', async () => {
+    const secondRun = deferred<RunDetail>();
+    state.get.mockImplementation((runId: string) =>
+      runId === 'run-a' ? Promise.reject(new Error('Run A failed')) : secondRun.promise
+    );
+
+    const view = render(<RunDetailPage />);
+    expect(await screen.findByText('Run A failed')).toBeInTheDocument();
+
+    state.runId = 'run-b';
+    view.rerender(<RunDetailPage />);
+
+    expect(screen.queryByText('Run A failed')).not.toBeInTheDocument();
   });
 });

@@ -246,6 +246,7 @@ export default function RunDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failureRunId, setFailureRunId] = useState<string | null>(null);
   const [dataRefreshKey, setDataRefreshKey] = useState(0);
   const requestControllerRef = useRef<AbortController | null>(null);
 
@@ -257,12 +258,14 @@ export default function RunDetailPage() {
       setLoading(true);
       setError(null);
       setNotFound(false);
+      setFailureRunId(null);
       const response = await runsAPI.get(runId, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setRun(response);
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchRun' });
+      setFailureRunId(runId);
       if (isAPIError(err) && err.status === 404) {
         setNotFound(true);
       } else {
@@ -286,7 +289,7 @@ export default function RunDetailPage() {
     );
   }
 
-  if (notFound) {
+  if (notFound && failureRunId === runId) {
     return (
       <div className="px-4 lg:px-6 2xl:px-8 py-4">
         <Breadcrumb className="mb-4">
@@ -318,7 +321,7 @@ export default function RunDetailPage() {
     );
   }
 
-  if (error) {
+  if (error && failureRunId === runId) {
     return (
       <div className="px-4 lg:px-6 2xl:px-8 py-4">
         <div className="flex flex-col items-center justify-center py-12 text-center">
