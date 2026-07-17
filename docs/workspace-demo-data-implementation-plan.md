@@ -360,8 +360,10 @@ either restricted persona.
 3. `feat(migration): seed workspace roles`
    - Insert deterministic `admin`, `scientist`, `technician`, and `viewer` role rows.
    - Keep future custom roles possible; do not constrain the table to exactly four names forever.
-4. `fix(db): grant future table privileges`
-   - Grant the app role SELECT/INSERT/UPDATE/DELETE on future tables and verify a real owner/app-role
+4. `fix(db): grant migrated table privileges`
+   - Run app-role repair after migrations so the app receives SELECT/INSERT/UPDATE/DELETE on
+     newly migrated application tables. Keep future-table defaults at SELECT/INSERT so future
+     audit partitions remain append-only until repair applies table-specific grants.
      split can update workspace and later corpus-ledger rows.
 5. `docs(data-model): inventory workspace writers`
    - Inventory HTTP endpoints, services, ingestion claim scaffolding, seeds, corpus loading,
