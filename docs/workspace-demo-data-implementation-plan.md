@@ -906,11 +906,13 @@ smaller correctness gaps that per-PR review had not exposed. The final fix PR th
   every migration error;
 - restricts demo bootstrap/reset to `ENV=development`, the two stable active workspaces, and each
   profile's intended target;
-- makes backup use the exact `DATABASE_URL` target and serializes reset with corpus loading;
+- makes backup preserve the exact password-free libpq target semantics from `DATABASE_URL`,
+  including Unix sockets and query routing, and serializes reset with corpus loading;
 - makes foreign and unknown phase-event IDs indistinguishable;
 - records metric-catalog activation changes for reversible migration and keeps ongoing collision
   policy in explicit metric seeding;
-- backfills and validates ingestion-job workspace snapshots;
+- deterministically repairs missing or mismatched ingestion-job workspace snapshots, auto-populates
+  snapshots on new inserts, and preserves exact historical snapshot values on downgrade;
 - fails the local acceptance profile on skips; and
 - closes the confirmed frontend header, stale-detail, and collapsed-selection gaps.
 
@@ -925,3 +927,11 @@ For databases that had already applied the original 0012 migration before this f
 the only recoverable downgrade policy: currently inactive legacy collision rows are treated as
 having been deactivated by 0012. Fresh upgrades record exact pre-upgrade activity, so rows that
 were already inactive remain inactive after a round trip.
+
+The final PR's adversarial passes added explicit historical-upgrade coverage rather than testing
+only a fresh migration chain. That coverage includes wrong top-level, wrong worker, disagreeing
+dual-form, missing, and explicit-JSON-null workspace snapshots; temp-table shadowing; preservation
+of post-upgrade job progress during downgrade; and the absence of the metric activation ledger on
+an already-applied original 0012 database. Backup tests likewise cover Unix-socket targets, libpq
+query routing, single decoding of authority passwords, and rejection of secret-bearing query
+parameters that would otherwise appear in process arguments.
