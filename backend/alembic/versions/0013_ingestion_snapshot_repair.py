@@ -48,6 +48,20 @@ def upgrade() -> None:
         END;
         $repair_metric_history$;
 
+        DO $validate_step_details$
+        BEGIN
+            IF EXISTS (
+                SELECT 1
+                FROM public.ingestion_jobs
+                WHERE step_details IS NOT NULL
+                  AND jsonb_typeof(step_details) <> 'object'
+            ) THEN
+                RAISE EXCEPTION
+                    'ingestion job step_details must be a JSON object';
+            END IF;
+        END;
+        $validate_step_details$;
+
         CREATE TABLE public.{REPAIR_TABLE} (
             job_id uuid PRIMARY KEY
                 REFERENCES public.ingestion_jobs(id) ON DELETE CASCADE,
@@ -98,6 +112,12 @@ def upgrade() -> None:
             new_worker_workspace_present boolean;
             source_workspace_id text;
         BEGIN
+            IF NEW.step_details IS NOT NULL
+               AND jsonb_typeof(NEW.step_details) <> 'object' THEN
+                RAISE EXCEPTION
+                    'ingestion job step_details must be a JSON object';
+            END IF;
+
             SELECT workspace_id::text INTO source_workspace_id
             FROM public.data_sources
             WHERE id = NEW.data_source_id;

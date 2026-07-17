@@ -1506,6 +1506,72 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
 
 
 @pytest.mark.integration
+def test_snapshot_repair_rejects_non_object_step_details(guarded_database):
+    database_url = guarded_database.migration_database_url
+    engine = create_engine(database_url)
+    config = _alembic_config(database_url)
+    malformed_ids = [uuid4(), uuid4()]
+    try:
+        command.downgrade(config, "0012_corpus_load_ledger")
+        ids = _seed_workspace_graph(engine)
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO ingestion_jobs (
+                        id, data_source_id, step_details
+                    )
+                    VALUES
+                        (:array_id, :source_id, '[]'::jsonb),
+                        (:scalar_id, :source_id, '42'::jsonb)
+                    """
+                ),
+                {
+                    "array_id": malformed_ids[0],
+                    "scalar_id": malformed_ids[1],
+                    "source_id": ids["source_a"],
+                },
+            )
+
+        with pytest.raises(ProgrammingError) as exc_info:
+            command.upgrade(config, "0013_ingestion_snapshot_repair")
+        assert exc_info.value.orig.sqlstate == "P0001"
+
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM ingestion_jobs WHERE id = ANY(:job_ids)"),
+                {"job_ids": malformed_ids},
+            )
+        command.upgrade(config, "0013_ingestion_snapshot_repair")
+
+        for step_details in ("[]", "42"):
+            with pytest.raises(ProgrammingError) as exc_info:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            """
+                            INSERT INTO ingestion_jobs (
+                                id, data_source_id, step_details
+                            )
+                            VALUES (
+                                :job_id,
+                                :source_id,
+                                CAST(:step_details AS jsonb)
+                            )
+                            """
+                        ),
+                        {
+                            "job_id": uuid4(),
+                            "source_id": ids["source_a"],
+                            "step_details": step_details,
+                        },
+                    )
+            assert exc_info.value.orig.sqlstate == "P0001"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_concurrent_ingestion_rejects_competing_source_mutation(
     guarded_database,
 ):
