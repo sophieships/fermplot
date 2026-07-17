@@ -17,20 +17,23 @@ from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AssayResult,
+    CorpusLoad,
     DataSource,
     MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
     Sample,
+    UploadedFile,
     Workspace,
 )
 from app.services.metric_resolver import MetricResolver
+from app.services.upload_storage import resolve_upload_path
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
 from scripts.synth_data.load_corpus import (
     _assay_metrics,
-    _load_entry,
+    load_corpus,
 )
 from scripts.synth_data.load_corpus import _read_manifest as _read_corpus_manifest
 from scripts.synth_data.models import (
@@ -275,6 +278,8 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
     }
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
+    assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
+    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 74661
 
 
 def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
@@ -307,6 +312,9 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
     assert len(campaign.runs) == 1000
     assert len({run.seed for run in campaign.runs}) == 1000
     assert len({run.name for run in campaign.runs}) == 1000
+    assert [run.corpus_run_key for run in campaign.runs[:12]] == [
+        run.corpus_run_key for run in build_campaign("company_history_preview").runs
+    ]
     assert {run.overrides["site"] for run in campaign.runs} == {
         "Redwood City PD",
         "Durham GMP",
@@ -315,6 +323,24 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
         "Cork Supply",
     }
     assert {run.overrides["scale_l"] for run in campaign.runs} == {2.0, 15.0, 250.0, 2000.0}
+
+
+def test_generated_manifest_has_canonical_identity_and_artifact_hashes(tmp_path):
+    campaign = build_campaign("company_history_preview")
+    artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
+
+    fingerprints = {artifact.manifest.corpus_fingerprint for artifact in artifacts}
+    assert len(fingerprints) == 1
+    assert len(next(iter(fingerprints))) == 64
+    assert [artifact.manifest.corpus_run_key for artifact in artifacts] == [
+        run.corpus_run_key for run in campaign.runs
+    ]
+    for artifact in artifacts:
+        manifest = artifact.manifest
+        assert manifest.expected_run_count == 12
+        assert manifest.csv_sha256 == hashlib.sha256(artifact.csv_path.read_bytes()).hexdigest()
+        assert manifest.truth_sha256 == hashlib.sha256(artifact.truth_path.read_bytes()).hexdigest()
+        assert len(manifest.entry_fingerprint) == 64
 
 
 def test_company_history_preview_csvs_parse_with_assay_metrics():
@@ -431,7 +457,7 @@ def test_parse_csv_skips_empty_cells_without_raising(tmp_path):
 
 @pytest.mark.integration
 def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
-    """Load one committed preview run via _load_entry and assert the ORM writes."""
+    """Load one committed preview run through the resumable corpus ledger."""
     entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
     csv_path = PREVIEW_DIR / entry["csv_path"]
     expected_checksum = hashlib.sha256(csv_path.read_bytes()).hexdigest()
@@ -441,12 +467,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
     db = session_factory()
     try:
         seed_metrics(db)
-        # Start from a clean slate so the run-name/checksum guard and counts are
-        # deterministic regardless of prior corpus loads against this database.
-        # These deletes are flushed (not committed) so the final rollback undoes
-        # them along with the loader's inserts.
-        db.query(DataSource).filter(DataSource.source_name == entry["run_name"]).delete()
-        db.query(Run).filter(Run.name == entry["run_name"]).delete()
         workspace = Workspace(
             id=DEVELOPMENT_SANDBOX_ID,
             slug="corpus-round-trip",
@@ -456,20 +476,27 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         db.add(workspace)
         db.flush()
 
-        _load_entry(
+        db.commit()
+
+        first_load = load_corpus(
             db,
-            PREVIEW_DIR,
-            entry,
-            "America/Los_Angeles",
-            "test-corpus-loader",
-            workspace,
+            PREVIEW_DIR / "manifest.jsonl",
+            workspace=workspace,
+            actor="test-corpus-loader",
+            limit=1,
         )
-        db.flush()
+        assert first_load.created == 1
 
         run = db.query(Run).filter(Run.name == entry["run_name"]).one()
         assert run.workspace_id == workspace.id
         for field in (
             "manifest_schema_version",
+            "corpus_name",
+            "corpus_run_key",
+            "corpus_fingerprint",
+            "entry_fingerprint",
+            "csv_sha256",
+            "truth_sha256",
             "campaign",
             "generator_revision",
             "program",
@@ -489,6 +516,11 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         assert source.workspace_id == workspace.id
         assert source.checksum == expected_checksum
         assert source.source_name == entry["run_name"]
+        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        assert uploaded is not None
+        retained_csv = resolve_upload_path(uploaded.file_path)
+        assert retained_csv.is_file()
+        assert retained_csv.read_bytes() == csv_path.read_bytes()
 
         phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
@@ -521,21 +553,21 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         }
         assert {"dry_cell_weight", "productivity", "yield"} <= resolved_codes
 
-        # Idempotency: a second load with the same checksum + run name is a no-op
-        # guarded by the `existing is not None` check, so the row counts hold.
-        _load_entry(
+        second_load = load_corpus(
             db,
-            PREVIEW_DIR,
-            entry,
-            "America/Los_Angeles",
-            "test-corpus-loader",
-            workspace,
+            PREVIEW_DIR / "manifest.jsonl",
+            workspace=workspace,
+            actor="test-corpus-loader",
+            limit=1,
         )
-        db.flush()
+        assert second_load.skipped == 1
         assert db.query(Run).filter(Run.name == entry["run_name"]).count() == 1
         assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1
         assert db.query(Sample).filter(Sample.run_id == run.id).count() == sample_count
         assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
+        ledger = db.query(CorpusLoad).one()
+        assert ledger.created_count == 1
+        assert ledger.status == "running"
     finally:
         db.rollback()
         db.close()

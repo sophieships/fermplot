@@ -1286,6 +1286,15 @@ class Run(Base):
             text("created_at DESC"),
             text("id DESC"),
         ),
+        Index(
+            "uq_runs_workspace_corpus_run_key",
+            "workspace_id",
+            text("(metadata ->> 'corpus_run_key')"),
+            unique=True,
+            postgresql_where=text(
+                "metadata ? 'corpus_run_key' AND length(metadata ->> 'corpus_run_key') > 0"
+            ),
+        ),
         Index("idx_runs_workspace_name", "workspace_id", "name"),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
@@ -1875,3 +1884,118 @@ class AssayResult(Base):
     @validates("validation_flags")
     def _validate_validation_flags(self, key, value):
         return validate_validation_flags(value)
+
+
+class CorpusLoad(Base):
+    """Workspace-owned ledger for one canonical synthetic corpus load."""
+
+    __tablename__ = "corpus_loads"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','running','completed','failed')",
+            name="chk_corpus_loads_status",
+        ),
+        UniqueConstraint("id", "workspace_id", name="uq_corpus_loads_id_workspace"),
+        UniqueConstraint(
+            "workspace_id",
+            "corpus_name",
+            name="uq_corpus_loads_workspace_name",
+        ),
+        Index("idx_corpus_loads_workspace_created", "workspace_id", "created_at"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    corpus_name = Column(String(255), nullable=False)
+    corpus_fingerprint = Column(String(64), nullable=False)
+    manifest_schema_version = Column(Integer, nullable=False)
+    generator_revision = Column(String(100), nullable=False)
+    expected_run_count = Column(Integer, nullable=False)
+    expected_measurement_count = Column(BigInteger, nullable=True)
+    actor_label = Column(String(255), nullable=False)
+    status = Column(String(20), nullable=False, server_default="pending")
+    created_count = Column(Integer, nullable=False, server_default="0")
+    adopted_count = Column(Integer, nullable=False, server_default="0")
+    failed_count = Column(Integer, nullable=False, server_default="0")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class CorpusLoadItem(Base):
+    """Per-entry progress and adoption state for a corpus load."""
+
+    __tablename__ = "corpus_load_items"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','running','completed','failed')",
+            name="chk_corpus_load_items_status",
+        ),
+        CheckConstraint(
+            "disposition IS NULL OR disposition IN ('created','adopted')",
+            name="chk_corpus_load_items_disposition",
+        ),
+        UniqueConstraint(
+            "corpus_load_id",
+            "corpus_run_key",
+            name="uq_corpus_load_items_load_key",
+        ),
+        UniqueConstraint("id", "workspace_id", name="uq_corpus_load_items_id_workspace"),
+        ForeignKeyConstraint(
+            ["corpus_load_id", "workspace_id"],
+            ["corpus_loads.id", "corpus_loads.workspace_id"],
+            name="corpus_load_items_load_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="corpus_load_items_run_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("run_id",)},
+        ),
+        Index("idx_corpus_load_items_workspace_status", "workspace_id", "status"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    corpus_load_id = Column(UUID(as_uuid=True), nullable=False)
+    corpus_run_key = Column(String(255), nullable=False)
+    entry_fingerprint = Column(String(64), nullable=False)
+    csv_sha256 = Column(String(64), nullable=False)
+    truth_sha256 = Column(String(64), nullable=True)
+    status = Column(String(20), nullable=False, server_default="pending")
+    disposition = Column(String(20), nullable=True)
+    run_id = Column(UUID(as_uuid=True), nullable=True)
+    attempt_count = Column(Integer, nullable=False, server_default="0")
+    error_message = Column(Text, nullable=True)
+    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,8 +15,9 @@ OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 SamplingProfile = Literal["standard", "company_history"]
 PhaseType = Literal["batch", "feed", "production"]
 EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
-MANIFEST_SCHEMA_VERSION = 1
-GENERATOR_REVISION = "v3-discovery-1"
+MANIFEST_SCHEMA_VERSION = 2
+GENERATOR_REVISION = "v3-corpus-2"
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 class PathologySpec(BaseModel):
@@ -66,6 +68,7 @@ class CampaignRun(BaseModel):
 
     name: str
     seed: int
+    corpus_run_key: str | None = None
     recipe: str = "ecoli_glucose_baseline"
     overrides: dict[str, Any] = Field(default_factory=dict)
     pathologies: list[PathologySpec] = Field(default_factory=list)
@@ -140,7 +143,12 @@ class SyntheticRunManifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    manifest_schema_version: Literal[1] = MANIFEST_SCHEMA_VERSION
+    manifest_schema_version: Literal[2] = MANIFEST_SCHEMA_VERSION
+    corpus_name: str = Field(min_length=1)
+    corpus_run_key: str = Field(min_length=1)
+    corpus_fingerprint: str = Field(pattern=SHA256_PATTERN.pattern)
+    entry_fingerprint: str = Field(pattern=SHA256_PATTERN.pattern)
+    expected_run_count: int = Field(gt=0)
     campaign: str = Field(min_length=1)
     generator_revision: str = Field(min_length=1)
     run_name: str
@@ -155,7 +163,10 @@ class SyntheticRunManifest(BaseModel):
     anomaly_profile: AnomalyProfile
     run_start_day: int | None
     csv_path: str
-    truth_path: str
+    truth_path: str | None
+    csv_sha256: str = Field(pattern=SHA256_PATTERN.pattern)
+    truth_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN.pattern)
+    expected_measurement_count: int | None = Field(default=None, ge=0)
     tags: list[str]
     phases: list[Phase]
     events: list[Event]
