@@ -6,6 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import (
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.core.quality import normalize_quality_filter, parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
@@ -128,7 +132,10 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
     )
 
 
-@router.post("/analyze/{file_id}")
+@router.post(
+    "/analyze/{file_id}",
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(QUERY_LIMIT)
 async def analyze_data(
     request: Request,
@@ -154,7 +161,11 @@ async def analyze_data(
     return execution.legacy_response
 
 
-@router.post("/analysis-runs", response_model=AnalysisRunRead)
+@router.post(
+    "/analysis-runs",
+    response_model=AnalysisRunRead,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(QUERY_LIMIT)
 async def create_analysis_run(
     request: Request,
@@ -189,7 +200,11 @@ async def create_analysis_run(
     return _analysis_run_read(execution.analysis_run)
 
 
-@router.get("/analysis-runs", response_model=AnalysisRunListResponse)
+@router.get(
+    "/analysis-runs",
+    response_model=AnalysisRunListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_analysis_runs(
     request: Request,
@@ -214,7 +229,11 @@ async def list_analysis_runs(
     )
 
 
-@router.get("/analysis-runs/{analysis_run_id}", response_model=AnalysisRunRead)
+@router.get(
+    "/analysis-runs/{analysis_run_id}",
+    response_model=AnalysisRunRead,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_analysis_run(
     request: Request,
@@ -229,7 +248,11 @@ async def get_analysis_run(
     return _analysis_run_read(analysis_run)
 
 
-@router.get("/runs/{run_id}/derived-metrics", response_model=DerivedMetricListResponse)
+@router.get(
+    "/runs/{run_id}/derived-metrics",
+    response_model=DerivedMetricListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_run_derived_metrics(
     request: Request,
@@ -274,6 +297,7 @@ async def list_run_derived_metrics(
 @router.post(
     "/runs/{run_id}/derived-metrics/recompute",
     response_model=DerivedMetricRecomputeResponse,
+    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(QUERY_LIMIT)
 async def recompute_run_derived_metrics(

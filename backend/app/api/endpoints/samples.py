@@ -7,6 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import (
+    require_workspace_technician,
+    require_workspace_viewer,
+)
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -133,7 +137,11 @@ def _assay_results_response(
     )
 
 
-@router.get("/runs/{run_id}/samples", response_model=SampleListResponse)
+@router.get(
+    "/runs/{run_id}/samples",
+    response_model=SampleListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_run_samples(
     request: Request,
@@ -185,7 +193,12 @@ async def list_run_samples(
     )
 
 
-@router.post("/runs/{run_id}/samples", response_model=SampleRead, status_code=201)
+@router.post(
+    "/runs/{run_id}/samples",
+    response_model=SampleRead,
+    status_code=201,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def create_run_sample(
     request: Request,
@@ -229,7 +242,11 @@ async def create_run_sample(
     return _sample_read(sample)
 
 
-@router.get("/samples/{sample_id}", response_model=SampleRead)
+@router.get(
+    "/samples/{sample_id}",
+    response_model=SampleRead,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_sample(
     request: Request,
@@ -240,7 +257,11 @@ async def get_sample(
     return _sample_read(_ensure_sample_exists(db, sample_id))
 
 
-@router.get("/runs/{run_id}/assay-results", response_model=AssayResultListResponse)
+@router.get(
+    "/runs/{run_id}/assay-results",
+    response_model=AssayResultListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_run_assay_results(
     request: Request,
@@ -301,7 +322,11 @@ async def list_run_assay_results(
     )
 
 
-@router.get("/samples/{sample_id}/assay-results", response_model=AssayResultListResponse)
+@router.get(
+    "/samples/{sample_id}/assay-results",
+    response_model=AssayResultListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_sample_assay_results(
     request: Request,
@@ -326,6 +351,7 @@ async def list_sample_assay_results(
     "/samples/{sample_id}/assay-results",
     response_model=AssayResultRead,
     status_code=201,
+    dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 async def create_assay_result(

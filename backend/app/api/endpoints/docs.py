@@ -10,6 +10,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.core.auth import require_auth
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import engine
 from app.schemas.auth import Principal
@@ -123,7 +124,11 @@ async def get_database_schema(
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 
-@router.get("/schema/tables", summary="Get table list with row counts")
+@router.get(
+    "/schema/tables",
+    summary="Get table list with row counts",
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_table_summary(
     request: Request,
@@ -214,7 +219,11 @@ async def get_database_docs_assets(
     return FileResponse(file_path)
 
 
-@router.post("/build", summary="Trigger documentation build")
+@router.post(
+    "/build",
+    summary="Trigger documentation build",
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def build_documentation(
     request: Request,

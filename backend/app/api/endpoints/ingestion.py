@@ -6,6 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor, require_auth
+from app.core.authorization import (
+    require_workspace_technician,
+    require_workspace_viewer,
+)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DataSource, IngestionJob
@@ -26,6 +30,7 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 @router.get(
     "/runs/{run_id}/ingestions",
     response_model=RunIngestionHistoryResponse,
+    dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
 def list_run_ingestions(
@@ -63,6 +68,7 @@ def list_run_ingestions(
 @router.get(
     "/ingestions/{job_id}",
     response_model=IngestionJobDetail,
+    dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
 def get_ingestion_job(
@@ -98,6 +104,7 @@ def get_ingestion_job(
 @router.post(
     "/ingestions/{data_source_id}/reprocess",
     response_model=IngestionJobDetail,
+    dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def reprocess_data_source(

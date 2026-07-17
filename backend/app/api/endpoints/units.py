@@ -10,6 +10,7 @@ from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Unit
@@ -118,7 +119,11 @@ async def get_unit(
     return _serialize_unit_detail(_get_unit_or_404(unit_id, db))
 
 
-@router.put("/units/{unit_id}", response_model=UnitDetailResponse)
+@router.put(
+    "/units/{unit_id}",
+    response_model=UnitDetailResponse,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def update_unit(
     request: Request,

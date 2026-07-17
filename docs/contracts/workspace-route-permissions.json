@@ -6,7 +6,7 @@
   "GET /api/docs/database/": "authenticated",
   "GET /api/docs/database/{path}": "authenticated",
   "GET /api/docs/schema": "authenticated",
-  "GET /api/docs/schema/tables": "authenticated",
+  "GET /api/docs/schema/tables": "platform_admin",
   "POST /api/docs/build": "platform_admin",
   "GET /api/audit-logs": "platform_admin",
   "GET /api/audit-logs/verify": "platform_admin",
