@@ -1,0 +1,71 @@
+# Workspace Writer Inventory
+
+**Status:** Locked on 2026-07-17
+**Schema boundary:** `docs/contracts/workspace-ownership.md`
+
+This inventory assigns every current database writer to the PR that must supply
+or derive workspace ownership before PR 6 makes owner columns non-null.
+Reference-catalog writers are listed because they require platform-admin
+authorization even though their rows stay global.
+
+Paths in the tables are relative to `backend/`.
+
+## HTTP Writers
+
+| Source | Writes | Required change |
+| --- | --- | --- |
+| `app/api/endpoints/upload.py` | Uploaded file, run, source, ingestion job, raw/normalized/curated measurements, mapping | PR 5: resolve request workspace once and propagate an immutable snapshot through the pipeline |
+| `app/api/endpoints/ingestion.py` | Reprocess job state and downstream ingestion rows | PR 5: derive workspace from the source; reject mixed/hidden source IDs |
+| `app/api/endpoints/metric_mappings.py` | Mapping confirmation/remap and reprocessing | PR 5: derive from the source and enforce technician membership |
+| `app/api/endpoints/runs.py` | Run events, phases, derived-metric recomputation | PR 5 for events/phases; PR 6 for materialization |
+| `app/api/endpoints/samples.py` | Samples and assay results, optional curated measurement | PR 5: derive from run/sample context and validate all optional lineage |
+| `app/api/endpoints/curation.py` | Curation ledger and curated measurement corrections | PR 5: bind action and reversal to the resolved workspace |
+| `app/api/endpoints/analysis.py` | Analysis run/results and derived outputs | PR 6: bind analysis execution to a workspace and validate all input IDs |
+| `app/api/endpoints/metrics.py` | Global metric definitions/revisions/review state | PR 3: platform-admin gate; PR 5 prevents private ingestion from auto-creating rows |
+| `app/api/endpoints/units.py` | Global unit definitions | PR 3: platform-admin gate |
+| `app/api/endpoints/settings.py` | Global system settings | PR 3: platform-admin gate |
+| `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; PR 3 platform-admin gate for build |
+
+## Service and Worker Writers
+
+| Source | Writes | Required change |
+| --- | --- | --- |
+| `app/services/ingestion_pipeline.py` | Jobs, mappings, raw/normalized/curated rows | PR 5: accept one immutable workspace ID; never infer from names |
+| `app/workers/ingestion.py` | Job claim/retry state and pipeline execution | PR 5: claim the source workspace snapshot and preserve it across retry |
+| `app/services/sample_writes.py` | Sample/assay persistence | PR 5: require a run-derived workspace |
+| `app/services/correction_service.py` | Measurements and curation actions | PR 5: require workspace-scoped selections and reversal lineage |
+| `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | PR 5: require the source workspace |
+| `app/services/analysis_results.py` | Analysis run and results | PR 6: require workspace context and validate selected inputs |
+| `app/services/derived_metrics.py` | Materialized derived metrics | PR 6: derive from run plus analysis lineage |
+| `app/services/audit.py` | Append-only audit rows | PR 6: write hash-v2 rows with nullable global/workspace scope |
+| `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
+
+## Scripts and Operator Commands
+
+| Source | Decision |
+| --- | --- |
+| `scripts/synth_data/load_corpus.py` | PR 5 requires an explicit workspace for legacy direct use; PR 9 replaces it with the resumable corpus ledger |
+| `scripts/backfill_runs.py` | PR 5 requires an explicit operator workspace ID/slug and refuses omission |
+| `scripts/backfill_temporal_boundaries.py` | PR 5 scopes its run selection to an explicit workspace |
+| `scripts/convert_sample_time_to_datetime.py` | Retire or require explicit workspace in PR 5 before ownership enforcement |
+| `app/db/operator_database.py` | Read-only inventory/backup; no workspace mutation |
+| `app/db/test_database.py` | Disposable test-database lifecycle; never points at a product database |
+| Alembic migrations | Owner-role operator path; quarantine backfill is the only inference allowed |
+
+Generated company-history files are not database writers. PR 9's bootstrap
+command becomes the only supported full-corpus loader.
+
+## Required Writer Rules
+
+- Workspace ownership comes from resolved server context or an explicit local
+  operator argument, never from a request-body owner, record name, CSV column,
+  or synthetic-data heuristic.
+- A writer may derive scope only through a database-enforced same-workspace
+  parent relationship.
+- Retryable work snapshots the workspace at job creation and does not
+  re-resolve it under another principal.
+- Mixed-workspace input IDs fail before any write and reveal no partial counts.
+- Global catalog creation is never a side effect of ordinary workspace
+  ingestion.
+- PR 6 may make direct owners non-null only after every row above has dedicated
+  positive and cross-workspace negative coverage.
