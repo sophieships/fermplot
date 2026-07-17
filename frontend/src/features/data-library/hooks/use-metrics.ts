@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { getSortedMetricGroups, groupMetricsByCategory } from '../lib/category-helpers';
 import type { MeasurementCategory } from '../types';
 
@@ -12,6 +13,7 @@ interface UseMetricsOptions {
 }
 
 export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
+  const { scopeKey } = useCurrentUser();
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<MeasurementCategory | undefined>(undefined);
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -23,6 +25,7 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
   const query = useQuery({
     queryKey: [
       'metrics',
+      scopeKey,
       {
         search: searchQuery || undefined,
         category: categoryFilter,

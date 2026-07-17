@@ -93,6 +93,45 @@ describe('APIClient', () => {
       expect(headers.get('X-Workspace-ID')).toBe(workspaceB);
       expect(client.getActiveWorkspace()).toBe(workspaceA);
     });
+
+    it('aborts in-flight requests owned by the previous workspace', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      mockFetch.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const pendingRequest = client.get('/runs');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      client.cancelWorkspaceRequests(workspaceA);
+
+      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+      const signal = mockFetch.mock.calls[0][1]?.signal;
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it('honors a caller abort signal', async () => {
+      const controller = new AbortController();
+      mockFetch.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+
+      const pendingRequest = client.get('/runs', { signal: controller.signal });
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      controller.abort();
+
+      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+    });
   });
 
   describe('HTTP methods', () => {

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,16 @@ vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: {
     me: vi.fn(),
   },
+}));
+
+const navigationMocks = vi.hoisted(() => ({
+  pathname: '/analytics/compare',
+  replace: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => navigationMocks.pathname,
+  useRouter: () => ({ replace: navigationMocks.replace }),
 }));
 
 const principalId = '00000000-0000-0000-0000-000000000202';
@@ -56,17 +67,24 @@ function AuthProbe(): React.ReactElement {
   );
 }
 
-function renderProvider(): void {
+function renderProvider(): QueryClient {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
-    <AuthProvider>
-      <AuthProbe />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <AuthProbe />
+      </AuthProvider>
+    </QueryClientProvider>
   );
+  return queryClient;
 }
 
 describe('AuthProvider workspace resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigationMocks.pathname = '/analytics/compare';
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
   });
@@ -113,7 +131,8 @@ describe('AuthProvider workspace resolution', () => {
       .mockResolvedValueOnce(adminPrincipal(null))
       .mockResolvedValueOnce(adminPrincipal(companyId));
     const user = userEvent.setup();
-    renderProvider();
+    const queryClient = renderProvider();
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('choose');
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
@@ -125,5 +144,7 @@ describe('AuthProvider workspace resolution', () => {
       );
     });
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
+    expect(navigationMocks.replace).toHaveBeenCalledWith('/analytics/compare');
   });
 });

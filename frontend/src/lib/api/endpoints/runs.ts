@@ -15,6 +15,7 @@ import {
 } from '@/lib/validation/runs.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { RequestConfig } from '../types';
 
 export type { RunComparisonRequest, RunComparisonResponse } from '@/lib/validation/runs.schema';
 
@@ -31,13 +32,14 @@ export interface RunDataParams {
 }
 
 export const runsAPI = {
-  list: (params?: RunsListParams) =>
+  list: (params?: RunsListParams, config: RequestConfig = {}) =>
     apiClient.get<RunListResponse>('/runs', {
+      ...config,
       params: params as Record<string, string | number | boolean>,
       schema: RunListResponseSchema,
     }),
 
-  compare: async (request: RunComparisonRequest) => {
+  compare: async (request: RunComparisonRequest, config: RequestConfig = {}) => {
     let body: ParsedRunComparisonRequest;
     try {
       body = RunComparisonRequestSchema.parse(request);
@@ -45,23 +47,27 @@ export const runsAPI = {
       throw new ValidationError('Request validation failed', error);
     }
     return apiClient.post<RunComparisonResponse>('/runs/compare', body, {
+      ...config,
       schema: RunComparisonResponseSchema,
     });
   },
 
-  get: (runId: string) =>
+  get: (runId: string, config: RequestConfig = {}) =>
     apiClient.get<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
+      ...config,
       schema: RunDetailSchema,
     }),
 
-  getData: (runId: string, params?: RunDataParams) =>
+  getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
+      ...config,
       params: params as Record<string, string | number | boolean>,
       schema: RunDataResponseSchema,
     }),
 
-  getEvents: (runId: string) =>
+  getEvents: (runId: string, config: RequestConfig = {}) =>
     apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, {
+      ...config,
       schema: RunEventsResponseSchema,
     }),
 };

@@ -1,5 +1,7 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
+import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
@@ -65,6 +67,9 @@ function isValidatedWorkspace(
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSwitching, setIsSwitching] = useState(false);
@@ -155,6 +160,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isValidatedWorkspace(validatedPrincipal, principal.id, workspaceId)) {
           throw new Error('Workspace validation returned an inconsistent principal');
         }
+        const previousWorkspaceId = principal.active_workspace?.id;
+        if (previousWorkspaceId) {
+          apiClient.cancelWorkspaceRequests(previousWorkspaceId);
+        }
+        await queryClient.cancelQueries();
+        queryClient.removeQueries();
+        if (pathname.startsWith('/runs/')) {
+          router.replace('/runs');
+        } else if (pathname === '/analytics/compare') {
+          router.replace('/analytics/compare');
+        } else if (pathname === '/analytics') {
+          router.replace('/analytics');
+        }
         applyPrincipal(validatedPrincipal);
       } catch (selectionError) {
         const normalizedError =
@@ -167,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsSwitching(false);
       }
     },
-    [applyPrincipal, isSwitching, principal]
+    [applyPrincipal, isSwitching, pathname, principal, queryClient, router]
   );
 
   const retry = useCallback(() => {
