@@ -7,6 +7,7 @@ import pytest
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import SessionLocal
+from app.db.seeds.runner import seed_metrics
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 
 
@@ -51,6 +52,8 @@ def _set_api_key(monkeypatch, api_key: str) -> None:
 @pytest.mark.integration
 def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     monkeypatch.setenv("IMPORT_BASE_TIME", "2025-01-01T08:00:00Z")
+    with SessionLocal() as db:
+        seed_metrics(db)
 
     api_key = "test-integration-key"
     _set_api_key(monkeypatch, api_key)
