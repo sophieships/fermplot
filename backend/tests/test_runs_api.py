@@ -296,6 +296,13 @@ class TestRunSchemas:
         with pytest.raises(ValidationError, match="invalid UUID"):
             RunComparisonRequest(run_ids=["run-a"])
 
+    def test_run_comparison_request_rejects_thirteenth_run(self):
+        """Backend validation should preserve the bounded cohort contract."""
+        run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
+
+        with pytest.raises(ValidationError, match="at most 12"):
+            RunComparisonRequest(run_ids=run_ids)
+
     def test_run_comparison_request_rejects_empty_metric_filter(self):
         """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):
