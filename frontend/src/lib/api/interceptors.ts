@@ -81,9 +81,11 @@ function withHeader(
   name: string,
   value: string
 ): RequestInit & { url: string } {
+  const headers = new Headers(config.headers);
+  headers.set(name, value);
   return {
     ...config,
-    headers: { ...config.headers, [name]: value },
+    headers,
   };
 }
 

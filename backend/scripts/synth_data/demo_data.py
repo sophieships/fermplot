@@ -3,10 +3,41 @@
 from __future__ import annotations
 
 import argparse
+import os
 
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    WORKSPACES,
+)
+from app.models.domain import Workspace
 from scripts.synth_data.demo_bootstrap import PROFILE_MANIFESTS, bootstrap_profile
 from scripts.synth_data.demo_reset import ResetInventory, reset_workspace
 from scripts.workspace_cli import resolve_workspace
+
+DEMO_WORKSPACES = {seed.id: seed for seed in WORKSPACES}
+PROFILE_WORKSPACES = {
+    "sandbox": DEVELOPMENT_SANDBOX_ID,
+    "company-preview": COMPANY_HISTORY_ID,
+    "company-full": COMPANY_HISTORY_ID,
+}
+
+
+def require_demo_environment() -> None:
+    """Refuse demo-data commands outside the explicit development runtime."""
+    if os.getenv("ENV") != "development":
+        raise RuntimeError("Demo data commands require ENV=development")
+
+
+def require_demo_target(workspace: Workspace, *, profile: str | None = None) -> None:
+    """Restrict demo commands to their stable active development workspace."""
+    seed = DEMO_WORKSPACES.get(workspace.id)
+    if seed is None or workspace.slug != seed.slug:
+        raise ValueError("demo target must be a stable seeded development workspace")
+    if workspace.status != "active":
+        raise ValueError(f"demo target {workspace.slug!r} must be active")
+    if profile is not None and PROFILE_WORKSPACES[profile] != workspace.id:
+        raise ValueError(f"profile {profile!r} cannot target workspace {workspace.slug!r}")
 
 
 def _print_inventory(inventory: ResetInventory, *, prefix: str) -> None:
@@ -38,6 +69,7 @@ def main() -> None:
     reset.add_argument("--confirm")
     reset.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    require_demo_environment()
 
     from app.db.database import SessionLocal
 
@@ -45,6 +77,7 @@ def main() -> None:
     try:
         workspace = resolve_workspace(db, args.workspace)
         if args.command == "bootstrap":
+            require_demo_target(workspace, profile=args.profile)
             summary = bootstrap_profile(
                 db,
                 profile=args.profile,
@@ -66,6 +99,7 @@ def main() -> None:
                 if summary.errors:
                     raise SystemExit(1)
         else:
+            require_demo_target(workspace)
             inventory = reset_workspace(
                 db,
                 workspace=workspace,

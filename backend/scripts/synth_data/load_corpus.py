@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
-from sqlalchemy.engine import Connection
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
@@ -42,6 +41,7 @@ from scripts.synth_data.simulator import (
     _manifest_fingerprint_payload,
     _sha256_json,
 )
+from scripts.synth_data.workspace_lock import workspace_corpus_lock
 from scripts.workspace_cli import resolve_workspace
 
 
@@ -284,9 +284,7 @@ def load_corpus(
         return summary
     resolved_storage_root = (storage_root or resolve_upload_storage_dir()).resolve()
 
-    lock_key = _advisory_lock_key(workspace.id)
-    lock_connection = _acquire_loader_lock(db, lock_key)
-    try:
+    with workspace_corpus_lock(db, workspace.id):
         _remove_orphaned_retained_sources(
             db,
             workspace.id,
@@ -314,9 +312,6 @@ def load_corpus(
             )
         _finalize_load_ledger(db, ledger.id, expected=len(entries))
         return summary
-    finally:
-        if lock_connection is not None:
-            _release_loader_lock(lock_connection, lock_key)
 
 
 def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
@@ -336,32 +331,6 @@ def _expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
     if any(count is None for count in counts):
         return None
     return sum(counts)
-
-
-def _advisory_lock_key(workspace_id) -> int:
-    digest = hashlib.sha256(f"synthetic-corpus:{workspace_id}".encode()).digest()
-    return int.from_bytes(digest[:8], "big", signed=True)
-
-
-def _acquire_loader_lock(db: Session, lock_key: int) -> Connection | None:
-    if db.get_bind().dialect.name != "postgresql":
-        return None
-    connection = db.get_bind().connect()
-    try:
-        connection.execute(select(func.pg_advisory_lock(lock_key)))
-        connection.commit()
-    except Exception:
-        connection.close()
-        raise
-    return connection
-
-
-def _release_loader_lock(connection: Connection, lock_key: int) -> None:
-    try:
-        connection.execute(select(func.pg_advisory_unlock(lock_key)))
-        connection.commit()
-    finally:
-        connection.close()
 
 
 def _initialize_load_ledger(

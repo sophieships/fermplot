@@ -37,6 +37,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.upload_storage import resolve_upload_storage_dir
+from scripts.synth_data.workspace_lock import workspace_corpus_lock
 
 
 @dataclass
@@ -149,37 +150,41 @@ def reset_workspace(
     storage_root: Path | None = None,
 ) -> ResetInventory:
     """Delete workspace content while preserving identity, access, and audit rows."""
-    inventory = inventory_workspace(db, workspace)
-    if dry_run:
+    with workspace_corpus_lock(db, workspace.id):
+        inventory = inventory_workspace(db, workspace)
+        if dry_run:
+            return inventory
+        expected = f"RESET {workspace.slug}"
+        if confirmation != expected:
+            raise ValueError(f"typed confirmation must exactly equal {expected!r}")
+
+        run_ids = select(Run.id).where(Run.workspace_id == workspace.id)
+        db.execute(delete(CorpusLoadItem).where(CorpusLoadItem.workspace_id == workspace.id))
+        db.execute(delete(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id))
+        db.execute(delete(CurationAction).where(CurationAction.workspace_id == workspace.id))
+        db.execute(delete(DerivedMetric).where(DerivedMetric.run_id.in_(run_ids)))
+        db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
+        db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
+        db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
+        db.execute(delete(Run).where(Run.workspace_id == workspace.id))
+        db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
+        db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
+        db.commit()
+
+        retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
+        directories = {
+            retained_root / str(source_id)
+            for source_id in inventory.retained_source_ids
+        }
+        directories.update(_workspace_orphan_directories(retained_root, workspace.id))
+        for directory in sorted(directories):
+            try:
+                if directory.exists():
+                    shutil.rmtree(directory)
+                    inventory.removed_directories += 1
+            except OSError as exc:
+                inventory.cleanup_errors.append(f"{directory}: {exc}")
         return inventory
-    expected = f"RESET {workspace.slug}"
-    if confirmation != expected:
-        raise ValueError(f"typed confirmation must exactly equal {expected!r}")
-
-    run_ids = select(Run.id).where(Run.workspace_id == workspace.id)
-    db.execute(delete(CorpusLoadItem).where(CorpusLoadItem.workspace_id == workspace.id))
-    db.execute(delete(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id))
-    db.execute(delete(CurationAction).where(CurationAction.workspace_id == workspace.id))
-    db.execute(delete(DerivedMetric).where(DerivedMetric.run_id.in_(run_ids)))
-    db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
-    db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
-    db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
-    db.execute(delete(Run).where(Run.workspace_id == workspace.id))
-    db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
-    db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
-    db.commit()
-
-    retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
-    directories = {retained_root / str(source_id) for source_id in inventory.retained_source_ids}
-    directories.update(_workspace_orphan_directories(retained_root, workspace.id))
-    for directory in sorted(directories):
-        try:
-            if directory.exists():
-                shutil.rmtree(directory)
-                inventory.removed_directories += 1
-        except OSError as exc:
-            inventory.cleanup_errors.append(f"{directory}: {exc}")
-    return inventory
 
 
 def _workspace_orphan_directories(storage_root: Path, workspace_id: UUID) -> set[Path]:

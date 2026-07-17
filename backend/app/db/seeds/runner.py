@@ -17,6 +17,16 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 
+LEGACY_METRIC_COLLISION_CODES = frozenset(
+    {
+        "agitation_rpm",
+        "do_percent",
+        "ph_online",
+        "product_titer",
+        "temperature_c",
+    }
+)
+
 
 @click.group()
 def cli() -> None:
@@ -261,6 +271,16 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
                 db.add(MeasurementType(**metric_data))
 
         click.echo(f"  [{action}] {code}")
+
+    legacy_collisions = (
+        db.query(MeasurementType)
+        .filter(MeasurementType.code.in_(LEGACY_METRIC_COLLISION_CODES))
+        .all()
+    )
+    for metric in legacy_collisions:
+        click.echo(f"  [DEACTIVATE] {metric.code}")
+        if not dry_run:
+            metric.is_active = False
 
     if not dry_run:
         db.commit()

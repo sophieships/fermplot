@@ -160,3 +160,20 @@ class TestSeedMetrics:
         # Check summary output contains counts
         echo_calls = [str(c) for c in mock_echo.call_args_list]
         assert any("Summary" in c for c in echo_calls)
+
+    @patch("app.db.seeds.runner.get_metrics", return_value=[])
+    @patch("app.db.seeds.runner.click.echo")
+    def test_seed_metrics_deactivates_legacy_collisions(
+        self,
+        mock_echo,
+        mock_get_metrics,
+    ):
+        legacy = self._create_mock_metric("ph_online", "Online pH")
+        legacy.is_active = True
+        mock_db = MagicMock()
+        mock_db.query.return_value.filter.return_value.all.return_value = [legacy]
+
+        seed_metrics(mock_db)
+
+        assert legacy.is_active is False
+        mock_db.commit.assert_called_once()

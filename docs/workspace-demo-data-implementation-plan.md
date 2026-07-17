@@ -896,3 +896,43 @@ may need a minimal edit to the existing integration job's database name/environm
 guard works. That maintenance does not add CI minutes in the way a new job or schedule would. The
 full-corpus and cross-feature acceptance workflow remains explicitly local/manual until open-source
 release resources are available.
+
+## Final Crosscheck Follow-up
+
+The post-series native/Fable crosscheck found two release-blocking operator defects and several
+smaller correctness gaps that per-PR review had not exposed. The final fix PR therefore:
+
+- accepts any Alembic head descended from the workspace-enforcement boundary and fails startup on
+  every migration error;
+- restricts demo bootstrap/reset to `ENV=development`, the two stable active workspaces, and each
+  profile's intended target;
+- makes backup preserve the exact password-free libpq target semantics from `DATABASE_URL`,
+  including Unix sockets and query routing, and serializes reset with corpus loading;
+- makes foreign and unknown phase-event IDs indistinguishable;
+- records metric-catalog activation changes for reversible migration and keeps ongoing collision
+  policy in explicit metric seeding;
+- deterministically repairs missing or mismatched ingestion-job workspace snapshots, fails closed
+  on malformed non-object details, auto-populates snapshots on new inserts, and preserves exact
+  historical snapshot values on downgrade;
+- fails the local acceptance profile on skips; and
+- closes the confirmed frontend header, stale-detail/event, and collapsed-selection gaps.
+
+The crosscheck's claim that the acceptance baseline assertion was vacuous was rejected after source
+and runtime verification: the child session cleanup is the mechanism under test, while the parent
+independently compares the resulting revision, all public table counts, sequence state, and upload
+directory. The 1,000-run human scientific/visual gate, production authentication/RLS, production
+rollout locking/index strategy, and a future timezone-independent audit hash version remain
+explicit follow-up work.
+
+For databases that had already applied the original 0012 migration before this fix, 0013 records
+the only recoverable downgrade policy: currently inactive legacy collision rows are treated as
+having been deactivated by 0012. Fresh upgrades record exact pre-upgrade activity, so rows that
+were already inactive remain inactive after a round trip.
+
+The final PR's adversarial passes added explicit historical-upgrade coverage rather than testing
+only a fresh migration chain. That coverage includes wrong top-level, wrong worker, disagreeing
+dual-form, missing, and explicit-JSON-null workspace snapshots; temp-table shadowing; preservation
+of post-upgrade job progress during downgrade; and the absence of the metric activation ledger on
+an already-applied original 0012 database. Backup tests likewise cover Unix-socket targets, libpq
+query routing, single decoding of authority passwords, and rejection of secret-bearing query
+parameters that would otherwise appear in process arguments.

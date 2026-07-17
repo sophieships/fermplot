@@ -16,6 +16,17 @@ describe('InterceptorManager', () => {
   });
 
   describe('request interceptors', () => {
+    it('preserves headers supplied as a Headers instance', async () => {
+      const config = await requestIdInterceptor({
+        url: '/runs',
+        headers: new Headers({ 'X-Workspace-ID': 'workspace-a' }),
+      });
+
+      const headers = new Headers(config.headers);
+      expect(headers.get('X-Workspace-ID')).toBe('workspace-a');
+      expect(headers.get('X-Request-ID')).toBeTruthy();
+    });
+
     it('should apply single request interceptor', async () => {
       const interceptor = vi.fn((config) => ({
         ...config,
@@ -115,9 +126,7 @@ describe('Built-in Interceptors', () => {
 
       expect(getItemSpy).toHaveBeenCalledWith('auth_token');
       expect(result).toHaveProperty('headers');
-      expect(result.headers).toEqual({
-        Authorization: 'Bearer test-token-123',
-      });
+      expect(new Headers(result.headers).get('Authorization')).toBe('Bearer test-token-123');
 
       getItemSpy.mockRestore();
     });
@@ -148,9 +157,7 @@ describe('Built-in Interceptors', () => {
         const config = { url: '/test', method };
         const result = await Promise.resolve(csrfInterceptor(config));
 
-        expect(result.headers).toEqual({
-          'X-CSRF-Token': 'csrf-token-123',
-        });
+        expect(new Headers(result.headers).get('X-CSRF-Token')).toBe('csrf-token-123');
       }
 
       querySelectorSpy.mockRestore();
@@ -176,9 +183,9 @@ describe('Built-in Interceptors', () => {
       const result = await Promise.resolve(requestIdInterceptor(config));
 
       expect(result.headers).toBeDefined();
-      const headers = result.headers as Record<string, string>;
-      expect(headers['X-Request-ID']).toBeDefined();
-      expect(headers['X-Request-ID']).toMatch(/^\d+-[a-z0-9]{9}$/);
+      const requestId = new Headers(result.headers).get('X-Request-ID');
+      expect(requestId).toBeDefined();
+      expect(requestId).toMatch(/^\d+-[a-z0-9]{9}$/);
     });
 
     it('should generate different IDs for each request', async () => {
@@ -186,9 +193,9 @@ describe('Built-in Interceptors', () => {
       const result1 = await Promise.resolve(requestIdInterceptor(config));
       const result2 = await Promise.resolve(requestIdInterceptor(config));
 
-      const headers1 = result1.headers as Record<string, string>;
-      const headers2 = result2.headers as Record<string, string>;
-      expect(headers1['X-Request-ID']).not.toBe(headers2['X-Request-ID']);
+      const requestId1 = new Headers(result1.headers).get('X-Request-ID');
+      const requestId2 = new Headers(result2.headers).get('X-Request-ID');
+      expect(requestId1).not.toBe(requestId2);
     });
   });
 

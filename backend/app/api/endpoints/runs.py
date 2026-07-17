@@ -570,14 +570,16 @@ def _validate_phase_event(
 ) -> None:
     if event_id is None:
         return
-    event = db.get(RunEvent, event_id)
+    event = (
+        db.query(RunEvent)
+        .filter(
+            RunEvent.id == event_id,
+            RunEvent.run_id == run_id,
+        )
+        .first()
+    )
     if event is None:
         raise HTTPException(status_code=422, detail=f"{field_name} not found")
-    if event.run_id != run_id:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must belong to the same run",
-        )
 
 
 def _validate_phase_interval(

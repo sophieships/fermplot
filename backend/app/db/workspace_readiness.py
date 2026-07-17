@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, text
 
 from app.db.database import engine
 
-EXPECTED_REVISION = "0010_enforce_workspace_ownership"
+REQUIRED_REVISION = "0010_enforce_workspace_ownership"
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 DIRECT_OWNER_TABLES = frozenset(
     {
         "analysis_runs",
@@ -72,14 +76,26 @@ class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
 
 
+def _revision_contains_workspace_boundary(current_revision: str) -> bool:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    revisions = ScriptDirectory.from_config(config).iterate_revisions(
+        current_revision,
+        "base",
+    )
+    return REQUIRED_REVISION in {revision.revision for revision in revisions}
+
+
 def assert_workspace_schema_ready(connection: Connection) -> None:
     """Fail unless the connected application database has the final boundary."""
     revisions = set(
         connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
     )
-    if revisions != {EXPECTED_REVISION}:
+    if not revisions or not all(
+        _revision_contains_workspace_boundary(revision) for revision in revisions
+    ):
         raise WorkspaceReadinessError(
-            f"Application database is not at {EXPECTED_REVISION}: "
+            f"Application database does not include {REQUIRED_REVISION}: "
             f"{sorted(revisions) or ['unversioned']}"
         )
 
@@ -190,7 +206,7 @@ def main() -> None:
     """Validate the database selected by the runtime DATABASE_URL."""
     with engine.connect() as connection:
         assert_workspace_schema_ready(connection)
-    print(f"Workspace enforcement schema ready at {EXPECTED_REVISION}")
+    print(f"Workspace enforcement schema includes {REQUIRED_REVISION}")
 
 
 if __name__ == "__main__":

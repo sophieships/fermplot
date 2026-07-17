@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgGridReact } from 'ag-grid-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunsTable } from '../components/runs-table';
+import { mergeVisibleSelection, RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import type { RunView } from '../types';
@@ -18,6 +18,34 @@ describe('Selection Functionality', () => {
   });
 
   describe('Single Row Selection', () => {
+    it('preserves hidden selections while removing deselected visible rows', () => {
+      expect(
+        mergeVisibleSelection(
+          new Set(['visible-selected']),
+          new Set(['visible-selected', 'visible-deselected']),
+          new Set(['visible-deselected', 'hidden-selected'])
+        )
+      ).toEqual(new Set(['visible-selected', 'hidden-selected']));
+    });
+
+    it('preserves an off-grid selection through component callbacks', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 2)}
+          selectedRunIds={new Set(['hidden-run'])}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+
+      await user.click(screen.getByTestId('row-checkbox-test-run-1'));
+      expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1', 'hidden-run']));
+
+      await user.click(screen.getByTestId('row-checkbox-test-run-1'));
+      expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['hidden-run']));
+    });
+
     it('should render table with selection checkboxes when groupBy is none', async () => {
       renderWithProviders(
         <RunsTable

@@ -78,6 +78,18 @@ function StatusCellRenderer({ data }: ICellRendererParams) {
   return <Badge className={cn('text-xs', getStatusColor(status))}>{status}</Badge>;
 }
 
+export function mergeVisibleSelection(
+  selectedIds: Set<string>,
+  representedIds: Set<string>,
+  previousSelection: Set<string>
+): Set<string> {
+  const merged = new Set(selectedIds);
+  for (const runId of previousSelection) {
+    if (!representedIds.has(runId)) merged.add(runId);
+  }
+  return merged;
+}
+
 export function RunsTable({
   runs,
   loading = false,
@@ -255,9 +267,15 @@ export function RunsTable({
           .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
           .map((node) => node.data.data.id)
       );
-      onSelectionChange(selectedIds);
+      const representedIds = new Set<string>();
+      gridRef.current?.api?.forEachNode((node) => {
+        if (node.data?.rowType === 'data') {
+          representedIds.add(node.data.data.id);
+        }
+      });
+      onSelectionChange(mergeVisibleSelection(selectedIds, representedIds, selectedRunIds));
     },
-    [onSelectionChange]
+    [onSelectionChange, selectedRunIds]
   );
 
   const displayData = useMemo(

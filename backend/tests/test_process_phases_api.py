@@ -81,7 +81,9 @@ class FakePhaseDB:
         if model is ProcessPhase:
             return FakeQuery(self.phases)
         if model is RunEvent:
-            return FakeQuery(list(self.events.values()))
+            return FakeQuery(
+                [event for event in self.events.values() if event.run_id == self.run.id]
+            )
         return FakeQuery([])
 
     def add(self, value):
@@ -176,8 +178,12 @@ async def test_list_run_phases_returns_intervals_in_run_scope():
 
 
 @pytest.mark.asyncio
-async def test_update_run_phase_validates_event_run_scope(monkeypatch):
-    """Phase updates should reject event anchors from other runs."""
+@pytest.mark.parametrize("event_exists", (True, False))
+async def test_update_run_phase_hides_foreign_event_existence(
+    monkeypatch,
+    event_exists,
+):
+    """Foreign and unknown event anchors should return the same response."""
     run = _run()
     other_run_id = uuid4()
     event = _event(other_run_id)
@@ -190,7 +196,7 @@ async def test_update_run_phase_validates_event_run_scope(monkeypatch):
         created_at=now,
         updated_at=now,
     )
-    db = FakePhaseDB(run, events=[event], phases=[phase])
+    db = FakePhaseDB(run, events=[event] if event_exists else [], phases=[phase])
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as exc_info:
@@ -204,7 +210,7 @@ async def test_update_run_phase_validates_event_run_scope(monkeypatch):
         )
 
     assert exc_info.value.status_code == 422
-    assert "same run" in exc_info.value.detail
+    assert exc_info.value.detail == "start_event_id not found"
 
 
 @pytest.mark.asyncio

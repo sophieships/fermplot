@@ -293,6 +293,7 @@ def main() -> int:
         upload_path = validate_test_upload_storage_path(temporary_uploads)
         environment = config.child_environment(os.environ)
         environment["FERMPLOT_TEST_UPLOAD_STORAGE_DIR"] = str(upload_path)
+        environment["FERMPLOT_ACCEPTANCE_FAIL_ON_SKIP"] = "1"
         try:
             _validate_backend_profile(environment)
             for pass_number in range(1, ACCEPTANCE_PASSES + 1):

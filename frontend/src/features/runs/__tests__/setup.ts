@@ -106,7 +106,11 @@ vi.mock('ag-grid-react', () => ({
               .map((row: { data?: { id: string } }) => ({ data: row })) || []
         ),
         setRowData: vi.fn(),
-        forEachNode: vi.fn(),
+        forEachNode: vi.fn((callback) => {
+          rowData?.forEach((data: unknown) => {
+            callback({ data });
+          });
+        }),
         refreshCells: vi.fn(),
         sizeColumnsToFit: vi.fn(),
         autoSizeAllColumns: vi.fn(),

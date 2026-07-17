@@ -51,6 +51,11 @@ The frontend profile covers workspace cache/state/URL clearing, request
 ownership and cancellation, late-response rejection, later-page comparison,
 and the 12-run comparison cap.
 
+Audit hash verification must use the database session's canonical UTC timezone;
+the version-2 format predates a timezone-independent timestamp encoding. Treat
+this as a production-rollout migration requirement rather than changing the
+format of already-hashed rows in place.
+
 This is intentionally a local command. It is not part of a workflow, schedule,
 matrix, nightly job, or required check.
 
@@ -66,8 +71,9 @@ make db-backup
 
 `db-inventory` is read-only. `db-backup` writes a custom-format dump beneath the
 ignored `backend/backups/` directory and refuses to overwrite an existing file.
-The default `fermplot-db` container supplies a PostgreSQL client matching the
-server. Preserve the printed backup path in the operator notes.
+It invokes `pg_dump` against the exact host, port, database, and role in
+`DATABASE_URL`; install a compatible PostgreSQL client on the host first.
+Preserve the printed backup path in the operator notes.
 
 ## Seed Identities and the Metric Catalog
 
@@ -88,6 +94,10 @@ The corpus loader never creates or promotes global metrics, so metric seeding or
 other platform-admin catalog preparation must finish before bootstrap.
 
 ## Reset and Rebuild Both Demo Workspaces
+
+All commands in this section require `ENV=development`. The demo CLI accepts
+only the two stable seeded workspace identities, requires them to be active,
+and fixes the sandbox and company profiles to their intended workspace.
 
 First inspect the exact deletion inventory:
 

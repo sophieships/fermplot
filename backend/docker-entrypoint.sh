@@ -34,12 +34,7 @@ PY
 then
   if [ -n "$MIGRATION_DATABASE_URL" ]; then
     echo "Running Alembic migrations with MIGRATION_DATABASE_URL..."
-    if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
-      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head
-    else
-      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head || \
-        echo "Alembic upgrade failed or no migrations to apply"
-    fi
+    DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head
   else
     DB_USER="$(python - <<'PY'
 import os
@@ -57,12 +52,7 @@ PY
       fi
     else
       echo "Running Alembic migrations with DATABASE_URL..."
-      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
-        python -m alembic upgrade head
-      else
-        python -m alembic upgrade head || \
-          echo "Alembic upgrade failed or no migrations to apply"
-      fi
+      python -m alembic upgrade head
     fi
   fi
 else

@@ -3,7 +3,7 @@
 import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -166,23 +166,32 @@ function EventsTab({ runId }: { runId: string }) {
   const [events, setEvents] = useState<RunEventsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestControllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     try {
       setLoading(true);
       setError(null);
-      const response = await runsAPI.getEvents(runId);
+      const response = await runsAPI.getEvents(runId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setEvents(response);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchEvents' });
       setError(err instanceof Error ? err.message : 'Failed to load events');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
     load();
+    return () => requestControllerRef.current?.abort();
   }, [load]);
 
   if (loading) return <Skeleton className="h-48 w-full" />;
@@ -237,29 +246,39 @@ export default function RunDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failureRunId, setFailureRunId] = useState<string | null>(null);
   const [dataRefreshKey, setDataRefreshKey] = useState(0);
+  const requestControllerRef = useRef<AbortController | null>(null);
 
   const loadRun = useCallback(async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
     try {
       setLoading(true);
       setError(null);
       setNotFound(false);
-      const response = await runsAPI.get(runId);
+      setFailureRunId(null);
+      const response = await runsAPI.get(runId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setRun(response);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err, { runId, operation: 'fetchRun' });
+      setFailureRunId(runId);
       if (isAPIError(err) && err.status === 404) {
         setNotFound(true);
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load run');
       }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [runId]);
 
   useEffect(() => {
     loadRun();
+    return () => requestControllerRef.current?.abort();
   }, [loadRun]);
 
   if (loading) {
@@ -270,7 +289,7 @@ export default function RunDetailPage() {
     );
   }
 
-  if (notFound) {
+  if (notFound && failureRunId === runId) {
     return (
       <div className="px-4 lg:px-6 2xl:px-8 py-4">
         <Breadcrumb className="mb-4">
@@ -302,11 +321,11 @@ export default function RunDetailPage() {
     );
   }
 
-  if (error || !run) {
+  if (error && failureRunId === runId) {
     return (
       <div className="px-4 lg:px-6 2xl:px-8 py-4">
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <p className="text-destructive mb-4">{error ?? 'An unexpected error occurred'}</p>
+          <p className="text-destructive mb-4">{error}</p>
           <button
             type="button"
             onClick={loadRun}
@@ -315,6 +334,14 @@ export default function RunDetailPage() {
             Retry
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (!run || run.id !== runId) {
+    return (
+      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <RunDetailSkeleton />
       </div>
     );
   }
@@ -424,7 +451,7 @@ export default function RunDetailPage() {
           <MappingReviewPanel runId={runId} />
         </TabsContent>
         <TabsContent value="events" className="mt-4 min-w-0">
-          <EventsTab runId={runId} />
+          <EventsTab key={runId} runId={runId} />
         </TabsContent>
       </Tabs>
     </div>
