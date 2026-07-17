@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
+    AnalysisResult,
     AnalysisRun,
     AssayResult,
     AuditLog,
@@ -21,8 +22,16 @@ from app.models.domain import (
     DataSource,
     DerivedMetric,
     Experiment,
+    IngestionJob,
     Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MetricMapping,
+    ProcessPhase,
     Run,
+    RunEvent,
+    RunMetric,
+    Sample,
     UploadedFile,
     Workspace,
     WorkspaceMembership,
@@ -47,9 +56,10 @@ class ResetInventory:
 def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
     """Count the workspace content and identities a reset will preserve."""
     run_ids = select(Run.id).where(Run.workspace_id == workspace.id)
-    source_ids = list(
-        db.scalars(select(DataSource.id).where(DataSource.workspace_id == workspace.id))
-    )
+    source_id_query = select(DataSource.id).where(DataSource.workspace_id == workspace.id)
+    job_ids = select(IngestionJob.id).where(IngestionJob.data_source_id.in_(source_id_query))
+    analysis_ids = select(AnalysisRun.id).where(AnalysisRun.workspace_id == workspace.id)
+    source_ids = list(db.scalars(source_id_query))
     counts = {
         "corpus_load_items": _count(
             db,
@@ -68,12 +78,41 @@ def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
             AnalysisRun,
             AnalysisRun.workspace_id == workspace.id,
         ),
+        "analysis_results": _count(
+            db,
+            AnalysisResult,
+            AnalysisResult.analysis_run_id.in_(analysis_ids),
+        ),
         "assay_results": _count(db, AssayResult, AssayResult.run_id.in_(run_ids)),
+        "samples": _count(db, Sample, Sample.run_id.in_(run_ids)),
+        "process_phases": _count(
+            db,
+            ProcessPhase,
+            ProcessPhase.run_id.in_(run_ids),
+        ),
+        "run_events": _count(db, RunEvent, RunEvent.run_id.in_(run_ids)),
+        "run_metrics": _count(db, RunMetric, RunMetric.run_id.in_(run_ids)),
         "measurements": _count(
             db,
             Measurement,
             Measurement.workspace_id == workspace.id,
         ),
+        "measurements_normalized": _count(
+            db,
+            MeasurementNormalized,
+            MeasurementNormalized.data_source_id.in_(source_id_query),
+        ),
+        "measurements_raw": _count(
+            db,
+            MeasurementRaw,
+            MeasurementRaw.data_source_id.in_(source_id_query),
+        ),
+        "metric_mappings": _count(
+            db,
+            MetricMapping,
+            MetricMapping.data_source_id.in_(source_id_query),
+        ),
+        "ingestion_jobs": _count(db, IngestionJob, IngestionJob.id.in_(job_ids)),
         "data_sources": len(source_ids),
         "runs": _count(db, Run, Run.workspace_id == workspace.id),
         "experiments": _count(

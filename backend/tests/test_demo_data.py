@@ -41,6 +41,16 @@ def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
     assert [manifest.corpus_run_key for manifest in manifests] == [
         f"sandbox:{index:04d}" for index in range(1, 9)
     ]
+    assert [manifest.run_name for manifest in manifests] == [
+        "synthetic_data_01",
+        "run_1001_clean",
+        "run_1002_do_probe_spike",
+        "run_1003_ph_probe_flatline",
+        "run_1004_temp_warmup",
+        "run_1005_negative_glucose",
+        "run_1006_range_excursion",
+        "run_1007_dropout",
+    ]
     assert len({manifest.csv_sha256 for manifest in manifests}) == 8
 
 
@@ -191,6 +201,13 @@ def test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit(
             storage_root=tmp_path / "retained",
         )
         assert dry_run.counts["runs"] == 8
+        assert dry_run.counts["ingestion_jobs"] == 8
+        assert dry_run.counts["run_events"] == 32
+        assert dry_run.counts["process_phases"] == 24
+        assert dry_run.counts["measurements_raw"] == 52667
+        assert dry_run.counts["measurements_normalized"] == 52667
+        assert dry_run.counts["measurements"] == 52667
+        assert dry_run.counts["metric_mappings"] > 0
         assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 8
         with pytest.raises(ValueError, match="RESET sandbox-cycle"):
             reset_workspace(
