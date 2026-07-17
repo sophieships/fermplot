@@ -12,6 +12,7 @@ import pytest
 
 from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
+    create_test_database,
     validate_test_database_environment,
 )
 
@@ -136,6 +137,64 @@ def test_child_environment_replaces_ambient_database_urls():
     assert child["MIGRATION_DATABASE_URL"] == OWNER_URL
 
 
+def test_child_environment_removes_libpq_routing_aliases():
+    config = validate_test_database_environment(_environment())
+    ambient = {
+        "PGDATABASE": "fermplot",
+        "PGHOST": "production",
+        "PGHOSTADDR": "203.0.113.10",
+        "PGPASSFILE": "/tmp/production.pgpass",
+        "PGPASSWORD": "production",
+        "PGPORT": "6432",
+        "PGSERVICE": "production",
+        "PGSERVICEFILE": "/tmp/pg_service.conf",
+        "PGUSER": "production",
+    }
+
+    child = config.child_environment(ambient)
+
+    assert not set(ambient).intersection(child)
+
+
+def test_direct_lifecycle_scrubs_and_restores_libpq_routing(monkeypatch):
+    config = validate_test_database_environment(_environment())
+    monkeypatch.setenv("PGHOSTADDR", "203.0.113.10")
+    observed_hostaddr = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, *args, **kwargs):
+            return None
+
+        def fetchone(self):
+            return (1,)
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    def connect(*args, **kwargs):
+        observed_hostaddr.append(os.getenv("PGHOSTADDR"))
+        return Connection()
+
+    monkeypatch.setattr("psycopg.connect", connect)
+
+    assert create_test_database(config) is False
+    assert observed_hostaddr == [None]
+    assert os.environ["PGHOSTADDR"] == "203.0.113.10"
+
+
 def test_cli_rejects_ambient_database_alias_without_running_child(tmp_path):
     marker = tmp_path / "child-ran"
     child = f"from pathlib import Path; Path({str(marker)!r}).touch()"
@@ -179,7 +238,8 @@ def test_cli_exports_validated_urls_to_child(tmp_path):
         "import json, os; "
         f"open({str(output)!r}, 'w').write(json.dumps({{"
         "'database': os.environ['DATABASE_URL'], "
-        "'migration': os.environ['MIGRATION_DATABASE_URL']"
+        "'migration': os.environ['MIGRATION_DATABASE_URL'], "
+        "'hostaddr': os.environ.get('PGHOSTADDR')"
         "}))"
     )
     environment = os.environ.copy()
@@ -188,6 +248,7 @@ def test_cli_exports_validated_urls_to_child(tmp_path):
         {
             "DATABASE_URL": "postgresql://dev:dev@localhost/fermplot",
             "MIGRATION_DATABASE_URL": "postgresql://dev:dev@localhost/fermplot",
+            "PGHOSTADDR": "203.0.113.10",
         }
     )
 
@@ -213,6 +274,7 @@ def test_cli_exports_validated_urls_to_child(tmp_path):
     assert json.loads(output.read_text()) == {
         "database": APP_URL,
         "migration": OWNER_URL,
+        "hostaddr": None,
     }
 
 

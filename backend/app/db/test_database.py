@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Mapping, MutableMapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import unquote
 
@@ -23,6 +24,19 @@ _ROUTING_QUERY_KEYS = frozenset(
 _CONFIGURED_NON_TEST_URLS = (
     "DEVELOPMENT_DATABASE_URL",
     "DEMO_DATABASE_URL",
+)
+_LIBPQ_ROUTING_ENVIRONMENT = frozenset(
+    {
+        "PGDATABASE",
+        "PGHOST",
+        "PGHOSTADDR",
+        "PGPASSFILE",
+        "PGPASSWORD",
+        "PGPORT",
+        "PGSERVICE",
+        "PGSERVICEFILE",
+        "PGUSER",
+    }
 )
 
 
@@ -52,6 +66,8 @@ class TestDatabaseConfig:
     ) -> dict[str, str]:
         """Return an environment that cannot inherit a non-test runtime DSN."""
         child = dict(os.environ if environ is None else environ)
+        for variable_name in _LIBPQ_ROUTING_ENVIRONMENT:
+            child.pop(variable_name, None)
         child["TEST_DATABASE_URL"] = self.database_url
         child["TEST_MIGRATION_DATABASE_URL"] = self.migration_database_url
         child["DATABASE_URL"] = self.database_url
@@ -98,44 +114,46 @@ def validate_test_database_environment(
 
 def create_test_database(config: TestDatabaseConfig) -> bool:
     """Create the validated database, returning whether a database was created."""
-    with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT 1 FROM pg_database WHERE datname = %s",
-                (config.target.database,),
-            )
-            if cursor.fetchone() is not None:
-                return False
-            cursor.execute(
-                sql.SQL("CREATE DATABASE {}").format(
-                    sql.Identifier(config.target.database)
+    with _without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 FROM pg_database WHERE datname = %s",
+                    (config.target.database,),
                 )
-            )
+                if cursor.fetchone() is not None:
+                    return False
+                cursor.execute(
+                    sql.SQL("CREATE DATABASE {}").format(
+                        sql.Identifier(config.target.database)
+                    )
+                )
     return True
 
 
 def reset_test_database(config: TestDatabaseConfig) -> None:
     """Drop and recreate only the validated disposable test database."""
-    with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = %s AND pid <> pg_backend_pid()
-                """,
-                (config.target.database,),
-            )
-            cursor.execute(
-                sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                    sql.Identifier(config.target.database)
+    with _without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT pg_terminate_backend(pid)
+                    FROM pg_stat_activity
+                    WHERE datname = %s AND pid <> pg_backend_pid()
+                    """,
+                    (config.target.database,),
                 )
-            )
-            cursor.execute(
-                sql.SQL("CREATE DATABASE {}").format(
-                    sql.Identifier(config.target.database)
+                cursor.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                        sql.Identifier(config.target.database)
+                    )
                 )
-            )
+                cursor.execute(
+                    sql.SQL("CREATE DATABASE {}").format(
+                        sql.Identifier(config.target.database)
+                    )
+                )
 
 
 def run_guarded(
@@ -228,6 +246,23 @@ def _admin_dsn(config: TestDatabaseConfig) -> str:
     parsed = make_url(config.migration_database_url).set(database="postgres")
     driver = "postgresql" if parsed.drivername.startswith("postgres") else parsed.drivername
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
+
+
+@contextmanager
+def _without_libpq_routing_environment():
+    saved = {
+        name: os.environ[name]
+        for name in _LIBPQ_ROUTING_ENVIRONMENT
+        if name in os.environ
+    }
+    for name in _LIBPQ_ROUTING_ENVIRONMENT:
+        os.environ.pop(name, None)
+    try:
+        yield
+    finally:
+        for name in _LIBPQ_ROUTING_ENVIRONMENT:
+            os.environ.pop(name, None)
+        os.environ.update(saved)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
