@@ -288,6 +288,7 @@ def _build_ingestion_db() -> FakeDB:
 
 def _build_curation_db() -> FakeDB:
     run_id = CURATION_RUN_ID
+    workspace_id = uuid4()
     measurement_id = uuid4()
     action = SimpleNamespace(
         id=uuid4(),
@@ -311,7 +312,10 @@ def _build_curation_db() -> FakeDB:
             CurationAction: FakeQuery(items=[action]),
         },
         get_map={
-            (Run, run_id): SimpleNamespace(id=run_id),
+            (Run, run_id): SimpleNamespace(
+                id=run_id,
+                workspace_id=workspace_id,
+            ),
         },
     )
 
