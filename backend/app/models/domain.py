@@ -33,6 +33,7 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -278,6 +279,44 @@ class MetricRevision(Base):
     change_note = Column(Text, nullable=True)
 
 
+class Workspace(Base):
+    """Authorization and data-ownership boundary for private product records.
+
+    Attributes:
+        id: Stable UUID used by ownership and membership references.
+        slug: Stable URL-safe workspace identifier.
+        name: Human-readable workspace name.
+        status: Lifecycle state (active, archived, or quarantined).
+        created_at: Timestamp of record creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "workspaces"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active','archived','quarantined')",
+            name="chk_workspaces_status",
+        ),
+        Index("idx_workspaces_status", "status"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    slug = Column(String(100), nullable=False, unique=True)
+    name = Column(String(255), nullable=False)
+    status = Column(String(20), nullable=False, server_default="active")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class User(Base):
     """Human user account for interactive access and audit attribution.
 
@@ -418,6 +457,81 @@ class ServicePrincipalRole(Base):
     assigned_by = Column(UUID(as_uuid=True), nullable=True)
 
 
+class WorkspaceMembership(Base):
+    """Workspace role assigned to exactly one human or service principal.
+
+    Attributes:
+        id: Primary key UUID.
+        workspace_id: Workspace receiving the membership.
+        role_id: Workspace role vocabulary entry.
+        user_id: Human principal when this is a user membership.
+        service_principal_id: Service principal for automation membership.
+        is_active: Whether this membership currently grants access.
+        created_at: Timestamp of membership creation.
+        updated_at: Timestamp of last modification.
+    """
+
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (
+        CheckConstraint(
+            "(user_id IS NOT NULL AND service_principal_id IS NULL) OR "
+            "(user_id IS NULL AND service_principal_id IS NOT NULL)",
+            name="chk_workspace_memberships_one_principal",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "user_id",
+            name="uq_workspace_memberships_user",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "service_principal_id",
+            name="uq_workspace_memberships_service",
+        ),
+        Index("idx_workspace_memberships_workspace_active", "workspace_id", "is_active"),
+        Index("idx_workspace_memberships_user_active", "user_id", "is_active"),
+        Index(
+            "idx_workspace_memberships_service_active",
+            "service_principal_id",
+            "is_active",
+        ),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    role_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    service_principal_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("service_principals.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    is_active = Column(Boolean, nullable=False, server_default="true")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
 class MetricHierarchy(Base):
     """Parent-child relationships between metrics with priority ordering.
 
@@ -468,6 +582,7 @@ class UploadedFile(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
+        workspace_id: Initially nullable direct workspace owner.
         filename: Original filename of uploaded CSV.
         file_path: Durable on-disk path for the stored source file.
         file_size: Size of uploaded file in bytes.
@@ -496,8 +611,17 @@ class UploadedFile(Base):
     """
 
     __tablename__ = "uploaded_files"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_uploaded_files_id_workspace"),
+        Index("idx_uploaded_files_workspace_created", "workspace_id", "created_at"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     filename = Column(String(255), nullable=False)
     file_path = Column(Text, nullable=True)
     file_size = Column(Integer, nullable=False)
@@ -542,6 +666,7 @@ class Measurement(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
+        workspace_id: Initially nullable direct workspace owner.
         file_id: Reference to source uploaded file (optional for manual entries).
         run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
@@ -615,11 +740,29 @@ class Measurement(Base):
             text("time_hours DESC"),
         ),
         Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
+        UniqueConstraint("id", "workspace_id", name="uq_measurements_id_workspace"),
+        Index("idx_measurements_workspace_time", "workspace_id", text("time_hours DESC")),
+        ForeignKeyConstraint(
+            ["file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="measurements_file_id_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="measurements_run_id_fkey",
+            ondelete="RESTRICT",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    file_id = Column(UUID(as_uuid=True), nullable=True)
+    run_id = Column(UUID(as_uuid=True), nullable=True)
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
@@ -657,6 +800,7 @@ class CurationAction(Base):
 
     Attributes:
         id: Primary key UUID.
+        workspace_id: Initially nullable direct workspace owner.
         action_type: Correction action such as ``mark_invalid`` or ``edit_value``.
         status: Action lifecycle status (applied or reversed).
         actor: Human or service actor responsible for the action.
@@ -694,9 +838,30 @@ class CurationAction(Base):
         Index("idx_curation_actions_created_at", "created_at"),
         Index("idx_curation_actions_action_type", "action_type"),
         Index("idx_curation_actions_status", "status"),
+        UniqueConstraint("id", "workspace_id", name="uq_curation_actions_id_workspace"),
+        Index("idx_curation_actions_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["reversed_action_id", "workspace_id"],
+            ["curation_actions.id", "curation_actions.workspace_id"],
+            name="curation_actions_reversed_action_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("reversed_action_id",)},
+        ),
+        ForeignKeyConstraint(
+            ["reversed_by_action_id", "workspace_id"],
+            ["curation_actions.id", "curation_actions.workspace_id"],
+            name="curation_actions_reversed_by_action_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("reversed_by_action_id",)},
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     action_type = Column(String(50), nullable=False)
     status = Column(String(20), nullable=False, server_default="applied")
     actor = Column(String(255), nullable=False)
@@ -709,12 +874,10 @@ class CurationAction(Base):
     audit_target_metadata = Column(JSONB, nullable=True)
     reversed_action_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("curation_actions.id", ondelete="SET NULL"),
         nullable=True,
     )
     reversed_by_action_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("curation_actions.id", ondelete="SET NULL"),
         nullable=True,
     )
     created_at = Column(
@@ -791,6 +954,7 @@ class AnalysisRun(Base):
 
     Attributes:
         id: Primary key UUID.
+        workspace_id: Initially nullable direct workspace owner.
         uploaded_file_id: Optional uploaded file analyzed by the run.
         run_id: Optional run linked through analyzed measurements.
         analysis_type: Analysis family executed.
@@ -811,13 +975,35 @@ class AnalysisRun(Base):
         Index("idx_analysis_runs_uploaded_file_id", "uploaded_file_id"),
         Index("idx_analysis_runs_run_id", "run_id"),
         Index("idx_analysis_runs_created_at", "created_at"),
+        UniqueConstraint("id", "workspace_id", name="uq_analysis_runs_id_workspace"),
+        Index("idx_analysis_runs_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["uploaded_file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="analysis_runs_uploaded_file_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="analysis_runs_run_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("run_id",)},
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    uploaded_file_id = Column(
-        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
     )
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    uploaded_file_id = Column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+    run_id = Column(UUID(as_uuid=True), nullable=True)
     analysis_type = Column(String(50), nullable=False)
     method_version = Column(String(100), nullable=False)
     parameters = Column(JSONB, nullable=True)
@@ -1021,6 +1207,7 @@ class Experiment(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
+        workspace_id: Initially nullable direct workspace owner.
         name: Experiment name.
         description: Detailed description.
         objective: Scientific/engineering objective.
@@ -1031,8 +1218,17 @@ class Experiment(Base):
     """
 
     __tablename__ = "experiments"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_experiments_id_workspace"),
+        Index("idx_experiments_workspace_name", "workspace_id", "name"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     objective = Column(Text, nullable=True)
@@ -1055,6 +1251,7 @@ class Run(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
+        workspace_id: Initially nullable direct workspace owner.
         experiment_id: Optional reference to parent experiment.
         name: Run name/identifier.
         description: Run description.
@@ -1068,10 +1265,28 @@ class Run(Base):
     """
 
     __tablename__ = "runs"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_runs_id_workspace"),
+        Index("idx_runs_workspace_created", "workspace_id", "created_at"),
+        Index("idx_runs_workspace_name", "workspace_id", "name"),
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="runs_experiment_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("experiment_id",)},
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     experiment_id = Column(
-        UUID(as_uuid=True), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        nullable=True,
     )
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
@@ -1190,6 +1405,7 @@ class DataSource(Base):
 
     Attributes:
         id: Primary key UUID, auto-generated.
+        workspace_id: Initially nullable direct workspace owner.
         run_id: Reference to parent run.
         uploaded_file_id: Optional reference to uploaded file.
         source_type: Type of source (csv_upload, api_import, historian, lims).
@@ -1209,12 +1425,33 @@ class DataSource(Base):
             unique=True,
             postgresql_where=text("checksum IS NOT NULL"),
         ),
+        UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
+        Index("idx_data_sources_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="data_sources_run_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="data_sources_uploaded_file_id_fkey",
+            ondelete="SET NULL",
+            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    run_id = Column(UUID(as_uuid=True), nullable=False)
     uploaded_file_id = Column(
-        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        nullable=True,
     )
     source_type = Column(String(50), nullable=False)
     source_name = Column(String(255), nullable=True)
