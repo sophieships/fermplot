@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -93,6 +93,25 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
     try:
         with Session(engine) as db:
             seed_development(db)
+            index_names = set(
+                db.scalars(
+                    text(
+                        """
+                        SELECT indexname
+                        FROM pg_indexes
+                        WHERE schemaname = 'public'
+                          AND tablename = 'runs'
+                        """
+                    )
+                )
+            )
+            assert {
+                "idx_runs_workspace_created_id",
+                "idx_runs_workspace_status_created",
+                "idx_runs_workspace_seed",
+                "idx_runs_metadata_tags_gin",
+            }.issubset(index_names)
+            assert "idx_runs_workspace_created" not in index_names
             company = db.get(Workspace, COMPANY_HISTORY_ID)
             sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
             quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
