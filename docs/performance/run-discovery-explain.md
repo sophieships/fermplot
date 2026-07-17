@@ -68,7 +68,7 @@ The hardened workspace/seed expression index returns the unique row directly
 while treating decimal, out-of-range, and non-numeric legacy metadata as missing:
 
 ```text
-Index Scan using idx_runs_workspace_seed (actual time=0.016..0.017 rows=1)
+Index Scan using idx_runs_workspace_seed (actual time=0.027..0.028 rows=1)
   Index Cond: workspace_id = <company>
               AND CASE
                     WHEN jsonb_typeof(metadata -> 'seed') = 'number'
@@ -79,7 +79,7 @@ Index Scan using idx_runs_workspace_seed (actual time=0.016..0.017 rows=1)
                     THEN (metadata ->> 'seed')::bigint
                     ELSE NULL
                   END = 900501
-Execution Time: 0.041 ms
+Execution Time: 0.047 ms
 ```
 
 ## Repeated tag filtering
