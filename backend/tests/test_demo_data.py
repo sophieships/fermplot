@@ -118,6 +118,14 @@ def test_repository_full_corpus_root_is_ignored():
     demo_bootstrap._require_ignored_full_corpus_path()
 
 
+def test_company_bootstrap_refuses_nonignored_root(monkeypatch, tmp_path):
+    """A caller cannot weaken the generated-corpus git safety boundary."""
+    monkeypatch.setattr(demo_bootstrap, "FULL_CORPUS_DIR", tmp_path / "tracked-output")
+
+    with pytest.raises(RuntimeError, match="is not ignored by git"):
+        demo_bootstrap._require_ignored_full_corpus_path()
+
+
 @pytest.mark.integration
 def test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit(
     requires_postgres,
