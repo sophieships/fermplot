@@ -501,6 +501,37 @@ on the new model.
 - Workspace users cannot list audit rows until PR 6; platform-admin global audit behavior remains.
 - Single-workspace backfilled behavior remains functional for authorized callers.
 
+**Implementation record**
+
+PR 4 shipped as eleven atomic commits:
+
+1. `8e4c27a docs(api): classify workspace read paths`
+2. `0f4cf37 feat(runs): scope run and comparison reads`
+3. `e49f48e feat(data): scope source and sample reads`
+4. `6b26131 feat(analysis): scope analysis reads`
+5. `84f41f1 test(reads): cover workspace isolation`
+6. `14308ab fix(reads): preserve dormant rollout behavior`
+7. `7734464 test(reads): cover admin context behavior`
+8. `50e3eec docs(api): detail read scope contract`
+9. `a1190c2 fix(compare): preserve dormant ID handling`
+10. `c0fa127 test(reads): exercise related row isolation`
+11. `043f307 fix(reads): harden scoped child queries`
+
+The first adversarial pass found three gaps: duplicate comparison handling changed while enforcement
+was dormant, the route inventory lacked executable access-path/permission/hidden-behavior fields,
+and the PostgreSQL fixture tested hidden parents without enough successful related rows or totals.
+The second fresh pass found the exact legacy missing-run response had also drifted, nullable
+direct-owner children could bypass parent-only checks through PostgreSQL `MATCH SIMPLE`, and
+declared hidden-object codes were not literal route behavior. The fixes preserve the exact dormant
+comparison contract, filter direct-owner children explicitly, pass workspace identity into derived
+lineage hashing, standardize enforced hidden reads to `{"code":"not_found"}`, validate actual route
+dependencies, and exercise real visible/foreign/quarantine/nullable-owned related rows across both
+seeded user personas and the multi-workspace administrator. A third fresh review returned
+`READY TO MERGE` with no remaining findings.
+
+Local validation completed with 766 non-integration tests, 72 disposable-PostgreSQL integration
+tests, the full backend Ruff suite, and `git diff --check`. Remote CI was intentionally not run.
+
 ### PR 5 — Scope ingestion, curation, and every non-HTTP writer
 
 **Goal:** Migrate all ingestion/curation and command-line writers while ownership remains nullable.
