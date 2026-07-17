@@ -1,0 +1,382 @@
+"""Acceptance tests for resumable synthetic corpus loading."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from threading import Event, Thread
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.db.seeds.runner import seed_metrics
+from app.models.domain import (
+    CorpusLoad,
+    CorpusLoadItem,
+    DataSource,
+    Run,
+    UploadedFile,
+    Workspace,
+)
+from scripts.synth_data.load_corpus import load_corpus
+from scripts.synth_data.models import SyntheticRunManifest
+from scripts.synth_data.simulator import (
+    _entry_fingerprint,
+    _manifest_fingerprint_payload,
+    _sha256_json,
+)
+
+PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
+
+
+def _session_factory():
+    engine = create_engine(os.environ["DATABASE_URL"])
+    return sessionmaker(bind=engine), engine
+
+
+def _seed_workspace(db: Session, slug: str = "corpus-loader") -> Workspace:
+    seed_metrics(db)
+    workspace = Workspace(slug=slug, name=slug.replace("-", " ").title(), status="active")
+    db.add(workspace)
+    db.commit()
+    return workspace
+
+
+def _one_entry_manifest(
+    tmp_path: Path,
+    *,
+    corpus_name: str = "acceptance-corpus",
+    mutate_csv: bool = False,
+) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    source_entry = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
+    csv_source = PREVIEW_DIR / source_entry["csv_path"]
+    truth_source = PREVIEW_DIR / source_entry["truth_path"]
+    csv_path = tmp_path / csv_source.name
+    truth_path = tmp_path / truth_source.name
+    csv_path.write_bytes(csv_source.read_bytes())
+    truth_path.write_bytes(truth_source.read_bytes())
+    if mutate_csv:
+        csv_path.write_bytes(csv_path.read_bytes() + b"\n")
+
+    entry = dict(source_entry)
+    entry.update(
+        corpus_name=corpus_name,
+        campaign=corpus_name,
+        expected_run_count=1,
+        csv_path=csv_path.name,
+        truth_path=truth_path.name,
+        csv_sha256=hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+        truth_sha256=hashlib.sha256(truth_path.read_bytes()).hexdigest(),
+        corpus_fingerprint="0" * 64,
+        entry_fingerprint="0" * 64,
+    )
+    manifest = SyntheticRunManifest.model_validate(entry)
+    manifest = manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
+    corpus_fingerprint = _sha256_json([_manifest_fingerprint_payload(manifest)])
+    manifest = manifest.model_copy(update={"corpus_fingerprint": corpus_fingerprint})
+    path = tmp_path / "manifest.jsonl"
+    path.write_text(manifest.model_dump_json() + "\n")
+    return path
+
+
+@pytest.mark.integration
+def test_dry_run_is_read_only(requires_postgres, tmp_path):
+    """Dry-run validates inputs without creating ledgers, runs, or files."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    storage_root = tmp_path / "retained"
+    try:
+        workspace = _seed_workspace(db, "dry-run")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+
+        summary = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            dry_run=True,
+            storage_root=storage_root,
+        )
+
+        assert summary.expected == 1
+        assert summary.created == summary.adopted == summary.skipped == summary.failed == 0
+        assert db.query(CorpusLoad).count() == 0
+        assert db.query(CorpusLoadItem).count() == 0
+        assert db.query(Run).count() == 0
+        assert db.query(DataSource).count() == 0
+        assert db.query(UploadedFile).count() == 0
+        assert not storage_root.exists()
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_failure_before_commit_rolls_back_and_retry_creates_once(
+    requires_postgres,
+    tmp_path,
+):
+    """A pre-commit failure leaves no partial run and remains resumable."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "before-commit")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+
+        def fail_before_commit(stage: str, key: str) -> None:
+            if stage == "before_entry_commit":
+                raise RuntimeError(f"simulated failure for {key}")
+
+        failed = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            fault_hook=fail_before_commit,
+            storage_root=tmp_path / "retained",
+        )
+
+        assert failed.failed == 1
+        assert failed.created == 0
+        assert db.query(Run).count() == 0
+        item = db.query(CorpusLoadItem).one()
+        assert item.status == "failed"
+        assert item.attempt_count == 1
+
+        retried = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        assert retried.created == 1
+        assert db.query(Run).count() == 1
+        db.refresh(item)
+        assert item.status == "completed"
+        assert item.attempt_count == 2
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_path):
+    """A process crash after commit is recovered from the durable ledger."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "after-commit")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+
+        def fail_after_commit(stage: str, key: str) -> None:
+            if stage == "after_entry_commit":
+                raise RuntimeError(f"simulated crash for {key}")
+
+        with pytest.raises(RuntimeError, match="simulated crash"):
+            load_corpus(
+                db,
+                manifest_path,
+                workspace=workspace,
+                actor="acceptance-test",
+                fault_hook=fail_after_commit,
+                storage_root=tmp_path / "retained",
+            )
+
+        assert db.query(Run).count() == 1
+        assert db.query(CorpusLoadItem).one().status == "completed"
+
+        retried = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        assert retried.skipped == 1
+        assert db.query(Run).count() == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_second_corpus_adopts_matching_stable_key(requires_postgres, tmp_path):
+    """Preview/full overlap adopts an identical run instead of duplicating it."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "adoption")
+        preview = _one_entry_manifest(tmp_path / "preview", corpus_name="preview")
+        full = _one_entry_manifest(tmp_path / "full", corpus_name="full")
+
+        first = load_corpus(
+            db,
+            preview,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+        second = load_corpus(
+            db,
+            full,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        assert first.created == 1
+        assert second.adopted == 1
+        assert db.query(Run).count() == 1
+        assert db.query(CorpusLoad).count() == 2
+        assert {item.disposition for item in db.query(CorpusLoadItem).all()} == {
+            "created",
+            "adopted",
+        }
+        run = db.query(Run).one()
+        assert run.run_metadata["corpus_name"] == "full"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_changed_artifact_under_stable_key_is_rejected(requires_postgres, tmp_path):
+    """A stable key cannot silently adopt changed source bytes."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "checksum-conflict")
+        original = _one_entry_manifest(tmp_path / "original", corpus_name="original")
+        changed = _one_entry_manifest(
+            tmp_path / "changed",
+            corpus_name="changed",
+            mutate_csv=True,
+        )
+        load_corpus(
+            db,
+            original,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        conflict = load_corpus(
+            db,
+            changed,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        assert conflict.failed == 1
+        assert "changed CSV checksum" in conflict.errors[0]
+        assert db.query(Run).count() == 1
+        assert db.query(DataSource).count() == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_path):
+    """A canonical corpus name is permanently bound to one fingerprint."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "fingerprint-conflict")
+        original = _one_entry_manifest(tmp_path / "original")
+        changed = _one_entry_manifest(tmp_path / "changed", mutate_csv=True)
+        load_corpus(
+            db,
+            original,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+
+        with pytest.raises(RuntimeError, match="different fingerprint"):
+            load_corpus(
+                db,
+                changed,
+                workspace=workspace,
+                actor="acceptance-test",
+                storage_root=tmp_path / "retained",
+            )
+
+        assert db.query(Run).count() == 1
+        assert db.query(CorpusLoad).count() == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_concurrent_loaders_serialize_and_create_once(requires_postgres, tmp_path):
+    """Workspace/corpus advisory locking prevents duplicate concurrent loads."""
+    session_factory, engine = _session_factory()
+    setup_db = session_factory()
+    workspace = _seed_workspace(setup_db, "concurrent")
+    workspace_id = workspace.id
+    setup_db.close()
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    first_at_commit = Event()
+    release_first = Event()
+    results = []
+    errors = []
+
+    def run_loader(*, pause: bool) -> None:
+        db = session_factory()
+        try:
+            target_workspace = db.get(Workspace, workspace_id)
+            assert target_workspace is not None
+
+            def pause_before_commit(stage: str, key: str) -> None:
+                if pause and stage == "before_entry_commit":
+                    first_at_commit.set()
+                    if not release_first.wait(timeout=10):
+                        raise RuntimeError(f"timed out while pausing {key}")
+
+            results.append(
+                load_corpus(
+                    db,
+                    manifest_path,
+                    workspace=target_workspace,
+                    actor="acceptance-test",
+                    fault_hook=pause_before_commit,
+                    storage_root=tmp_path / "retained",
+                )
+            )
+        except Exception as exc:  # pragma: no cover - asserted through errors
+            errors.append(exc)
+        finally:
+            db.close()
+
+    first = Thread(target=run_loader, kwargs={"pause": True}, daemon=True)
+    second = Thread(target=run_loader, kwargs={"pause": False}, daemon=True)
+    first.start()
+    assert first_at_commit.wait(timeout=10)
+    second.start()
+    release_first.set()
+    first.join(timeout=15)
+    second.join(timeout=15)
+
+    verify_db = session_factory()
+    try:
+        assert not first.is_alive()
+        assert not second.is_alive()
+        assert errors == []
+        assert len(results) == 2
+        assert sum(result.created for result in results) == 1
+        assert sum(result.skipped for result in results) == 1
+        assert verify_db.query(Run).count() == 1
+        assert verify_db.query(CorpusLoadItem).count() == 1
+    finally:
+        verify_db.close()
+        engine.dispose()
