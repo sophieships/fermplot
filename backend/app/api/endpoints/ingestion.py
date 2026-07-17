@@ -10,7 +10,6 @@ from app.core.auth import (
     workspace_enforcement_enabled,
 )
 from app.core.authorization import (
-    active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -18,6 +17,7 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
@@ -165,9 +165,7 @@ def reprocess_data_source(
     )
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
-    workspace_id = (
-        active_workspace(actor).id if workspace_enforcement_enabled() else None
-    )
+    workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
 
     ctx = AuditContext.from_request(request, actor)
     try:

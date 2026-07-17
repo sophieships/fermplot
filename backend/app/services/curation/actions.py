@@ -93,6 +93,7 @@ def record_curation_action(
                 ),
             },
         },
+        workspace_id=workspace_id,
     )
     if not audit_written:
         raise RuntimeError("Curation action audit log write failed")

@@ -1,6 +1,7 @@
 """Tests for persisted analysis run APIs and service boundary."""
 
 from datetime import datetime, timezone
+from contextlib import contextmanager
 import logging
 from types import SimpleNamespace
 from uuid import uuid4
@@ -111,6 +112,8 @@ class FakeAnalysisDB:
         self.added = []
         self.committed = False
         self.commit_count = 0
+        self.rollback_count = 0
+        self.savepoint_count = 0
 
     def query(self, *models):
         if self.query_sequence:
@@ -151,6 +154,19 @@ class FakeAnalysisDB:
 
     def rollback(self):
         self.committed = False
+        self.rollback_count += 1
+
+    @contextmanager
+    def begin_nested(self):
+        self.savepoint_count += 1
+        added_count = len(self.added)
+        derived_count = len(self.derived_metrics)
+        try:
+            yield
+        except Exception:
+            del self.added[added_count:]
+            del self.derived_metrics[derived_count:]
+            raise
 
 
 def _metric(code, name, role, **overrides):
@@ -234,7 +250,12 @@ def test_analysis_service_persists_run_inputs_and_results():
         (_measurement(peak, 1.0, 5.0), peak),
         (_measurement(peak, 2.0, 1.0), peak),
     ]
-    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    workspace_id = uuid4()
+    file_record = SimpleNamespace(
+        id=uuid4(),
+        filename="analysis.csv",
+        workspace_id=workspace_id,
+    )
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=rows),
@@ -255,6 +276,7 @@ def test_analysis_service_persists_run_inputs_and_results():
 
     assert execution.legacy_response["analysis_run_id"] == str(execution.analysis_run.id)
     assert execution.analysis_run.method_version == "bioprocess-calculator:v2"
+    assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
     assert {result.result_type for result in execution.analysis_run.results} >= {
@@ -275,7 +297,11 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
         (_measurement(biomass, 2.0, 99.0, quality="bad"), biomass),
         (_measurement(biomass, 3.0, 1.4), biomass),
     ]
-    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    file_record = SimpleNamespace(
+        id=uuid4(),
+        filename="analysis.csv",
+        workspace_id=uuid4(),
+    )
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=rows),
@@ -310,7 +336,11 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
         (_measurement(biomass, 1.0, 0.5, quality="suspect"), biomass),
         (_measurement(biomass, 2.0, 1.4, quality="bad"), biomass),
     ]
-    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    file_record = SimpleNamespace(
+        id=uuid4(),
+        filename="analysis.csv",
+        workspace_id=uuid4(),
+    )
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=rows),
@@ -354,7 +384,11 @@ def test_analysis_service_records_structured_warnings():
         (_measurement(substrate, 0.0, 10.0, unit="mM"), substrate),
         (_measurement(substrate, 2.0, 5.0, unit="mM"), substrate),
     ]
-    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
+    file_record = SimpleNamespace(
+        id=uuid4(),
+        filename="analysis.csv",
+        workspace_id=uuid4(),
+    )
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=rows),
@@ -405,15 +439,17 @@ def test_analysis_service_can_run_against_run_input():
         ]
     )
 
+    workspace_id = uuid4()
     execution = AnalysisService().run_run_analysis(
         db,
-        run_record=SimpleNamespace(id=run_id),
+        run_record=SimpleNamespace(id=run_id, workspace_id=workspace_id),
         quality_filter=None,
         parameters=None,
         ctx=AuditContext(actor_name="tester", source="test"),
     )
 
     assert execution.analysis_run.run_id == run_id
+    assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.uploaded_file_id is None
     assert execution.analysis_run.input_query["source"] == "run"
     assert execution.legacy_response["run_id"] == str(run_id)
@@ -868,10 +904,12 @@ def test_derived_metric_rollback_guard_rejects_non_session_db():
 def test_derived_metric_recompute_logs_materialization(monkeypatch):
     """Recompute should audit created derived metric artifacts."""
     run_id = uuid4()
-    run_record = SimpleNamespace(id=run_id)
+    workspace_id = uuid4()
+    run_record = SimpleNamespace(id=run_id, workspace_id=workspace_id)
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_id,
+        workspace_id=workspace_id,
         analysis_type="growth_yield_productivity_peak",
         method_version="bioprocess-calculator:v2",
         input_measurement_ids=["m1"],
@@ -915,6 +953,7 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
     )
 
     assert len(recompute.metrics) == 1
+    assert recompute.analysis_run.workspace_id == workspace_id
     assert calls[0]["action"] == AuditAction.CREATE
     assert calls[0]["target_type"] == TargetType.DERIVED_METRIC
     assert calls[0]["target_id"] == str(analysis_run.id)
@@ -923,6 +962,83 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
     assert calls[0]["after"]["derived_metric_ids"] == [str(recompute.metrics[0].id)]
     assert calls[0]["after"]["quality_filter"] == ["good", "suspect"]
     assert calls[0]["after"]["count"] == 1
+    assert db.commit_count == 1
+
+
+def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
+    """A materialization retry should roll back only its savepoint."""
+    run_id = uuid4()
+    workspace_id = uuid4()
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        workspace_id=workspace_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        created_by="tester",
+    )
+    result = AnalysisResult(
+        id=uuid4(),
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        measurement_type_id=uuid4(),
+        variable_code="biomass",
+        scalar_outputs={"growth_rate": 0.42},
+        warnings=[],
+    )
+    analysis_run.results.append(result)
+
+    class StagingAnalysisService:
+        def run_run_analysis(self, db, **kwargs):
+            db.add(analysis_run)
+            db.add(result)
+            db.flush()
+            return SimpleNamespace(analysis_run=analysis_run)
+
+    class FirstMaterializationCollisionDB(FakeAnalysisDB):
+        def __init__(self):
+            super().__init__(
+                measurements=[
+                    _lineage_measurement(
+                        run_id,
+                        result.measurement_type_id,
+                        1.0,
+                    )
+                ]
+            )
+            self.flush_count = 0
+
+        def flush(self):
+            self.flush_count += 1
+            super().flush()
+            if self.flush_count == 2:
+                raise IntegrityError(
+                    "insert",
+                    {},
+                    Exception("duplicate derived metric version"),
+                )
+
+    monkeypatch.setattr("app.services.derived_metrics.log_event", lambda *args, **kwargs: True)
+    db = FirstMaterializationCollisionDB()
+
+    recompute = DerivedMetricService(
+        analysis_service=StagingAnalysisService()
+    ).recompute_run(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=workspace_id),
+        quality_filter=("good",),
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+
+    assert recompute.analysis_run is analysis_run
+    assert analysis_run in db.analysis_runs
+    assert result in db.added
+    assert len(recompute.metrics) == 1
+    assert db.savepoint_count == 2
+    assert db.rollback_count == 0
     assert db.commit_count == 1
 
 

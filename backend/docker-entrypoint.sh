@@ -1,6 +1,19 @@
 #!/usr/bin/env sh
 set -e
 
+case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
+  [Tt][Rr][Uu][Ee])
+    WORKSPACE_ENFORCEMENT_ACTIVE=1
+    ;;
+  [Ff][Aa][Ll][Ss][Ee]|"")
+    WORKSPACE_ENFORCEMENT_ACTIVE=0
+    ;;
+  *)
+    echo "WORKSPACE_ENFORCEMENT_ENABLED must be 'true' or 'false'" >&2
+    exit 1
+    ;;
+esac
+
 if [ "${SYNC_DEV_VENV:-0}" = "1" ]; then
   DEV_VENV="${UV_PROJECT_ENVIRONMENT:-/opt/fermplot-venv}"
   export UV_PROJECT_ENVIRONMENT="$DEV_VENV"
@@ -21,8 +34,12 @@ PY
 then
   if [ -n "$MIGRATION_DATABASE_URL" ]; then
     echo "Running Alembic migrations with MIGRATION_DATABASE_URL..."
-    DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head || \
-      echo "Alembic upgrade failed or no migrations to apply"
+    if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head
+    else
+      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m alembic upgrade head || \
+        echo "Alembic upgrade failed or no migrations to apply"
+    fi
   else
     DB_USER="$(python - <<'PY'
 import os
@@ -34,18 +51,40 @@ PY
     if [ "$DB_USER" = "fermplot_app" ]; then
       echo "Skipping Alembic migrations: DATABASE_URL uses fermplot_app."
       echo "Set MIGRATION_DATABASE_URL to run migrations with owner role."
+      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+        echo "Workspace enforcement requires MIGRATION_DATABASE_URL." >&2
+        exit 1
+      fi
     else
       echo "Running Alembic migrations with DATABASE_URL..."
-      python -m alembic upgrade head || echo "Alembic upgrade failed or no migrations to apply"
+      if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+        python -m alembic upgrade head
+      else
+        python -m alembic upgrade head || \
+          echo "Alembic upgrade failed or no migrations to apply"
+      fi
     fi
   fi
 else
   echo "Alembic not found; skipping migrations"
+  if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+    echo "Workspace enforcement requires Alembic migrations." >&2
+    exit 1
+  fi
 fi
 
 if [ "${REPAIR_APP_DB_ROLE:-0}" = "1" ] && [ -n "$MIGRATION_DATABASE_URL" ] && [ -n "$DATABASE_URL" ]; then
   echo "Ensuring application database role..."
   python -m app.db.app_role
+fi
+
+if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
+  echo "Validating workspace enforcement schema through DATABASE_URL..."
+  python -m app.db.workspace_readiness
+  if [ "${ENV:-production}" = "development" ]; then
+    echo "Ensuring deterministic development personas..."
+    python -m app.db.seeds.runner development
+  fi
 fi
 
 echo "Starting app: $@"

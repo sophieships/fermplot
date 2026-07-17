@@ -938,6 +938,7 @@ async def create_run_event(
             "event_type": event.event_type,
             "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
         },
+        workspace_id=run.workspace_id,
     )
     db.commit()
 
@@ -1028,6 +1029,7 @@ async def create_run_phase(
         target_type=TargetType.PROCESS_PHASE,
         target_id=str(db_phase.id),
         after=_phase_audit_payload(db_phase),
+        workspace_id=run.workspace_id,
     )
     db.commit()
 
@@ -1085,6 +1087,7 @@ async def update_run_phase(
         target_id=str(phase.id),
         before=before,
         after=_phase_audit_payload(phase),
+        workspace_id=run.workspace_id,
     )
     db.commit()
 

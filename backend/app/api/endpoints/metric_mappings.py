@@ -609,6 +609,7 @@ def update_metric_mapping(
 
     if changed:
         ctx = AuditContext.from_request(request, actor)
+        source = db.get(DataSource, mapping.data_source_id)
         log_event(
             db,
             ctx=ctx,
@@ -621,6 +622,7 @@ def update_metric_mapping(
                 metric=db.get(MeasurementType, mapping.measurement_type_id),
                 unit=db.get(Unit, mapping.unit_id) if mapping.unit_id else None,
             ),
+            workspace_id=source.workspace_id if source is not None else None,
         )
         db.commit()
         db.refresh(mapping)
@@ -655,6 +657,7 @@ def confirm_metric_mapping(
     )
     if not mapping.is_confirmed:
         ctx = AuditContext.from_request(request, actor)
+        source = db.get(DataSource, mapping.data_source_id)
         mapping.is_confirmed = True
         after: dict[str, object] = dict(
             mapping_snapshot(
@@ -673,6 +676,7 @@ def confirm_metric_mapping(
             target_id=str(mapping.id),
             before=before,
             after=after,
+            workspace_id=source.workspace_id if source is not None else None,
         )
         db.commit()
         db.refresh(mapping)

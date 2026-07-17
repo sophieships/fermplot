@@ -15,7 +15,11 @@ from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.authorization import require_platform_admin
+from app.core.authorization import (
+    active_workspace,
+    require_platform_admin,
+    require_workspace_admin,
+)
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, AuditLog, TargetType
@@ -32,7 +36,10 @@ router = APIRouter()
 def _verification_error_detail(exc: SQLAlchemyError) -> str:
     """Translate verification query failures into API error messages for administrators."""
     error_text = str(exc).lower()
-    if "audit_log_compute_hash" in error_text and "does not exist" in error_text:
+    if (
+        "audit_log_compute_hash" in error_text
+        and "does not exist" in error_text
+    ):
         return (
             "Audit verification infrastructure unavailable: database function "
             "'audit_log_compute_hash' is missing. Apply the audit-log migration."
@@ -92,6 +99,8 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
             "request_id",
             "ip_address",
             "user_agent",
+            "workspace_id",
+            "hash_version",
             "row_hash",
             "prev_hash",
         ],
@@ -115,6 +124,8 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
                 "request_id": log.request_id or "",
                 "ip_address": log.ip_address or "",
                 "user_agent": log.user_agent or "",
+                "workspace_id": str(log.workspace_id) if log.workspace_id else "",
+                "hash_version": log.hash_version,
                 "row_hash": log.row_hash,
                 "prev_hash": log.prev_hash or "",
             }
@@ -179,6 +190,62 @@ async def get_audit_logs(
 
 
 @router.get(
+    "/workspace-audit-logs",
+    response_model=AuditLogListResponse,
+    dependencies=[Depends(require_workspace_admin)],
+)
+@limiter.limit(DATA_LIMIT)
+async def get_workspace_audit_logs(
+    request: Request,
+    actor_filter: str | None = Query(None, alias="actor"),
+    action: AuditAction | None = Query(None),
+    target_type: TargetType | None = Query(None),
+    target_id: str | None = Query(None),
+    from_date: datetime | None = Query(None),
+    to_date: datetime | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    response_format: str | None = Query(None, alias="format"),
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+):
+    """List only active-workspace v2 audit rows without chain-proof claims."""
+    workspace = active_workspace(actor)
+    base_query = _apply_filters(
+        db.query(AuditLog).filter(
+            AuditLog.workspace_id == workspace.id,
+            AuditLog.hash_version == 2,
+        ),
+        actor=actor_filter,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    total = base_query.count()
+    logs = (
+        base_query.order_by(AuditLog.event_time.desc(), AuditLog.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    if response_format == "csv":
+        return StreamingResponse(
+            iter([_serialize_csv(logs)]),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'
+            },
+        )
+    return AuditLogListResponse(
+        total=total,
+        logs=[AuditLogEntry.model_validate(log) for log in logs],
+        has_more=offset + len(logs) < total,
+    )
+
+
+@router.get(
     "/audit-logs/verify",
     response_model=AuditLogVerifyResponse,
     dependencies=[Depends(require_platform_admin)],
@@ -217,19 +284,37 @@ async def verify_audit_logs(
                     id,
                     row_hash,
                     prev_hash,
-                    audit_log_compute_hash(
-                        event_time,
-                        actor,
-                        action,
-                        target_type,
-                        target_id,
-                        before_json,
-                        after_json,
-                        request_id,
-                        ip_address,
-                        user_agent,
-                        prev_hash
-                    ) AS expected_hash
+                    hash_version,
+                    CASE hash_version
+                        WHEN 1 THEN audit_log_compute_hash(
+                            event_time,
+                            actor,
+                            action,
+                            target_type,
+                            target_id,
+                            before_json,
+                            after_json,
+                            request_id,
+                            ip_address,
+                            user_agent,
+                            prev_hash
+                        )
+                        WHEN 2 THEN audit_log_compute_hash_v2(
+                            event_time,
+                            actor,
+                            action,
+                            target_type,
+                            target_id,
+                            before_json,
+                            after_json,
+                            request_id,
+                            ip_address,
+                            user_agent,
+                            workspace_id,
+                            prev_hash
+                        )
+                        ELSE NULL
+                    END AS expected_hash
                 FROM audit_logs
                 WHERE id >= :start_id
                 ORDER BY id ASC
@@ -254,7 +339,7 @@ async def verify_audit_logs(
 
     for checked, row in enumerate(rows, start=1):
         expected_hash = row["expected_hash"]
-        if row["row_hash"] != expected_hash:
+        if expected_hash is None or row["row_hash"] != expected_hash:
             return AuditLogVerifyResponse(
                 valid=False,
                 checked=checked,

@@ -14,6 +14,7 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
 )
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
@@ -64,6 +65,7 @@ class _NoopTransaction:
 def _measurement(**overrides):
     values = {
         "id": uuid4(),
+        "workspace_id": LEGACY_QUARANTINE_ID,
         "measurement_type_id": uuid4(),
         "time_hours": 1.0,
         "quality": "good",
@@ -145,6 +147,51 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
     assert action.audit_target_metadata["file_ids"] == [str(file_id)]
 
 
+def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
+    """Dormant authorization should not replace a target's persisted owner."""
+    workspace_id = uuid4()
+    measurement = _measurement(workspace_id=workspace_id)
+    db = FakeSession([measurement])
+    audit_calls = []
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: audit_calls.append(kwargs) or True,
+    )
+
+    action = CorrectionService(db).mark_suspect(
+        [measurement.id],
+        ctx=_ctx(),
+        reason="Review",
+    )
+
+    assert action.workspace_id == workspace_id
+    assert audit_calls[0]["workspace_id"] == workspace_id
+
+
+def test_dormant_curation_rejects_mixed_workspace_selection(monkeypatch):
+    """One curation action cannot span owners when enforcement is dormant."""
+    measurement_a = _measurement(workspace_id=uuid4())
+    measurement_b = _measurement(workspace_id=uuid4())
+    db = FakeSession([measurement_a, measurement_b])
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: True,
+    )
+
+    with pytest.raises(
+        CurationValidationError,
+        match="one workspace owner",
+    ):
+        CorrectionService(db).mark_invalid(
+            [measurement_a.id, measurement_b.id],
+            ctx=_ctx(),
+            reason="Invalid mixed batch",
+        )
+
+    assert measurement_a.quality == "good"
+    assert measurement_b.quality == "good"
+
+
 def test_add_deviation_note_is_ledger_only(monkeypatch):
     """Deviation notes should not mutate curated measurement values or quality."""
     measurement = _measurement(quality="suspect", value_numeric=7.2)
@@ -214,6 +261,7 @@ def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatc
     """Mutating actions need before-state snapshots to be reversible."""
     action = CurationAction(
         id=uuid4(),
+        workspace_id=LEGACY_QUARANTINE_ID,
         action_type="edit_value",
         status="applied",
         actor="scientist@example.test",
@@ -331,6 +379,7 @@ def test_curation_actions_persist_in_postgres(requires_postgres):
         db.add(measurement_type)
         db.flush()
         measurement = Measurement(
+            workspace_id=LEGACY_QUARANTINE_ID,
             measurement_type_id=measurement_type.id,
             time_hours=1.0,
             quality="good",
@@ -340,7 +389,7 @@ def test_curation_actions_persist_in_postgres(requires_postgres):
         db.add(measurement)
         db.flush()
 
-        service = CorrectionService(db)
+        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
         mark_action = service.mark_invalid(
             [measurement.id],
             ctx=_ctx("integration-test"),

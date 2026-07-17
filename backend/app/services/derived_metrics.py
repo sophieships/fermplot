@@ -166,11 +166,16 @@ class DerivedMetricService:
             quality_filter=requested_quality_filter,
             parameters=parameters,
             ctx=ctx,
+            commit=False,
         )
+        workspace_id = _required_workspace_id(run_record)
+        if execution.analysis_run.workspace_id != workspace_id:
+            raise ValueError("Analysis run workspace does not match recompute run")
         current_hash = self.current_lineage_hash(
             db,
             run_id=run_record.id,
             quality_filter=tuple(execution.analysis_run.quality_filter or DEFAULT_QUALITY_FILTER),
+            workspace_id=workspace_id,
         )
         metrics = self.materialize_analysis_run(
             db,
@@ -193,6 +198,7 @@ class DerivedMetricService:
             target_type=TargetType.DERIVED_METRIC,
             target_id=str(execution.analysis_run.id),
             after=snapshot,
+            workspace_id=workspace_id,
         )
         db.commit()
         return DerivedMetricRecompute(
@@ -215,6 +221,12 @@ class DerivedMetricService:
             # Run-less analysis runs have nothing to materialize; retry exhaustion
             # below re-raises instead of returning this empty result.
             return []
+        if not commit:
+            return self._materialize_with_savepoints(
+                db,
+                analysis_run=analysis_run,
+                lineage_hash=lineage_hash,
+            )
         max_attempts = 2
         for attempt in range(1, max_attempts + 1):
             try:
@@ -248,6 +260,45 @@ class DerivedMetricService:
                     raise
         # Unreachable: the loop always returns or re-raises on the final attempt.
         raise AssertionError("materialize_analysis_run retry loop exited without result")
+
+    def _materialize_with_savepoints(
+        self,
+        db: Session,
+        *,
+        analysis_run: AnalysisRun,
+        lineage_hash: str,
+    ) -> list[DerivedMetric]:
+        """Retry collisions without rolling back the staged analysis transaction."""
+        begin_nested = getattr(db, "begin_nested", None)
+        if not callable(begin_nested):
+            raise TypeError(
+                "commit=False materialization requires a Session-like db with "
+                f"begin_nested(); got {type(db).__name__}"
+            )
+        max_attempts = 2
+        for attempt in range(1, max_attempts + 1):
+            try:
+                with begin_nested():
+                    metrics = self._stage_derived_metrics(
+                        db,
+                        analysis_run=analysis_run,
+                        lineage_hash=lineage_hash,
+                    )
+                    db.flush()
+                if attempt > 1:
+                    logger.info(
+                        "Recovered derived-metric version collision on retry",
+                        extra={
+                            "run_id": str(analysis_run.run_id),
+                            "analysis_run_id": str(analysis_run.id),
+                            "attempt": attempt,
+                        },
+                    )
+                return metrics
+            except IntegrityError:
+                if attempt == max_attempts:
+                    raise
+        raise AssertionError("materialization savepoint retry loop exited without result")
 
     def _stage_derived_metrics(
         self,
@@ -336,6 +387,13 @@ def _derived_metric_from_result(
         stale=False,
         created_by=analysis_run.created_by,
     )
+
+
+def _required_workspace_id(run_record: Run) -> UUID:
+    workspace_id = getattr(run_record, "workspace_id", None)
+    if workspace_id is None:
+        raise ValueError("Derived metric run has no workspace owner")
+    return UUID(str(workspace_id))
 
 
 def _advisory_lock_key(*parts: object) -> int:

@@ -30,6 +30,7 @@ def create_sample(
     db: Session,
     *,
     ctx: AuditContext,
+    workspace_id: UUID | None,
     run_id: UUID | str,
     sample_code: str,
     sample_name: str | None = None,
@@ -73,6 +74,7 @@ def create_sample(
             "sample_time_hours": sample.sample_time_hours,
             "time_source": sample.time_source,
         },
+        workspace_id=workspace_id,
     )
     warn_if_audit_not_staged(
         audit_written,
@@ -89,6 +91,7 @@ def create_assay_result(
     db: Session,
     *,
     ctx: AuditContext,
+    workspace_id: UUID | None,
     sample: Sample,
     metric: MeasurementType,
     unit: Unit | None,
@@ -136,6 +139,7 @@ def create_assay_result(
             "metric_code": metric.code,
             "unit_id": str(unit.id) if unit is not None else None,
         },
+        workspace_id=workspace_id,
     )
     warn_if_audit_not_staged(
         audit_written,

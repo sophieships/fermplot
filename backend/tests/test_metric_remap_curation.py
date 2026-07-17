@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.core.auth import require_auth
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.main import app
 from app.models.domain import (
     CurationAction,
@@ -139,16 +140,25 @@ class FakePipeline:
     calls = []
     should_fail = False
 
-    def __init__(self, db):
+    def __init__(self, db, workspace_id=None):
         self.db = db
+        self.workspace_id = workspace_id
 
-    def reprocess(self, data_source_id, actor, ctx=None, job=None):
+    def reprocess(
+        self,
+        data_source_id,
+        actor,
+        ctx=None,
+        job=None,
+        workspace_id=None,
+    ):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,
                 "actor": actor,
                 "ctx": ctx,
                 "job": job,
+                "workspace_id": workspace_id,
             }
         )
         if FakePipeline.should_fail:
@@ -185,6 +195,7 @@ def _fixture():
     data_source_id = uuid4()
     data_source = DataSource(
         id=data_source_id,
+        workspace_id=LEGACY_QUARANTINE_ID,
         run_id=uuid4(),
         source_type="csv_upload",
         source_name="remap.csv",
@@ -267,8 +278,9 @@ class FakeCorrectionService:
 
     instances = []
 
-    def __init__(self, db):
+    def __init__(self, db, workspace_id=None):
         self.db = db
+        self.workspace_id = workspace_id
         self.calls = []
         FakeCorrectionService.instances.append(self)
 
@@ -341,6 +353,25 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         "curated_rows": 3,
     }
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
+
+
+def test_dormant_remap_inherits_data_source_workspace():
+    """Dormant authorization should queue remap work under the source owner."""
+    fixture = _fixture()
+    workspace_id = uuid4()
+    fixture.data_source.workspace_id = workspace_id
+
+    action = CorrectionService(fixture.db).remap_metric(
+        fixture.mapping.id,
+        ctx=AuditContext(actor_name="curator", source="test"),
+        reason="Owner inheritance",
+        measurement_type_code=fixture.new_metric.code,
+        confirm_mapping=True,
+    )
+
+    assert action.workspace_id == workspace_id
+    job = next(iter(fixture.db.jobs.values()))
+    assert job.step_details["worker"]["workspace_id"] == str(workspace_id)
 
 
 def test_retrying_completed_remap_job_does_not_duplicate_curation_action():

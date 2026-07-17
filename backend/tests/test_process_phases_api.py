@@ -103,7 +103,7 @@ class FakePhaseDB:
 
 
 def _run():
-    return SimpleNamespace(id=uuid4(), name="Run A")
+    return SimpleNamespace(id=uuid4(), workspace_id=uuid4(), name="Run A")
 
 
 def _event(run_id, event_type="induction", event_ts_utc=None):

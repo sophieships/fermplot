@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -38,6 +39,7 @@ def _write_csv(df: pd.DataFrame) -> str:
 def _make_data_source(run_id=None, checksum="abc123"):
     ds = DataSource(
         id=uuid4(),
+        workspace_id=LEGACY_QUARANTINE_ID,
         run_id=run_id or uuid4(),
         source_type="csv_upload",
         source_name="test.csv",
@@ -573,6 +575,7 @@ class TestStepCurate:
         uploaded_file_id = uuid4()
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
             checksum="abc123",
@@ -643,6 +646,7 @@ class TestStepCurate:
         measurement_type = MagicMock(id=measurement_type_id, code="od_600")
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
             checksum="abc123",
@@ -726,6 +730,7 @@ class TestReprocess:
 
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file_id,
             source_type="csv_upload",
@@ -735,19 +740,25 @@ class TestReprocess:
         )
         uploaded_file = UploadedFile(
             id=uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             filename="stored.csv",
             file_path=str(file_path),
             file_size=file_path.stat().st_size,
             status="completed",
         )
-        run = Run(id=run_id, name="Stored Run", timezone="UTC")
+        run = Run(
+            id=run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Stored Run",
+            timezone="UTC",
+        )
 
         def get_side_effect(model, identifier):
             if model is DataSource and identifier == str(data_source_id):
                 return data_source
             if model is UploadedFile and identifier == uploaded_file_id:
                 return uploaded_file
-            if model is Run and identifier == run_id:
+            if model is Run and str(identifier) == str(run_id):
                 return run
             return None
 
@@ -816,6 +827,7 @@ class TestReprocess:
 
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file_id,
             source_type="csv_upload",
@@ -825,19 +837,25 @@ class TestReprocess:
         )
         uploaded_file = UploadedFile(
             id=uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             filename="missing.csv",
             file_path=str(missing_file_path),
             file_size=0,
             status="completed",
         )
-        run = Run(id=run_id, name="Missing Source Run", timezone="UTC")
+        run = Run(
+            id=run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Missing Source Run",
+            timezone="UTC",
+        )
 
         def get_side_effect(model, identifier):
             if model is DataSource and identifier == str(data_source_id):
                 return data_source
             if model is UploadedFile and identifier == uploaded_file_id:
                 return uploaded_file
-            if model is Run and identifier == run_id:
+            if model is Run and str(identifier) == str(run_id):
                 return run
             return None
 
@@ -885,7 +903,15 @@ class TestRunWorkerJobShortCircuit:
             current_step="claimed",
             step_details={},
         )
-        db.get.return_value = data_source
+        run = Run(
+            id=data_source.run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Short-circuit run",
+        )
+        db.get.side_effect = lambda model, identifier: {
+            DataSource: data_source,
+            Run: run,
+        }.get(model)
         pipeline._find_completed_job = MagicMock(return_value=existing_job)
 
         result = pipeline.run(
@@ -905,6 +931,35 @@ class TestRunWorkerJobShortCircuit:
 
 
 # ------------------------------------------------------------------
+# _complete_job
+# ------------------------------------------------------------------
+
+
+class TestCompleteJob:
+    @patch("app.services.ingestion_pipeline.log_event")
+    def test_worker_audit_uses_nested_workspace_snapshot(self, mock_log_event):
+        """A completed worker job should retain its immutable workspace owner."""
+        workspace_id = uuid4()
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            status="running",
+            step_details={"worker": {"workspace_id": str(workspace_id)}},
+        )
+        snapshot = pipeline._job_audit_snapshot(job)
+
+        pipeline._complete_job(
+            job,
+            AuditContext(actor_name="actor", source="worker"),
+            snapshot,
+        )
+
+        assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
+
+
+# ------------------------------------------------------------------
 # _handle_pipeline_failure
 # ------------------------------------------------------------------
 
@@ -912,7 +967,7 @@ class TestRunWorkerJobShortCircuit:
 class TestHandlePipelineFailure:
     """Cover the three branches of _handle_pipeline_failure."""
 
-    def _make_pipeline_and_job(self, *, flush_side_effect=None):
+    def _make_pipeline_and_job(self, *, flush_side_effect=None, workspace_id=None):
         db = MagicMock()
         if flush_side_effect:
             db.flush.side_effect = flush_side_effect
@@ -922,7 +977,11 @@ class TestHandlePipelineFailure:
             data_source_id=uuid4(),
             status="failed",
             error_message="boom",
-            step_details={},
+            step_details=(
+                {"worker": {"workspace_id": str(workspace_id)}}
+                if workspace_id is not None
+                else {}
+            ),
         )
         snapshot = pipeline._job_audit_snapshot(job)
         return pipeline, job, snapshot
@@ -933,12 +992,16 @@ class TestHandlePipelineFailure:
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_and_audit_succeed(self, mock_log_event):
         """Should flush and write audit event on normal failure."""
-        pipeline, job, snapshot = self._make_pipeline_and_job()
+        workspace_id = uuid4()
+        pipeline, job, snapshot = self._make_pipeline_and_job(
+            workspace_id=workspace_id,
+        )
 
         pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
 
         pipeline._db.flush.assert_called_once()
         mock_log_event.assert_called_once()
+        assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
     @patch("app.services.ingestion_pipeline._is_strict", return_value=False)

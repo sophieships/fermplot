@@ -35,6 +35,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
@@ -324,7 +325,7 @@ def _create_run_and_datasource(
     effective_timezone: str,
     uploaded_file: UploadedFile,
     checksum: str,
-    workspace_id: uuid.UUID | None = None,
+    workspace_id: uuid.UUID,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file."""
     run_name = Path(safe_name).stem
@@ -360,7 +361,7 @@ def _attach_to_existing_run(
     safe_name: str,
     uploaded_file: UploadedFile,
     checksum: str,
-    workspace_id: uuid.UUID | None = None,
+    workspace_id: uuid.UUID,
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
@@ -608,9 +609,8 @@ async def upload_file(
             detail=f"Cannot determine upload actor identity: {exc}",
         ) from exc
     ctx = AuditContext.from_request(request, actor)
-    workspace_id = (
-        active_workspace(actor).id if workspace_enforcement_enabled() else None
-    )
+    enforcement_enabled = workspace_enforcement_enabled()
+    workspace_id = active_workspace(actor).id if enforcement_enabled else None
     file_id = str(uuid.uuid4())
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
@@ -628,11 +628,16 @@ async def upload_file(
 
         existing_run = _get_run_or_404(db, run_id) if run_id else None
         if (
-            workspace_id is not None
+            enforcement_enabled
+            and workspace_id is not None
             and existing_run is not None
             and existing_run.workspace_id != workspace_id
         ):
             raise workspace_not_found(f"Run {run_id} not found")
+        if existing_run is not None and not enforcement_enabled:
+            workspace_id = existing_run.workspace_id
+        if workspace_id is None:
+            workspace_id = LEGACY_QUARANTINE_ID
         existing_run_id = str(existing_run.id) if existing_run is not None else None
         effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
         if existing_run is not None and not existing_run.timezone:
@@ -795,7 +800,8 @@ async def upload_file(
 
                 db_run = _get_run_or_404(db, existing_run_id)
                 if (
-                    workspace_id is not None
+                    enforcement_enabled
+                    and workspace_id is not None
                     and db_run.workspace_id != workspace_id
                 ):
                     raise workspace_not_found(
@@ -889,6 +895,7 @@ async def upload_file(
                     "timezone": db_run.timezone,
                     "source_file": safe_name,
                 },
+                workspace_id=workspace_id,
             )
             warn_if_audit_not_staged(
                 run_audit_written,
@@ -916,6 +923,7 @@ async def upload_file(
                 "checksum": checksum,
                 "job_id": str(job.id),
             },
+            workspace_id=workspace_id,
         )
         warn_if_audit_not_staged(
             upload_audit_written,

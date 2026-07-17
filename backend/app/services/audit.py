@@ -7,6 +7,7 @@ import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import insert
 from sqlalchemy.exc import SQLAlchemyError
@@ -118,6 +119,7 @@ def log_event(
     target_id: str | None = None,
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
+    workspace_id: UUID | None = None,
 ) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
@@ -144,6 +146,7 @@ def log_event(
             "request_id": ctx.request_id,
             "ip_address": ctx.ip_address,
             "user_agent": ctx.user_agent,
+            "workspace_id": workspace_id,
         }
     except Exception:
         logger.error(

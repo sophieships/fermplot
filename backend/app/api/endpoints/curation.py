@@ -345,11 +345,16 @@ async def list_run_curation_actions(
     if run is None:
         raise workspace_not_found("Run not found")
 
-    query = scope_workspace_query(
-        db.query(CurationAction),
-        CurationAction.workspace_id,
-        actor,
-    ).filter(
+    query = db.query(CurationAction)
+    if workspace_enforcement_enabled():
+        query = scope_workspace_query(
+            query,
+            CurationAction.workspace_id,
+            actor,
+        )
+    else:
+        query = query.filter(CurationAction.workspace_id == run.workspace_id)
+    query = query.filter(
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]})
     )
     total = query.count()

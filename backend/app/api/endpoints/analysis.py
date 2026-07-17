@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth, workspace_enforcement_enabled
+from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
@@ -56,16 +56,40 @@ def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
         raise AnalysisValidationError(str(exc)) from exc
 
 
-def _get_file_or_raise(db: Session, file_id: str | UUID) -> UploadedFile:
-    file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+def _get_file_or_raise(
+    db: Session,
+    file_id: str | UUID,
+    actor: Principal,
+) -> UploadedFile:
+    file_record = (
+        scope_workspace_query(
+            db.query(UploadedFile),
+            UploadedFile.workspace_id,
+            actor,
+        )
+        .filter(UploadedFile.id == file_id)
+        .first()
+    )
     if not file_record:
+        if workspace_enforcement_enabled():
+            raise workspace_not_found(f"File {file_id} not found")
         raise AnalysisNotFoundError("File", str(file_id))
     return file_record
 
 
-def _get_run_or_raise(db: Session, run_id: UUID) -> Run:
-    run_record = db.get(Run, run_id)
+def _get_run_or_raise(db: Session, run_id: UUID, actor: Principal) -> Run:
+    run_record = (
+        db.get(Run, run_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+            .filter(Run.id == run_id)
+            .first()
+        )
+    )
     if run_record is None:
+        if workspace_enforcement_enabled():
+            raise workspace_not_found(f"Run {run_id} not found")
         raise AnalysisNotFoundError("Run", str(run_id))
     return run_record
 
@@ -136,19 +160,18 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
 
 @router.post(
     "/analyze/{file_id}",
-    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(QUERY_LIMIT)
 async def analyze_data(
     request: Request,
     file_id: str,
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Run growth, yield, and peak analyses for an uploaded file."""
     try:
-        file_record = _get_file_or_raise(db, file_id)
+        file_record = _get_file_or_raise(db, file_id, actor)
         quality_filter = _parse_quality(quality)
         ctx = AuditContext.from_request(request, actor)
         execution = analysis_service.run_file_analysis(
@@ -166,13 +189,12 @@ async def analyze_data(
 @router.post(
     "/analysis-runs",
     response_model=AnalysisRunRead,
-    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(QUERY_LIMIT)
 async def create_analysis_run(
     request: Request,
     payload: AnalysisRunCreate,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Run and persist analysis for an uploaded file."""
@@ -180,7 +202,7 @@ async def create_analysis_run(
         quality_filter = _parse_quality(payload.quality)
         ctx = AuditContext.from_request(request, actor)
         if payload.run_id is not None:
-            run_record = _get_run_or_raise(db, payload.run_id)
+            run_record = _get_run_or_raise(db, payload.run_id, actor)
             execution = analysis_service.run_run_analysis(
                 db,
                 run_record=run_record,
@@ -189,7 +211,7 @@ async def create_analysis_run(
                 ctx=ctx,
             )
         else:
-            file_record = _get_file_or_raise(db, payload.file_id)
+            file_record = _get_file_or_raise(db, payload.file_id, actor)
             execution = analysis_service.run_file_analysis(
                 db,
                 file_record=file_record,
@@ -331,20 +353,19 @@ async def list_run_derived_metrics(
 @router.post(
     "/runs/{run_id}/derived-metrics/recompute",
     response_model=DerivedMetricRecomputeResponse,
-    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(QUERY_LIMIT)
 async def recompute_run_derived_metrics(
     request: Request,
     run_id: UUID,
     payload: DerivedMetricRecomputeRequest | None = None,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
     """Recompute analysis outputs and append derived metric versions."""
     payload = payload or DerivedMetricRecomputeRequest()
     try:
-        run_record = _get_run_or_raise(db, run_id)
+        run_record = _get_run_or_raise(db, run_id, actor)
         quality_filter = _parse_quality(payload.quality)
         ctx = AuditContext.from_request(request, actor)
         recompute = derived_metric_service.recompute_run(

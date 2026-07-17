@@ -363,10 +363,16 @@ def _post_assay_upload(client, api_key, filename, csv_content, run_id):
 
 def _create_run(name: str) -> str:
     from app.db.database import SessionLocal
+    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
     from app.models.domain import Run
 
     with SessionLocal() as db:
-        run = Run(name=name, status="completed", timezone="UTC")
+        run = Run(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name=name,
+            status="completed",
+            timezone="UTC",
+        )
         db.add(run)
         db.commit()
         db.refresh(run)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -26,6 +27,8 @@ class AuditLogEntry(BaseModel):
     request_id: str | None = None
     ip_address: str | None = None
     user_agent: str | None = None
+    workspace_id: UUID | None = None
+    hash_version: int = Field(default=1, ge=1, le=2)
     row_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     prev_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 

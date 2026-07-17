@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.integration
+LEGACY_QUARANTINE_ID = "00000000-0000-4000-8000-000000000099"
 
 
 def _alembic_config(database_url: str) -> Config:
@@ -54,27 +55,46 @@ def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
     raw_measurement_id = str(uuid4())
 
     conn.execute(
-        text("INSERT INTO experiments (id, name) VALUES (:id, :name)"),
-        {"id": experiment_id, "name": "quality contract test"},
-    )
-    conn.execute(
         text(
             """
-            INSERT INTO runs (id, experiment_id, name)
-            VALUES (:id, :experiment_id, :name)
+            INSERT INTO experiments (id, workspace_id, name)
+            VALUES (:id, :workspace_id, :name)
             """
         ),
-        {"id": run_id, "experiment_id": experiment_id, "name": "run-quality"},
+        {
+            "id": experiment_id,
+            "workspace_id": LEGACY_QUARANTINE_ID,
+            "name": "quality contract test",
+        },
     )
     conn.execute(
         text(
             """
-            INSERT INTO data_sources (id, run_id, source_type, source_name, checksum)
-            VALUES (:id, :run_id, :source_type, :source_name, :checksum)
+            INSERT INTO runs (id, workspace_id, experiment_id, name)
+            VALUES (:id, :workspace_id, :experiment_id, :name)
+            """
+        ),
+        {
+            "id": run_id,
+            "workspace_id": LEGACY_QUARANTINE_ID,
+            "experiment_id": experiment_id,
+            "name": "run-quality",
+        },
+    )
+    conn.execute(
+        text(
+            """
+            INSERT INTO data_sources (
+                id, workspace_id, run_id, source_type, source_name, checksum
+            )
+            VALUES (
+                :id, :workspace_id, :run_id, :source_type, :source_name, :checksum
+            )
             """
         ),
         {
             "id": data_source_id,
+            "workspace_id": LEGACY_QUARANTINE_ID,
             "run_id": run_id,
             "source_type": "csv_upload",
             "source_name": "quality.csv",
@@ -130,6 +150,8 @@ def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
     return {
         "measurement_type_id": str(measurement_type_id),
         "data_source_id": data_source_id,
+        "run_id": run_id,
+        "workspace_id": LEGACY_QUARANTINE_ID,
         "job_id": job_id,
         "raw_measurement_id": raw_measurement_id,
     }
@@ -199,6 +221,8 @@ def _insert_measurement(
             """
             INSERT INTO measurements (
                 id,
+                workspace_id,
+                run_id,
                 measurement_type_id,
                 time_hours,
                 value_numeric,
@@ -207,6 +231,8 @@ def _insert_measurement(
             )
             VALUES (
                 :id,
+                :workspace_id,
+                :run_id,
                 :measurement_type_id,
                 :time_hours,
                 :value_numeric,
@@ -217,6 +243,8 @@ def _insert_measurement(
         ),
         {
             "id": measurement_id,
+            "workspace_id": deps["workspace_id"],
+            "run_id": deps["run_id"],
             "measurement_type_id": deps["measurement_type_id"],
             "time_hours": 0.0,
             "value_numeric": 100.0,

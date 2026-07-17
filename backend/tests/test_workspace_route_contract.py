@@ -42,12 +42,12 @@ ACCESS_PATHS_BY_SCOPE = {
         "workspace_batch_guard",
     },
 }
-PERMISSION_BY_SCOPE = {
-    "public": "public",
-    "identity": "authenticated",
-    "global": "authenticated",
-    "platform_admin": "platform_admin",
-    "workspace": "workspace_viewer",
+PERMISSIONS_BY_SCOPE = {
+    "public": {"public"},
+    "identity": {"authenticated"},
+    "global": {"authenticated"},
+    "platform_admin": {"platform_admin"},
+    "workspace": {"workspace_viewer", "workspace_admin"},
 }
 HIDDEN_SEMANTICS_BY_SCOPE = {
     "public": "public",
@@ -59,6 +59,7 @@ DEPENDENCY_BY_PERMISSION = {
     "authenticated": "require_auth",
     "platform_admin": "require_platform_admin",
     "workspace_viewer": "require_workspace_viewer",
+    "workspace_admin": "require_workspace_admin",
 }
 
 
@@ -118,7 +119,7 @@ def test_every_read_operation_has_one_scope_classification():
         assert entry["scope"] in READ_SCOPES
         assert entry["owner"]
         assert entry["access_path"] in ACCESS_PATHS_BY_SCOPE[entry["scope"]]
-        assert entry["permission"] == PERMISSION_BY_SCOPE[entry["scope"]]
+        assert entry["permission"] in PERMISSIONS_BY_SCOPE[entry["scope"]]
         assert entry["permission"] == permissions[operation]
 
         hidden_behavior = entry["hidden_behavior"]
