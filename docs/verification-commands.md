@@ -22,7 +22,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Local integration CI | repo root | `make ci-integration` | Reset, migrate, and test only an explicitly named disposable PostgreSQL database |
 | Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
-| Development DB backup | repo root | `make db-backup` | Custom-format `pg_dump` under ignored `backend/backups/` |
+| Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
 
 `npm run check` currently exits successfully with non-blocking warnings in legacy UI and
@@ -63,3 +63,18 @@ The target database name must match `^(test|fermplot_test)(_[a-z0-9]+)?$`.
 `make test-db-reset` drops and recreates that validated target. No Make target
 resets the development database; inspect and back it up first, then use a
 separately reviewed operator procedure for any destructive development reset.
+`make db-backup` defaults to the project's `fermplot-db` container so the
+`pg_dump` client matches the PostgreSQL server. Set
+`FERMPLOT_DB_CONTAINER=` to use a compatible host-installed client instead.
+
+The integration fixture recreates and migrates the database before every
+integration case because application code commits through independent sessions.
+After the suite it leaves the Alembic schema plus the reference rows inserted by
+migrations (`units`, `measurement_types`, `roles`, `system_settings`, and the
+single `audit_chain_head` row). All case-owned rows are absent. Both current and
+legacy upload environment variables point to a suite-owned temporary directory,
+which is cleared between cases and removed when pytest exits.
+
+PostgreSQL 16 adds a random `\restrict` token to otherwise deterministic plain
+schema dumps. Remove the `\restrict` and `\unrestrict` lines before comparing
+schema fingerprints across runs.

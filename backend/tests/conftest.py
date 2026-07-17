@@ -1,4 +1,6 @@
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -8,33 +10,68 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
-# Set dummy DATABASE_URL for test collection if not already set
-# This allows modules that import database.py to be loaded for unit tests
-if not os.getenv("DATABASE_URL"):
-    os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-
-# Use a temporary upload directory for tests to avoid permission issues.
-if not os.getenv("UPLOAD_STORAGE_DIR"):
-    os.environ["UPLOAD_STORAGE_DIR"] = tempfile.mkdtemp(prefix="fermplot-uploads-")
-
 # Ensure the backend package root is on sys.path so `import app.*` works
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.db.test_database import (  # noqa: E402
+    TestDatabaseConfig as DatabaseConfig,
+    apply_test_database_environment,
+    reset_test_database,
+)
+
+_DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
+_UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
+_UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name)
+_INTEGRATION_CONFIG: DatabaseConfig | None = None
+_INTEGRATION_RAN = False
+
+# Unit-test collection must not inherit either runtime credential. Integration
+# execution installs only the pair that passed the explicit safety guard.
+if os.getenv("TEST_DATABASE_URL") or os.getenv("TEST_MIGRATION_DATABASE_URL"):
+    _INTEGRATION_CONFIG = apply_test_database_environment()
+else:
+    os.environ["DATABASE_URL"] = _DUMMY_DATABASE_URL
+    os.environ.pop("MIGRATION_DATABASE_URL", None)
+
+# Upload modules resolve these at import time, so ambient paths must be replaced
+# before any application module can observe them.
+os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
+os.environ["UPLOAD_DIR"] = str(_UPLOAD_PATH)
+
 
 @pytest.fixture(scope="session")
 def requires_postgres():
-    db_url = os.getenv("DATABASE_URL", "")
-    if not db_url.startswith("postgresql"):
-        pytest.skip("Postgres DATABASE_URL required for integration tests")
+    if _INTEGRATION_CONFIG is None:
+        pytest.skip(
+            "Explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL are "
+            "required for integration tests"
+        )
     try:
-        engine = create_engine(db_url)
+        engine = create_engine(_INTEGRATION_CONFIG.database_url)
         with engine.connect():
             pass
     except OperationalError as exc:
         pytest.skip(f"Postgres not available: {exc}")
     return True
+
+
+@pytest.fixture(autouse=True)
+def disposable_integration_state(request):
+    """Recreate schema and upload state before every integration case."""
+    global _INTEGRATION_RAN
+    if request.node.get_closest_marker("integration") is None:
+        yield
+        return
+    if _INTEGRATION_CONFIG is None:
+        yield
+        return
+
+    _INTEGRATION_RAN = True
+    _reset_database_and_uploads()
+    yield
+    _clear_uploads()
 
 
 @pytest.fixture(scope="session")
@@ -51,3 +88,33 @@ def client():
     # tests in test_rate_limit_configuration.py that re-enable it locally.
     limiter.enabled = False
     return TestClient(app)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Leave guarded integration resources at their documented clean baseline."""
+    if _INTEGRATION_RAN and _INTEGRATION_CONFIG is not None:
+        _reset_database_and_uploads()
+    _UPLOAD_DIRECTORY.cleanup()
+
+
+def _reset_database_and_uploads() -> None:
+    from app.db.database import engine
+
+    engine.dispose()
+    reset_test_database(_INTEGRATION_CONFIG)
+    completed = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=PROJECT_ROOT,
+        env=_INTEGRATION_CONFIG.child_environment(),
+        check=False,
+    )
+    if completed.returncode != 0:
+        pytest.fail(
+            f"Failed to migrate disposable test database (exit {completed.returncode})"
+        )
+    _clear_uploads()
+
+
+def _clear_uploads() -> None:
+    shutil.rmtree(_UPLOAD_PATH, ignore_errors=True)
+    _UPLOAD_PATH.mkdir(parents=True, exist_ok=True)
