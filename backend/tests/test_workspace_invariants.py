@@ -4,17 +4,29 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
 import psycopg
+from alembic import command
+from alembic.config import Config
 from psycopg import sql
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from app.db.app_role import ensure_app_role
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _alembic_config(database_url: str) -> Config:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
 
 
 def _psycopg_url(database_url: str, **changes: str) -> str:
@@ -1113,6 +1125,72 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
             {"normalized_id": normalized_a},
         ).scalar_one_or_none() is None
     engine.dispose()
+
+
+@pytest.mark.integration
+def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
+    database_url = guarded_database.migration_database_url
+    engine = create_engine(database_url)
+    config = _alembic_config(database_url)
+    try:
+        command.downgrade(config, "0012_corpus_load_ledger")
+        ids = _seed_workspace_graph(engine)
+
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details ->> 'workspace_id'
+                    FROM ingestion_jobs WHERE id = :job_id
+                    """
+                ),
+                {"job_id": ids["job_a"]},
+            ) is None
+
+        command.upgrade(config, "0013_ingestion_snapshot_repair")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details ->> 'workspace_id'
+                    FROM ingestion_jobs WHERE id = :job_id
+                    """
+                ),
+                {"job_id": ids["job_a"]},
+            ) == str(ids["workspace_a"])
+
+        with pytest.raises(ProgrammingError) as exc_info:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        UPDATE ingestion_jobs
+                        SET step_details = jsonb_build_object(
+                            'workspace_id', CAST(:workspace_id AS text)
+                        )
+                        WHERE id = :job_id
+                        """
+                    ),
+                    {
+                        "job_id": ids["job_a"],
+                        "workspace_id": ids["workspace_b"],
+                    },
+                )
+        assert exc_info.value.orig.sqlstate == "P0001"
+
+        command.downgrade(config, "0012_corpus_load_ledger")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details ->> 'workspace_id'
+                    FROM ingestion_jobs WHERE id = :job_id
+                    """
+                ),
+                {"job_id": ids["job_a"]},
+            ) is None
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.integration

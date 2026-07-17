@@ -47,6 +47,7 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
 def test_runtime_readiness_accepts_descendant_revisions():
     assert _revision_contains_workspace_boundary("0010_enforce_workspace_ownership")
     assert _revision_contains_workspace_boundary("0012_corpus_load_ledger")
+    assert _revision_contains_workspace_boundary("0013_ingestion_snapshot_repair")
     assert not _revision_contains_workspace_boundary("0009_workspace_audit_hashes")
 
 

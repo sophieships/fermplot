@@ -155,8 +155,37 @@ def upgrade() -> None:
           AND length(metadata ->> 'corpus_run_key') > 0;
         """
     )
+    op.execute(
+        """
+        UPDATE public.measurement_types
+        SET is_active = false
+        WHERE code IN (
+            'ph_online',
+            'do_percent',
+            'temperature_c',
+            'agitation_rpm',
+            'product_titer'
+        )
+          AND is_active = true;
+        """
+    )
+
+
 def downgrade() -> None:
     """Drop corpus load ledgers and stable run-key uniqueness."""
+    op.execute(
+        """
+        UPDATE public.measurement_types
+        SET is_active = true
+        WHERE code IN (
+            'ph_online',
+            'do_percent',
+            'temperature_c',
+            'agitation_rpm',
+            'product_titer'
+        );
+        """
+    )
     op.drop_index("uq_runs_workspace_corpus_run_key", table_name="runs")
     op.drop_index(
         "idx_corpus_load_items_workspace_status",

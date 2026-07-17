@@ -132,7 +132,7 @@ def test_measurement_lineage_baseline_upgrade_and_downgrade(
 
 
 @pytest.mark.integration
-def test_corpus_ledger_migration_preserves_metric_activity(
+def test_corpus_ledger_metric_policy_is_reversible(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -148,11 +148,15 @@ def test_corpus_ledger_migration_preserves_metric_activity(
             connection.execute(
                 text(
                     """
-                    UPDATE measurement_types
-                    SET is_active = (code = 'ph_online')
-                    WHERE code IN ('ph_online', 'do_percent')
+                    INSERT INTO measurement_types (
+                        id, code, name, data_type, is_active
+                    )
+                    VALUES
+                        (:ph_id, 'ph_online', 'Legacy online pH', 'numeric', true),
+                        (:do_id, 'do_percent', 'Legacy DO percent', 'numeric', true)
                     """
-                )
+                ),
+                {"ph_id": str(uuid4()), "do_id": str(uuid4())},
             )
 
         def activity():
@@ -170,9 +174,10 @@ def test_corpus_ledger_migration_preserves_metric_activity(
                     ).all()
                 )
 
-        expected = activity()
-        command.upgrade(config, "0012_corpus_load_ledger")
+        expected = {"do_percent": True, "ph_online": True}
         assert activity() == expected
+        command.upgrade(config, "0012_corpus_load_ledger")
+        assert activity() == {"do_percent": False, "ph_online": False}
         command.downgrade(config, "0011_run_discovery_indexes")
         assert activity() == expected
     finally:
