@@ -89,6 +89,7 @@ def _dependency_calls(route: APIRoute) -> set[object]:
     return calls
 
 
+@pytest.mark.acceptance
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actual_role", ROLE_LEVEL)
 @pytest.mark.parametrize("required_role", ROLE_LEVEL)
@@ -193,6 +194,7 @@ def test_every_route_is_wired_to_its_contract_permission():
             assert attached_permissions == set(), operation
 
 
+@pytest.mark.acceptance
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [

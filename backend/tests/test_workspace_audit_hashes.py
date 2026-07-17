@@ -74,6 +74,7 @@ async def _streaming_body(response) -> str:
     return b"".join(chunks).decode()
 
 
+@pytest.mark.acceptance
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_mixed_audit_hash_versions_verify_without_rewriting(
@@ -271,6 +272,7 @@ def test_audit_v2_downgrade_refuses_identity_loss(
         monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
+@pytest.mark.acceptance
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_workspace_audit_list_and_export_exclude_other_scopes(

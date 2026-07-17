@@ -447,6 +447,7 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     assert fixture.db.rollback_count == 0
 
 
+@pytest.mark.acceptance
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     """Reversal should restore the before-state mapping and rerun ingestion."""
     fixture = _fixture()

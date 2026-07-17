@@ -342,6 +342,7 @@ def test_final_migration_refuses_existing_cross_workspace_derived_inputs(
         engine.dispose()
 
 
+@pytest.mark.acceptance
 @pytest.mark.integration
 def test_analysis_inputs_and_materialization_stay_in_workspace(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)

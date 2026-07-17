@@ -322,6 +322,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
         engine.dispose()
 
 
+@pytest.mark.acceptance
 @pytest.mark.integration
 def test_workspace_read_routes_do_not_enumerate_other_workspaces(
     guarded_database,
