@@ -58,7 +58,10 @@ def main() -> None:
                 print(
                     f"{verb} {summary.corpus_name}: created={summary.created} "
                     f"adopted={summary.adopted} skipped={summary.skipped} "
-                    f"failed={summary.failed} expected={summary.expected}"
+                    f"failed={summary.failed} expected={summary.expected} "
+                    f"expected_measurements={summary.expected_measurements} "
+                    f"generator_revision={summary.generator_revision} "
+                    f"corpus_fingerprint={summary.corpus_fingerprint}"
                 )
                 if summary.errors:
                     raise SystemExit(1)

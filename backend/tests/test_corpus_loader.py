@@ -18,6 +18,7 @@ from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
+    MeasurementType,
     Run,
     UploadedFile,
     Workspace,
@@ -156,6 +157,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
         assert failed.failed == 1
         assert failed.created == 0
         assert db.query(Run).count() == 0
+        assert list((tmp_path / "retained").glob("*/.fermplot-source.json")) == []
         item = db.query(CorpusLoadItem).one()
         assert item.status == "failed"
         assert item.attempt_count == 1
@@ -170,6 +172,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
 
         assert retried.created == 1
         assert db.query(Run).count() == 1
+        assert len(list((tmp_path / "retained").glob("*/.fermplot-source.json"))) == 1
         db.refresh(item)
         assert item.status == "completed"
         assert item.attempt_count == 2
@@ -214,6 +217,24 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
 
         assert retried.skipped == 1
         assert db.query(Run).count() == 1
+
+        source = db.query(DataSource).one()
+        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        assert uploaded is not None
+        retained_csv = resolve_upload_path(
+            uploaded.file_path,
+            storage_root=tmp_path / "retained",
+        )
+        retained_csv.unlink()
+        repaired = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+        assert repaired.skipped == 1
+        assert retained_csv.is_file()
     finally:
         db.close()
         engine.dispose()
@@ -346,20 +367,30 @@ def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_pat
 
 
 @pytest.mark.integration
-def test_concurrent_loaders_serialize_and_create_once(requires_postgres, tmp_path):
+@pytest.mark.parametrize("cross_corpus", [False, True])
+def test_concurrent_loaders_serialize_and_create_once(
+    requires_postgres,
+    tmp_path,
+    cross_corpus,
+):
     """Workspace/corpus advisory locking prevents duplicate concurrent loads."""
     session_factory, engine = _session_factory()
     setup_db = session_factory()
     workspace = _seed_workspace(setup_db, "concurrent")
     workspace_id = workspace.id
     setup_db.close()
-    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    first_manifest = _one_entry_manifest(tmp_path / "first", corpus_name="first")
+    second_manifest = (
+        _one_entry_manifest(tmp_path / "second", corpus_name="second")
+        if cross_corpus
+        else first_manifest
+    )
     first_at_commit = Event()
     release_first = Event()
     results = []
     errors = []
 
-    def run_loader(*, pause: bool) -> None:
+    def run_loader(manifest_path: Path, *, pause: bool) -> None:
         db = session_factory()
         try:
             target_workspace = db.get(Workspace, workspace_id)
@@ -386,8 +417,18 @@ def test_concurrent_loaders_serialize_and_create_once(requires_postgres, tmp_pat
         finally:
             db.close()
 
-    first = Thread(target=run_loader, kwargs={"pause": True}, daemon=True)
-    second = Thread(target=run_loader, kwargs={"pause": False}, daemon=True)
+    first = Thread(
+        target=run_loader,
+        args=(first_manifest,),
+        kwargs={"pause": True},
+        daemon=True,
+    )
+    second = Thread(
+        target=run_loader,
+        args=(second_manifest,),
+        kwargs={"pause": False},
+        daemon=True,
+    )
     first.start()
     assert first_at_commit.wait(timeout=10)
     second.start()
@@ -402,11 +443,115 @@ def test_concurrent_loaders_serialize_and_create_once(requires_postgres, tmp_pat
         assert errors == []
         assert len(results) == 2
         assert sum(result.created for result in results) == 1
-        assert sum(result.skipped for result in results) == 1
+        assert sum(result.adopted for result in results) == int(cross_corpus)
+        assert sum(result.skipped for result in results) == int(not cross_corpus)
         assert verify_db.query(Run).count() == 1
-        assert verify_db.query(CorpusLoadItem).count() == 1
+        assert verify_db.query(CorpusLoadItem).count() == (2 if cross_corpus else 1)
     finally:
         verify_db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_run_delete_nulls_ledger_link_and_resumes(requires_postgres, tmp_path):
+    """Deleting a run clears only item.run_id and leaves the ledger resumable."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "deleted-run-resume")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        entry = _read_manifest(manifest_path)[0]
+        run = Run(
+            workspace_id=workspace.id,
+            name=entry["run_name"],
+            status="completed",
+            timezone="UTC",
+            run_metadata={"corpus_run_key": entry["corpus_run_key"]},
+        )
+        ledger = CorpusLoad(
+            workspace_id=workspace.id,
+            corpus_name=entry["corpus_name"],
+            corpus_fingerprint=entry["corpus_fingerprint"],
+            manifest_schema_version=entry["manifest_schema_version"],
+            generator_revision=entry["generator_revision"],
+            expected_run_count=1,
+            expected_measurement_count=entry["expected_measurement_count"],
+            actor_label="acceptance-test",
+            status="completed",
+        )
+        db.add_all([run, ledger])
+        db.flush()
+        item = CorpusLoadItem(
+            workspace_id=workspace.id,
+            corpus_load_id=ledger.id,
+            corpus_run_key=entry["corpus_run_key"],
+            entry_fingerprint=entry["entry_fingerprint"],
+            csv_sha256=entry["csv_sha256"],
+            truth_sha256=entry["truth_sha256"],
+            status="completed",
+            disposition="created",
+            run_id=run.id,
+        )
+        db.add(item)
+        db.commit()
+
+        db.delete(run)
+        db.commit()
+        db.refresh(item)
+        assert item.run_id is None
+        assert item.workspace_id == workspace.id
+
+        resumed = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=tmp_path / "retained",
+        )
+        assert resumed.created == 1
+        assert db.query(Run).count() == 1
+        db.refresh(item)
+        assert item.run_id is not None
+        assert item.status == "completed"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_dry_run_fails_closed_on_unresolved_csv_header(
+    requires_postgres,
+    tmp_path,
+):
+    """Every CSV measurement must resolve before dry-run approves a corpus."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    storage_root = tmp_path / "retained"
+    try:
+        workspace = _seed_workspace(db, "unresolved-preflight")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        do_metric = db.query(MeasurementType).filter(MeasurementType.code == "do").one()
+        do_metric.is_active = False
+        db.commit()
+        metric_count = db.query(MeasurementType).count()
+
+        with pytest.raises(RuntimeError, match=r"DO \(%\)"):
+            load_corpus(
+                db,
+                manifest_path,
+                workspace=workspace,
+                actor="acceptance-test",
+                dry_run=True,
+                storage_root=storage_root,
+            )
+
+        assert db.query(MeasurementType).count() == metric_count
+        assert db.query(CorpusLoad).count() == 0
+        assert db.query(CorpusLoadItem).count() == 0
+        assert db.query(Run).count() == 0
+        assert not storage_root.exists()
+    finally:
+        db.close()
         engine.dispose()
 
 

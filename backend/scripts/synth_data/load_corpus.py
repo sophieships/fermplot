@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -46,7 +46,9 @@ class CorpusLoadSummary:
 
     corpus_name: str
     corpus_fingerprint: str
+    generator_revision: str
     expected: int
+    expected_measurements: int | None
     created: int = 0
     adopted: int = 0
     skipped: int = 0
@@ -96,7 +98,10 @@ def main() -> None:
             f"{'validated' if args.dry_run else 'loaded'} {summary.corpus_name}: "
             f"created={summary.created} adopted={summary.adopted} "
             f"skipped={summary.skipped} failed={summary.failed} "
-            f"expected={summary.expected}"
+            f"expected={summary.expected} "
+            f"expected_measurements={summary.expected_measurements} "
+            f"generator_revision={summary.generator_revision} "
+            f"corpus_fingerprint={summary.corpus_fingerprint}"
         )
         if summary.errors:
             raise SystemExit(1)
@@ -159,18 +164,20 @@ def _validate_manifest_identity(entries: list[dict[str, Any]]) -> None:
         )
 
 
-def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> None:
+def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> set[str]:
+    metric_names: set[str] = set()
     for entry in entries:
         csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
         _require_checksum(csv_path, entry["csv_sha256"])
+        parsed = CSVProcessor(require_db=False).parse_to_raw(str(csv_path))
+        if not parsed.get("success"):
+            raise ValueError(
+                f"measurement inventory parse failed for "
+                f"{entry['corpus_run_key']}: {parsed.get('error')}"
+            )
+        metric_names.update(record["column_name"] for record in parsed["raw_records"])
         expected_measurements = entry.get("expected_measurement_count")
         if expected_measurements is not None:
-            parsed = CSVProcessor(require_db=False).parse_to_raw(str(csv_path))
-            if not parsed.get("success"):
-                raise ValueError(
-                    f"measurement inventory parse failed for "
-                    f"{entry['corpus_run_key']}: {parsed.get('error')}"
-                )
             actual_measurements = len(parsed["raw_records"])
             if actual_measurements != expected_measurements:
                 raise ValueError(
@@ -189,6 +196,8 @@ def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> None:
         if truth_checksum is None:
             raise ValueError(f"{entry['corpus_run_key']} truth artifact has no checksum")
         _require_checksum(truth_path, truth_checksum)
+        metric_names.update(_assay_metrics(json.loads(truth_path.read_text())))
+    return metric_names
 
 
 def _resolve_manifest_artifact(base_dir: Path, relative_path: str) -> Path:
@@ -214,22 +223,16 @@ def _require_checksum(path: Path, expected: str) -> None:
 
 def _validate_metric_readiness(
     db: Session,
-    base_dir: Path,
-    entries: list[dict[str, Any]],
+    metric_names: set[str],
 ) -> None:
     resolver = MetricResolver(db)
-    unresolved: set[str] = set()
-    for entry in entries:
-        truth_path_value = entry.get("truth_path")
-        if truth_path_value is None:
-            continue
-        truth_path = _resolve_manifest_artifact(base_dir, truth_path_value)
-        for metric_name in _assay_metrics(json.loads(truth_path.read_text())):
-            if resolver.resolve(metric_name).metric is None:
-                unresolved.add(metric_name)
+    unresolved = {
+        metric_name for metric_name in metric_names if resolver.resolve(metric_name).metric is None
+    }
     if unresolved:
         raise RuntimeError(
-            "global metric catalog is not ready for corpus assays: " + ", ".join(sorted(unresolved))
+            "global metric catalog is not ready for corpus measurements: "
+            + ", ".join(sorted(unresolved))
         )
 
 
@@ -251,23 +254,30 @@ def load_corpus(
     entries = _read_manifest(manifest_path)
     workspace = _validate_target_workspace(db, workspace)
     base_dir = manifest_path.parent
-    _validate_artifacts(base_dir, entries)
-    _validate_metric_readiness(db, base_dir, entries)
+    metric_names = _validate_artifacts(base_dir, entries)
+    _validate_metric_readiness(db, metric_names)
     first = entries[0]
     summary = CorpusLoadSummary(
         corpus_name=first["corpus_name"],
         corpus_fingerprint=first["corpus_fingerprint"],
+        generator_revision=first["generator_revision"],
         expected=first["expected_run_count"],
+        expected_measurements=_expected_measurement_total(entries),
     )
-    if dry_run:
-        return summary
     if limit is not None and limit < 0:
         raise ValueError("limit must be non-negative")
+    if dry_run:
+        return summary
     resolved_storage_root = (storage_root or resolve_upload_storage_dir()).resolve()
 
-    lock_key = _advisory_lock_key(workspace.id, first["corpus_name"])
+    lock_key = _advisory_lock_key(workspace.id)
     lock_acquired = _acquire_loader_lock(db, lock_key)
     try:
+        _remove_orphaned_retained_sources(
+            db,
+            workspace.id,
+            storage_root=resolved_storage_root,
+        )
         ledger = _initialize_load_ledger(
             db,
             workspace=workspace,
@@ -307,8 +317,15 @@ def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
     return persisted
 
 
-def _advisory_lock_key(workspace_id, corpus_name: str) -> int:
-    digest = hashlib.sha256(f"{workspace_id}:{corpus_name}".encode()).digest()
+def _expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
+    counts = [entry.get("expected_measurement_count") for entry in entries]
+    if any(count is None for count in counts):
+        return None
+    return sum(counts)
+
+
+def _advisory_lock_key(workspace_id) -> int:
+    digest = hashlib.sha256(f"synthetic-corpus:{workspace_id}".encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
@@ -351,6 +368,7 @@ def _initialize_load_ledger(
             manifest_schema_version=first["manifest_schema_version"],
             generator_revision=first["generator_revision"],
             expected_run_count=first["expected_run_count"],
+            expected_measurement_count=_expected_measurement_total(entries),
             actor_label=actor,
             status="running",
         )
@@ -375,6 +393,8 @@ def _initialize_load_ledger(
         )
     elif ledger.expected_run_count != first["expected_run_count"]:
         raise RuntimeError("existing corpus ledger has a different expected run count")
+    elif ledger.expected_measurement_count != _expected_measurement_total(entries):
+        raise RuntimeError("existing corpus ledger has a different measurement inventory")
     ledger.actor_label = actor
     ledger.status = "running"
     db.commit()
@@ -407,14 +427,28 @@ def _load_or_resume_entry(
         or item.truth_sha256 != entry.get("truth_sha256")
     ):
         raise RuntimeError(f"ledger identity conflicts with manifest entry {key}")
-    if (
-        item.status == "completed"
-        and item.run_id is not None
-        and db.get(Run, item.run_id) is not None
-    ):
-        db.rollback()
-        summary.skipped += 1
-        return
+    completed_run = (
+        db.get(Run, item.run_id) if item.status == "completed" and item.run_id is not None else None
+    )
+    if item.status == "completed" and item.run_id is not None and completed_run is not None:
+        try:
+            _validate_adopted_run(db, completed_run, entry)
+            _reconcile_retained_artifacts(
+                db,
+                completed_run,
+                base_dir,
+                entry,
+                storage_root=storage_root,
+            )
+            db.commit()
+            summary.skipped += 1
+            return
+        except Exception as exc:
+            db.rollback()
+            _record_failed_item(db, ledger_id, key, exc)
+            summary.failed += 1
+            summary.errors.append(f"{key}: {exc}")
+            return
     if fault_hook is not None:
         fault_hook("before_entry", key)
     try:
@@ -458,24 +492,33 @@ def _load_or_resume_entry(
             summary.adopted += 1
     except Exception as exc:
         db.rollback()
-        failed_item = (
-            db.query(CorpusLoadItem)
-            .filter(
-                CorpusLoadItem.corpus_load_id == ledger_id,
-                CorpusLoadItem.corpus_run_key == key,
-            )
-            .one()
+        _remove_orphaned_retained_sources(
+            db,
+            workspace.id,
+            storage_root=storage_root,
         )
-        failed_item.attempt_count = (failed_item.attempt_count or 0) + 1
-        failed_item.started_at = datetime.now(timezone.utc)
-        failed_item.status = "failed"
-        failed_item.error_message = str(exc)[:2000]
-        db.commit()
+        _record_failed_item(db, ledger_id, key, exc)
         summary.failed += 1
         summary.errors.append(f"{key}: {exc}")
         return
     if fault_hook is not None:
         fault_hook("after_entry_commit", key)
+
+
+def _record_failed_item(db: Session, ledger_id, key: str, exc: Exception) -> None:
+    failed_item = (
+        db.query(CorpusLoadItem)
+        .filter(
+            CorpusLoadItem.corpus_load_id == ledger_id,
+            CorpusLoadItem.corpus_run_key == key,
+        )
+        .one()
+    )
+    failed_item.attempt_count = (failed_item.attempt_count or 0) + 1
+    failed_item.started_at = datetime.now(timezone.utc)
+    failed_item.status = "failed"
+    failed_item.error_message = str(exc)[:2000]
+    db.commit()
 
 
 def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | None:
@@ -750,6 +793,38 @@ def _write_retained_source_identity(
         + "\n"
     )
     temporary.replace(identity_path)
+
+
+def _remove_orphaned_retained_sources(
+    db: Session,
+    workspace_id,
+    *,
+    storage_root: Path,
+) -> None:
+    """Remove identity-marked source directories with no committed DB row."""
+    if not storage_root.is_dir():
+        return
+    for directory in storage_root.iterdir():
+        if not directory.is_dir():
+            continue
+        identity_path = directory / ".fermplot-source.json"
+        try:
+            identity = json.loads(identity_path.read_text())
+            identity_workspace_id = UUID(identity["workspace_id"])
+            data_source_id = UUID(identity["data_source_id"])
+        except (
+            FileNotFoundError,
+            KeyError,
+            OSError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+        ):
+            continue
+        if identity_workspace_id != workspace_id:
+            continue
+        if db.get(DataSource, data_source_id) is None:
+            shutil.rmtree(directory)
 
 
 def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
