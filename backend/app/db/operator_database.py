@@ -87,13 +87,17 @@ def backup(
     if sslmode:
         child_environment["PGSSLMODE"] = sslmode
 
-    with target.open("wb") as output_stream:
-        completed = subprocess.run(
-            command,
-            env=child_environment,
-            stdout=output_stream,
-            check=False,
-        )
+    try:
+        with target.open("wb") as output_stream:
+            completed = subprocess.run(
+                command,
+                env=child_environment,
+                stdout=output_stream,
+                check=False,
+            )
+    except OSError:
+        target.unlink(missing_ok=True)
+        raise
     if completed.returncode != 0:
         target.unlink(missing_ok=True)
         raise OperatorDatabaseError(

@@ -53,6 +53,22 @@ def test_backup_removes_partial_output_when_pg_dump_fails(monkeypatch, tmp_path)
     assert not output.exists()
 
 
+def test_backup_removes_partial_output_when_executable_is_missing(
+    monkeypatch, tmp_path
+):
+    output = tmp_path / "missing-executable.dump"
+
+    def missing_executable(*args, **kwargs):
+        raise FileNotFoundError("docker")
+
+    monkeypatch.setattr("subprocess.run", missing_executable)
+
+    with pytest.raises(FileNotFoundError, match="docker"):
+        backup(DATABASE_URL, output, container="fermplot-db")
+
+    assert not output.exists()
+
+
 def test_backup_refuses_to_overwrite_existing_file(tmp_path):
     output = tmp_path / "existing.dump"
     output.write_bytes(b"existing")
