@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development, seed_metrics
@@ -17,6 +18,7 @@ from app.db.seeds.workspaces import (
 )
 from app.main import app
 from app.models.domain import (
+    AssayResult,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -34,6 +36,7 @@ from app.services.curation_errors import CurationValidationError
 from app.workers.ingestion import IngestionWorker
 
 UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
+COLLIDING_COLUMN = "glucose!!!"
 COMPANY_HEADERS = {"X-Dev-Persona": "company-scientist"}
 
 
@@ -67,9 +70,9 @@ def _upload(
     if run_id is not None:
         data["run_id"] = run_id
     csv = (
-        f"Time (h),Glucose (g/L),{UNKNOWN_COLUMN}\n"
-        "0,13.0,100\n"
-        "2,11.5,120\n"
+        f"Time (h),Glucose (g/L),{UNKNOWN_COLUMN},{COLLIDING_COLUMN}\n"
+        "0,13.0,100,900\n"
+        "2,11.5,120,950\n"
     )
     return client.post(
         "/api/upload",
@@ -166,22 +169,23 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                         for measurement in bundle["measurements"]
                     } == {workspace_id}
 
-                    unknown_mapping = next(
-                        mapping
-                        for mapping in bundle["mappings"]
-                        if mapping.column_name == UNKNOWN_COLUMN
-                    )
-                    assert unknown_mapping.measurement_type_id is None
-                    assert unknown_mapping.resolution_method == "unresolved"
-                    assert (
-                        db.query(MeasurementNormalized)
-                        .filter(
-                            MeasurementNormalized.metric_mapping_id
-                            == unknown_mapping.id
+                    for private_column in (UNKNOWN_COLUMN, COLLIDING_COLUMN):
+                        unknown_mapping = next(
+                            mapping
+                            for mapping in bundle["mappings"]
+                            if mapping.column_name == private_column
                         )
-                        .count()
-                        == 0
-                    )
+                        assert unknown_mapping.measurement_type_id is None
+                        assert unknown_mapping.resolution_method == "unresolved"
+                        assert (
+                            db.query(MeasurementNormalized)
+                            .filter(
+                                MeasurementNormalized.metric_mapping_id
+                                == unknown_mapping.id
+                            )
+                            .count()
+                            == 0
+                        )
 
                 assert db.query(MeasurementType).count() == metric_count
                 assert (
@@ -211,8 +215,39 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     "events": db.query(RunEvent).count(),
                     "phases": db.query(ProcessPhase).count(),
                     "samples": db.query(Sample).count(),
+                    "assays": db.query(AssayResult).count(),
                     "actions": db.query(CurationAction).count(),
                 }
+
+            company_sample_response = client.post(
+                f"/api/runs/{company_run_id}/samples",
+                headers=COMPANY_HEADERS,
+                json={"sample_code": "COMPANY-SAMPLE", "sample_time_hours": 1},
+            )
+            assert company_sample_response.status_code == 201
+            company_sample_id = company_sample_response.json()["id"]
+
+            company_assay_response = client.post(
+                f"/api/samples/{company_sample_id}/assay-results",
+                headers=COMPANY_HEADERS,
+                json={
+                    "measurement_type_code": "glucose",
+                    "unit_symbol": "g/L",
+                    "value_numeric": 12.5,
+                },
+            )
+            assert company_assay_response.status_code == 201
+
+            hidden_assay = client.post(
+                f"/api/samples/{company_sample_id}/assay-results",
+                json={
+                    "measurement_type_code": "glucose",
+                    "unit_symbol": "g/L",
+                    "value_numeric": 99,
+                },
+            )
+            assert hidden_assay.status_code == 404
+            assert hidden_assay.json() == {"detail": {"code": "not_found"}}
 
             hidden_upload = _upload(
                 client,
@@ -286,7 +321,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 assert db.query(UploadedFile).count() == counts_before["files"]
                 assert db.query(RunEvent).count() == counts_before["events"]
                 assert db.query(ProcessPhase).count() == counts_before["phases"]
-                assert db.query(Sample).count() == counts_before["samples"]
+                assert db.query(Sample).count() == counts_before["samples"] + 1
+                assert db.query(AssayResult).count() == counts_before["assays"] + 1
                 assert db.get(Measurement, sandbox_measurement.id).quality == "good"
                 assert db.query(CurationAction).count() == counts_before["actions"] + 1
                 company_action = db.get(CurationAction, UUID(company_action_id))
@@ -425,6 +461,16 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             assert job.step_details["worker"]["workspace_id"] == str(
                 DEVELOPMENT_SANDBOX_ID
             )
+            changed_details = dict(job.step_details)
+            changed_worker = dict(changed_details["worker"])
+            changed_worker["workspace_id"] = str(COMPANY_HISTORY_ID)
+            changed_details["worker"] = changed_worker
+            with pytest.raises(
+                ProgrammingError,
+                match="workspace snapshot is immutable",
+            ), db.begin_nested():
+                job.step_details = changed_details
+                db.flush()
     finally:
         engine.dispose()
 
