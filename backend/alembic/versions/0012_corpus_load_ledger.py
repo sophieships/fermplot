@@ -154,6 +154,20 @@ def upgrade() -> None:
           AND length(metadata ->> 'corpus_run_key') > 0;
         """
     )
+    op.execute(
+        """
+        UPDATE public.measurement_types
+        SET is_active = false
+        WHERE code IN (
+            'ph_online',
+            'do_percent',
+            'temperature_c',
+            'agitation_rpm',
+            'product_titer'
+        )
+          AND is_active = true;
+        """
+    )
 
 
 def downgrade() -> None:

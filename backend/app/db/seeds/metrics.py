@@ -2,8 +2,10 @@
 
 BIOPROCESS_METRICS: list[dict] = [
     {
-        "code": "ph_online",
-        "name": "Online pH",
+        # Reuse the schema-baseline identity. The historical ph_online seed is
+        # deactivated by migration 0012 so "pH" has one canonical match.
+        "code": "ph",
+        "name": "Acidity (pH)",
         "description": "Real-time pH measurement from inline sensor",
         "measurement_category": "process_variable",
         "is_timeseries": True,
@@ -12,7 +14,9 @@ BIOPROCESS_METRICS: list[dict] = [
         "valid_range_max": 14,
     },
     {
-        "code": "do_percent",
+        # Reuse the schema-baseline identity; do_percent otherwise collides
+        # with it after the resolver removes the "(%)" unit suffix.
+        "code": "do",
         "name": "Dissolved Oxygen",
         "description": "Dissolved oxygen saturation percentage",
         "measurement_category": "process_variable",
@@ -23,7 +27,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "peak",
     },
     {
-        "code": "temperature_c",
+        "code": "temperature",
         "name": "Temperature",
         "description": "Process temperature in Celsius",
         "measurement_category": "process_variable",
@@ -31,7 +35,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["Temp", "Temperature (C)", "Temp (C)"],
     },
     {
-        "code": "agitation_rpm",
+        "code": "agitation",
         "name": "Agitation Rate",
         "description": "Impeller speed in RPM",
         "measurement_category": "process_variable",
@@ -61,12 +65,14 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "substrate",
     },
     {
-        "code": "product_titer",
-        "name": "Product Titer",
-        "description": "Final product concentration",
+        # Product (kg) is cumulative mass, while product_concentration below is
+        # the concentration/titer identity.
+        "code": "product",
+        "name": "Cumulative Product Mass",
+        "description": "Cumulative product mass",
         "measurement_category": "calculated",
-        "is_timeseries": False,
-        "alternative_names": ["Titer", "Product", "Final Titer"],
+        "is_timeseries": True,
+        "alternative_names": ["Product", "Product (kg)", "Cumulative Product"],
         "analysis_role": "product",
     },
     {
