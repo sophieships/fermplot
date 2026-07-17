@@ -288,6 +288,7 @@ class CorrectionService:
         )
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
+        self._adopt_workspace(action.workspace_id, target="CurationAction")
         if action.action_type == "reverse_action":
             raise CurationConflictError("reverse_action records cannot be reversed")
         if action.status != "applied":
@@ -438,20 +439,56 @@ class CorrectionService:
                 if measurement is None:
                     raise CurationNotFoundError("Measurement", str(measurement_id))
                 measurements.append(measurement)
+        self._adopt_measurement_workspace(measurements)
         return measurements
 
     def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
-        if not workspace_enforcement_enabled():
-            return self._db.query(MetricMapping).filter(*filters).first()
-        return (
-            self._db.query(MetricMapping)
-            .join(DataSource, MetricMapping.data_source_id == DataSource.id)
-            .filter(
-                *filters,
-                DataSource.workspace_id == self._workspace_id,
+        query = self._db.query(MetricMapping)
+        if workspace_enforcement_enabled():
+            query = query.join(
+                DataSource,
+                MetricMapping.data_source_id == DataSource.id,
+            ).filter(DataSource.workspace_id == self._workspace_id)
+        mapping = query.filter(*filters).first()
+        if mapping is None:
+            return None
+        source = self._db.get(DataSource, mapping.data_source_id)
+        if source is None:
+            raise CurationNotFoundError("DataSource", str(mapping.data_source_id))
+        self._adopt_workspace(source.workspace_id, target="DataSource")
+        return mapping
+
+    def _adopt_measurement_workspace(
+        self,
+        measurements: list[Measurement],
+    ) -> None:
+        workspace_ids = {measurement.workspace_id for measurement in measurements}
+        if None in workspace_ids or len(workspace_ids) != 1:
+            raise CurationValidationError(
+                "Curation measurements must have one workspace owner"
             )
-            .first()
+        self._adopt_workspace(
+            next(iter(workspace_ids)),
+            target="Measurement selection",
         )
+
+    def _adopt_workspace(
+        self,
+        workspace_id: UUID | None,
+        *,
+        target: str,
+    ) -> None:
+        if workspace_id is None:
+            raise CurationValidationError(f"{target} has no workspace owner")
+        if self._workspace_id is None:
+            self._workspace_id = workspace_id
+            return
+        if self._workspace_id != workspace_id:
+            if workspace_enforcement_enabled():
+                raise CurationNotFoundError(target, "selection")
+            raise CurationValidationError(
+                "Curation targets must belong to one workspace"
+            )
 
     def _transaction(self):
         if hasattr(self._db, "begin_nested"):

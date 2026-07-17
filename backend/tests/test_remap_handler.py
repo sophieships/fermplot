@@ -119,7 +119,14 @@ class FakePipeline:
     def __init__(self, db):
         self.db = db
 
-    def reprocess(self, data_source_id, actor, ctx=None, job=None):
+    def reprocess(
+        self,
+        data_source_id,
+        actor,
+        ctx=None,
+        job=None,
+        workspace_id=None,
+    ):
         FakePipeline.calls.append(
             {
                 "data_source_id": data_source_id,

@@ -245,12 +245,16 @@ class FakeDB:
 
     def __init__(self, run_id, action):
         self.run_id = run_id
+        self.workspace_id = uuid4()
         self.action = action
         self.action_query = FakeQuery([self.action])
 
     def get(self, model, identifier):
         if model is Run and identifier == self.run_id:
-            return SimpleNamespace(id=self.run_id)
+            return SimpleNamespace(
+                id=self.run_id,
+                workspace_id=self.workspace_id,
+            )
         return None
 
     def query(self, model):
@@ -281,4 +285,4 @@ async def test_list_run_curation_actions_returns_action_summaries():
     assert result.actions[0].id == action.id
     assert result.actions[0].affected_count == 1
     assert result.has_more is False
-    assert len(db.action_query.filters) == 1
+    assert len(db.action_query.filters) == 2

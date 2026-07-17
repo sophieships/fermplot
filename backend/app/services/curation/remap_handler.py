@@ -344,7 +344,7 @@ class RemapHandler:
             "ctx": ctx,
             "job": job,
         }
-        if workspace_enforcement_enabled():
+        if self._workspace_id is not None:
             kwargs["workspace_id"] = self._workspace_id
         return self._pipeline_cls(self._db).reprocess(
             str(mapping.data_source_id),

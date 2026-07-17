@@ -17,7 +17,6 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
 from app.schemas.curation import (
@@ -42,7 +41,7 @@ def _correction_service(
     actor: Principal,
 ) -> CorrectionService:
     if not workspace_enforcement_enabled():
-        return CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
+        return CorrectionService(db)
     return CorrectionService(db, workspace_id=active_workspace(actor).id)
 
 
@@ -346,11 +345,16 @@ async def list_run_curation_actions(
     if run is None:
         raise workspace_not_found("Run not found")
 
-    query = scope_workspace_query(
-        db.query(CurationAction),
-        CurationAction.workspace_id,
-        actor,
-    ).filter(
+    query = db.query(CurationAction)
+    if workspace_enforcement_enabled():
+        query = scope_workspace_query(
+            query,
+            CurationAction.workspace_id,
+            actor,
+        )
+    else:
+        query = query.filter(CurationAction.workspace_id == run.workspace_id)
+    query = query.filter(
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]})
     )
     total = query.count()
