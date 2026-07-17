@@ -13,10 +13,12 @@ from uuid import uuid4
 import pandas as pd
 import pytest
 
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementRaw,
+    Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 
@@ -38,6 +40,7 @@ class TestFullPipelineFlow:
 
         ds = DataSource(
             id=ds_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
             source_name="test.csv",
@@ -51,6 +54,11 @@ class TestFullPipelineFlow:
         db = MagicMock()
         db.get.side_effect = lambda model, id_: {
             DataSource: ds,
+            Run: Run(
+                id=run_id,
+                workspace_id=LEGACY_QUARANTINE_ID,
+                name="Pipeline run",
+            ),
         }.get(model)
 
         # No existing completed job
@@ -93,22 +101,31 @@ class TestFullPipelineFlow:
             status="completed",
         )
 
+        run_id = uuid4()
         ds = DataSource(
             id=ds_id,
-            run_id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
             source_type="csv_upload",
             checksum="same_checksum",
         )
 
         db = MagicMock()
-        db.get.return_value = ds
+        db.get.side_effect = lambda model, id_: {
+            DataSource: ds,
+            Run: Run(
+                id=run_id,
+                workspace_id=LEGACY_QUARANTINE_ID,
+                name="Duplicate run",
+            ),
+        }.get(model)
         db.query.return_value.filter.return_value.first.return_value = existing_job
 
         pipeline = IngestionPipeline(db)
         result = pipeline.run(
             file_path="/some/path.csv",
             data_source_id=str(ds_id),
-            run_id=str(uuid4()),
+            run_id=str(run_id),
             timezone="UTC",
             actor="test",
         )
@@ -121,15 +138,24 @@ class TestFullPipelineFlow:
     def test_run_marks_failed_on_error(self):
         """run() should mark job as failed when a step raises."""
         ds_id = uuid4()
+        run_id = uuid4()
         ds = DataSource(
             id=ds_id,
-            run_id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
             source_type="csv_upload",
             checksum="unique_fail_test",
         )
 
         db = MagicMock()
-        db.get.return_value = ds
+        db.get.side_effect = lambda model, id_: {
+            DataSource: ds,
+            Run: Run(
+                id=run_id,
+                workspace_id=LEGACY_QUARANTINE_ID,
+                name="Failure run",
+            ),
+        }.get(model)
         db.query.return_value.filter.return_value.first.return_value = None
 
         pipeline = IngestionPipeline(db)
@@ -139,7 +165,7 @@ class TestFullPipelineFlow:
             pipeline.run(
                 file_path="/nonexistent/file.csv",
                 data_source_id=str(ds_id),
-                run_id=str(uuid4()),
+                run_id=str(run_id),
                 timezone="UTC",
                 actor="test",
             )
