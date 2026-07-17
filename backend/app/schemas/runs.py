@@ -95,7 +95,9 @@ class RunComparisonRequest(BaseModel):
                 raise ValueError(f"run_ids contains an invalid UUID: {raw_run_id!r}") from exc
         if not normalized:
             raise ValueError("run_ids must include at least one run id")
-        return list(dict.fromkeys(normalized))
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("run_ids must not contain duplicates")
+        return normalized
 
     @field_validator("metrics")
     @classmethod

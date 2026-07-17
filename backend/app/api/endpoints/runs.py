@@ -7,10 +7,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
+    scope_workspace_query,
 )
 from app.core.measurement_identity import (
     measurement_metric_identity,
@@ -228,6 +229,19 @@ def _validate_phase_interval(
         )
 
 
+def _get_scoped_run_or_404(
+    db: Session,
+    run_id: str | UUID,
+    actor: Principal,
+) -> Run:
+    """Load a run only within the active workspace."""
+    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+    run = query.filter(Run.id == run_id).first()
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
+
+
 @router.get(
     "/runs",
     response_model=RunListResponse,
@@ -240,11 +254,11 @@ async def list_runs(
     experiment_id: str | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List runs with optional filtering and pagination."""
-    query = db.query(Run)
+    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
 
     if status:
         query = query.filter(Run.status == status)
@@ -283,17 +297,20 @@ async def list_runs(
 async def compare_runs(
     request: Request,
     comparison: RunComparisonRequest,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Compare persisted sparse time-series measurements across runs."""
-    runs = db.query(Run).filter(Run.id.in_(comparison.run_ids)).all()
+    runs = (
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+        .filter(Run.id.in_(comparison.run_ids))
+        .all()
+    )
     runs_by_id = {str(run.id): run for run in runs}
-    missing_run_ids = [run_id for run_id in comparison.run_ids if run_id not in runs_by_id]
-    if missing_run_ids:
+    if len(runs_by_id) != len(comparison.run_ids):
         raise HTTPException(
             status_code=404,
-            detail={"message": "Run not found", "run_ids": missing_run_ids},
+            detail={"code": "comparison_runs_not_found"},
         )
 
     warnings: list[RunComparisonWarning] = []
@@ -691,13 +708,11 @@ async def compare_runs(
 async def get_run(
     request: Request,
     run_id: str,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get detailed information about a specific run."""
-    run = db.query(Run).filter(Run.id == run_id).first()
-    if not run:
-        raise HTTPException(404, "Run not found")
+    run = _get_scoped_run_or_404(db, run_id, actor)
 
     return RunDetail(
         id=str(run.id),
@@ -725,13 +740,11 @@ async def get_run_data(
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
-    run = db.query(Run).filter(Run.id == run_id).first()
-    if not run:
-        raise HTTPException(404, "Run not found")
+    run = _get_scoped_run_or_404(db, run_id, actor)
 
     try:
         allowed_qualities = parse_quality_filter(quality)
@@ -835,13 +848,11 @@ async def get_run_data(
 async def get_run_events(
     request: Request,
     run_id: str,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get all events for a run."""
-    run = db.query(Run).filter(Run.id == run_id).first()
-    if not run:
-        raise HTTPException(404, "Run not found")
+    run = _get_scoped_run_or_404(db, run_id, actor)
 
     events = (
         db.query(RunEvent)
@@ -935,11 +946,15 @@ async def create_run_event(
 async def list_run_phases(
     request: Request,
     run_id: UUID,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List process phases for a run."""
-    run = _get_run_or_404(db, run_id)
+    run = (
+        _get_run_or_404(db, run_id)
+        if not workspace_enforcement_enabled()
+        else _get_scoped_run_or_404(db, run_id, actor)
+    )
     phases = (
         db.query(ProcessPhase)
         .filter(ProcessPhase.run_id == run.id)
