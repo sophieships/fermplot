@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.models.domain import (
     Role,
     ServicePrincipal,
@@ -30,6 +31,9 @@ DEV_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000000")
 ANONYMOUS_PRINCIPAL_ID = UUID("00000000-0000-0000-0000-000000000001")
 AUTH_SERVICE_UNAVAILABLE_DETAIL = "Authentication service temporarily unavailable"
 PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
+DEV_PERSONA_HEADER = "X-Dev-Persona"
+DEV_PERSONA_COOKIE = "fermplot_dev_persona"
+DEFAULT_DEV_PERSONA = "developer"
 
 
 class AuthMode(str, Enum):
@@ -62,6 +66,20 @@ def get_auth_mode() -> AuthMode:
     except ValueError as exc:
         valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
         raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
+
+
+def workspace_enforcement_enabled() -> bool:
+    """Return whether the staged workspace authorization boundary is active."""
+    return os.getenv("WORKSPACE_ENFORCEMENT_ENABLED", "false").lower() == "true"
+
+
+def dev_persona_selection_enabled() -> bool:
+    """Return whether development requests may select seeded human personas."""
+    return (
+        os.getenv("ENV") == "development"
+        and os.getenv("AUTH_MODE") == AuthMode.DISABLED.value
+        and workspace_enforcement_enabled()
+    )
 
 
 def _verify_api_key(api_key: str) -> bool:
@@ -123,6 +141,42 @@ def _build_anonymous_principal() -> Principal:
         roles=[],
         registered=False,
     )
+
+
+def _resolve_dev_persona(db: Session, request: Request) -> Principal:
+    """Resolve the gated development persona selected by header or cookie."""
+    persona_key = (
+        request.headers.get(DEV_PERSONA_HEADER)
+        or request.cookies.get(DEV_PERSONA_COOKIE)
+        or DEFAULT_DEV_PERSONA
+    )
+    persona = PERSONAS_BY_KEY.get(persona_key)
+    if persona is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_dev_persona"},
+        )
+    try:
+        user = db.query(User).filter(User.id == persona.id, User.is_active.is_(True)).first()
+    except SQLAlchemyError:
+        logger.exception("Failed to resolve development persona %s", persona.key)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "development_persona_unavailable"},
+        )
+    return _resolve_user_principal(db, user)
+
+
+def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
+    """Preserve compatibility until the workspace rollout flag is enabled."""
+    if not dev_persona_selection_enabled():
+        return _build_dev_principal()
+    return _resolve_dev_persona(db, request)
 
 
 def _build_legacy_api_key_principal(api_key_hash: str) -> Principal:
@@ -323,7 +377,7 @@ async def require_auth(
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
-        return _build_dev_principal()
+        return _resolve_disabled_principal(db, request)
 
     if auth_mode == AuthMode.API_KEY:
         api_key = _extract_api_key(x_api_key, authorization)
@@ -384,7 +438,7 @@ async def get_current_actor(
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
-        return _build_dev_principal()
+        return _resolve_disabled_principal(db, request)
 
     if auth_mode == AuthMode.API_KEY:
         api_key = _extract_api_key(x_api_key, authorization)
