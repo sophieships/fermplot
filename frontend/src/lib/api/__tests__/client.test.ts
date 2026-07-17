@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { APIClient } from '../client';
 import { APIError, NetworkError, ValidationError } from '../errors';
@@ -22,6 +22,8 @@ describe('APIClient', () => {
     client = new APIClient('https://api.example.com', 5000);
     mockFetch.mockClear();
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   describe('request building', () => {
     it('should build URL with base URL', async () => {
@@ -53,6 +55,152 @@ describe('APIClient', () => {
         'https://api.example.com/test?foo=bar&num=123&bool=true',
         expect.any(Object)
       );
+    });
+
+    it('captures the active workspace when a request starts', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      const workspaceB = '00000000-0000-0000-0000-000000000101';
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const request = client.get('/test');
+      client.setActiveWorkspace(workspaceB);
+      await request;
+
+      const headers = new Headers(mockFetch.mock.calls[0][1]?.headers);
+      expect(headers.get('X-Workspace-ID')).toBe(workspaceA);
+      expect(headers.get('Authorization')).toBeNull();
+      expect(headers.get('X-CSRF-Token')).toBeNull();
+    });
+
+    it('supports an explicit revalidation workspace without changing the active one', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      const workspaceB = '00000000-0000-0000-0000-000000000101';
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      await client.get('/auth/me', { workspaceId: workspaceB });
+
+      const headers = new Headers(mockFetch.mock.calls[0][1]?.headers);
+      expect(headers.get('X-Workspace-ID')).toBe(workspaceB);
+      expect(client.getActiveWorkspace()).toBe(workspaceA);
+    });
+
+    it('aborts in-flight requests owned by the previous workspace', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      mockFetch.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const pendingRequest = client.get('/runs');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      client.cancelWorkspaceRequests(workspaceA);
+
+      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+      const signal = mockFetch.mock.calls[0][1]?.signal;
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it('keeps newer same-workspace requests tracked after cancelled requests settle', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      mockFetch.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const cancelledRequest = client.get('/runs/old');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      client.cancelWorkspaceRequests(workspaceA);
+      const cancelledResult = expect(cancelledRequest).rejects.toMatchObject({
+        name: 'AbortError',
+      });
+
+      const newerRequest = client.get('/runs/new');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+      await cancelledResult;
+      client.cancelWorkspaceRequests(workspaceA);
+
+      await expect(newerRequest).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockFetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    });
+
+    it('honors a caller abort signal', async () => {
+      const controller = new AbortController();
+      mockFetch.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+
+      const pendingRequest = client.get('/runs', { signal: controller.signal });
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      controller.abort();
+
+      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('retains the captured workspace across retries', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      const workspaceB = '00000000-0000-0000-0000-000000000101';
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'retry succeeded' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const pendingRequest = client.get('/runs', {
+        retry: { times: 2, delay: 1 },
+      });
+      client.setActiveWorkspace(workspaceB);
+      await pendingRequest;
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      for (const [, request] of mockFetch.mock.calls) {
+        expect(new Headers(request?.headers).get('X-Workspace-ID')).toBe(workspaceA);
+      }
+    });
+
+    it('cancels retry backoff before another workspace request starts', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      client.setActiveWorkspace(workspaceA);
+
+      const pendingRequest = client.get('/runs', {
+        retry: { times: 2, delay: 100 },
+      });
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      client.cancelWorkspaceRequests(workspaceA);
+
+      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(mockFetch).toHaveBeenCalledOnce();
     });
   });
 

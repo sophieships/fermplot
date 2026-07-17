@@ -942,27 +942,37 @@ export default function ComparisonView() {
   const [phaseFilter, setPhaseFilter] = useState('');
   const [requestedUnit, setRequestedUnit] = useState('');
   const [compatibilityMode, setCompatibilityMode] = useState<'warn' | 'strict'>('warn');
-  const comparisonRequestSeq = useRef(0);
+  const runsRequestControllerRef = useRef<AbortController | null>(null);
+  const comparisonRequestControllerRef = useRef<AbortController | null>(null);
   const setAlignmentModeRef = useRef(setAlignmentMode);
   const fallbackNoticeKeyRef = useRef<string | null>(null);
   const fallbackRelativeResultRef = useRef<FallbackComparisonCache | null>(null);
 
   const loadRuns = useCallback(async () => {
+    runsRequestControllerRef.current?.abort();
+    const controller = new AbortController();
+    runsRequestControllerRef.current = controller;
     setLoadError(null);
     setLoading(true);
     try {
-      const response = await runsAPI.list();
+      const response = await runsAPI.list(undefined, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setAllRuns(response.runs ?? []);
     } catch (err) {
+      if (controller.signal.aborted) return;
       logError(err, { context: 'ComparisonView.loadRuns' });
       setLoadError(err instanceof Error ? err.message : 'Failed to load runs');
     } finally {
-      setLoading(false);
+      if (runsRequestControllerRef.current === controller) {
+        runsRequestControllerRef.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadRuns();
+    void loadRuns();
+    return () => runsRequestControllerRef.current?.abort();
   }, [loadRuns]);
 
   useEffect(() => {
@@ -970,10 +980,10 @@ export default function ComparisonView() {
   }, [setAlignmentMode]);
 
   const loadComparison = useCallback(async () => {
-    const requestId = comparisonRequestSeq.current + 1;
-    comparisonRequestSeq.current = requestId;
+    comparisonRequestControllerRef.current?.abort();
 
     if (selectedRunIds.length === 0) {
+      comparisonRequestControllerRef.current = null;
       setComparison(null);
       setAvailableMetrics([]);
       setComparisonError(null);
@@ -984,6 +994,8 @@ export default function ComparisonView() {
       return;
     }
 
+    const controller = new AbortController();
+    comparisonRequestControllerRef.current = controller;
     const fallbackKey = comparisonFallbackKey({
       selectedRunIds,
       selectedMetrics,
@@ -1024,30 +1036,39 @@ export default function ComparisonView() {
     try {
       async function fetchComparisonForAlignment(mode: 'absolute' | 'relative') {
         if (selectedMetrics.length === 0) {
-          const response = await runsAPI.compare({
-            run_ids: selectedRunIds,
-            alignment: mode,
-            ...comparisonContext,
-          });
+          const response = await runsAPI.compare(
+            {
+              run_ids: selectedRunIds,
+              alignment: mode,
+              ...comparisonContext,
+            },
+            { signal: controller.signal }
+          );
           return { available: response.metrics, comparison: response };
         }
 
         const [availableResult, selectedResult] = await Promise.allSettled([
-          runsAPI.compare({
-            run_ids: selectedRunIds,
-            alignment: mode,
-            ...comparisonContext,
-          }),
-          runsAPI.compare({
-            run_ids: selectedRunIds,
-            metrics: selectedMetrics,
-            alignment: mode,
-            ...comparisonContext,
-          }),
+          runsAPI.compare(
+            {
+              run_ids: selectedRunIds,
+              alignment: mode,
+              ...comparisonContext,
+            },
+            { signal: controller.signal }
+          ),
+          runsAPI.compare(
+            {
+              run_ids: selectedRunIds,
+              metrics: selectedMetrics,
+              alignment: mode,
+              ...comparisonContext,
+            },
+            { signal: controller.signal }
+          ),
         ]);
 
         if (selectedResult.status === 'rejected') {
-          if (comparisonRequestSeq.current === requestId) {
+          if (!controller.signal.aborted) {
             setAvailableMetrics(
               availableResult.status === 'fulfilled' ? availableResult.value.metrics : []
             );
@@ -1059,7 +1080,7 @@ export default function ComparisonView() {
             : selectedResult.reason;
         }
         if (availableResult.status === 'rejected') {
-          if (comparisonRequestSeq.current === requestId) {
+          if (!controller.signal.aborted) {
             setAvailableMetrics([]);
           }
           throw availableResult.reason;
@@ -1071,11 +1092,11 @@ export default function ComparisonView() {
       }
 
       let result = await fetchComparisonForAlignment(alignmentMode);
-      if (comparisonRequestSeq.current !== requestId) return;
+      if (controller.signal.aborted) return;
 
       if (alignmentMode === 'absolute' && shouldFallbackToRelativeAlignment(result.comparison)) {
         result = await fetchComparisonForAlignment('relative');
-        if (comparisonRequestSeq.current !== requestId) return;
+        if (controller.signal.aborted) return;
         fallbackNoticeKeyRef.current = fallbackKey;
         fallbackRelativeResultRef.current = { key: fallbackKey, result };
         setAlignmentFallbackNotice(RELATIVE_ALIGNMENT_FALLBACK_NOTICE);
@@ -1085,14 +1106,15 @@ export default function ComparisonView() {
       setAvailableMetrics(result.available);
       setComparison(result.comparison);
     } catch (err) {
-      if (comparisonRequestSeq.current !== requestId) return;
+      if (controller.signal.aborted) return;
       logError(err, { context: 'ComparisonView.loadComparison' });
       setComparison(null);
       setAlignmentFallbackNotice(null);
       setComparisonError(formatComparisonError(err));
     } finally {
-      if (comparisonRequestSeq.current === requestId) {
-        setComparisonLoading(false);
+      if (comparisonRequestControllerRef.current === controller) {
+        comparisonRequestControllerRef.current = null;
+        if (!controller.signal.aborted) setComparisonLoading(false);
       }
     }
   }, [
@@ -1106,7 +1128,8 @@ export default function ComparisonView() {
   ]);
 
   useEffect(() => {
-    loadComparison();
+    void loadComparison();
+    return () => comparisonRequestControllerRef.current?.abort();
   }, [loadComparison]);
 
   const filteredRuns = allRuns.filter((run) =>

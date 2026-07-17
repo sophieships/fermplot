@@ -4,6 +4,7 @@ export interface RequestConfig extends RequestInit {
   params?: Record<string, string | number | boolean>;
   schema?: z.ZodSchema;
   timeout?: number;
+  workspaceId?: string | null;
   retry?: {
     times?: number;
     delay?: number;

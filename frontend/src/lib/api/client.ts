@@ -2,15 +2,93 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from './errors'
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
 
+function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
+  const merged = new Headers();
+  for (const source of sources) {
+    if (!source) continue;
+    new Headers(source).forEach((value, name) => {
+      merged.set(name, value);
+    });
+  }
+  return merged;
+}
+
+function combineSignals(
+  ...signals: Array<AbortSignal | null | undefined>
+): AbortSignal | undefined {
+  const availableSignals = signals.filter(
+    (signal): signal is AbortSignal => signal !== null && signal !== undefined
+  );
+  if (availableSignals.length === 0) return undefined;
+  if (availableSignals.length === 1) return availableSignals[0];
+  return AbortSignal.any(availableSignals);
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('Request aborted', 'AbortError');
+}
+
+function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      signal?.removeEventListener('abort', handleAbort);
+      resolve();
+    }, delay);
+    const handleAbort = () => {
+      clearTimeout(timeoutId);
+      reject(signal ? abortError(signal) : new DOMException('Request aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', handleAbort, { once: true });
+  });
+}
+
 class APIClient {
   private baseURL: string;
   private defaultHeaders: HeadersInit;
   private defaultTimeout: number;
+  private activeWorkspaceId: string | null = null;
+  private workspaceRequests = new Map<string, Set<AbortController>>();
 
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
     this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
     this.defaultTimeout = defaultTimeout;
     this.defaultHeaders = { 'Content-Type': 'application/json' };
+  }
+
+  setActiveWorkspace(workspaceId: string | null): void {
+    this.activeWorkspaceId = workspaceId;
+  }
+
+  getActiveWorkspace(): string | null {
+    return this.activeWorkspaceId;
+  }
+
+  cancelWorkspaceRequests(workspaceId: string): void {
+    const controllers = this.workspaceRequests.get(workspaceId);
+    if (!controllers) return;
+    for (const controller of controllers) {
+      controller.abort(new DOMException('Workspace changed', 'AbortError'));
+    }
+    this.workspaceRequests.delete(workspaceId);
+  }
+
+  private trackWorkspaceRequest(
+    workspaceId: string | null,
+    controller: AbortController
+  ): () => void {
+    if (!workspaceId) return () => undefined;
+    const controllers = this.workspaceRequests.get(workspaceId) ?? new Set();
+    controllers.add(controller);
+    this.workspaceRequests.set(workspaceId, controllers);
+    return () => {
+      controllers.delete(controller);
+      if (controllers.size === 0 && this.workspaceRequests.get(workspaceId) === controllers) {
+        this.workspaceRequests.delete(workspaceId);
+      }
+    };
   }
 
   private buildURL(endpoint: string, params?: Record<string, string | number | boolean>): string {
@@ -39,16 +117,22 @@ class APIClient {
   private createTimeoutPromise(timeout: number): {
     promise: Promise<never>;
     controller: AbortController;
+    cancel: () => void;
   } {
     const controller = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout>;
     const promise = new Promise<never>((_, reject) => {
-      setTimeout(() => {
+      timeoutId = setTimeout(() => {
         controller.abort();
         reject(new TimeoutError(`Request timed out after ${timeout}ms`, timeout));
       }, timeout);
     });
 
-    return { promise, controller };
+    return {
+      promise,
+      controller,
+      cancel: () => clearTimeout(timeoutId),
+    };
   }
 
   private async attemptRequest(
@@ -56,7 +140,11 @@ class APIClient {
     config: RequestInit,
     timeout: number
   ): Promise<Response> {
-    const { promise: timeoutPromise, controller } = this.createTimeoutPromise(timeout);
+    const {
+      promise: timeoutPromise,
+      controller,
+      cancel: cancelTimeout,
+    } = this.createTimeoutPromise(timeout);
 
     const interceptedConfig = await interceptors.applyRequestInterceptors({
       ...config,
@@ -67,8 +155,8 @@ class APIClient {
       const response = await Promise.race([
         fetch(interceptedConfig.url, {
           ...interceptedConfig,
-          signal: controller.signal,
-          headers: { ...this.defaultHeaders, ...interceptedConfig.headers },
+          signal: combineSignals(controller.signal, interceptedConfig.signal),
+          headers: mergeHeaders(this.defaultHeaders, interceptedConfig.headers),
         }),
         timeoutPromise,
       ]);
@@ -103,12 +191,36 @@ class APIClient {
       }
 
       throw interceptedError;
+    } finally {
+      cancelTimeout();
     }
   }
 
   async request<T = unknown>(endpoint: string, config: RequestConfig = {}): Promise<T> {
-    const { params, schema, timeout = this.defaultTimeout, retry = {}, ...fetchConfig } = config;
+    const {
+      params,
+      schema,
+      timeout = this.defaultTimeout,
+      retry = {},
+      workspaceId,
+      ...fetchConfig
+    } = config;
     const url = this.buildURL(endpoint, params);
+    const capturedWorkspaceId = workspaceId === undefined ? this.activeWorkspaceId : workspaceId;
+    const requestHeaders = new Headers(fetchConfig.headers);
+    if (capturedWorkspaceId) {
+      requestHeaders.set('X-Workspace-ID', capturedWorkspaceId);
+    } else {
+      requestHeaders.delete('X-Workspace-ID');
+    }
+    const capturedConfig = {
+      ...fetchConfig,
+      headers: requestHeaders,
+    };
+    const workspaceController = new AbortController();
+    const requestSignal = combineSignals(fetchConfig.signal, workspaceController.signal);
+    capturedConfig.signal = requestSignal;
+    const stopTracking = this.trackWorkspaceRequest(capturedWorkspaceId, workspaceController);
 
     const {
       times = 3,
@@ -126,44 +238,48 @@ class APIClient {
 
     let lastError: unknown;
 
-    for (let attempt = 0; attempt < times; attempt++) {
-      try {
-        if (attempt > 0) {
-          const backoffDelay = delay * 2 ** (attempt - 1);
-          const jitter = Math.random() * 0.3 * backoffDelay;
-          await new Promise((resolve) => setTimeout(resolve, backoffDelay + jitter));
-        }
+    try {
+      for (let attempt = 0; attempt < times; attempt++) {
+        try {
+          if (attempt > 0) {
+            const backoffDelay = delay * 2 ** (attempt - 1);
+            const jitter = Math.random() * 0.3 * backoffDelay;
+            await waitForRetry(backoffDelay + jitter, requestSignal);
+          }
 
-        const response = await this.attemptRequest(url, fetchConfig, timeout);
+          const response = await this.attemptRequest(url, capturedConfig, timeout);
 
-        const contentLength = response.headers.get('content-length');
-        if (contentLength === '0' || response.status === 204) {
-          return null as T;
-        }
+          const contentLength = response.headers.get('content-length');
+          if (contentLength === '0' || response.status === 204) {
+            return null as T;
+          }
 
-        const contentType = response.headers.get('content-type');
-        const data: unknown = contentType?.includes('application/json')
-          ? await response.json()
-          : await response.text();
+          const contentType = response.headers.get('content-type');
+          const data: unknown = contentType?.includes('application/json')
+            ? await response.json()
+            : await response.text();
 
-        if (schema) {
-          try {
-            return schema.parse(data) as T;
-          } catch (error) {
-            throw new ValidationError('Response validation failed', error);
+          if (schema) {
+            try {
+              return schema.parse(data) as T;
+            } catch (error) {
+              throw new ValidationError('Response validation failed', error);
+            }
+          }
+
+          return data as T;
+        } catch (error) {
+          lastError = error;
+          if (!shouldRetry(error, attempt + 1)) {
+            throw error;
           }
         }
-
-        return data as T;
-      } catch (error) {
-        lastError = error;
-        if (!shouldRetry(error, attempt + 1)) {
-          throw error;
-        }
       }
-    }
 
-    throw lastError;
+      throw lastError;
+    } finally {
+      stopTracking();
+    }
   }
 
   get<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {

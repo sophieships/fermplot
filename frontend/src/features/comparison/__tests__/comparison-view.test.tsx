@@ -537,10 +537,13 @@ describe('ComparisonView', () => {
     renderWithProviders(<ComparisonView />);
 
     await waitFor(() => {
-      expect(runsAPI.compare).toHaveBeenCalledWith({
-        run_ids: [runAId, runBId],
-        alignment: 'absolute',
-      });
+      expect(runsAPI.compare).toHaveBeenCalledWith(
+        {
+          run_ids: [runAId, runBId],
+          alignment: 'absolute',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
       expect(screen.getByTestId('metric-selector')).toBeInTheDocument();
       expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
       expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
@@ -583,14 +586,22 @@ describe('ComparisonView', () => {
 
     await waitFor(() => {
       expect(runsAPI.compare).toHaveBeenCalledTimes(2);
-      expect(runsAPI.compare).toHaveBeenNthCalledWith(1, {
-        run_ids: [runAId, runBId],
-        alignment: 'absolute',
-      });
-      expect(runsAPI.compare).toHaveBeenNthCalledWith(2, {
-        run_ids: [runAId, runBId],
-        alignment: 'relative',
-      });
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(
+        1,
+        {
+          run_ids: [runAId, runBId],
+          alignment: 'absolute',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(
+        2,
+        {
+          run_ids: [runAId, runBId],
+          alignment: 'relative',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
       expect(screen.getByTestId('comparison-chart')).toBeInTheDocument();
       expect(screen.getByTestId('alignment-fallback-notice')).toHaveTextContent(
         'Absolute time had no plottable timestamps'
@@ -656,14 +667,17 @@ describe('ComparisonView', () => {
     await user.click(screen.getByLabelText('Strict compatibility mode'));
 
     await waitFor(() => {
-      expect(runsAPI.compare).toHaveBeenLastCalledWith({
-        run_ids: [runAId, runBId],
-        alignment: 'absolute',
-        event_anchor: 'inoculation',
-        phase_filter: 'production',
-        requested_unit: 'g/L',
-        compatibility_mode: 'strict',
-      });
+      expect(runsAPI.compare).toHaveBeenLastCalledWith(
+        {
+          run_ids: [runAId, runBId],
+          alignment: 'absolute',
+          event_anchor: 'inoculation',
+          phase_filter: 'production',
+          requested_unit: 'g/L',
+          compatibility_mode: 'strict',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
     });
   });
 
@@ -676,15 +690,23 @@ describe('ComparisonView', () => {
 
     await waitFor(() => {
       expect(runsAPI.compare).toHaveBeenCalledTimes(2);
-      expect(runsAPI.compare).toHaveBeenNthCalledWith(1, {
-        run_ids: [runAId, runBId],
-        alignment: 'absolute',
-      });
-      expect(runsAPI.compare).toHaveBeenNthCalledWith(2, {
-        run_ids: [runAId, runBId],
-        metrics: ['OD600', 'pH'],
-        alignment: 'absolute',
-      });
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(
+        1,
+        {
+          run_ids: [runAId, runBId],
+          alignment: 'absolute',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
+      expect(runsAPI.compare).toHaveBeenNthCalledWith(
+        2,
+        {
+          run_ids: [runAId, runBId],
+          metrics: ['OD600', 'pH'],
+          alignment: 'absolute',
+        },
+        expect.objectContaining({ signal: expect.anything() })
+      );
       expect(
         screen.getByText('Some returned points only have relative time_hours.')
       ).toBeInTheDocument();

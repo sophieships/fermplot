@@ -38,6 +38,8 @@ services:
       - "3100:3000"
     environment:
       - NODE_ENV=development
+      - NEXT_PUBLIC_AUTH_MODE=disabled
+      - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
     volumes:
       # Keep dependencies image-owned so native binaries match the container.
       - ./frontend/src:/app/src

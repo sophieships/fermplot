@@ -93,11 +93,6 @@ function NavSecondaryItemButton({
 }
 
 const data = {
-  user: {
-    name: 'fermPlot User',
-    email: 'user@example.com',
-    avatar: '/user-avatar.svg',
-  },
   navMain: [
     {
       title: 'Dashboard',
@@ -228,7 +223,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
         </SidebarMenu>
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={data.user} />
+        <NavUser />
       </SidebarFooter>
     </Sidebar>
   );
