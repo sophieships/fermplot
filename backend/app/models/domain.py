@@ -1546,7 +1546,7 @@ class MetricMapping(Base):
     measurement_type_id = Column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id"),
-        nullable=False,
+        nullable=True,
     )
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     resolution_method = Column(String(20), nullable=False)

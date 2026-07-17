@@ -61,6 +61,7 @@ export const ResolutionStatusSchema = z.object({
   auto_created: z.array(z.string()),
   ambiguous: z.record(z.string(), AmbiguousResolutionSchema),
   fallback: z.array(z.string()),
+  unresolved: z.array(z.string()).default([]),
 });
 
 // Full file upload response from backend (CSV processing)

@@ -7,11 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.auth import (
-    get_current_actor,
-    require_auth,
-    workspace_enforcement_enabled,
-)
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
@@ -251,7 +247,11 @@ def _load_related(
     dict[tuple[UUID, str], MetricMappingSourceContext],
 ]:
     data_source_ids = {mapping.data_source_id for mapping in mappings}
-    metric_ids = {mapping.measurement_type_id for mapping in mappings}
+    metric_ids = {
+        mapping.measurement_type_id
+        for mapping in mappings
+        if mapping.measurement_type_id is not None
+    }
     unit_ids = {mapping.unit_id for mapping in mappings if mapping.unit_id is not None}
     candidate_codes = {code for mapping in mappings for code in _candidate_codes(mapping)}
     mapping_keys = {(mapping.data_source_id, mapping.column_name) for mapping in mappings}
@@ -306,10 +306,10 @@ def _build_mapping_response(
 ) -> MetricMappingRead:
     data_source = data_sources_by_id.get(mapping.data_source_id)
     metric = metrics_by_id.get(mapping.measurement_type_id)
-    if data_source is None or metric is None:
+    if data_source is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Metric mapping references missing source or metric data",
+            detail="Metric mapping references missing source data",
         )
     uploaded_file = (
         uploaded_files_by_id.get(data_source.uploaded_file_id)
@@ -325,7 +325,7 @@ def _build_mapping_response(
         data_source_id=mapping.data_source_id,
         run_id=data_source.run_id,
         original_column=mapping.column_name,
-        current_metric=_metric_summary(metric),
+        current_metric=_metric_summary(metric) if metric is not None else None,
         unit=_unit_summary(units_by_id.get(mapping.unit_id)),
         resolution_method=mapping.resolution_method,
         confidence=mapping.confidence,
@@ -393,13 +393,29 @@ def _list_mappings_for_data_sources(
     )
 
 
-def _get_mapping_or_404(db: Session, mapping_id: UUID) -> MetricMapping:
-    mapping = db.get(MetricMapping, mapping_id)
-    if mapping is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"MetricMapping {mapping_id} not found",
+def _get_mapping_or_404(
+    db: Session,
+    mapping_id: UUID,
+    principal: Principal,
+) -> MetricMapping:
+    mapping = (
+        db.get(MetricMapping, mapping_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(
+                db.query(MetricMapping).join(
+                    DataSource,
+                    MetricMapping.data_source_id == DataSource.id,
+                ),
+                DataSource.workspace_id,
+                principal,
+            )
+            .filter(MetricMapping.id == mapping_id)
+            .first()
         )
+    )
+    if mapping is None:
+        raise workspace_not_found(f"MetricMapping {mapping_id} not found")
     return mapping
 
 
@@ -507,11 +523,11 @@ def update_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricMappingUpdate,
-    actor: Principal = Depends(get_current_actor),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Update a persisted mapping to existing metric/unit identities."""
-    mapping = _get_mapping_or_404(db, mapping_id)
+    mapping = _get_mapping_or_404(db, mapping_id, actor)
     before = mapping_snapshot(
         mapping,
         metric=db.get(MeasurementType, mapping.measurement_type_id),
@@ -582,6 +598,11 @@ def update_metric_mapping(
     if payload.candidates is not None and payload.candidates != _candidate_codes(mapping):
         mapping.candidates_json = payload.candidates
         changed = True
+    if payload.confirm and mapping.measurement_type_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Unresolved mappings must be assigned a metric before confirmation",
+        )
     if payload.confirm and not mapping.is_confirmed:
         mapping.is_confirmed = True
         changed = True
@@ -617,11 +638,16 @@ def confirm_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricMappingConfirmRequest | None = None,
-    actor: Principal = Depends(get_current_actor),
+    actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
     """Confirm a mapping so data-source reprocess preserves it."""
-    mapping = _get_mapping_or_404(db, mapping_id)
+    mapping = _get_mapping_or_404(db, mapping_id, actor)
+    if mapping.measurement_type_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Unresolved mappings must be assigned a metric before confirmation",
+        )
     before = mapping_snapshot(
         mapping,
         metric=db.get(MeasurementType, mapping.measurement_type_id),

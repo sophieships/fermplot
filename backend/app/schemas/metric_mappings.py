@@ -6,7 +6,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-MappingResolutionMethod = Literal["exact", "fuzzy", "auto_created", "manual", "fallback"]
+MappingResolutionMethod = Literal[
+    "exact",
+    "fuzzy",
+    "auto_created",
+    "manual",
+    "fallback",
+    "unresolved",
+]
 MappingConfirmationState = Literal["all", "confirmed", "unconfirmed"]
 
 
@@ -80,7 +87,7 @@ class MetricMappingRead(BaseModel):
     data_source_id: UUID
     run_id: UUID
     original_column: str = Field(..., min_length=1)
-    current_metric: MetricMappingMetricSummary
+    current_metric: Optional[MetricMappingMetricSummary] = None
     unit: Optional[MetricMappingUnitSummary] = None
     resolution_method: MappingResolutionMethod
     confidence: float = Field(..., ge=0, le=100)

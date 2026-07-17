@@ -21,10 +21,12 @@ from app.models.domain import (
     RunEvent,
     Sample,
     UploadedFile,
+    Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
 from scripts.synth_data.models import SyntheticRunManifest
+from scripts.workspace_cli import resolve_workspace
 
 
 def main() -> None:
@@ -33,6 +35,11 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--timezone", default="America/Los_Angeles")
     parser.add_argument("--actor", default="synthetic-corpus-loader")
+    parser.add_argument(
+        "--workspace",
+        required=True,
+        help="Target workspace UUID or slug",
+    )
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--skip-metrics", action="store_true")
     args = parser.parse_args()
@@ -46,10 +53,18 @@ def main() -> None:
 
     db = SessionLocal()
     try:
+        workspace = resolve_workspace(db, args.workspace)
         if not args.skip_metrics:
             seed_metrics(db)
         for entry in entries:
-            _load_entry(db, manifest_path.parent, entry, args.timezone, args.actor)
+            _load_entry(
+                db,
+                manifest_path.parent,
+                entry,
+                args.timezone,
+                args.actor,
+                workspace,
+            )
         db.commit()
         print(f"loaded {len(entries)} synthetic runs")
     except Exception:
@@ -78,13 +93,18 @@ def _load_entry(
     entry: dict[str, Any],
     timezone_name: str,
     actor: str,
+    workspace: Workspace,
 ) -> None:
     csv_path = base_dir / entry["csv_path"]
     truth_path = base_dir / entry["truth_path"]
     checksum = hashlib.sha256(csv_path.read_bytes()).hexdigest()
     existing = (
         db.query(DataSource)
-        .filter(DataSource.checksum == checksum, DataSource.source_name == entry["run_name"])
+        .filter(
+            DataSource.workspace_id == workspace.id,
+            DataSource.checksum == checksum,
+            DataSource.source_name == entry["run_name"],
+        )
         .first()
     )
     if existing is not None:
@@ -94,6 +114,7 @@ def _load_entry(
         days=entry.get("run_start_day") or 0
     )
     run = Run(
+        workspace_id=workspace.id,
         name=entry["run_name"],
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
         status="completed",
@@ -113,6 +134,7 @@ def _load_entry(
     db.flush()
 
     uploaded = UploadedFile(
+        workspace_id=workspace.id,
         filename=csv_path.name,
         file_path=str(csv_path),
         file_size=csv_path.stat().st_size,
@@ -123,6 +145,7 @@ def _load_entry(
     db.flush()
 
     source = DataSource(
+        workspace_id=workspace.id,
         run_id=run.id,
         uploaded_file_id=uploaded.id,
         source_type="csv_upload",
@@ -140,6 +163,7 @@ def _load_entry(
         run_id=str(run.id),
         timezone=timezone_name,
         actor=actor,
+        workspace_id=workspace.id,
     )
     uploaded.status = "completed" if job.status == "completed" else "failed"
     _create_events_and_phases(db, run, entry, timezone_name, start_ts, actor)

@@ -5,9 +5,11 @@ import os
 import time
 from datetime import datetime, timezone as tz
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import (
     AuditAction,
@@ -65,6 +67,7 @@ class IngestionPipeline:
         actor: str,
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
+        workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
         """Execute the full pipeline for a data source.
 
@@ -76,6 +79,7 @@ class IngestionPipeline:
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
             job: Optional pending job row claimed by a worker.
+            workspace_id: Immutable workspace snapshot for the source and run.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -83,6 +87,11 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        resolved_workspace_id = self._validate_workspace_inputs(
+            data_source,
+            run_id,
+            workspace_id,
+        )
         ctx = ctx or AuditContext(actor_name=actor, source="system")
         # Ensure pending DataSource INSERTs are materialized before child writes.
         self._db.flush()
@@ -94,14 +103,26 @@ class IngestionPipeline:
         if short_circuit is not None:
             return short_circuit
 
-        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
+        job, running_snapshot = self._transition_to_running(
+            job,
+            data_source_id,
+            actor,
+            ctx,
+            resolved_workspace_id,
+        )
 
         try:
             self._step_intake(job, file_path, data_source)
             self._step_parse(job, file_path, data_source_id)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
-            self._step_curate(job, run_id, timezone, data_source_id)
+            self._step_curate(
+                job,
+                run_id,
+                timezone,
+                data_source_id,
+                resolved_workspace_id,
+            )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -125,6 +146,7 @@ class IngestionPipeline:
         actor: str,
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
+        workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
         """Ingest an assay-shaped CSV into linked Sample and AssayResult rows.
 
@@ -140,6 +162,7 @@ class IngestionPipeline:
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
             job: Optional pending job row claimed by a worker.
+            workspace_id: Immutable workspace snapshot for the source and run.
 
         Returns:
             The completed (or failed) IngestionJob record.
@@ -147,6 +170,11 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        resolved_workspace_id = self._validate_workspace_inputs(
+            data_source,
+            run_id,
+            workspace_id,
+        )
         ctx = ctx or AuditContext(actor_name=actor, source="system")
         self._db.flush()
 
@@ -156,7 +184,13 @@ class IngestionPipeline:
         if short_circuit is not None:
             return short_circuit
 
-        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
+        job, running_snapshot = self._transition_to_running(
+            job,
+            data_source_id,
+            actor,
+            ctx,
+            resolved_workspace_id,
+        )
 
         try:
             self._step_intake(job, file_path, data_source)
@@ -219,6 +253,7 @@ class IngestionPipeline:
         data_source_id: str,
         actor: str,
         ctx: AuditContext,
+        workspace_id: UUID | None = None,
     ) -> tuple[IngestionJob, JobSnapshot]:
         """Create or claim a job row, mark it running, and audit the transition."""
         before_snapshot = None
@@ -226,7 +261,11 @@ class IngestionPipeline:
             job = IngestionJob(
                 data_source_id=data_source_id,
                 status="running",
-                step_details={},
+                step_details=(
+                    {"workspace_id": str(workspace_id)}
+                    if workspace_id is not None
+                    else {}
+                ),
                 started_at=datetime.now(tz.utc),
                 actor=actor,
             )
@@ -253,6 +292,41 @@ class IngestionPipeline:
             after=running_snapshot,
         )
         return job, running_snapshot
+
+    def _validate_workspace_inputs(
+        self,
+        data_source: DataSource,
+        run_id: str | UUID,
+        workspace_id: str | UUID | None,
+    ) -> UUID | None:
+        """Validate the immutable source/run workspace snapshot."""
+        if workspace_id is None:
+            if workspace_enforcement_enabled():
+                raise ValueError("Workspace snapshot is required for ingestion")
+            return None
+        resolved_workspace_id = UUID(str(workspace_id))
+        if data_source.workspace_id != resolved_workspace_id:
+            raise ValueError("Data source workspace does not match ingestion snapshot")
+        run = self._db.get(Run, run_id)
+        if (
+            run is None
+            or run.workspace_id != resolved_workspace_id
+            or data_source.run_id != run.id
+        ):
+            raise ValueError("Run workspace does not match ingestion snapshot")
+        if data_source.uploaded_file_id is not None:
+            uploaded_file = self._db.get(
+                UploadedFile,
+                data_source.uploaded_file_id,
+            )
+            if (
+                uploaded_file is None
+                or uploaded_file.workspace_id != resolved_workspace_id
+            ):
+                raise ValueError(
+                    "Uploaded file workspace does not match ingestion snapshot"
+                )
+        return resolved_workspace_id
 
     def _complete_job(
         self,
@@ -533,7 +607,11 @@ class IngestionPipeline:
         )
 
         resolver = MetricResolver(self._db)
-        processor = CSVProcessor(db=self._db, require_db=True)
+        processor = CSVProcessor(
+            db=self._db,
+            require_db=True,
+            allow_metric_creation=False,
+        )
         all_units = self._db.query(Unit).all()
         units_by_id = {unit.id: unit for unit in all_units}
         units_by_symbol = {unit.symbol: unit for unit in all_units}
@@ -566,14 +644,26 @@ class IngestionPipeline:
                 "auto_created": "auto_created",
                 "ambiguous": "fuzzy",
                 "fallback": "fallback",
+                "unresolved": "unresolved",
             }
             resolution_method = method_map.get(status, "fallback")
 
-            # Look up metric type
-            mt = self._db.query(MeasurementType).filter(MeasurementType.code == var_name).first()
-            if mt is None:
-                logger.warning("No metric type found for code %s (column %s)", var_name, col_name)
-                continue
+            # Only the resolver may bind a private header to a global metric.
+            # A standardized review slug can collide with a global code.
+            mt = None
+            if status == "resolved":
+                mt = (
+                    self._db.query(MeasurementType)
+                    .filter(MeasurementType.code == var_name)
+                    .first()
+                )
+                if mt is None:
+                    logger.warning(
+                        "No metric type found for resolved code %s (column %s)",
+                        var_name,
+                        col_name,
+                    )
+                    continue
 
             # Look up unit from column header
             unit_raw = processor._extract_unit(col_name)
@@ -581,7 +671,7 @@ class IngestionPipeline:
             if unit_raw:
                 unit_row = units_by_symbol.get(unit_raw)
                 unit_id = unit_row.id if unit_row else None
-            if unit_id is None:
+            if unit_id is None and mt is not None:
                 unit_id = mt.default_unit_id
 
             # Resolve confidence from resolver
@@ -595,7 +685,7 @@ class IngestionPipeline:
             mapping = MetricMapping(
                 data_source_id=data_source_id,
                 column_name=col_name,
-                measurement_type_id=mt.id,
+                measurement_type_id=mt.id if mt is not None else None,
                 unit_id=unit_id,
                 resolution_method=resolution_method,
                 confidence=confidence,
@@ -607,7 +697,11 @@ class IngestionPipeline:
             mapping_cache[col_name] = mapping
 
         # Create normalized rows
-        measurement_type_ids = {mapping.measurement_type_id for mapping in mapping_cache.values()}
+        measurement_type_ids = {
+            mapping.measurement_type_id
+            for mapping in mapping_cache.values()
+            if mapping.measurement_type_id is not None
+        }
         measurement_types = (
             (
                 self._db.query(MeasurementType)
@@ -741,6 +835,7 @@ class IngestionPipeline:
         run_id: str,
         timezone: str,
         data_source_id: str,
+        workspace_id: UUID | None = None,
     ) -> None:
         """Promote normalized rows into the curated measurements table."""
         step = "curate"
@@ -789,6 +884,7 @@ class IngestionPipeline:
 
             curated_batch.append(
                 Measurement(
+                    workspace_id=workspace_id,
                     file_id=file_id,
                     run_id=run_id,
                     measurement_type_id=norm.measurement_type_id,
@@ -987,6 +1083,7 @@ class IngestionPipeline:
         actor: str,
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
+        workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
@@ -1000,6 +1097,7 @@ class IngestionPipeline:
             actor: Authenticated user/key identifier.
             ctx: Optional audit context carrying transport metadata.
             job: Optional pending job row claimed by a worker.
+            workspace_id: Immutable workspace snapshot for the source and run.
 
         Returns:
             The new IngestionJob record.
@@ -1013,12 +1111,23 @@ class IngestionPipeline:
 
         # Determine run_id from the data source
         run_id = str(data_source.run_id)
+        resolved_workspace_id = self._validate_workspace_inputs(
+            data_source,
+            run_id,
+            workspace_id,
+        )
 
         # Determine timezone from the run
         run = self._db.get(Run, data_source.run_id)
         timezone = run.timezone or "UTC" if run else "UTC"
 
-        job, running_snapshot = self._transition_to_running(job, data_source_id, actor, ctx)
+        job, running_snapshot = self._transition_to_running(
+            job,
+            data_source_id,
+            actor,
+            ctx,
+            resolved_workspace_id,
+        )
 
         try:
             self._step_intake(job, file_path, data_source)
@@ -1061,7 +1170,13 @@ class IngestionPipeline:
             self._step_parse(job, file_path, data_source_id)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
-            self._step_curate(job, run_id, timezone, data_source_id)
+            self._step_curate(
+                job,
+                run_id,
+                timezone,
+                data_source_id,
+                resolved_workspace_id,
+            )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"

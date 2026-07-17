@@ -10,10 +10,12 @@ from uuid import UUID
 from sqlalchemy import null
 from sqlalchemy.orm import Session
 
+from app.core.auth import workspace_enforcement_enabled
 from app.core.quality import validate_quality_value
 from app.models.domain import (
     CurationAction,
     Measurement,
+    DataSource,
     MetricMapping,
 )
 from app.services.audit import log_event
@@ -47,8 +49,16 @@ __all__ = ["CorrectionService", "RemapMetricError"]
 class CorrectionService:
     """Apply and journal user-facing corrections to curated measurements."""
 
-    def __init__(self, db: Session):
+    def __init__(
+        self,
+        db: Session,
+        *,
+        workspace_id: UUID | None = None,
+    ):
         self._db = db
+        if workspace_enforcement_enabled() and workspace_id is None:
+            raise CurationValidationError("Workspace context is required for curation")
+        self._workspace_id = workspace_id
 
     def mark_invalid(
         self,
@@ -129,6 +139,7 @@ class CorrectionService:
                 before_state=state,
                 after_state=state,
                 selection_query=selection_query,
+                workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
 
@@ -179,6 +190,7 @@ class CorrectionService:
                 measurements=[measurement],
                 before_state=before_state,
                 after_state=after_state,
+                workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
 
@@ -207,6 +219,7 @@ class CorrectionService:
             clear_unit=clear_unit,
             confirm_mapping=confirm_mapping,
             selection_query={"metric_mapping_id": str(mapping.id)},
+            workspace_id=self._workspace_id,
         )
         action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
             job,
@@ -244,6 +257,7 @@ class CorrectionService:
                 "data_source_id": str(mapping.data_source_id),
                 "column_name": mapping.column_name,
             },
+            workspace_id=self._workspace_id,
         )
         action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
             job,
@@ -260,7 +274,18 @@ class CorrectionService:
         reason: str,
     ) -> CurationAction:
         """Reverse a prior correction by restoring its recorded before-state."""
-        action = self._db.get(CurationAction, self._coerce_uuid(action_id))
+        action = (
+            self._db.get(CurationAction, self._coerce_uuid(action_id))
+            if not workspace_enforcement_enabled()
+            else (
+                self._db.query(CurationAction)
+                .filter(
+                    CurationAction.id == self._coerce_uuid(action_id),
+                    CurationAction.workspace_id == self._workspace_id,
+                )
+                .first()
+            )
+        )
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
         if action.action_type == "reverse_action":
@@ -273,6 +298,7 @@ class CorrectionService:
                 action=action,
                 actor=ctx.actor_name,
                 reason=reason,
+                workspace_id=self._workspace_id,
             )
             reversal = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
                 job,
@@ -313,6 +339,7 @@ class CorrectionService:
                 before_state=before_state,
                 after_state=after_state,
                 reversed_action_id=action.id,
+                workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
             action.status = "reversed"
@@ -349,11 +376,14 @@ class CorrectionService:
                 before_state=before_state,
                 after_state=after_state,
                 selection_query=selection_query,
+                workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
 
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
-        mapping = self._db.get(MetricMapping, self._coerce_uuid(mapping_id))
+        mapping = self._load_scoped_mapping(
+            MetricMapping.id == self._coerce_uuid(mapping_id)
+        )
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
@@ -370,13 +400,9 @@ class CorrectionService:
         data_source_id: str | UUID,
         column_name: str,
     ) -> MetricMapping:
-        mapping = (
-            self._db.query(MetricMapping)
-            .filter(
-                MetricMapping.data_source_id == self._coerce_uuid(data_source_id),
-                MetricMapping.column_name == column_name,
-            )
-            .first()
+        mapping = self._load_scoped_mapping(
+            MetricMapping.data_source_id == self._coerce_uuid(data_source_id),
+            MetricMapping.column_name == column_name,
         )
         if mapping is None:
             raise CurationNotFoundError(
@@ -392,13 +418,40 @@ class CorrectionService:
         if not ids:
             raise CurationValidationError("at least one measurement_id is required")
 
-        measurements = []
-        for measurement_id in ids:
-            measurement = self._db.get(Measurement, measurement_id)
-            if measurement is None:
-                raise CurationNotFoundError("Measurement", str(measurement_id))
-            measurements.append(measurement)
+        if workspace_enforcement_enabled():
+            rows = (
+                self._db.query(Measurement)
+                .filter(
+                    Measurement.id.in_(ids),
+                    Measurement.workspace_id == self._workspace_id,
+                )
+                .all()
+            )
+            rows_by_id = {row.id: row for row in rows}
+            if len(rows_by_id) != len(ids):
+                raise CurationNotFoundError("Measurement", "selection")
+            measurements = [rows_by_id[measurement_id] for measurement_id in ids]
+        else:
+            measurements = []
+            for measurement_id in ids:
+                measurement = self._db.get(Measurement, measurement_id)
+                if measurement is None:
+                    raise CurationNotFoundError("Measurement", str(measurement_id))
+                measurements.append(measurement)
         return measurements
+
+    def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
+        if not workspace_enforcement_enabled():
+            return self._db.query(MetricMapping).filter(*filters).first()
+        return (
+            self._db.query(MetricMapping)
+            .join(DataSource, MetricMapping.data_source_id == DataSource.id)
+            .filter(
+                *filters,
+                DataSource.workspace_id == self._workspace_id,
+            )
+            .first()
+        )
 
     def _transaction(self):
         if hasattr(self._db, "begin_nested"):

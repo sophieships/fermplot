@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.csv_processor import CSVProcessor
 from app.db.seeds.runner import seed_metrics
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AssayResult,
     DataSource,
@@ -22,6 +23,7 @@ from app.models.domain import (
     Run,
     RunEvent,
     Sample,
+    Workspace,
 )
 from app.services.metric_resolver import MetricResolver
 from scripts.synth_data.campaign_factory import build_campaign
@@ -426,18 +428,34 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         # them along with the loader's inserts.
         db.query(DataSource).filter(DataSource.source_name == entry["run_name"]).delete()
         db.query(Run).filter(Run.name == entry["run_name"]).delete()
+        workspace = Workspace(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="corpus-round-trip",
+            name="Corpus Round Trip",
+            status="active",
+        )
+        db.add(workspace)
         db.flush()
 
-        _load_entry(db, PREVIEW_DIR, entry, "America/Los_Angeles", "test-corpus-loader")
+        _load_entry(
+            db,
+            PREVIEW_DIR,
+            entry,
+            "America/Los_Angeles",
+            "test-corpus-loader",
+            workspace,
+        )
         db.flush()
 
         run = db.query(Run).filter(Run.name == entry["run_name"]).one()
+        assert run.workspace_id == workspace.id
         assert run.run_metadata["model_key"] == entry["model_key"]
         assert run.run_metadata["site"] == entry["site"]
         assert run.run_metadata["scale_l"] == entry["scale_l"]
         assert run.run_metadata["tags"] == entry["tags"]
 
         source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+        assert source.workspace_id == workspace.id
         assert source.checksum == expected_checksum
         assert source.source_name == entry["run_name"]
 
@@ -474,7 +492,14 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
         # Idempotency: a second load with the same checksum + run name is a no-op
         # guarded by the `existing is not None` check, so the row counts hold.
-        _load_entry(db, PREVIEW_DIR, entry, "America/Los_Angeles", "test-corpus-loader")
+        _load_entry(
+            db,
+            PREVIEW_DIR,
+            entry,
+            "America/Los_Angeles",
+            "test-corpus-loader",
+            workspace,
+        )
         db.flush()
         assert db.query(Run).filter(Run.name == entry["run_name"]).count() == 1
         assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1

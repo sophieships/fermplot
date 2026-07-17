@@ -31,6 +31,7 @@ def record_curation_action(
     selection_query: Mapping[str, JsonValue] | None = None,
     reversed_action_id: UUID | None = None,
     audit_metadata_extra: Mapping[str, JsonValue] | None = None,
+    workspace_id: UUID | None = None,
     log_event_fn=log_event,
 ) -> CurationAction:
     """Persist and audit one curation action."""
@@ -55,6 +56,7 @@ def record_curation_action(
     if audit_metadata_extra:
         audit_target_metadata.update(dict(audit_metadata_extra))
     action = CurationAction(
+        workspace_id=workspace_id,
         action_type=action_type,
         status=status,
         actor=ctx.actor_name,

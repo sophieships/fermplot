@@ -29,9 +29,16 @@ def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
 class CSVProcessor:
     """Parse bioprocess CSV files with multiple time columns and sampling rates."""
 
-    def __init__(self, db: Optional[Session] = None, require_db: bool = True):
+    def __init__(
+        self,
+        db: Optional[Session] = None,
+        require_db: bool = True,
+        *,
+        allow_metric_creation: bool = True,
+    ):
         self.db = db
         self.require_db = require_db
+        self.allow_metric_creation = allow_metric_creation
         self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
@@ -60,6 +67,7 @@ class CSVProcessor:
                 "auto_created": [],
                 "ambiguous": {},
                 "fallback": [],
+                "unresolved": [],
             }
 
             # Track skipped values for data quality feedback
@@ -90,6 +98,8 @@ class CSVProcessor:
                             }
                         elif status == "fallback":
                             resolution_status["fallback"].append(var_col_name)
+                        elif status == "unresolved":
+                            resolution_status["unresolved"].append(var_col_name)
                     else:
                         var_name, _, _ = resolution_cache[var_col_name]
 
@@ -378,7 +388,7 @@ class CSVProcessor:
 
         Returns:
             Tuple of (variable_name, status, candidates) where status is
-            'resolved', 'auto_created', 'ambiguous', or 'fallback'.
+            'resolved', 'auto_created', 'ambiguous', 'unresolved', or 'fallback'.
         """
         column_name = str(column_name)
         if self.resolver is None or self.db is None:
@@ -400,7 +410,7 @@ class CSVProcessor:
                 review_code = f"unknown_{digest}"
             return (review_code, "ambiguous", [c[0].code for c in result.candidates])
         else:
-            # No match - auto-create new metric type
+            # Ordinary workspace ingestion records unresolved private headers.
             new_code = self._standardize_name(column_name)
             if not new_code:
                 digest = hashlib.sha1(column_name.encode("utf-8")).hexdigest()[:8]
@@ -409,7 +419,12 @@ class CSVProcessor:
                     f"Column '{repr(column_name)}' produced empty code; "
                     f"using fallback '{fallback_code}'"
                 )
-                return (fallback_code, "fallback", None)
+                status = "fallback" if self.allow_metric_creation else "unresolved"
+                return (fallback_code, status, None)
+            if not self.allow_metric_creation:
+                return (new_code, "unresolved", None)
+
+            # Explicit catalog workflows may retain the legacy auto-create path.
             new_metric = MeasurementType(
                 code=new_code,
                 name=column_name,

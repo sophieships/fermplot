@@ -46,7 +46,7 @@ class MappingSnapshot(TypedDict):
     id: str
     data_source_id: str
     column_name: str
-    measurement_type_id: str
+    measurement_type_id: str | None
     measurement_type_code: str | None
     unit_id: str | None
     unit_symbol: str | None
@@ -286,7 +286,11 @@ def mapping_snapshot(
         "id": str(mapping.id),
         "data_source_id": str(mapping.data_source_id),
         "column_name": mapping.column_name,
-        "measurement_type_id": str(mapping.measurement_type_id),
+        "measurement_type_id": (
+            str(mapping.measurement_type_id)
+            if mapping.measurement_type_id is not None
+            else None
+        ),
         "measurement_type_code": metric.code if metric is not None else None,
         "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
         "unit_symbol": unit.symbol if unit is not None else None,
@@ -306,7 +310,12 @@ def mapping_state(db: Session, mapping: MetricMapping) -> MappingSnapshot:
 
 def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> None:
     """Restore mutable mapping fields from a recorded mapping state."""
-    mapping.measurement_type_id = _coerce_uuid(snapshot["measurement_type_id"])
+    measurement_type_id = snapshot["measurement_type_id"]
+    mapping.measurement_type_id = (
+        _coerce_uuid(measurement_type_id)
+        if measurement_type_id is not None
+        else None
+    )
     unit_id = snapshot.get("unit_id")
     mapping.unit_id = _coerce_uuid(unit_id) if unit_id else None
     mapping.resolution_method = snapshot["resolution_method"]

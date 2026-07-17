@@ -11,9 +11,11 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.auth import workspace_enforcement_enabled
 from app.models.domain import (
     AuditAction,
     CurationAction,
+    DataSource,
     IngestionJob,
     MeasurementType,
     MetricMapping,
@@ -69,10 +71,14 @@ class RemapHandler:
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
         log_event_fn=log_event,
+        workspace_id: UUID | None = None,
     ):
         self._db = db
         self._pipeline_cls = pipeline_cls
         self._log_event = log_event_fn
+        if workspace_enforcement_enabled() and workspace_id is None:
+            raise CurationValidationError("Workspace context is required for remap")
+        self._workspace_id = workspace_id
 
     def apply(
         self,
@@ -84,6 +90,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Apply a metric remap and reprocess the affected data source."""
+        self._assert_mapping_workspace(mapping)
         self._validate_unit_selector(target)
         target_metric = self._load_metric_by_code(target.measurement_type_code)
         target_unit = self._resolve_unit(target.unit_id, target.unit_symbol)
@@ -110,12 +117,7 @@ class RemapHandler:
                     confirm_mapping=target.confirm_mapping,
                 )
                 self._db.flush()
-                job = self._pipeline_cls(self._db).reprocess(
-                    str(mapping.data_source_id),
-                    actor=ctx.actor_name,
-                    ctx=ctx,
-                    job=job,
-                )
+                job = self._reprocess(mapping, ctx=ctx, job=job)
                 after_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)
                 before_state: RemapBeforeState = {
@@ -145,6 +147,7 @@ class RemapHandler:
                         job_status=job.status,
                         affected_counts=after_counts,
                     ),
+                    workspace_id=self._workspace_id,
                     log_event_fn=self._log_event,
                 )
         except Exception as exc:
@@ -190,6 +193,7 @@ class RemapHandler:
                     job_status=failed_job.status,
                     affected_counts=before_counts,
                 ),
+                workspace_id=self._workspace_id,
                 log_event_fn=self._log_event,
             )
             raise RemapMetricError(
@@ -206,6 +210,11 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
+        if (
+            workspace_enforcement_enabled()
+            and action.workspace_id != self._workspace_id
+        ):
+            raise CurationNotFoundError("CurationAction", str(action.id))
         before_mapping = cast(
             MappingSnapshot | None,
             (action.before_state or {}).get("mapping"),
@@ -221,12 +230,7 @@ class RemapHandler:
             with self._transaction():
                 restore_mapping_state(mapping, before_mapping)
                 self._db.flush()
-                job = self._pipeline_cls(self._db).reprocess(
-                    str(mapping.data_source_id),
-                    actor=ctx.actor_name,
-                    ctx=ctx,
-                    job=job,
-                )
+                job = self._reprocess(mapping, ctx=ctx, job=job)
                 restored_mapping = mapping_state(self._db, mapping)
                 after_counts = mapping_counts(self._db, mapping)
                 before_state: ReverseRemapBeforeState = {"mapping": current_mapping}
@@ -252,6 +256,7 @@ class RemapHandler:
                         job_status=job.status,
                         affected_counts=after_counts,
                     ),
+                    workspace_id=self._workspace_id,
                     log_event_fn=self._log_event,
                 )
                 action.status = "reversed"
@@ -298,6 +303,7 @@ class RemapHandler:
                     job_status=failed_job.status,
                     affected_counts=mapping_counts(self._db, mapping),
                 ),
+                workspace_id=self._workspace_id,
                 log_event_fn=self._log_event,
             )
             raise RemapMetricError(
@@ -306,10 +312,44 @@ class RemapHandler:
             ) from exc
 
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
-        mapping = self._db.get(MetricMapping, self._coerce_uuid(mapping_id))
+        query = self._db.query(MetricMapping)
+        if workspace_enforcement_enabled():
+            query = query.join(
+                DataSource,
+                MetricMapping.data_source_id == DataSource.id,
+            ).filter(DataSource.workspace_id == self._workspace_id)
+        mapping = query.filter(
+            MetricMapping.id == self._coerce_uuid(mapping_id)
+        ).first()
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
+
+    def _assert_mapping_workspace(self, mapping: MetricMapping) -> None:
+        if not workspace_enforcement_enabled():
+            return
+        source = self._db.get(DataSource, mapping.data_source_id)
+        if source is None or source.workspace_id != self._workspace_id:
+            raise CurationNotFoundError("MetricMapping", str(mapping.id))
+
+    def _reprocess(
+        self,
+        mapping: MetricMapping,
+        *,
+        ctx: AuditContext,
+        job: IngestionJob | None,
+    ) -> IngestionJob:
+        kwargs = {
+            "actor": ctx.actor_name,
+            "ctx": ctx,
+            "job": job,
+        }
+        if workspace_enforcement_enabled():
+            kwargs["workspace_id"] = self._workspace_id
+        return self._pipeline_cls(self._db).reprocess(
+            str(mapping.data_source_id),
+            **kwargs,
+        )
 
     def _load_metric_by_code(self, code: str) -> MeasurementType:
         metric = (

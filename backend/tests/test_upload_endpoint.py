@@ -833,9 +833,19 @@ async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path
 
     recorded: dict = {}
 
-    def fake_enqueue_assay(db, *, file_path, data_source_id, run_id, timezone_name, actor):
+    def fake_enqueue_assay(
+        db,
+        *,
+        file_path,
+        data_source_id,
+        run_id,
+        timezone_name,
+        actor,
+        workspace_id,
+    ):
         recorded["file_path"] = file_path
         recorded["run_id"] = run_id
+        recorded["workspace_id"] = workspace_id
         job = IngestionJob(
             id=uuid4(),
             data_source_id=data_source_id,
