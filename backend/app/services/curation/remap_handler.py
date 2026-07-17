@@ -448,6 +448,7 @@ class RemapHandler:
             target_type=TargetType.INGESTION_JOB,
             target_id=str(job.id),
             after=job_snapshot(job),
+            workspace_id=self._workspace_id,
         )
         return job
 

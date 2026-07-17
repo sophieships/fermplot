@@ -38,6 +38,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -1174,6 +1175,8 @@ class AuditLog(Base):
         request_id: Request correlation ID for tracing.
         ip_address: Client IP address.
         user_agent: Client user agent string.
+        workspace_id: Nullable workspace owner; null identifies a global event.
+        hash_version: Explicit hash algorithm version used by the row.
         row_hash: SHA-256 hash of the row payload, computed in Postgres.
         prev_hash: Previous row's row_hash carried forward to link the chain.
     """
@@ -1195,6 +1198,16 @@ class AuditLog(Base):
     request_id = Column(String(64), nullable=True)
     ip_address = Column(String(45), nullable=True)
     user_agent = Column(String(255), nullable=True)
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    hash_version = Column(
+        SmallInteger,
+        nullable=False,
+        server_default=text("1"),
+    )
     row_hash = Column(String(64), nullable=False)
     prev_hash = Column(String(64), nullable=True)
 

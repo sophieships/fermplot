@@ -58,6 +58,11 @@ class IngestionPipeline:
         """Build the audit payload for one ingestion job state."""
         return job_snapshot(job)
 
+    def _job_workspace_id(self, job: IngestionJob) -> UUID | None:
+        """Read the immutable workspace snapshot carried by an ingestion job."""
+        value = (job.step_details or {}).get("workspace_id")
+        return UUID(str(value)) if value is not None else None
+
     def run(
         self,
         file_path: str,
@@ -194,7 +199,15 @@ class IngestionPipeline:
 
         try:
             self._step_intake(job, file_path, data_source)
-            self._step_assay_ingest(job, file_path, run_id, timezone, data_source_id, ctx)
+            self._step_assay_ingest(
+                job,
+                file_path,
+                run_id,
+                timezone,
+                data_source_id,
+                ctx,
+                resolved_workspace_id,
+            )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -238,6 +251,7 @@ class IngestionPipeline:
                 target_id=str(job.id),
                 before=before_snapshot,
                 after=self._job_audit_snapshot(job),
+                workspace_id=data_source.workspace_id,
             )
             return job
         logger.info(
@@ -290,6 +304,7 @@ class IngestionPipeline:
             target_id=str(job.id),
             before=before_snapshot,
             after=running_snapshot,
+            workspace_id=workspace_id,
         )
         return job, running_snapshot
 
@@ -346,6 +361,7 @@ class IngestionPipeline:
             target_id=str(job.id),
             before=running_snapshot,
             after=self._job_audit_snapshot(job),
+            workspace_id=self._job_workspace_id(job),
         )
 
     def _handle_pipeline_failure(
@@ -382,6 +398,7 @@ class IngestionPipeline:
                 target_id=str(job.id),
                 before=running_snapshot,
                 after=self._job_audit_snapshot(job),
+                workspace_id=self._job_workspace_id(job),
             )
         except Exception:
             logger.error(
@@ -929,6 +946,7 @@ class IngestionPipeline:
         timezone: str,
         data_source_id: str,
         ctx: AuditContext,
+        workspace_id: UUID | None = None,
     ) -> None:
         """Parse an assay CSV into run-linked Sample and AssayResult rows."""
         step = "assay_ingest"
@@ -977,6 +995,7 @@ class IngestionPipeline:
                 sample = create_sample(
                     self._db,
                     ctx=ctx,
+                    workspace_id=workspace_id,
                     run_id=run_id,
                     sample_code=row.sample_code,
                     sample_name=sample_metadata.sample_name,
@@ -998,6 +1017,7 @@ class IngestionPipeline:
             create_assay_result(
                 self._db,
                 ctx=ctx,
+                workspace_id=workspace_id,
                 sample=sample,
                 metric=metric,
                 unit=unit,

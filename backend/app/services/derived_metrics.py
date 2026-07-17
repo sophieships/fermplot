@@ -198,6 +198,7 @@ class DerivedMetricService:
             target_type=TargetType.DERIVED_METRIC,
             target_id=str(execution.analysis_run.id),
             after=snapshot,
+            workspace_id=workspace_id,
         )
         db.commit()
         return DerivedMetricRecompute(

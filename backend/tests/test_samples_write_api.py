@@ -102,7 +102,7 @@ def _client(db):
 
 def test_create_run_sample_persists_and_audits():
     """Creating a sample should return the row and stage a sample audit event."""
-    run = SimpleNamespace(id=uuid4())
+    run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
     try:
         with _client(db) as client:
@@ -148,7 +148,7 @@ def test_create_run_sample_404_for_missing_run():
 
 def test_create_run_sample_422_without_time_anchor():
     """Sample create should reject a payload lacking any time anchor."""
-    run = SimpleNamespace(id=uuid4())
+    run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
     try:
         with _client(db) as client:
@@ -164,7 +164,7 @@ def test_create_run_sample_422_without_time_anchor():
 
 def test_create_run_sample_409_on_duplicate_code():
     """A duplicate sample_code within a run should map to 409, not a 500."""
-    run = SimpleNamespace(id=uuid4())
+    run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     duplicate = IntegrityError("INSERT", {}, Exception("uq_samples_run_code"))
     db = FakeWriteDB(run=run, flush_error=duplicate)
     try:
@@ -182,7 +182,7 @@ def test_create_run_sample_409_on_duplicate_code():
 
 
 def _assay_fixture():
-    run = SimpleNamespace(id=uuid4())
+    run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     sample = SimpleNamespace(id=uuid4(), run_id=run.id)
     metric = SimpleNamespace(
         id=uuid4(), code="glucose", name="Glucose concentration", current_version=3
@@ -194,7 +194,7 @@ def _assay_fixture():
 def test_create_assay_result_round_trips_method_prep_dilution():
     """Method, preparation, and dilution metadata must round-trip write to read."""
     run, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
     try:
         with _client(db) as client:
             response = client.post(
@@ -251,8 +251,8 @@ def test_create_assay_result_404_for_missing_sample():
 
 def test_create_assay_result_422_for_unknown_metric():
     """Assay result create should 422 when the analyte is not in the registry."""
-    _, sample, _, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=None, unit=unit)
+    run, sample, _, unit = _assay_fixture()
+    db = FakeWriteDB(run=run, sample=sample, metric=None, unit=unit)
     try:
         with _client(db) as client:
             response = client.post(
@@ -272,8 +272,8 @@ def test_create_assay_result_422_for_unknown_metric():
 
 def test_create_assay_result_422_for_unknown_unit():
     """Assay result create should 422 when the unit cannot be resolved."""
-    _, sample, metric, _ = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=None)
+    run, sample, metric, _ = _assay_fixture()
+    db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=None)
     try:
         with _client(db) as client:
             response = client.post(
@@ -294,7 +294,7 @@ def test_create_assay_result_422_for_unknown_unit():
 def test_create_assay_result_resolves_unit_by_id():
     """Assay result create should accept a unit selected by unit_id."""
     run, sample, metric, unit = _assay_fixture()
-    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
     try:
         with _client(db) as client:
             response = client.post(

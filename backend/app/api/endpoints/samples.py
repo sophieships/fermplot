@@ -252,13 +252,14 @@ async def create_run_sample(
     db: Session = Depends(get_db),
 ):
     """Create one sample for a run and record an audit event."""
-    _get_scoped_run_or_404(db, run_id, actor)
+    run = _get_scoped_run_or_404(db, run_id, actor)
 
     ctx = AuditContext.from_request(request, actor)
     try:
         sample = create_sample_record(
             db,
             ctx=ctx,
+            workspace_id=run.workspace_id,
             run_id=run_id,
             sample_code=payload.sample_code,
             sample_name=payload.sample_name,
@@ -410,6 +411,7 @@ async def create_assay_result(
 ):
     """Create one offline assay result for a sample and record an audit event."""
     sample = _get_scoped_sample_or_404(db, sample_id, actor)
+    run = _get_scoped_run_or_404(db, sample.run_id, actor)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
     unit = _resolve_unit(db, payload)
 
@@ -422,6 +424,7 @@ async def create_assay_result(
         result = create_assay_result_record(
             db,
             ctx=ctx,
+            workspace_id=run.workspace_id,
             sample=sample,
             metric=metric,
             unit=unit,

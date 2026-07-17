@@ -889,6 +889,7 @@ async def upload_file(
                     "timezone": db_run.timezone,
                     "source_file": safe_name,
                 },
+                workspace_id=workspace_id,
             )
             warn_if_audit_not_staged(
                 run_audit_written,
@@ -916,6 +917,7 @@ async def upload_file(
                 "checksum": checksum,
                 "job_id": str(job.id),
             },
+            workspace_id=workspace_id,
         )
         warn_if_audit_not_staged(
             upload_audit_written,
