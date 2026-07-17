@@ -323,8 +323,10 @@ class TestMetricsEndpointsWithMocks:
         """Should emit API field names instead of ORM aliases."""
         from fastapi.testclient import TestClient
 
+        from app.core.auth import require_auth
         from app.db.database import get_db
         from app.main import app
+        from app.schemas.auth import Principal
 
         metric = self._create_mock_metric(
             code="glucose_conc",
@@ -343,6 +345,12 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.side_effect = [list_query, detail_query]
 
         app.dependency_overrides[get_db] = lambda: mock_db
+        app.dependency_overrides[require_auth] = lambda: Principal(
+            id=uuid4(),
+            display_name="Test User",
+            principal_type="user",
+            roles=[],
+        )
         try:
             with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
                 with TestClient(app) as client:
