@@ -911,10 +911,11 @@ smaller correctness gaps that per-PR review had not exposed. The final fix PR th
 - makes foreign and unknown phase-event IDs indistinguishable;
 - records metric-catalog activation changes for reversible migration and keeps ongoing collision
   policy in explicit metric seeding;
-- deterministically repairs missing or mismatched ingestion-job workspace snapshots, auto-populates
-  snapshots on new inserts, and preserves exact historical snapshot values on downgrade;
+- deterministically repairs missing or mismatched ingestion-job workspace snapshots, fails closed
+  on malformed non-object details, auto-populates snapshots on new inserts, and preserves exact
+  historical snapshot values on downgrade;
 - fails the local acceptance profile on skips; and
-- closes the confirmed frontend header, stale-detail, and collapsed-selection gaps.
+- closes the confirmed frontend header, stale-detail/event, and collapsed-selection gaps.
 
 The crosscheck's claim that the acceptance baseline assertion was vacuous was rejected after source
 and runtime verification: the child session cleanup is the mechanism under test, while the parent
