@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import os
 import shutil
 import tempfile
 import uuid
@@ -52,6 +51,11 @@ from app.services.audit import (
 from app.services.assay_csv import AssayCSVError, summarize_assay_csv
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
+from app.services.upload_storage import (
+    build_durable_upload_path,
+    resolve_upload_path as resolve_stored_upload_path,
+    resolve_upload_storage_dir,
+)
 from app.workers.ingestion import (
     IngestionWorker,
     enqueue_assay_ingestion_job,
@@ -62,23 +66,7 @@ from app.workers.ingestion import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-BACKEND_DIR = Path(__file__).resolve().parents[3]
-DEFAULT_UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
-
-
-def _resolve_upload_storage_dir() -> Path:
-    """Resolve the durable upload storage directory from environment."""
-    configured_dir = os.getenv("UPLOAD_STORAGE_DIR") or os.getenv("UPLOAD_DIR")
-    if not configured_dir:
-        return DEFAULT_UPLOAD_STORAGE_DIR
-
-    storage_dir = Path(configured_dir)
-    if storage_dir.is_absolute():
-        return storage_dir
-    return (BACKEND_DIR / storage_dir).resolve()
-
-
-UPLOAD_STORAGE_DIR = _resolve_upload_storage_dir()
+UPLOAD_STORAGE_DIR = resolve_upload_storage_dir()
 try:
     UPLOAD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 except OSError as exc:
@@ -93,7 +81,7 @@ STREAM_CHUNK_SIZE = 1024 * 1024
 
 def resolve_upload_path(relative_path: str) -> Path:
     """Resolve a relative upload path to its full filesystem path."""
-    return UPLOAD_STORAGE_DIR / relative_path
+    return resolve_stored_upload_path(relative_path, storage_root=UPLOAD_STORAGE_DIR)
 
 
 def _validate_mime_type(file: UploadFile) -> None:
@@ -137,9 +125,11 @@ def _cleanup_upload_file(path: Path | None) -> None:
 
 def _build_durable_upload_path(data_source_id: str, filename: str) -> Path:
     """Build the durable per-data-source storage path for an uploaded file."""
-    storage_dir = UPLOAD_STORAGE_DIR / data_source_id
-    storage_dir.mkdir(parents=True, exist_ok=True)
-    return storage_dir / filename
+    return build_durable_upload_path(
+        data_source_id,
+        filename,
+        storage_root=UPLOAD_STORAGE_DIR,
+    )
 
 
 class _HashingWriter:
@@ -804,9 +794,7 @@ async def upload_file(
                     and workspace_id is not None
                     and db_run.workspace_id != workspace_id
                 ):
-                    raise workspace_not_found(
-                        f"Run {existing_run_id} not found"
-                    )
+                    raise workspace_not_found(f"Run {existing_run_id} not found")
                 existing_duplicate = _find_duplicate_datasource(
                     db,
                     existing_run_id,
@@ -840,9 +828,7 @@ async def upload_file(
         db_file.file_path = f"{db_data_source.id}/{safe_name}"
         db_file.file_size = stored_file_path.stat().st_size
 
-        enqueue_job = (
-            enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
-        )
+        enqueue_job = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
         try:
             job = enqueue_job(
                 db,

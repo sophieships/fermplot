@@ -5,16 +5,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+from uuid import uuid4
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
-from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     AssayResult,
+    CorpusLoad,
+    CorpusLoadItem,
     DataSource,
     ProcessPhase,
     Run,
@@ -25,8 +30,31 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
+from app.services.upload_storage import (
+    build_durable_upload_path,
+    resolve_upload_path,
+    resolve_upload_storage_dir,
+)
 from scripts.synth_data.models import SyntheticRunManifest
+from scripts.synth_data.simulator import _manifest_fingerprint_payload, _sha256_json
 from scripts.workspace_cli import resolve_workspace
+
+
+@dataclass
+class CorpusLoadSummary:
+    """Operator-facing result for one resumable load invocation."""
+
+    corpus_name: str
+    corpus_fingerprint: str
+    expected: int
+    created: int = 0
+    adopted: int = 0
+    skipped: int = 0
+    failed: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+FaultHook = Callable[[str, str], None]
 
 
 def main() -> None:
@@ -34,39 +62,44 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--timezone", default="America/Los_Angeles")
-    parser.add_argument("--actor", default="synthetic-corpus-loader")
+    parser.add_argument(
+        "--actor",
+        required=True,
+        help="Operator or automation label recorded on generated records",
+    )
     parser.add_argument(
         "--workspace",
         required=True,
         help="Target workspace UUID or slug",
     )
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument("--skip-metrics", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     manifest_path = args.manifest.resolve()
-    entries = _read_manifest(manifest_path)
-    if args.limit is not None:
-        entries = entries[: args.limit]
 
     from app.db.database import SessionLocal
 
     db = SessionLocal()
     try:
         workspace = resolve_workspace(db, args.workspace)
-        if not args.skip_metrics:
-            seed_metrics(db)
-        for entry in entries:
-            _load_entry(
-                db,
-                manifest_path.parent,
-                entry,
-                args.timezone,
-                args.actor,
-                workspace,
-            )
-        db.commit()
-        print(f"loaded {len(entries)} synthetic runs")
+        summary = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor=args.actor,
+            timezone_name=args.timezone,
+            dry_run=args.dry_run,
+            limit=args.limit,
+        )
+        print(
+            f"{'validated' if args.dry_run else 'loaded'} {summary.corpus_name}: "
+            f"created={summary.created} adopted={summary.adopted} "
+            f"skipped={summary.skipped} failed={summary.failed} "
+            f"expected={summary.expected}"
+        )
+        if summary.errors:
+            raise SystemExit(1)
     except Exception:
         db.rollback()
         raise
@@ -84,7 +117,417 @@ def _read_manifest(path: Path) -> list[dict[str, Any]]:
             # than as a downstream KeyError; dump back to a dict so the
             # validated shape is exactly what the loader consumes.
             entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
+    _validate_manifest_identity(entries)
     return entries
+
+
+def _validate_manifest_identity(entries: list[dict[str, Any]]) -> None:
+    if not entries:
+        raise ValueError("corpus manifest is empty")
+    corpus_names = {entry["corpus_name"] for entry in entries}
+    fingerprints = {entry["corpus_fingerprint"] for entry in entries}
+    expected_counts = {entry["expected_run_count"] for entry in entries}
+    schema_versions = {entry["manifest_schema_version"] for entry in entries}
+    generator_revisions = {entry["generator_revision"] for entry in entries}
+    if any(
+        len(values) != 1
+        for values in (
+            corpus_names,
+            fingerprints,
+            expected_counts,
+            schema_versions,
+            generator_revisions,
+        )
+    ):
+        raise ValueError("manifest-level corpus identity fields must be identical")
+    expected_count = next(iter(expected_counts))
+    if expected_count != len(entries):
+        raise ValueError(f"manifest expected {expected_count} entries but contains {len(entries)}")
+    run_keys = [entry["corpus_run_key"] for entry in entries]
+    if len(set(run_keys)) != len(run_keys):
+        raise ValueError("manifest corpus_run_key values must be unique")
+    canonical_payload = [
+        _manifest_fingerprint_payload(SyntheticRunManifest.model_validate(entry))
+        for entry in sorted(entries, key=lambda item: item["corpus_run_key"])
+    ]
+    actual_fingerprint = _sha256_json(canonical_payload)
+    declared_fingerprint = next(iter(fingerprints))
+    if actual_fingerprint != declared_fingerprint:
+        raise ValueError(
+            "manifest corpus fingerprint mismatch: "
+            f"declared {declared_fingerprint}, calculated {actual_fingerprint}"
+        )
+
+
+def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> None:
+    for entry in entries:
+        csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
+        _require_checksum(csv_path, entry["csv_sha256"])
+        truth_path_value = entry.get("truth_path")
+        truth_checksum = entry.get("truth_sha256")
+        if truth_path_value is None:
+            if truth_checksum is not None:
+                raise ValueError(
+                    f"{entry['corpus_run_key']} declares a truth checksum without a path"
+                )
+            continue
+        truth_path = _resolve_manifest_artifact(base_dir, truth_path_value)
+        if truth_checksum is None:
+            raise ValueError(f"{entry['corpus_run_key']} truth artifact has no checksum")
+        _require_checksum(truth_path, truth_checksum)
+
+
+def _resolve_manifest_artifact(base_dir: Path, relative_path: str) -> Path:
+    path = Path(relative_path)
+    if path.is_absolute():
+        raise ValueError(f"manifest artifact path must be relative: {relative_path}")
+    resolved_base = base_dir.resolve()
+    resolved = (resolved_base / path).resolve()
+    if not resolved.is_relative_to(resolved_base):
+        raise ValueError(f"manifest artifact escapes its corpus directory: {relative_path}")
+    if not resolved.is_file():
+        raise FileNotFoundError(resolved)
+    return resolved
+
+
+def _require_checksum(path: Path, expected: str) -> None:
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError(
+            f"artifact checksum mismatch for {path.name}: expected {expected}, got {actual}"
+        )
+
+
+def _validate_metric_readiness(
+    db: Session,
+    base_dir: Path,
+    entries: list[dict[str, Any]],
+) -> None:
+    resolver = MetricResolver(db)
+    unresolved: set[str] = set()
+    for entry in entries:
+        truth_path_value = entry.get("truth_path")
+        if truth_path_value is None:
+            continue
+        truth_path = _resolve_manifest_artifact(base_dir, truth_path_value)
+        for metric_name in _assay_metrics(json.loads(truth_path.read_text())):
+            if resolver.resolve(metric_name).metric is None:
+                unresolved.add(metric_name)
+    if unresolved:
+        raise RuntimeError(
+            "global metric catalog is not ready for corpus assays: " + ", ".join(sorted(unresolved))
+        )
+
+
+def load_corpus(
+    db: Session,
+    manifest_path: Path,
+    *,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str = "America/Los_Angeles",
+    dry_run: bool = False,
+    limit: int | None = None,
+    fault_hook: FaultHook | None = None,
+    storage_root: Path | None = None,
+) -> CorpusLoadSummary:
+    """Validate and resumably load one canonical corpus."""
+    if not actor.strip():
+        raise ValueError("actor label must not be empty")
+    entries = _read_manifest(manifest_path)
+    base_dir = manifest_path.parent
+    _validate_artifacts(base_dir, entries)
+    _validate_metric_readiness(db, base_dir, entries)
+    first = entries[0]
+    summary = CorpusLoadSummary(
+        corpus_name=first["corpus_name"],
+        corpus_fingerprint=first["corpus_fingerprint"],
+        expected=first["expected_run_count"],
+    )
+    if dry_run:
+        return summary
+    if limit is not None and limit < 0:
+        raise ValueError("limit must be non-negative")
+    resolved_storage_root = (storage_root or resolve_upload_storage_dir()).resolve()
+
+    lock_key = _advisory_lock_key(workspace.id, first["corpus_name"])
+    lock_acquired = _acquire_loader_lock(db, lock_key)
+    try:
+        ledger = _initialize_load_ledger(
+            db,
+            workspace=workspace,
+            actor=actor,
+            entries=entries,
+        )
+        selected_entries = entries if limit is None else entries[:limit]
+        for entry in selected_entries:
+            _load_or_resume_entry(
+                db,
+                ledger_id=ledger.id,
+                workspace=workspace,
+                actor=actor,
+                timezone_name=timezone_name,
+                base_dir=base_dir,
+                entry=entry,
+                summary=summary,
+                fault_hook=fault_hook,
+                storage_root=resolved_storage_root,
+            )
+        _finalize_load_ledger(db, ledger.id, expected=len(entries))
+        return summary
+    finally:
+        if lock_acquired:
+            _release_loader_lock(db, lock_key)
+
+
+def _advisory_lock_key(workspace_id, corpus_name: str) -> int:
+    digest = hashlib.sha256(f"{workspace_id}:{corpus_name}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+def _acquire_loader_lock(db: Session, lock_key: int) -> bool:
+    if db.get_bind().dialect.name != "postgresql":
+        return False
+    db.execute(select(func.pg_advisory_lock(lock_key)))
+    return True
+
+
+def _release_loader_lock(db: Session, lock_key: int) -> None:
+    try:
+        db.execute(select(func.pg_advisory_unlock(lock_key)))
+    finally:
+        db.rollback()
+
+
+def _initialize_load_ledger(
+    db: Session,
+    *,
+    workspace: Workspace,
+    actor: str,
+    entries: list[dict[str, Any]],
+) -> CorpusLoad:
+    first = entries[0]
+    ledger = (
+        db.query(CorpusLoad)
+        .filter(
+            CorpusLoad.workspace_id == workspace.id,
+            CorpusLoad.corpus_name == first["corpus_name"],
+        )
+        .with_for_update()
+        .one_or_none()
+    )
+    if ledger is None:
+        ledger = CorpusLoad(
+            workspace_id=workspace.id,
+            corpus_name=first["corpus_name"],
+            corpus_fingerprint=first["corpus_fingerprint"],
+            manifest_schema_version=first["manifest_schema_version"],
+            generator_revision=first["generator_revision"],
+            expected_run_count=first["expected_run_count"],
+            actor_label=actor,
+            status="running",
+        )
+        db.add(ledger)
+        db.flush()
+        db.add_all(
+            [
+                CorpusLoadItem(
+                    workspace_id=workspace.id,
+                    corpus_load_id=ledger.id,
+                    corpus_run_key=entry["corpus_run_key"],
+                    entry_fingerprint=entry["entry_fingerprint"],
+                    csv_sha256=entry["csv_sha256"],
+                    truth_sha256=entry.get("truth_sha256"),
+                )
+                for entry in entries
+            ]
+        )
+    elif ledger.corpus_fingerprint != first["corpus_fingerprint"]:
+        raise RuntimeError(
+            f"corpus {first['corpus_name']!r} already exists with a different fingerprint"
+        )
+    elif ledger.expected_run_count != first["expected_run_count"]:
+        raise RuntimeError("existing corpus ledger has a different expected run count")
+    ledger.actor_label = actor
+    ledger.status = "running"
+    db.commit()
+    return ledger
+
+
+def _load_or_resume_entry(
+    db: Session,
+    *,
+    ledger_id,
+    workspace: Workspace,
+    actor: str,
+    timezone_name: str,
+    base_dir: Path,
+    entry: dict[str, Any],
+    summary: CorpusLoadSummary,
+    fault_hook: FaultHook | None,
+    storage_root: Path,
+) -> None:
+    key = entry["corpus_run_key"]
+    item = (
+        db.query(CorpusLoadItem)
+        .filter(CorpusLoadItem.corpus_load_id == ledger_id, CorpusLoadItem.corpus_run_key == key)
+        .with_for_update()
+        .one()
+    )
+    if (
+        item.entry_fingerprint != entry["entry_fingerprint"]
+        or item.csv_sha256 != entry["csv_sha256"]
+        or item.truth_sha256 != entry.get("truth_sha256")
+    ):
+        raise RuntimeError(f"ledger identity conflicts with manifest entry {key}")
+    if (
+        item.status == "completed"
+        and item.run_id is not None
+        and db.get(Run, item.run_id) is not None
+    ):
+        db.rollback()
+        summary.skipped += 1
+        return
+    if fault_hook is not None:
+        fault_hook("before_entry", key)
+    try:
+        item.status = "running"
+        item.attempt_count = (item.attempt_count or 0) + 1
+        item.started_at = datetime.now(timezone.utc)
+        item.error_message = None
+        existing_run = _find_corpus_run(db, workspace.id, key)
+        if existing_run is None:
+            run, _, _ = _load_entry(
+                db,
+                base_dir,
+                entry,
+                timezone_name,
+                actor,
+                workspace,
+                storage_root=storage_root,
+            )
+            disposition = "created"
+        else:
+            _validate_adopted_run(db, existing_run, entry)
+            _reconcile_retained_artifacts(
+                db,
+                existing_run,
+                base_dir,
+                entry,
+                storage_root=storage_root,
+            )
+            _refresh_corpus_metadata(existing_run, entry)
+            run = existing_run
+            disposition = "adopted"
+        item.run_id = run.id
+        item.status = "completed"
+        item.disposition = disposition
+        item.completed_at = datetime.now(timezone.utc)
+        if fault_hook is not None:
+            fault_hook("before_entry_commit", key)
+        db.commit()
+        if disposition == "created":
+            summary.created += 1
+        else:
+            summary.adopted += 1
+    except Exception as exc:
+        db.rollback()
+        failed_item = (
+            db.query(CorpusLoadItem)
+            .filter(
+                CorpusLoadItem.corpus_load_id == ledger_id,
+                CorpusLoadItem.corpus_run_key == key,
+            )
+            .one()
+        )
+        failed_item.attempt_count = (failed_item.attempt_count or 0) + 1
+        failed_item.started_at = datetime.now(timezone.utc)
+        failed_item.status = "failed"
+        failed_item.error_message = str(exc)[:2000]
+        db.commit()
+        summary.failed += 1
+        summary.errors.append(f"{key}: {exc}")
+        return
+    if fault_hook is not None:
+        fault_hook("after_entry_commit", key)
+
+
+def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | None:
+    return (
+        db.query(Run)
+        .filter(
+            Run.workspace_id == workspace_id,
+            Run.run_metadata["corpus_run_key"].astext == corpus_run_key,
+        )
+        .one_or_none()
+    )
+
+
+def _validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> None:
+    metadata = run.run_metadata or {}
+    if metadata.get("csv_sha256") != entry["csv_sha256"]:
+        raise RuntimeError(f"changed CSV checksum under corpus key {entry['corpus_run_key']}")
+    if metadata.get("truth_sha256") != entry.get("truth_sha256"):
+        raise RuntimeError(f"changed truth checksum under corpus key {entry['corpus_run_key']}")
+    source = db.query(DataSource).filter(DataSource.run_id == run.id).one_or_none()
+    if source is None or source.checksum != entry["csv_sha256"]:
+        raise RuntimeError(
+            f"run/source checksum conflict under corpus key {entry['corpus_run_key']}"
+        )
+
+
+def _refresh_corpus_metadata(run: Run, entry: dict[str, Any]) -> None:
+    metadata = dict(run.run_metadata or {})
+    metadata.update(_run_metadata(entry))
+    run.run_metadata = metadata
+
+
+def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
+    ledger = db.get(CorpusLoad, ledger_id)
+    assert ledger is not None
+    completed = (
+        db.query(CorpusLoadItem)
+        .filter(
+            CorpusLoadItem.corpus_load_id == ledger_id,
+            CorpusLoadItem.status == "completed",
+        )
+        .count()
+    )
+    failed = (
+        db.query(CorpusLoadItem)
+        .filter(
+            CorpusLoadItem.corpus_load_id == ledger_id,
+            CorpusLoadItem.status == "failed",
+        )
+        .count()
+    )
+    ledger.failed_count = failed
+    ledger.created_count = (
+        db.query(CorpusLoadItem)
+        .filter(
+            CorpusLoadItem.corpus_load_id == ledger_id,
+            CorpusLoadItem.status == "completed",
+            CorpusLoadItem.disposition == "created",
+        )
+        .count()
+    )
+    ledger.adopted_count = (
+        db.query(CorpusLoadItem)
+        .filter(
+            CorpusLoadItem.corpus_load_id == ledger_id,
+            CorpusLoadItem.status == "completed",
+            CorpusLoadItem.disposition == "adopted",
+        )
+        .count()
+    )
+    if completed == expected:
+        ledger.status = "completed"
+        ledger.completed_at = datetime.now(timezone.utc)
+    elif failed:
+        ledger.status = "failed"
+    else:
+        ledger.status = "running"
+    db.commit()
 
 
 def _load_entry(
@@ -94,21 +537,21 @@ def _load_entry(
     timezone_name: str,
     actor: str,
     workspace: Workspace,
-) -> None:
-    csv_path = base_dir / entry["csv_path"]
-    truth_path = base_dir / entry["truth_path"]
-    checksum = hashlib.sha256(csv_path.read_bytes()).hexdigest()
-    existing = (
-        db.query(DataSource)
-        .filter(
-            DataSource.workspace_id == workspace.id,
-            DataSource.checksum == checksum,
-            DataSource.source_name == entry["run_name"],
-        )
-        .first()
+    *,
+    storage_root: Path | None = None,
+) -> tuple[Run, DataSource, UploadedFile]:
+    csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
+    truth_path_value = entry.get("truth_path")
+    truth_path = (
+        _resolve_manifest_artifact(base_dir, truth_path_value)
+        if truth_path_value is not None
+        else None
     )
-    if existing is not None:
-        return
+    checksum = entry["csv_sha256"]
+    retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
+    source_id = uuid4()
+    retained_dir = resolve_upload_path(str(source_id), storage_root=retained_root)
+    retained_dir_preexisted = retained_dir.exists()
 
     start_ts = datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(
         days=entry.get("run_start_day") or 0
@@ -120,23 +563,7 @@ def _load_entry(
         status="completed",
         timezone=timezone_name,
         run_start_ts_utc=start_ts,
-        run_metadata={
-            "synthetic": True,
-            "manifest_schema_version": entry.get("manifest_schema_version"),
-            "campaign": entry.get("campaign"),
-            "generator_revision": entry.get("generator_revision"),
-            "program": entry.get("program"),
-            "site": entry.get("site"),
-            "scale_l": entry.get("scale_l"),
-            "organism": entry.get("organism"),
-            "product": entry.get("product"),
-            "model_key": entry.get("model_key"),
-            "operation_mode": entry.get("operation_mode"),
-            "anomaly_profile": entry.get("anomaly_profile"),
-            "seed": entry.get("seed"),
-            "tags": entry.get("tags", []),
-            "expected_demo_tags": entry.get("expected_demo_tags", []),
-        },
+        run_metadata=_run_metadata(entry),
     )
     db.add(run)
     db.flush()
@@ -144,15 +571,21 @@ def _load_entry(
     uploaded = UploadedFile(
         workspace_id=workspace.id,
         filename=csv_path.name,
-        file_path=str(csv_path),
+        file_path=None,
         file_size=csv_path.stat().st_size,
         status="processing",
-        upload_metadata={"synthetic_truth_path": str(truth_path), "manifest": entry},
+        upload_metadata={
+            "synthetic_truth_path": None,
+            "generated_csv_path": str(csv_path),
+            "generated_truth_path": str(truth_path) if truth_path is not None else None,
+            "manifest": entry,
+        },
     )
     db.add(uploaded)
     db.flush()
 
     source = DataSource(
+        id=source_id,
         workspace_id=workspace.id,
         run_id=run.id,
         uploaded_file_id=uploaded.id,
@@ -165,17 +598,165 @@ def _load_entry(
     db.add(source)
     db.flush()
 
-    job = IngestionPipeline(db).run(
-        file_path=str(csv_path),
-        data_source_id=str(source.id),
-        run_id=str(run.id),
-        timezone=timezone_name,
-        actor=actor,
-        workspace_id=workspace.id,
+    try:
+        retained_csv = _copy_retained_artifact(
+            csv_path,
+            source.id,
+            storage_root=retained_root,
+        )
+        retained_truth = (
+            _copy_retained_artifact(
+                truth_path,
+                source.id,
+                storage_root=retained_root,
+            )
+            if truth_path is not None
+            else None
+        )
+        _write_retained_source_identity(
+            source.id,
+            workspace.id,
+            storage_root=retained_root,
+        )
+        uploaded.file_path = f"{source.id}/{retained_csv.name}"
+        uploaded.file_size = retained_csv.stat().st_size
+        upload_metadata = dict(uploaded.upload_metadata or {})
+        upload_metadata["synthetic_truth_path"] = (
+            f"{source.id}/{retained_truth.name}" if retained_truth is not None else None
+        )
+        uploaded.upload_metadata = upload_metadata
+
+        job = IngestionPipeline(db).run(
+            file_path=str(retained_csv),
+            data_source_id=str(source.id),
+            run_id=str(run.id),
+            timezone=timezone_name,
+            actor=actor,
+            workspace_id=workspace.id,
+        )
+        uploaded.status = "completed" if job.status == "completed" else "failed"
+        if job.status != "completed":
+            raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
+        _create_events_and_phases(db, run, entry, timezone_name, start_ts, actor)
+        if retained_truth is not None:
+            _create_samples_and_assays(
+                db,
+                run,
+                source,
+                retained_csv,
+                retained_truth,
+                actor,
+            )
+        return run, source, uploaded
+    except Exception:
+        if not retained_dir_preexisted:
+            shutil.rmtree(retained_dir, ignore_errors=True)
+        raise
+
+
+def _copy_retained_artifact(
+    source_path: Path,
+    data_source_id,
+    *,
+    storage_root: Path,
+) -> Path:
+    destination = build_durable_upload_path(
+        str(data_source_id),
+        source_path.name,
+        storage_root=storage_root,
     )
-    uploaded.status = "completed" if job.status == "completed" else "failed"
-    _create_events_and_phases(db, run, entry, timezone_name, start_ts, actor)
-    _create_samples_and_assays(db, run, source, csv_path, truth_path, actor)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    shutil.copy2(source_path, temporary)
+    temporary.replace(destination)
+    return destination
+
+
+def _reconcile_retained_artifacts(
+    db: Session,
+    run: Run,
+    base_dir: Path,
+    entry: dict[str, Any],
+    *,
+    storage_root: Path,
+) -> None:
+    source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+    uploaded = db.get(UploadedFile, source.uploaded_file_id)
+    if uploaded is None:
+        raise RuntimeError(f"adopted run {run.id} has no uploaded file")
+    csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
+    retained_csv = _copy_retained_artifact(
+        csv_path,
+        source.id,
+        storage_root=storage_root,
+    )
+    _write_retained_source_identity(
+        source.id,
+        run.workspace_id,
+        storage_root=storage_root,
+    )
+    uploaded.file_path = f"{source.id}/{retained_csv.name}"
+    uploaded.file_size = retained_csv.stat().st_size
+    truth_path_value = entry.get("truth_path")
+    upload_metadata = dict(uploaded.upload_metadata or {})
+    if truth_path_value is not None:
+        truth_path = _resolve_manifest_artifact(base_dir, truth_path_value)
+        retained_truth = _copy_retained_artifact(
+            truth_path,
+            source.id,
+            storage_root=storage_root,
+        )
+        upload_metadata["synthetic_truth_path"] = f"{source.id}/{retained_truth.name}"
+    uploaded.upload_metadata = upload_metadata
+
+
+def _write_retained_source_identity(
+    data_source_id,
+    workspace_id,
+    *,
+    storage_root: Path,
+) -> None:
+    """Leave enough identity to reconcile files after a database-first reset."""
+    directory = resolve_upload_path(str(data_source_id), storage_root=storage_root)
+    identity_path = directory / ".fermplot-source.json"
+    temporary = identity_path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps(
+            {
+                "data_source_id": str(data_source_id),
+                "workspace_id": str(workspace_id),
+            },
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    temporary.replace(identity_path)
+
+
+def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "synthetic": True,
+        "manifest_schema_version": entry.get("manifest_schema_version"),
+        "corpus_name": entry.get("corpus_name"),
+        "corpus_run_key": entry.get("corpus_run_key"),
+        "corpus_fingerprint": entry.get("corpus_fingerprint"),
+        "entry_fingerprint": entry.get("entry_fingerprint"),
+        "expected_run_count": entry.get("expected_run_count"),
+        "csv_sha256": entry.get("csv_sha256"),
+        "truth_sha256": entry.get("truth_sha256"),
+        "campaign": entry.get("campaign"),
+        "generator_revision": entry.get("generator_revision"),
+        "program": entry.get("program"),
+        "site": entry.get("site"),
+        "scale_l": entry.get("scale_l"),
+        "organism": entry.get("organism"),
+        "product": entry.get("product"),
+        "model_key": entry.get("model_key"),
+        "operation_mode": entry.get("operation_mode"),
+        "anomaly_profile": entry.get("anomaly_profile"),
+        "seed": entry.get("seed"),
+        "tags": entry.get("tags", []),
+        "expected_demo_tags": entry.get("expected_demo_tags", []),
+    }
 
 
 def _create_events_and_phases(
