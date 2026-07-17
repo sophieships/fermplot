@@ -166,11 +166,16 @@ class DerivedMetricService:
             quality_filter=requested_quality_filter,
             parameters=parameters,
             ctx=ctx,
+            commit=False,
         )
+        workspace_id = _required_workspace_id(run_record)
+        if execution.analysis_run.workspace_id != workspace_id:
+            raise ValueError("Analysis run workspace does not match recompute run")
         current_hash = self.current_lineage_hash(
             db,
             run_id=run_record.id,
             quality_filter=tuple(execution.analysis_run.quality_filter or DEFAULT_QUALITY_FILTER),
+            workspace_id=workspace_id,
         )
         metrics = self.materialize_analysis_run(
             db,
@@ -336,6 +341,13 @@ def _derived_metric_from_result(
         stale=False,
         created_by=analysis_run.created_by,
     )
+
+
+def _required_workspace_id(run_record: Run) -> UUID:
+    workspace_id = getattr(run_record, "workspace_id", None)
+    if workspace_id is None:
+        raise ValueError("Derived metric run has no workspace owner")
+    return UUID(str(workspace_id))
 
 
 def _advisory_lock_key(*parts: object) -> int:

@@ -62,15 +62,19 @@ class AnalysisService:
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
         ctx: AuditContext,
+        commit: bool = True,
     ) -> AnalysisExecution:
         """Run current file-level analyses and persist their reproducible outputs."""
+        workspace_id = _required_workspace_id(file_record, "uploaded file")
         return self._run_analysis(
             db,
             file_record=file_record,
             run_id=None,
+            workspace_id=workspace_id,
             quality_filter=quality_filter,
             parameters=parameters,
             ctx=ctx,
+            commit=commit,
         )
 
     def run_run_analysis(
@@ -81,15 +85,19 @@ class AnalysisService:
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
         ctx: AuditContext,
+        commit: bool = True,
     ) -> AnalysisExecution:
         """Run current analyses against one run's curated measurements."""
+        workspace_id = _required_workspace_id(run_record, "run")
         return self._run_analysis(
             db,
             file_record=None,
             run_id=run_record.id,
+            workspace_id=workspace_id,
             quality_filter=quality_filter,
             parameters=parameters,
             ctx=ctx,
+            commit=commit,
         )
 
     def _run_analysis(
@@ -98,9 +106,11 @@ class AnalysisService:
         *,
         file_record: UploadedFile | None,
         run_id: UUID | None,
+        workspace_id: UUID,
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
         ctx: AuditContext,
+        commit: bool,
     ) -> AnalysisExecution:
         """Run current analyses and persist their reproducible outputs."""
         effective_quality_filter = normalize_quality_filter(
@@ -111,6 +121,7 @@ class AnalysisService:
             db,
             file_id=str(file_record.id) if file_record is not None else None,
             run_id=run_id,
+            workspace_id=workspace_id,
             quality_filter=effective_quality_filter,
         )
         variables = self._group_measurements_by_variable(rows, effective_quality_filter)
@@ -163,6 +174,7 @@ class AnalysisService:
             db,
             file_record=file_record,
             requested_run_id=run_id,
+            workspace_id=workspace_id,
             quality_filter=effective_quality_filter,
             parameters=parameters,
             variables=variables,
@@ -170,6 +182,7 @@ class AnalysisService:
             warnings=warnings,
             result_specs=result_specs,
             ctx=ctx,
+            commit=commit,
         )
         legacy_response["analysis_run_id"] = str(analysis_run.id)
         return AnalysisExecution(
@@ -182,6 +195,7 @@ class AnalysisService:
         db: Session,
         file_id: str | None,
         run_id: UUID | None,
+        workspace_id: UUID,
         quality_filter: tuple[str, ...] | None,
     ) -> Sequence[object]:
         if file_id is None and run_id is None:
@@ -191,6 +205,7 @@ class AnalysisService:
             filters.append(Measurement.file_id == file_id)
         if run_id is not None:
             filters.append(Measurement.run_id == run_id)
+        filters.append(Measurement.workspace_id == workspace_id)
         if quality_filter is not None:
             filters.append(Measurement.quality.in_(quality_filter))
         return (
@@ -279,6 +294,7 @@ class AnalysisService:
         *,
         file_record: UploadedFile | None,
         requested_run_id: UUID | None,
+        workspace_id: UUID,
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
         variables: Mapping[str, AnalysisVariableState],
@@ -286,6 +302,7 @@ class AnalysisService:
         warnings: list[AnalysisWarning],
         result_specs: list[AnalysisResultSpec],
         ctx: AuditContext,
+        commit: bool,
     ) -> AnalysisRun:
         measurement_ids = sorted(
             {
@@ -311,6 +328,7 @@ class AnalysisService:
 
         analysis_run = AnalysisRun(
             id=uuid4(),
+            workspace_id=workspace_id,
             uploaded_file_id=file_record.id if file_record is not None else None,
             run_id=persisted_run_id,
             analysis_type=ANALYSIS_TYPE,
@@ -343,8 +361,17 @@ class AnalysisService:
             analysis_run.results.append(result)
             db.add(result)
 
-        db.commit()
+        if commit:
+            db.commit()
         return analysis_run
+
+
+def _required_workspace_id(record: object, label: str) -> UUID:
+    """Return a parent-derived workspace or reject an unowned analysis input."""
+    workspace_id = getattr(record, "workspace_id", None)
+    if workspace_id is None:
+        raise AnalysisValidationError(f"Analysis {label} has no workspace owner")
+    return UUID(str(workspace_id))
 
 
 def _json_safe(value: object) -> JsonValue:
