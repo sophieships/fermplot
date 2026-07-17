@@ -14,6 +14,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -53,7 +54,7 @@ def list_run_ingestions(
             .first()
         )
         if run is None:
-            raise HTTPException(404, "Run not found")
+            raise workspace_not_found("Run not found")
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
         .filter(DataSource.run_id == (run.id if run is not None else run_id))
@@ -114,7 +115,7 @@ def get_ingestion_job(
         )
     )
     if job is None:
-        raise HTTPException(404, f"Ingestion job {job_id} not found")
+        raise workspace_not_found(f"Ingestion job {job_id} not found")
 
     return IngestionJobDetail(
         id=str(job.id),

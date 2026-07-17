@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from fastapi.routing import APIRoute
+
 from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -53,6 +55,23 @@ HIDDEN_SEMANTICS_BY_SCOPE = {
     "global": "authenticated_global",
     "platform_admin": "platform_admin_global",
 }
+DEPENDENCY_BY_PERMISSION = {
+    "authenticated": "require_auth",
+    "platform_admin": "require_platform_admin",
+    "workspace_viewer": "require_workspace_viewer",
+}
+
+
+def _dependency_names(route: APIRoute) -> set[str]:
+    names: set[str] = set()
+    pending = list(route.dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        call = dependency.call
+        if call is not None:
+            names.add(getattr(call, "__name__", str(call)))
+        pending.extend(dependency.dependencies)
+    return names
 
 
 def test_every_openapi_operation_has_one_permission():
@@ -125,3 +144,20 @@ def test_every_read_operation_has_one_scope_classification():
                 "status": 404,
                 "code": "comparison_runs_not_found",
             }
+
+
+def test_read_permissions_match_actual_route_dependencies():
+    read_scopes = json.loads(READ_SCOPE_PATH.read_text())
+    routes = {
+        f"{method} {route.path_format}": route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+
+    for operation, entry in read_scopes.items():
+        permission = entry["permission"]
+        expected_dependency = DEPENDENCY_BY_PERMISSION.get(permission)
+        if expected_dependency is None:
+            continue
+        assert expected_dependency in _dependency_names(routes[operation]), operation

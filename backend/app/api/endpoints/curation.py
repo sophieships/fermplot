@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth, workspace_enforcement_enabled
@@ -12,6 +12,7 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -332,7 +333,7 @@ async def list_run_curation_actions(
         )
     )
     if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
+        raise workspace_not_found("Run not found")
 
     query = scope_workspace_query(
         db.query(CurationAction),

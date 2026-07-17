@@ -298,6 +298,67 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     "derived": derived,
                     "curation": curation,
                 }
+
+            nullable_source = DataSource(
+                id=uuid4(),
+                workspace_id=None,
+                run_id=sandbox_run.id,
+                uploaded_file_id=sandbox_file.id,
+                source_type="csv_upload",
+                source_name="nullable-owner.csv",
+            )
+            nullable_job = IngestionJob(
+                id=uuid4(),
+                data_source_id=nullable_source.id,
+                status="completed",
+            )
+            nullable_raw = MeasurementRaw(
+                id=uuid4(),
+                job_id=nullable_job.id,
+                data_source_id=nullable_source.id,
+                row_index=0,
+                column_name="nullable signal",
+                time_hours=2.0,
+                value_raw="999",
+                value_numeric=999,
+            )
+            nullable_measurement = Measurement(
+                id=uuid4(),
+                workspace_id=None,
+                file_id=sandbox_file.id,
+                run_id=sandbox_run.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                time_hours=2.0,
+                quality="good",
+                measurement_metadata={
+                    "variable_name": "workspace_read_test",
+                    "variable_display_name": "Workspace Read Test",
+                },
+                value_numeric=999,
+            )
+            db.add_all(
+                [
+                    nullable_source,
+                    nullable_job,
+                    nullable_raw,
+                    nullable_measurement,
+                ]
+            )
+            db.flush()
+            nullable_normalized = MeasurementNormalized(
+                id=uuid4(),
+                raw_measurement_id=nullable_raw.id,
+                job_id=nullable_job.id,
+                data_source_id=nullable_source.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                time_hours=2.0,
+                value_numeric=999,
+                original_value=999,
+                quality="good",
+            )
+            db.add(nullable_normalized)
             db.commit()
 
             return {
@@ -386,6 +447,21 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
                 len(value) if isinstance(value, (dict, list)) else value
             ) == expected_size, (path, response.text)
 
+        scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
+        scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
+        scoped_comparison = client.post(
+            "/api/runs/compare",
+            json={"run_ids": [ids["sandbox_run"]]},
+        )
+        scoped_derived = client.get(
+            f"/api/runs/{ids['sandbox_run']}/derived-metrics"
+        ).json()
+        assert scoped_run_data["variables"][0]["values"] == [1.5]
+        assert scoped_file_data["variables"][0]["values"] == [1.5]
+        assert scoped_comparison.status_code == 200
+        assert scoped_comparison.json()["series"][0]["point_count"] == 1
+        assert scoped_derived["metrics"][0]["stale"] is False
+
         visible_job = client.get(f"/api/ingestions/{ids['sandbox_job']}")
         visible_sample = client.get(f"/api/samples/{ids['sandbox_sample']}")
         visible_analysis = client.get(
@@ -417,7 +493,10 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         for path in hidden_requests:
             response = client.get(path)
             assert response.status_code == 404, (path, response.text)
-            assert "company" not in response.text.lower(), (path, response.text)
+            assert response.json()["detail"] == {"code": "not_found"}, (
+                path,
+                response.text,
+            )
 
         unknown_id = uuid4()
         hidden_unknown_pairs = [
@@ -446,6 +525,9 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             hidden_response = client.get(hidden_path)
             unknown_response = client.get(unknown_path)
             assert hidden_response.status_code == unknown_response.status_code == 404
+            assert hidden_response.json() == unknown_response.json() == {
+                "detail": {"code": "not_found"}
+            }
 
         analyses = client.get("/api/analysis-runs")
         assert analyses.status_code == 200
@@ -547,7 +629,10 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         for path in quarantine_requests:
             response = client.get(path, headers=admin_headers)
             assert response.status_code == 404, (path, response.text)
-            assert "quarantine" not in response.text.lower(), (path, response.text)
+            assert response.json()["detail"] == {"code": "not_found"}, (
+                path,
+                response.text,
+            )
 
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
         legacy_duplicate_comparison = client.post(
@@ -558,3 +643,13 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert [
             run["id"] for run in legacy_duplicate_comparison.json()["runs"]
         ] == [ids["sandbox_run"]]
+        legacy_missing_id = str(uuid4())
+        legacy_missing_comparison = client.post(
+            "/api/runs/compare",
+            json={"run_ids": [ids["sandbox_run"], legacy_missing_id]},
+        )
+        assert legacy_missing_comparison.status_code == 404
+        assert legacy_missing_comparison.json()["detail"] == {
+            "message": "Run not found",
+            "run_ids": [legacy_missing_id],
+        }

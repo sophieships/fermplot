@@ -11,6 +11,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -60,7 +61,7 @@ def _get_scoped_run_or_404(
     if not workspace_enforcement_enabled():
         run = db.get(Run, run_id)
         if run is None:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise workspace_not_found("Run not found")
         return run
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, principal)
@@ -68,7 +69,7 @@ def _get_scoped_run_or_404(
         .first()
     )
     if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
+        raise workspace_not_found("Run not found")
     return run
 
 
@@ -89,7 +90,7 @@ def _get_scoped_sample_or_404(
         .first()
     )
     if sample is None:
-        raise HTTPException(status_code=404, detail="Sample not found")
+        raise workspace_not_found("Sample not found")
     return sample
 
 

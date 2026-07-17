@@ -12,6 +12,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.measurement_identity import (
     measurement_metric_identity,
@@ -238,7 +239,7 @@ def _get_scoped_run_or_404(
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
     run = query.filter(Run.id == run_id).first()
     if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
+        raise workspace_not_found("Run not found")
     return run
 
 
@@ -307,7 +308,15 @@ async def compare_runs(
         .all()
     )
     runs_by_id = {str(run.id): run for run in runs}
-    if len(runs_by_id) != len(comparison.run_ids):
+    missing_run_ids = [
+        run_id for run_id in comparison.run_ids if run_id not in runs_by_id
+    ]
+    if missing_run_ids:
+        if not workspace_enforcement_enabled():
+            raise HTTPException(
+                status_code=404,
+                detail={"message": "Run not found", "run_ids": missing_run_ids},
+            )
         raise HTTPException(
             status_code=404,
             detail={"code": "comparison_runs_not_found"},
@@ -365,7 +374,11 @@ async def compare_runs(
         filters.append(metric_filter(comparison.metrics))
 
     rows = (
-        db.query(Measurement, MeasurementType)
+        scope_workspace_query(
+            db.query(Measurement, MeasurementType),
+            Measurement.workspace_id,
+            actor,
+        )
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .filter(*filters)
         .order_by(
@@ -756,7 +769,11 @@ async def get_run_data(
         filters.append(Measurement.quality.in_(allowed_qualities))
 
     rows = (
-        db.query(Measurement, MeasurementType)
+        scope_workspace_query(
+            db.query(Measurement, MeasurementType),
+            Measurement.workspace_id,
+            actor,
+        )
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .filter(*filters)
         .order_by(

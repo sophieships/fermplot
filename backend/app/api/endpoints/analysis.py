@@ -10,6 +10,7 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.quality import normalize_quality_filter, parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
@@ -261,7 +262,7 @@ async def get_analysis_run(
         )
     )
     if analysis_run is None:
-        raise _analysis_http_error(AnalysisNotFoundError("Analysis run", str(analysis_run_id)))
+        raise workspace_not_found(f"Analysis run {analysis_run_id} not found")
     return _analysis_run_read(analysis_run)
 
 
@@ -290,7 +291,7 @@ async def list_run_derived_metrics(
             )
         )
         if run_record is None:
-            raise AnalysisNotFoundError("Run", str(run_id))
+            raise workspace_not_found(f"Run {run_id} not found")
         quality_filter = _parse_quality(quality)
         requested_quality_filter = normalize_quality_filter(
             quality_filter,
@@ -300,6 +301,9 @@ async def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
+            workspace_id=(
+                run_record.workspace_id if workspace_enforcement_enabled() else None
+            ),
         )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
@@ -310,6 +314,9 @@ async def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
+            workspace_id=(
+                run_record.workspace_id if workspace_enforcement_enabled() else None
+            ),
         )
     )
     return DerivedMetricListResponse(

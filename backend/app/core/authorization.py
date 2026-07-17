@@ -116,6 +116,16 @@ def scope_workspace_query(
     return query.filter(workspace_column == active_workspace(principal).id)
 
 
+def workspace_not_found(legacy_detail: Any) -> HTTPException:
+    """Hide scoped object existence while preserving dormant rollout responses."""
+    detail = (
+        {"code": "not_found"}
+        if workspace_enforcement_enabled()
+        else legacy_detail
+    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+
+
 def get_scoped_object_or_404(
     db: Session,
     model: type[ModelT],

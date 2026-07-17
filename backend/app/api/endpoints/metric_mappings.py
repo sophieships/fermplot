@@ -16,6 +16,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -442,10 +443,7 @@ def list_run_metric_mappings(
         )
     )
     if run is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Run {run_id} not found",
-        )
+        raise workspace_not_found(f"Run {run_id} not found")
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
         .filter(DataSource.run_id == run_id)
@@ -488,10 +486,7 @@ def list_data_source_metric_mappings(
         )
     )
     if data_source is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"DataSource {data_source_id} not found",
-        )
+        raise workspace_not_found(f"DataSource {data_source_id} not found")
     return _list_mappings_for_data_sources(
         db=db,
         data_source_ids=[data_source.id],

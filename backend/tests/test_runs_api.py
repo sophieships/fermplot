@@ -1421,10 +1421,14 @@ class TestRunEndpointsWithMocks:
         assert result.warnings == []
 
     @pytest.mark.asyncio
-    async def test_compare_runs_rejects_missing_run_ids(self):
-        """Comparison should fail fast when requested runs do not exist."""
+    async def test_compare_runs_preserves_legacy_missing_run_detail(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Dormant enforcement preserves the established missing-run response."""
         from app.api.endpoints.runs import compare_runs
 
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
         mock_db = MagicMock()
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [self._create_mock_run(id=RUN_A_ID)]
@@ -1439,7 +1443,10 @@ class TestRunEndpointsWithMocks:
             )
 
         assert exc.value.status_code == 404
-        assert exc.value.detail == {"code": "comparison_runs_not_found"}
+        assert exc.value.detail == {
+            "message": "Run not found",
+            "run_ids": [RUN_MISSING_ID],
+        }
 
     def test_compare_runs_route_rejects_low_max_points(self):
         """FastAPI should enforce the comparison point cap bounds."""

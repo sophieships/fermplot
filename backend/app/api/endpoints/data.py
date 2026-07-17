@@ -6,7 +6,11 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.authorization import require_workspace_viewer, scope_workspace_query
+from app.core.authorization import (
+    require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
+)
 from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
@@ -171,14 +175,18 @@ def _get_file_data_impl(
         .first()
     )
     if not file_record:
-        raise HTTPException(404, "File not found")
+        raise workspace_not_found("File not found")
 
     filters = [Measurement.file_id == file_id]
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
     rows = (
-        db.query(Measurement, MeasurementType)
+        scope_workspace_query(
+            db.query(Measurement, MeasurementType),
+            Measurement.workspace_id,
+            actor,
+        )
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .filter(*filters)
         .order_by(metric_code_expression(), Measurement.time_hours)
@@ -216,7 +224,7 @@ async def get_normalized_data(
         .first()
     )
     if not run:
-        raise HTTPException(404, "Run not found")
+        raise workspace_not_found("Run not found")
 
     allowed_qualities = _parse_requested_qualities(quality)
     filters = [DataSource.run_id == run_id]
@@ -224,12 +232,16 @@ async def get_normalized_data(
         filters.append(MeasurementNormalized.quality.in_(allowed_qualities))
 
     rows = (
-        db.query(
-            MeasurementNormalized,
-            DataSource,
-            MeasurementRaw,
-            MeasurementType,
-            Unit,
+        scope_workspace_query(
+            db.query(
+                MeasurementNormalized,
+                DataSource,
+                MeasurementRaw,
+                MeasurementType,
+                Unit,
+            ),
+            DataSource.workspace_id,
+            actor,
         )
         .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
         .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
