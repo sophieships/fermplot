@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 from threading import Event, Thread
 
@@ -21,6 +22,8 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.upload_storage import resolve_upload_path
 from scripts.synth_data.load_corpus import load_corpus
 from scripts.synth_data.models import SyntheticRunManifest
 from scripts.synth_data.simulator import (
@@ -207,25 +210,40 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
 
 
 @pytest.mark.integration
-def test_second_corpus_adopts_matching_stable_key(requires_postgres, tmp_path):
+@pytest.mark.parametrize(
+    ("first_name", "second_name"),
+    [("preview", "full"), ("full", "preview")],
+)
+def test_second_corpus_adopts_matching_stable_key(
+    requires_postgres,
+    tmp_path,
+    first_name,
+    second_name,
+):
     """Preview/full overlap adopts an identical run instead of duplicating it."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
-        workspace = _seed_workspace(db, "adoption")
-        preview = _one_entry_manifest(tmp_path / "preview", corpus_name="preview")
-        full = _one_entry_manifest(tmp_path / "full", corpus_name="full")
+        workspace = _seed_workspace(db, f"adoption-{first_name}")
+        first_manifest = _one_entry_manifest(
+            tmp_path / first_name,
+            corpus_name=first_name,
+        )
+        second_manifest = _one_entry_manifest(
+            tmp_path / second_name,
+            corpus_name=second_name,
+        )
 
         first = load_corpus(
             db,
-            preview,
+            first_manifest,
             workspace=workspace,
             actor="acceptance-test",
             storage_root=tmp_path / "retained",
         )
         second = load_corpus(
             db,
-            full,
+            second_manifest,
             workspace=workspace,
             actor="acceptance-test",
             storage_root=tmp_path / "retained",
@@ -240,7 +258,7 @@ def test_second_corpus_adopts_matching_stable_key(requires_postgres, tmp_path):
             "adopted",
         }
         run = db.query(Run).one()
-        assert run.run_metadata["corpus_name"] == "full"
+        assert run.run_metadata["corpus_name"] == first_name
     finally:
         db.close()
         engine.dispose()
@@ -379,4 +397,88 @@ def test_concurrent_loaders_serialize_and_create_once(requires_postgres, tmp_pat
         assert verify_db.query(CorpusLoadItem).count() == 1
     finally:
         verify_db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_dry_run_rejects_non_active_or_unpersisted_workspace(
+    requires_postgres,
+    tmp_path,
+):
+    """Target validation is read-only and fails closed before loading."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        seed_metrics(db)
+        archived = Workspace(
+            slug="archived-loader-target",
+            name="Archived Loader Target",
+            status="archived",
+        )
+        db.add(archived)
+        db.commit()
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+
+        with pytest.raises(ValueError, match="is not active"):
+            load_corpus(
+                db,
+                manifest_path,
+                workspace=archived,
+                actor="acceptance-test",
+                dry_run=True,
+            )
+        with pytest.raises(ValueError, match="is not persisted"):
+            load_corpus(
+                db,
+                manifest_path,
+                workspace=Workspace(
+                    slug="transient-loader-target",
+                    name="Transient Loader Target",
+                    status="active",
+                ),
+                actor="acceptance-test",
+                dry_run=True,
+            )
+        assert db.query(CorpusLoad).count() == 0
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
+    requires_postgres,
+    tmp_path,
+):
+    """Reprocessing depends on retained upload storage, not generator output."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "retained-reprocess")
+        manifest_path = _one_entry_manifest(tmp_path / "generated")
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+        )
+        assert result.created == 1
+        source = db.query(DataSource).one()
+        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        assert uploaded is not None
+        retained_csv = resolve_upload_path(uploaded.file_path)
+        assert retained_csv.is_file()
+
+        shutil.rmtree(manifest_path.parent)
+        job = IngestionPipeline(db).reprocess(
+            str(source.id),
+            actor="acceptance-test",
+        )
+
+        assert job.status == "completed"
+        assert retained_csv.is_file()
+        assert db.query(Run).count() == 1
+        assert db.query(DataSource).count() == 1
+    finally:
+        db.close()
         engine.dispose()

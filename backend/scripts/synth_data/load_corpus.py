@@ -235,6 +235,7 @@ def load_corpus(
     if not actor.strip():
         raise ValueError("actor label must not be empty")
     entries = _read_manifest(manifest_path)
+    workspace = _validate_target_workspace(db, workspace)
     base_dir = manifest_path.parent
     _validate_artifacts(base_dir, entries)
     _validate_metric_readiness(db, base_dir, entries)
@@ -278,6 +279,18 @@ def load_corpus(
     finally:
         if lock_acquired:
             _release_loader_lock(db, lock_key)
+
+
+def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
+    with db.no_autoflush:
+        persisted = db.scalar(select(Workspace).where(Workspace.id == workspace.id))
+    if persisted is None:
+        raise ValueError(f"target workspace {workspace.id} is not persisted")
+    if persisted.status != "active":
+        raise ValueError(
+            f"target workspace {persisted.slug!r} is not active (status={persisted.status!r})"
+        )
+    return persisted
 
 
 def _advisory_lock_key(workspace_id, corpus_name: str) -> int:
@@ -416,7 +429,6 @@ def _load_or_resume_entry(
                 entry,
                 storage_root=storage_root,
             )
-            _refresh_corpus_metadata(existing_run, entry)
             run = existing_run
             disposition = "adopted"
         item.run_id = run.id
@@ -474,12 +486,6 @@ def _validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> None:
         raise RuntimeError(
             f"run/source checksum conflict under corpus key {entry['corpus_run_key']}"
         )
-
-
-def _refresh_corpus_metadata(run: Run, entry: dict[str, Any]) -> None:
-    metadata = dict(run.run_metadata or {})
-    metadata.update(_run_metadata(entry))
-    run.run_metadata = metadata
 
 
 def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
