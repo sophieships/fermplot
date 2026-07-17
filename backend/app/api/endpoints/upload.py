@@ -81,6 +81,11 @@ STREAM_CHUNK_SIZE = 1024 * 1024
 
 def resolve_upload_path(relative_path: str) -> Path:
     """Resolve a relative upload path to its full filesystem path."""
+    legacy_path = Path(relative_path)
+    if legacy_path.is_absolute():
+        # Historical UploadedFile rows stored absolute durable paths. New
+        # writes remain storage-relative and use the traversal-safe helper.
+        return legacy_path
     return resolve_stored_upload_path(relative_path, storage_root=UPLOAD_STORAGE_DIR)
 
 
