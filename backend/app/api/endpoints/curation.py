@@ -7,10 +7,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
+    scope_workspace_query,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -317,18 +318,28 @@ async def list_run_curation_actions(
     run_id: UUID,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List curation actions affecting curated measurements in one run."""
-    run = db.get(Run, run_id)
+    run = (
+        db.get(Run, run_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+            .filter(Run.id == run_id)
+            .first()
+        )
+    )
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
 
-    query = db.query(CurationAction).filter(
-        CurationAction.audit_target_metadata.contains(
-            {"run_ids": [str(run_id)]},
-        )
+    query = scope_workspace_query(
+        db.query(CurationAction),
+        CurationAction.workspace_id,
+        actor,
+    ).filter(
+        CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]})
     )
     total = query.count()
     actions = (

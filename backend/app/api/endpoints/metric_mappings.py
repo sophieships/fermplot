@@ -7,10 +7,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_actor, require_auth
+from app.core.auth import (
+    get_current_actor,
+    require_auth,
+    workspace_enforcement_enabled,
+)
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
+    scope_workspace_query,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -423,16 +428,29 @@ def list_run_metric_mappings(
     resolution_method: MappingResolutionMethod | None = Query(None),
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List reviewable metric mappings for every data source in a run."""
-    run = db.get(Run, run_id)
+    run = (
+        db.get(Run, run_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(db.query(Run), Run.workspace_id, principal)
+            .filter(Run.id == run_id)
+            .first()
+        )
+    )
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Run {run_id} not found",
         )
-    data_sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
+    data_sources = (
+        scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
+        .filter(DataSource.run_id == run_id)
+        .all()
+    )
     return _list_mappings_for_data_sources(
         db=db,
         data_source_ids=[data_source.id for data_source in data_sources],
@@ -456,10 +474,19 @@ def list_data_source_metric_mappings(
     resolution_method: MappingResolutionMethod | None = Query(None),
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List reviewable metric mappings for one data source."""
-    data_source = db.get(DataSource, data_source_id)
+    data_source = (
+        db.get(DataSource, data_source_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
+            .filter(DataSource.id == data_source_id)
+            .first()
+        )
+    )
     if data_source is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -6,8 +6,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
-from app.core.authorization import require_workspace_viewer
+from app.core.authorization import require_workspace_viewer, scope_workspace_query
 from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
@@ -162,10 +161,15 @@ def _interpolate_single_point(
 def _get_file_data_impl(
     file_id: str,
     db: Session,
+    actor: Principal,
     allowed_qualities: tuple[str, ...] | None = None,
 ) -> BioprocessDataResponse:
     """Fetch raw file data for a single upload, shared by the public endpoints."""
-    file_record = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
+    file_record = (
+        scope_workspace_query(db.query(UploadedFile), UploadedFile.workspace_id, actor)
+        .filter(UploadedFile.id == file_id)
+        .first()
+    )
     if not file_record:
         raise HTTPException(404, "File not found")
 
@@ -202,11 +206,15 @@ async def get_normalized_data(
     request: Request,
     run_id: str = Query(...),
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Return normalized rows for quality review and rule diagnostics."""
-    run = db.query(Run).filter(Run.id == run_id).first()
+    run = (
+        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+        .filter(Run.id == run_id)
+        .first()
+    )
     if not run:
         raise HTTPException(404, "Run not found")
 
@@ -273,12 +281,17 @@ async def get_file_data(
     request: Request,
     file_id: str,
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Return raw time-series data and metadata for a given upload."""
     allowed_qualities = _parse_requested_qualities(quality)
-    return _get_file_data_impl(file_id=file_id, db=db, allowed_qualities=allowed_qualities)
+    return _get_file_data_impl(
+        file_id=file_id,
+        db=db,
+        actor=actor,
+        allowed_qualities=allowed_qualities,
+    )
 
 
 @router.get(
@@ -291,7 +304,7 @@ async def get_interpolated_data(
     file_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get data interpolated to a common time grid for visualization."""
@@ -299,6 +312,7 @@ async def get_interpolated_data(
     raw_data = _get_file_data_impl(
         file_id=file_id,
         db=db,
+        actor=actor,
         allowed_qualities=allowed_qualities,
     )
 
