@@ -129,3 +129,52 @@ def test_measurement_lineage_baseline_upgrade_and_downgrade(
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.mark.integration
+def test_corpus_ledger_migration_preserves_metric_activity(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Corpus ledger schema changes must not mutate the global metric catalog."""
+    db_url = guarded_database.migration_database_url
+    engine = create_engine(db_url)
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    config = _alembic_config(db_url)
+
+    try:
+        command.downgrade(config, "0011_run_discovery_indexes")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    UPDATE measurement_types
+                    SET is_active = (code = 'ph_online')
+                    WHERE code IN ('ph_online', 'do_percent')
+                    """
+                )
+            )
+
+        def activity():
+            with engine.connect() as connection:
+                return dict(
+                    connection.execute(
+                        text(
+                            """
+                            SELECT code, is_active
+                            FROM measurement_types
+                            WHERE code IN ('ph_online', 'do_percent')
+                            ORDER BY code
+                            """
+                        )
+                    ).all()
+                )
+
+        expected = activity()
+        command.upgrade(config, "0012_corpus_load_ledger")
+        assert activity() == expected
+        command.downgrade(config, "0011_run_discovery_indexes")
+        assert activity() == expected
+    finally:
+        engine.dispose()
+        monkeypatch.delenv("DATABASE_URL", raising=False)

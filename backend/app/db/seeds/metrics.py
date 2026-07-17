@@ -2,8 +2,8 @@
 
 BIOPROCESS_METRICS: list[dict] = [
     {
-        # Reuse the schema-baseline identity. The historical ph_online seed is
-        # deactivated by migration 0012 so "pH" has one canonical match.
+        # Reuse the schema-baseline identity. Metric seeding deactivates the
+        # historical ph_online collision so "pH" has one canonical match.
         "code": "ph",
         "name": "Acidity (pH)",
         "description": "Real-time pH measurement from inline sensor",
