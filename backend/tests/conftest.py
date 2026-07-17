@@ -53,7 +53,7 @@ def requires_postgres():
         with engine.connect():
             pass
     except OperationalError as exc:
-        pytest.skip(f"Postgres not available: {exc}")
+        pytest.fail(f"Configured test database is not available: {exc}")
     return True
 
 
