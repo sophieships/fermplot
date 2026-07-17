@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -48,6 +50,47 @@ def _ensure_sample_exists(db: Session, sample_id: UUID) -> Sample:
     sample = db.get(Sample, sample_id)
     if sample is None:
         raise HTTPException(status_code=404, detail="Sample not found")
+    return sample
+
+
+def _get_scoped_run_or_404(
+    db: Session,
+    run_id: UUID,
+    principal: Principal,
+) -> Run:
+    if not workspace_enforcement_enabled():
+        run = db.get(Run, run_id)
+        if run is None:
+            raise workspace_not_found("Run not found")
+        return run
+    run = (
+        scope_workspace_query(db.query(Run), Run.workspace_id, principal)
+        .filter(Run.id == run_id)
+        .first()
+    )
+    if run is None:
+        raise workspace_not_found("Run not found")
+    return run
+
+
+def _get_scoped_sample_or_404(
+    db: Session,
+    sample_id: UUID,
+    principal: Principal,
+) -> Sample:
+    if not workspace_enforcement_enabled():
+        return _ensure_sample_exists(db, sample_id)
+    sample = (
+        scope_workspace_query(
+            db.query(Sample).join(Run, Sample.run_id == Run.id),
+            Run.workspace_id,
+            principal,
+        )
+        .filter(Sample.id == sample_id)
+        .first()
+    )
+    if sample is None:
+        raise workspace_not_found("Sample not found")
     return sample
 
 
@@ -150,10 +193,11 @@ async def list_run_samples(
     offset: int = Query(0, ge=0),
     cursor: bool = Query(False),
     after_id: UUID | None = Query(None),
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List samples collected for a run."""
-    _ensure_run_exists(db, run_id)
+    _get_scoped_run_or_404(db, run_id, principal)
     query = db.query(Sample).filter(Sample.run_id == run_id)
     total = query.count()
     if after_id is not None and not cursor:
@@ -251,10 +295,11 @@ async def create_run_sample(
 async def get_sample(
     request: Request,
     sample_id: UUID,
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Return one sample by id."""
-    return _sample_read(_ensure_sample_exists(db, sample_id))
+    return _sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
 
 
 @router.get(
@@ -273,10 +318,11 @@ async def list_run_assay_results(
     offset: int = Query(0, ge=0),
     cursor: bool = Query(False),
     after_id: UUID | None = Query(None),
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
-    _ensure_run_exists(db, run_id)
+    _get_scoped_run_or_404(db, run_id, principal)
     try:
         allowed_qualities = parse_quality_filter(quality)
     except ValueError as exc:
@@ -333,10 +379,11 @@ async def list_sample_assay_results(
     sample_id: UUID,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List assay results for a single sample."""
-    _ensure_sample_exists(db, sample_id)
+    _get_scoped_sample_or_404(db, sample_id, principal)
     query = (
         db.query(AssayResult, MeasurementType, Unit)
         .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)

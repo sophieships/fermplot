@@ -5,10 +5,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.quality import normalize_quality_filter, parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
@@ -211,11 +213,15 @@ async def list_analysis_runs(
     file_id: UUID | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List persisted analysis runs."""
-    query = db.query(AnalysisRun)
+    query = scope_workspace_query(
+        db.query(AnalysisRun),
+        AnalysisRun.workspace_id,
+        actor,
+    )
     if file_id is not None:
         query = query.filter(AnalysisRun.uploaded_file_id == file_id)
     total = query.count()
@@ -238,13 +244,25 @@ async def list_analysis_runs(
 async def get_analysis_run(
     request: Request,
     analysis_run_id: UUID,
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get one persisted analysis run."""
-    analysis_run = db.get(AnalysisRun, analysis_run_id)
+    analysis_run = (
+        db.get(AnalysisRun, analysis_run_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(
+                db.query(AnalysisRun),
+                AnalysisRun.workspace_id,
+                actor,
+            )
+            .filter(AnalysisRun.id == analysis_run_id)
+            .first()
+        )
+    )
     if analysis_run is None:
-        raise _analysis_http_error(AnalysisNotFoundError("Analysis run", str(analysis_run_id)))
+        raise workspace_not_found(f"Analysis run {analysis_run_id} not found")
     return _analysis_run_read(analysis_run)
 
 
@@ -258,12 +276,22 @@ async def list_run_derived_metrics(
     request: Request,
     run_id: UUID,
     quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_auth),
+    actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List latest materialized derived metrics for one run."""
     try:
-        _get_run_or_raise(db, run_id)
+        run_record = (
+            db.get(Run, run_id)
+            if not workspace_enforcement_enabled()
+            else (
+                scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+                .filter(Run.id == run_id)
+                .first()
+            )
+        )
+        if run_record is None:
+            raise workspace_not_found(f"Run {run_id} not found")
         quality_filter = _parse_quality(quality)
         requested_quality_filter = normalize_quality_filter(
             quality_filter,
@@ -273,6 +301,9 @@ async def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
+            workspace_id=(
+                run_record.workspace_id if workspace_enforcement_enabled() else None
+            ),
         )
     except AnalysisError as exc:
         raise _analysis_http_error(exc) from exc
@@ -283,6 +314,9 @@ async def list_run_derived_metrics(
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
+            workspace_id=(
+                run_record.workspace_id if workspace_enforcement_enabled() else None
+            ),
         )
     )
     return DerivedMetricListResponse(

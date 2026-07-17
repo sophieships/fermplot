@@ -74,18 +74,17 @@ class DerivedMetricService:
         *,
         run_id: UUID,
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
+        workspace_id: UUID | None = None,
     ) -> str:
         """Hash current curated Measurement inputs for freshness checks."""
         effective_quality_filter = normalize_quality_filter(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
-        rows: Sequence[Measurement] = (
-            db.query(Measurement)
-            .filter(Measurement.run_id == run_id)
-            .order_by(Measurement.id)
-            .all()
-        )
+        query = db.query(Measurement).filter(Measurement.run_id == run_id)
+        if workspace_id is not None:
+            query = query.filter(Measurement.workspace_id == workspace_id)
+        rows: Sequence[Measurement] = query.order_by(Measurement.id).all()
         payload = [
             {
                 "id": str(row.id),
@@ -109,6 +108,7 @@ class DerivedMetricService:
         *,
         run_id: UUID,
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
+        workspace_id: UUID | None = None,
     ) -> list[DerivedMetricRead]:
         """Return the latest derived metric version per run/result/method key."""
         requested_quality_filter = normalize_quality_filter(
@@ -119,6 +119,7 @@ class DerivedMetricService:
             db,
             run_id=run_id,
             quality_filter=requested_quality_filter,
+            workspace_id=workspace_id,
         )
         rows: Sequence[DerivedMetric] = (
             db.query(DerivedMetric)

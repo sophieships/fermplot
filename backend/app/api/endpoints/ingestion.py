@@ -5,14 +5,20 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_actor, require_auth
+from app.core.auth import (
+    get_current_actor,
+    require_auth,
+    workspace_enforcement_enabled,
+)
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import DataSource, IngestionJob
+from app.models.domain import DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionJobDetail,
@@ -36,10 +42,24 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 def list_run_ingestions(
     request: Request,
     run_id: str,
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """List ingestion jobs for a run (via DataSource join)."""
-    data_sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
+    run = None
+    if workspace_enforcement_enabled():
+        run = (
+            scope_workspace_query(db.query(Run), Run.workspace_id, principal)
+            .filter(Run.id == run_id)
+            .first()
+        )
+        if run is None:
+            raise workspace_not_found("Run not found")
+    data_sources = (
+        scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
+        .filter(DataSource.run_id == (run.id if run is not None else run_id))
+        .all()
+    )
     ds_ids = [str(ds.id) for ds in data_sources]
 
     jobs = (
@@ -74,12 +94,28 @@ def list_run_ingestions(
 def get_ingestion_job(
     request: Request,
     job_id: str,
+    principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
-    job = db.get(IngestionJob, job_id)
+    job = (
+        db.get(IngestionJob, job_id)
+        if not workspace_enforcement_enabled()
+        else (
+            scope_workspace_query(
+                db.query(IngestionJob).join(
+                    DataSource,
+                    IngestionJob.data_source_id == DataSource.id,
+                ),
+                DataSource.workspace_id,
+                principal,
+            )
+            .filter(IngestionJob.id == job_id)
+            .first()
+        )
+    )
     if job is None:
-        raise HTTPException(404, f"Ingestion job {job_id} not found")
+        raise workspace_not_found(f"Ingestion job {job_id} not found")
 
     return IngestionJobDetail(
         id=str(job.id),

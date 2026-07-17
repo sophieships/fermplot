@@ -111,7 +111,19 @@ def scope_workspace_query(
     principal: Principal,
 ) -> Query:
     """Constrain a direct-owner query to the authorized active workspace."""
+    if not workspace_enforcement_enabled():
+        return query
     return query.filter(workspace_column == active_workspace(principal).id)
+
+
+def workspace_not_found(legacy_detail: Any) -> HTTPException:
+    """Hide scoped object existence while preserving dormant rollout responses."""
+    detail = (
+        {"code": "not_found"}
+        if workspace_enforcement_enabled()
+        else legacy_detail
+    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
 def get_scoped_object_or_404(
@@ -121,6 +133,14 @@ def get_scoped_object_or_404(
     principal: Principal,
 ) -> ModelT:
     """Load a direct-owner object without revealing cross-workspace existence."""
+    if not workspace_enforcement_enabled():
+        result = db.get(model, object_id)
+        if result is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "object_not_found"},
+            )
+        return result
     workspace = active_workspace(principal)
     result = (
         db.query(model)

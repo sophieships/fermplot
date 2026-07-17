@@ -256,7 +256,7 @@ class TestRunSchemas:
     def test_run_comparison_request_normalizes_ids_metrics_and_quality(self):
         """Comparison requests should dedupe URL-derived selection values."""
         request = RunComparisonRequest(
-            run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID, RUN_A_ID],
+            run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID],
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
             event_anchor=" inoculation ",
@@ -270,6 +270,26 @@ class TestRunSchemas:
         assert request.event_anchor == "inoculation"
         assert request.phase_filter == "production"
         assert request.requested_unit == "g/L"
+
+    def test_run_comparison_request_deduplicates_ids(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Comparison schemas preserve legacy URL selection normalization."""
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+        request = RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
+
+        assert request.run_ids == [RUN_A_ID]
+
+    def test_run_comparison_request_rejects_enforced_duplicate_ids(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Workspace enforcement rejects ambiguous repeated run selections."""
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+        with pytest.raises(ValueError, match="must not contain duplicates"):
+            RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
 
     def test_run_comparison_request_rejects_invalid_run_id(self):
         """Comparison run ids should be canonical UUID strings."""
@@ -1401,10 +1421,14 @@ class TestRunEndpointsWithMocks:
         assert result.warnings == []
 
     @pytest.mark.asyncio
-    async def test_compare_runs_rejects_missing_run_ids(self):
-        """Comparison should fail fast when requested runs do not exist."""
+    async def test_compare_runs_preserves_legacy_missing_run_detail(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Dormant enforcement preserves the established missing-run response."""
         from app.api.endpoints.runs import compare_runs
 
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
         mock_db = MagicMock()
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [self._create_mock_run(id=RUN_A_ID)]

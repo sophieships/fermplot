@@ -223,7 +223,10 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
     assert response.json()["detail"] == {"code": "platform_admin_required"}
 
 
-def test_scoped_object_lookup_uses_one_generic_not_found_response():
+def test_scoped_object_lookup_uses_one_generic_not_found_response(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     model = MagicMock()
     model.id = MagicMock()
     model.workspace_id = MagicMock()
