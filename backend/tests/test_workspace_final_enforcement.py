@@ -181,7 +181,31 @@ def test_runtime_readiness_probes_the_application_database(guarded_database):
         BEFORE INSERT ON public.workspaces
         FOR EACH ROW EXECUTE FUNCTION public.audit_log_hash_chain()
         """,
+        """
+        ALTER TABLE public.analysis_runs
+        DISABLE TRIGGER trg_analysis_runs_input_workspace
+        """,
         "DROP FUNCTION public.audit_log_compute_hash_v2",
+        """
+        DROP FUNCTION public.audit_log_compute_hash_v2(
+            timestamp with time zone,
+            character varying,
+            character varying,
+            character varying,
+            character varying,
+            jsonb,
+            jsonb,
+            character varying,
+            character varying,
+            character varying,
+            uuid,
+            character varying
+        );
+        CREATE FUNCTION public.audit_log_compute_hash_v2(integer)
+        RETURNS integer
+        LANGUAGE sql IMMUTABLE
+        AS $$ SELECT $1 $$
+        """,
     ),
 )
 def test_runtime_readiness_rejects_same_revision_schema_drift(

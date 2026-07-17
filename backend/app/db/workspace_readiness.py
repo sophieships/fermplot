@@ -48,10 +48,22 @@ REQUIRED_TRIGGER_BINDINGS = frozenset(
         ),
     }
 )
-REQUIRED_AUDIT_FUNCTIONS = frozenset(
+REQUIRED_AUDIT_FUNCTION_SIGNATURES = frozenset(
     {
-        "audit_log_compute_hash",
-        "audit_log_compute_hash_v2",
+        (
+            "audit_log_compute_hash",
+            "timestamp with time zone, character varying, character varying, "
+            "character varying, character varying, jsonb, jsonb, character varying, "
+            "character varying, character varying, character varying",
+            "character varying",
+        ),
+        (
+            "audit_log_compute_hash_v2",
+            "timestamp with time zone, character varying, character varying, "
+            "character varying, character varying, jsonb, jsonb, character varying, "
+            "character varying, character varying, uuid, character varying",
+            "character varying",
+        ),
     }
 )
 
@@ -108,6 +120,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
                 JOIN pg_proc AS function
                   ON function.oid = trigger.tgfoid
                 WHERE NOT trigger.tgisinternal
+                  AND trigger.tgenabled IN ('O', 'A')
                   AND trigger.tgname = ANY(:trigger_names)
                 """
             ),
@@ -123,11 +136,14 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
             "Application database has incomplete workspace trigger bindings"
         )
 
-    audit_functions = set(
+    audit_function_signatures = set(
         connection.execute(
             text(
                 """
-                SELECT procedure.proname
+                SELECT
+                    procedure.proname,
+                    pg_catalog.oidvectortypes(procedure.proargtypes),
+                    pg_catalog.format_type(procedure.prorettype, NULL)
                 FROM pg_proc AS procedure
                 JOIN pg_namespace AS namespace
                   ON namespace.oid = procedure.pronamespace
@@ -135,10 +151,14 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
                   AND procedure.proname = ANY(:function_names)
                 """
             ),
-            {"function_names": sorted(REQUIRED_AUDIT_FUNCTIONS)},
-        ).scalars()
+            {
+                "function_names": sorted(
+                    signature[0] for signature in REQUIRED_AUDIT_FUNCTION_SIGNATURES
+                )
+            },
+        ).all()
     )
-    if audit_functions != REQUIRED_AUDIT_FUNCTIONS:
+    if not REQUIRED_AUDIT_FUNCTION_SIGNATURES.issubset(audit_function_signatures):
         raise WorkspaceReadinessError(
             "Application database has incomplete audit hash functions"
         )
