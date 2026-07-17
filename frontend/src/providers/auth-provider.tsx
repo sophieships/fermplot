@@ -6,6 +6,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
+import {
+  type DevPersonaKey,
+  devPersonaKeyForPrincipal,
+  devPersonaSelectionEnabled,
+  setDevPersonaCookie,
+} from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
@@ -16,8 +22,11 @@ interface CurrentUser {
   isSwitching: boolean;
   isAuthenticated: boolean;
   isWorkspaceReady: boolean;
+  activeDevPersona: DevPersonaKey | null;
+  devPersonaSelectionEnabled: boolean;
   scopeKey: string;
   hasRole: (role: UserRole) => boolean;
+  selectDevPersona: (personaKey: DevPersonaKey) => Promise<void>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
   retry: () => void;
   error: Error | null;
@@ -81,6 +90,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     rememberValidatedWorkspace(nextPrincipal);
     setPrincipal(nextPrincipal);
   }, []);
+
+  const clearWorkspaceState = useCallback(
+    async (previousWorkspaceId: string | undefined) => {
+      if (previousWorkspaceId) {
+        apiClient.cancelWorkspaceRequests(previousWorkspaceId);
+      }
+      await queryClient.cancelQueries();
+      queryClient.removeQueries();
+      if (pathname.startsWith('/runs/')) {
+        router.replace('/runs');
+      } else if (pathname === '/analytics/compare') {
+        router.replace('/analytics/compare');
+      } else if (pathname === '/analytics') {
+        router.replace('/analytics');
+      }
+    },
+    [pathname, queryClient, router]
+  );
 
   const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
     const basePrincipal = await authAPI.me(null, { signal, retry: { times: 1 } });
@@ -160,19 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isValidatedWorkspace(validatedPrincipal, principal.id, workspaceId)) {
           throw new Error('Workspace validation returned an inconsistent principal');
         }
-        const previousWorkspaceId = principal.active_workspace?.id;
-        if (previousWorkspaceId) {
-          apiClient.cancelWorkspaceRequests(previousWorkspaceId);
-        }
-        await queryClient.cancelQueries();
-        queryClient.removeQueries();
-        if (pathname.startsWith('/runs/')) {
-          router.replace('/runs');
-        } else if (pathname === '/analytics/compare') {
-          router.replace('/analytics/compare');
-        } else if (pathname === '/analytics') {
-          router.replace('/analytics');
-        }
+        await clearWorkspaceState(principal.active_workspace?.id);
         applyPrincipal(validatedPrincipal);
       } catch (selectionError) {
         const normalizedError =
@@ -185,7 +200,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsSwitching(false);
       }
     },
-    [applyPrincipal, isSwitching, pathname, principal, queryClient, router]
+    [applyPrincipal, clearWorkspaceState, isSwitching, principal]
+  );
+
+  const selectDevPersona = useCallback(
+    async (personaKey: DevPersonaKey) => {
+      if (!devPersonaSelectionEnabled) {
+        throw new Error('Development persona selection is disabled');
+      }
+      if (!principal || isSwitching || devPersonaKeyForPrincipal(principal.id) === personaKey) {
+        return;
+      }
+
+      const previousPersonaKey = devPersonaKeyForPrincipal(principal.id);
+      setIsSwitching(true);
+      setError(null);
+      setDevPersonaCookie(personaKey);
+      try {
+        const nextPrincipal = await resolvePrincipal(new AbortController().signal);
+        if (devPersonaKeyForPrincipal(nextPrincipal.id) !== personaKey) {
+          throw new Error('Persona validation returned an inconsistent principal');
+        }
+        await clearWorkspaceState(principal.active_workspace?.id);
+        applyPrincipal(nextPrincipal);
+      } catch (selectionError) {
+        if (previousPersonaKey) {
+          setDevPersonaCookie(previousPersonaKey);
+        }
+        const normalizedError =
+          selectionError instanceof Error
+            ? selectionError
+            : new Error('Unable to switch development persona');
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSwitching(false);
+      }
+    },
+    [applyPrincipal, clearWorkspaceState, isSwitching, principal, resolvePrincipal]
   );
 
   const retry = useCallback(() => {
@@ -199,6 +251,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isSwitching,
       isAuthenticated: Boolean(principal),
       isWorkspaceReady: Boolean(principal?.active_workspace),
+      activeDevPersona:
+        devPersonaSelectionEnabled && principal ? devPersonaKeyForPrincipal(principal.id) : null,
+      devPersonaSelectionEnabled,
       scopeKey: principal
         ? `${principal.id}:${principal.active_workspace?.id ?? 'context-required'}`
         : 'anonymous',
@@ -208,11 +263,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return principal?.roles.includes(role) ?? false;
       },
+      selectDevPersona,
       selectWorkspace,
       retry,
       error,
     }),
-    [principal, isLoading, isSwitching, selectWorkspace, retry, error]
+    [principal, isLoading, isSwitching, selectDevPersona, selectWorkspace, retry, error]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

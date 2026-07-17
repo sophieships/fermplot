@@ -44,8 +44,11 @@ function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {})
     isSwitching: false,
     isAuthenticated: true,
     isWorkspaceReady: true,
+    activeDevPersona: null,
+    devPersonaSelectionEnabled: false,
     scopeKey: 'developer:sandbox',
     hasRole: () => false,
+    selectDevPersona: vi.fn(),
     selectWorkspace: vi.fn(),
     retry: vi.fn(),
     error: null,
@@ -142,5 +145,28 @@ describe('NavUser', () => {
     });
     await user.click(companyOption);
     expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
+  });
+
+  it('exposes the persona selector only when development gating is active', async () => {
+    const selectDevPersona = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({
+        activeDevPersona: 'developer',
+        devPersonaSelectionEnabled: true,
+        selectDevPersona,
+      })
+    );
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.getByText('Development profile')).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitemradio', { name: 'Company Scientist' }));
+    expect(selectDevPersona).toHaveBeenCalledWith('company-scientist');
   });
 });

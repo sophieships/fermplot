@@ -18,6 +18,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { devPersonas } from '@/lib/dev-auth';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {
@@ -32,8 +33,18 @@ function initials(displayName: string): string {
 
 export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
-  const { error, isAuthenticated, isLoading, isSwitching, principal, retry, selectWorkspace } =
-    useCurrentUser();
+  const {
+    activeDevPersona,
+    devPersonaSelectionEnabled,
+    error,
+    isAuthenticated,
+    isLoading,
+    isSwitching,
+    principal,
+    retry,
+    selectDevPersona,
+    selectWorkspace,
+  } = useCurrentUser();
 
   if (isLoading) {
     return (
@@ -191,6 +202,30 @@ export function NavUser(): React.ReactElement {
                           {workspace.role}
                         </span>
                       </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </>
+            )}
+            {devPersonaSelectionEnabled && activeDevPersona && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Development profile</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={activeDevPersona}
+                  onValueChange={(personaKey) => {
+                    void selectDevPersona(personaKey as (typeof devPersonas)[number]['key']).catch(
+                      () => undefined
+                    );
+                  }}
+                >
+                  {devPersonas.map((persona) => (
+                    <DropdownMenuRadioItem
+                      key={persona.key}
+                      value={persona.key}
+                      disabled={isSwitching}
+                    >
+                      {persona.label}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>

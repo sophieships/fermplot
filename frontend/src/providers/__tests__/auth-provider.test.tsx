@@ -13,6 +13,11 @@ vi.mock('@/lib/api/endpoints/auth', () => ({
   },
 }));
 
+vi.mock('@/lib/dev-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
+  devPersonaSelectionEnabled: true,
+}));
+
 const navigationMocks = vi.hoisted(() => ({
   pathname: '/analytics/compare',
   replace: vi.fn(),
@@ -55,13 +60,30 @@ function adminPrincipal(activeWorkspaceId: string | null): Principal {
   };
 }
 
+function companyScientistPrincipal(): Principal {
+  return {
+    id: '00000000-0000-0000-0000-000000000201',
+    display_name: 'Company Scientist',
+    principal_type: 'user',
+    roles: [],
+    email: 'company-scientist@fermplot.local',
+    platform_roles: [],
+    workspaces: [{ ...company, role: 'scientist' }],
+    active_workspace: { ...company, role: 'scientist' },
+    context_required: false,
+  };
+}
+
 function AuthProbe(): React.ReactElement {
-  const { isLoading, principal, selectWorkspace } = useCurrentUser();
+  const { isLoading, principal, selectDevPersona, selectWorkspace } = useCurrentUser();
   return (
     <div>
       <span>{isLoading ? 'loading' : (principal?.active_workspace?.name ?? 'choose')}</span>
       <button type="button" onClick={() => selectWorkspace(companyId)}>
         Select company
+      </button>
+      <button type="button" onClick={() => selectDevPersona('company-scientist')}>
+        Select scientist
       </button>
     </div>
   );
@@ -87,6 +109,8 @@ describe('AuthProvider workspace resolution', () => {
     navigationMocks.pathname = '/analytics/compare';
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
+    // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
+    document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
   });
 
   afterEach(() => cleanup());
@@ -146,5 +170,27 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
     expect(navigationMocks.replace).toHaveBeenCalledWith('/analytics/compare');
+  });
+
+  it('re-resolves and isolates state after selecting a development persona', async () => {
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(companyScientistPrincipal());
+    const user = userEvent.setup();
+    const queryClient = renderProvider();
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
+    await screen.findByText('Development Sandbox');
+
+    await user.click(screen.getByRole('button', { name: 'Select scientist' }));
+
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(authAPI.me).toHaveBeenNthCalledWith(
+      2,
+      null,
+      expect.objectContaining({ retry: { times: 1 } })
+    );
+    expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
   });
 });
