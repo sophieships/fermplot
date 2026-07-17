@@ -89,6 +89,7 @@ def _dependency_calls(route: APIRoute) -> set[object]:
     return calls
 
 
+@pytest.mark.acceptance
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actual_role", ROLE_LEVEL)
 @pytest.mark.parametrize("required_role", ROLE_LEVEL)
@@ -110,6 +111,7 @@ async def test_workspace_role_hierarchy(
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
 
+@pytest.mark.acceptance
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("principal", "expected_status", "expected_code"),
@@ -193,11 +195,12 @@ def test_every_route_is_wired_to_its_contract_permission():
             assert attached_permissions == set(), operation
 
 
+@pytest.mark.acceptance
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [
         ("put", "/api/settings/default_timezone", {"value": "UTC"}),
-        ("put", f"/api/units/{uuid4()}", {}),
+        ("put", "/api/units/00000000-0000-4000-8000-000000000099", {}),
         ("post", "/api/metrics", {}),
         ("post", "/api/docs/build", None),
         ("get", "/api/docs/schema/tables", None),

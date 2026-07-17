@@ -20,11 +20,18 @@ from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
     apply_test_database_environment,
     reset_test_database,
+    validate_test_upload_storage_path,
 )
 
 _DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
-_UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
-_UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name)
+_CONFIGURED_UPLOAD_PATH = os.getenv("FERMPLOT_TEST_UPLOAD_STORAGE_DIR")
+if _CONFIGURED_UPLOAD_PATH:
+    _UPLOAD_DIRECTORY = None
+    _UPLOAD_PATH = validate_test_upload_storage_path(_CONFIGURED_UPLOAD_PATH)
+    _UPLOAD_PATH.mkdir(parents=True, exist_ok=True)
+else:
+    _UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
+    _UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name)
 _INTEGRATION_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_RAN = False
 
@@ -118,7 +125,8 @@ def pytest_sessionfinish(session, exitstatus):
     """Leave guarded integration resources at their documented clean baseline."""
     if _INTEGRATION_RAN and _INTEGRATION_CONFIG is not None:
         _reset_database_and_uploads()
-    _UPLOAD_DIRECTORY.cleanup()
+    if _UPLOAD_DIRECTORY is not None:
+        _UPLOAD_DIRECTORY.cleanup()
 
 
 def _reset_database_and_uploads() -> None:

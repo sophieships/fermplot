@@ -214,6 +214,7 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
     assert action.before_state == action.after_state
 
 
+@pytest.mark.acceptance
 def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
     """Reversal should restore the curated state captured before edit_value."""
     measurement = _measurement(value_numeric=1.0, quality="good")

@@ -834,6 +834,17 @@ company corpus in CI.
 - A contributor can rebuild both demo workspaces from checked-in instructions/generated artifacts.
 - No new scheduled workflow, nightly job, CI matrix, or required check is introduced.
 
+**Implementation result (2026-07-17):** PR #434 added a fail-closed `make acceptance` command,
+an exact checked-in 39-node backend coverage contract, and four controlled frontend test files
+(77 cases). Each invocation validates explicit disposable DSNs, uses runner-owned temporary upload
+storage, executes two complete passes, compares the migrated table/sequence and storage baseline
+after each backend pass, and resets the disposable database on every exit path. The operator
+runbook records exact sandbox/preview inventories, persona review, quarantine inspection,
+preview/full bootstrap behavior, orphan recovery, and destructive downgrade refusal. No CI or
+scheduled path changed. Adversarial review added the literal case-identity contract, malformed and
+ambiguous selector cases, backend comparison-cap coverage, explicit quarantine facet assertions,
+and accurate absent-full-corpus dry-run wording.
+
 ## Merge and Rollout Rules
 
 - Merge PRs in order.

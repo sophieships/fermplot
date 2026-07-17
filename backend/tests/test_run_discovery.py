@@ -53,12 +53,12 @@ def _filters(**overrides) -> RunDiscoveryFilters:
     return RunDiscoveryFilters(**values)
 
 
-def _actor(workspace: Workspace) -> Principal:
+def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:
     access = WorkspaceAccess(
         id=workspace.id,
         slug=workspace.slug,
         name=workspace.name,
-        role="scientist",
+        role=role,
     )
     return Principal(
         id=UUID("00000000-0000-0000-0000-000000000201"),
@@ -131,6 +131,110 @@ def _count_statements(engine) -> Iterator[list[str]]:
         yield statements
     finally:
         event.remove(engine, "before_cursor_execute", record_statement)
+
+
+@pytest.mark.acceptance
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_discovery_is_workspace_local_for_every_role(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Exercise both demo scopes through every workspace read role."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            company = db.get(Workspace, COMPANY_HISTORY_ID)
+            sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+            quarantine = db.scalar(
+                select(Workspace).where(Workspace.status == "quarantined")
+            )
+            assert company is not None
+            assert sandbox is not None
+            assert quarantine is not None
+
+            create_run_discovery_fixture(
+                db,
+                company.id,
+                count=51,
+                name_prefix="Company",
+            )
+            create_run_discovery_fixture(
+                db,
+                sandbox.id,
+                count=51,
+                name_prefix="Sandbox",
+            )
+            create_run_discovery_fixture(
+                db,
+                quarantine.id,
+                count=51,
+                name_prefix="Quarantine",
+            )
+            db.commit()
+
+            request = MagicMock(spec=Request)
+            for workspace, visible_prefix in (
+                (company, "Company"),
+                (sandbox, "Sandbox"),
+            ):
+                for role in ("viewer", "technician", "scientist", "admin"):
+                    actor = _actor(workspace, role=role)
+                    first_page = await list_runs(
+                        request=request,
+                        filters=_filters(),
+                        limit=50,
+                        offset=0,
+                        actor=actor,
+                        db=db,
+                    )
+                    second_page = await list_runs(
+                        request=request,
+                        filters=_filters(),
+                        limit=50,
+                        offset=50,
+                        actor=actor,
+                        db=db,
+                    )
+                    facets = await list_run_facets(
+                        request=request,
+                        filters=_filters(),
+                        actor=actor,
+                        db=db,
+                    )
+
+                    visible_runs = [*first_page.runs, *second_page.runs]
+                    assert first_page.total == facets.total == 51
+                    assert len(first_page.runs) == 50
+                    assert len(second_page.runs) == 1
+                    assert len({run.id for run in visible_runs}) == 51
+                    assert all(
+                        run.name.startswith(visible_prefix) for run in visible_runs
+                    )
+                    assert all(
+                        not run.name.startswith("Quarantine")
+                        for run in visible_runs
+                    )
+                    assert facets.facets.program.missing_count == 3
+                    assert facets.facets.site.missing_count == 3
+                    assert facets.facets.tags.missing_count == 0
+                    assert facets.facets.seed.missing_count == 0
+                    assert facets.facets.scale_l.missing_count == 0
+                    company_history = next(
+                        bucket
+                        for bucket in facets.facets.tags.buckets
+                        if bucket.value == "company_history"
+                    )
+                    assert company_history.count == 51
+                    assert len(facets.facets.seed.buckets) == 50
+                    assert all(
+                        bucket.count == 1 for bucket in facets.facets.seed.buckets
+                    )
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.integration

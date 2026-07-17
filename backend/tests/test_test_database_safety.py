@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
     create_test_database,
     validate_test_database_environment,
+    validate_test_upload_storage_path,
 )
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -287,3 +289,14 @@ def test_validation_does_not_open_a_socket(monkeypatch):
     config = validate_test_database_environment(_environment())
 
     assert config.target.database == "fermplot_test"
+
+
+def test_acceptance_upload_storage_is_limited_to_owned_temp_directory(tmp_path):
+    accepted = Path(tempfile.gettempdir()) / "fermplot-acceptance-uploads-example"
+
+    assert validate_test_upload_storage_path(str(accepted)) == accepted.resolve()
+
+    with pytest.raises(DatabaseSafetyError, match="absolute path"):
+        validate_test_upload_storage_path("fermplot-acceptance-uploads-relative")
+    with pytest.raises(DatabaseSafetyError, match="system temp root"):
+        validate_test_upload_storage_path(str(tmp_path / "fermplot-acceptance-uploads-nested"))

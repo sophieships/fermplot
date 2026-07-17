@@ -72,6 +72,9 @@ workspace-owned resumable ledger, creates runs/data sources, retains source CSV/
 upload layout, ingests measurements, and materializes synthetic events, phases, samples, and assay
 results. Re-running the same corpus is idempotent; changed bytes under a stable key are rejected.
 
+For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
+downgrade procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
+
 To inspect or reset only workspace content while preserving the workspace, personas, memberships,
 roles, and audit rows:
 
