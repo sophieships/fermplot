@@ -24,7 +24,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.upload_storage import resolve_upload_path
-from scripts.synth_data.load_corpus import load_corpus
+from scripts.synth_data.load_corpus import _read_manifest, _validate_artifacts, load_corpus
 from scripts.synth_data.models import SyntheticRunManifest
 from scripts.synth_data.simulator import (
     _entry_fingerprint,
@@ -84,6 +84,16 @@ def _one_entry_manifest(
     path = tmp_path / "manifest.jsonl"
     path.write_text(manifest.model_dump_json() + "\n")
     return path
+
+
+def test_manifest_measurement_inventory_is_exact(tmp_path):
+    """Declared source-observation counts are validated before any load."""
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    entries = _read_manifest(manifest_path)
+    entries[0]["expected_measurement_count"] = 1
+
+    with pytest.raises(ValueError, match="measurement inventory mismatch"):
+        _validate_artifacts(manifest_path.parent, entries)
 
 
 @pytest.mark.integration

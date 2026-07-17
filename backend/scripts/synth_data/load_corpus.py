@@ -163,6 +163,20 @@ def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> None:
     for entry in entries:
         csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
         _require_checksum(csv_path, entry["csv_sha256"])
+        expected_measurements = entry.get("expected_measurement_count")
+        if expected_measurements is not None:
+            parsed = CSVProcessor(require_db=False).parse_to_raw(str(csv_path))
+            if not parsed.get("success"):
+                raise ValueError(
+                    f"measurement inventory parse failed for "
+                    f"{entry['corpus_run_key']}: {parsed.get('error')}"
+                )
+            actual_measurements = len(parsed["raw_records"])
+            if actual_measurements != expected_measurements:
+                raise ValueError(
+                    f"measurement inventory mismatch for {entry['corpus_run_key']}: "
+                    f"expected {expected_measurements}, got {actual_measurements}"
+                )
         truth_path_value = entry.get("truth_path")
         truth_checksum = entry.get("truth_sha256")
         if truth_path_value is None:
