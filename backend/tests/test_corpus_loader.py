@@ -8,6 +8,7 @@ import os
 import shutil
 from pathlib import Path
 from threading import Event, Thread
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -97,6 +98,19 @@ def test_manifest_measurement_inventory_is_exact(tmp_path):
         _validate_artifacts(manifest_path.parent, entries)
 
 
+def test_manifest_recomputes_each_entry_fingerprint(tmp_path):
+    """A recomputed outer fingerprint cannot conceal a forged entry identity."""
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    entry = json.loads(manifest_path.read_text())
+    entry["program"] = "forged-program"
+    model = SyntheticRunManifest.model_validate(entry)
+    entry["corpus_fingerprint"] = _sha256_json([_manifest_fingerprint_payload(model)])
+    manifest_path.write_text(json.dumps(entry) + "\n")
+
+    with pytest.raises(ValueError, match="entry fingerprint mismatch"):
+        _read_manifest(manifest_path)
+
+
 @pytest.mark.integration
 def test_dry_run_is_read_only(requires_postgres, tmp_path):
     """Dry-run validates inputs without creating ledgers, runs, or files."""
@@ -140,6 +154,17 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
     try:
         workspace = _seed_workspace(db, "before-commit")
         manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        orphan_id = uuid4()
+        orphan_dir = tmp_path / "retained" / str(orphan_id)
+        orphan_dir.mkdir(parents=True)
+        (orphan_dir / ".fermplot-source.json").write_text(
+            json.dumps(
+                {
+                    "data_source_id": str(orphan_id),
+                    "workspace_id": str(workspace.id),
+                }
+            )
+        )
 
         def fail_before_commit(stage: str, key: str) -> None:
             if stage == "before_entry_commit":
@@ -157,6 +182,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
         assert failed.failed == 1
         assert failed.created == 0
         assert db.query(Run).count() == 0
+        assert not orphan_dir.exists()
         assert list((tmp_path / "retained").glob("*/.fermplot-source.json")) == []
         item = db.query(CorpusLoadItem).one()
         assert item.status == "failed"

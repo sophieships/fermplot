@@ -13,6 +13,7 @@ from typing import Any, Callable
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
@@ -36,7 +37,11 @@ from app.services.upload_storage import (
     resolve_upload_storage_dir,
 )
 from scripts.synth_data.models import SyntheticRunManifest
-from scripts.synth_data.simulator import _manifest_fingerprint_payload, _sha256_json
+from scripts.synth_data.simulator import (
+    _entry_fingerprint,
+    _manifest_fingerprint_payload,
+    _sha256_json,
+)
 from scripts.workspace_cli import resolve_workspace
 
 
@@ -151,10 +156,19 @@ def _validate_manifest_identity(entries: list[dict[str, Any]]) -> None:
     run_keys = [entry["corpus_run_key"] for entry in entries]
     if len(set(run_keys)) != len(run_keys):
         raise ValueError("manifest corpus_run_key values must be unique")
-    canonical_payload = [
-        _manifest_fingerprint_payload(SyntheticRunManifest.model_validate(entry))
+    validated_entries = [
+        SyntheticRunManifest.model_validate(entry)
         for entry in sorted(entries, key=lambda item: item["corpus_run_key"])
     ]
+    for entry in validated_entries:
+        calculated_entry_fingerprint = _entry_fingerprint(entry)
+        if entry.entry_fingerprint != calculated_entry_fingerprint:
+            raise ValueError(
+                f"manifest entry fingerprint mismatch for {entry.corpus_run_key}: "
+                f"declared {entry.entry_fingerprint}, "
+                f"calculated {calculated_entry_fingerprint}"
+            )
+    canonical_payload = [_manifest_fingerprint_payload(entry) for entry in validated_entries]
     actual_fingerprint = _sha256_json(canonical_payload)
     declared_fingerprint = next(iter(fingerprints))
     if actual_fingerprint != declared_fingerprint:
@@ -271,7 +285,7 @@ def load_corpus(
     resolved_storage_root = (storage_root or resolve_upload_storage_dir()).resolve()
 
     lock_key = _advisory_lock_key(workspace.id)
-    lock_acquired = _acquire_loader_lock(db, lock_key)
+    lock_connection = _acquire_loader_lock(db, lock_key)
     try:
         _remove_orphaned_retained_sources(
             db,
@@ -301,8 +315,8 @@ def load_corpus(
         _finalize_load_ledger(db, ledger.id, expected=len(entries))
         return summary
     finally:
-        if lock_acquired:
-            _release_loader_lock(db, lock_key)
+        if lock_connection is not None:
+            _release_loader_lock(lock_connection, lock_key)
 
 
 def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
@@ -329,18 +343,25 @@ def _advisory_lock_key(workspace_id) -> int:
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
-def _acquire_loader_lock(db: Session, lock_key: int) -> bool:
+def _acquire_loader_lock(db: Session, lock_key: int) -> Connection | None:
     if db.get_bind().dialect.name != "postgresql":
-        return False
-    db.execute(select(func.pg_advisory_lock(lock_key)))
-    return True
-
-
-def _release_loader_lock(db: Session, lock_key: int) -> None:
+        return None
+    connection = db.get_bind().connect()
     try:
-        db.execute(select(func.pg_advisory_unlock(lock_key)))
+        connection.execute(select(func.pg_advisory_lock(lock_key)))
+        connection.commit()
+    except Exception:
+        connection.close()
+        raise
+    return connection
+
+
+def _release_loader_lock(connection: Connection, lock_key: int) -> None:
+    try:
+        connection.execute(select(func.pg_advisory_unlock(lock_key)))
+        connection.commit()
     finally:
-        db.rollback()
+        connection.close()
 
 
 def _initialize_load_ledger(
@@ -662,6 +683,12 @@ def _load_entry(
     db.flush()
 
     try:
+        retained_dir.mkdir(parents=True, exist_ok=True)
+        _write_retained_source_identity(
+            source.id,
+            workspace.id,
+            storage_root=retained_root,
+        )
         retained_csv = _copy_retained_artifact(
             csv_path,
             source.id,
@@ -675,11 +702,6 @@ def _load_entry(
             )
             if truth_path is not None
             else None
-        )
-        _write_retained_source_identity(
-            source.id,
-            workspace.id,
-            storage_root=retained_root,
         )
         uploaded.file_path = f"{source.id}/{retained_csv.name}"
         uploaded.file_size = retained_csv.stat().st_size
@@ -823,8 +845,13 @@ def _remove_orphaned_retained_sources(
             continue
         if identity_workspace_id != workspace_id:
             continue
-        if db.get(DataSource, data_source_id) is None:
+        if directory.name != str(data_source_id):
+            continue
+        data_source = db.get(DataSource, data_source_id)
+        if data_source is None:
             shutil.rmtree(directory)
+        elif data_source.workspace_id != workspace_id:
+            continue
 
 
 def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
