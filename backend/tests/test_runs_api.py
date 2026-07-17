@@ -271,8 +271,23 @@ class TestRunSchemas:
         assert request.phase_filter == "production"
         assert request.requested_unit == "g/L"
 
-    def test_run_comparison_request_rejects_duplicate_ids(self):
-        """Comparison requests should reject duplicate run selections."""
+    def test_run_comparison_request_deduplicates_ids(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Comparison schemas preserve legacy URL selection normalization."""
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+        request = RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
+
+        assert request.run_ids == [RUN_A_ID]
+
+    def test_run_comparison_request_rejects_enforced_duplicate_ids(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """Workspace enforcement rejects ambiguous repeated run selections."""
+        monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
         with pytest.raises(ValueError, match="must not contain duplicates"):
             RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
 
