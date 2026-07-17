@@ -85,7 +85,9 @@ class APIClient {
     this.workspaceRequests.set(workspaceId, controllers);
     return () => {
       controllers.delete(controller);
-      if (controllers.size === 0) this.workspaceRequests.delete(workspaceId);
+      if (controllers.size === 0 && this.workspaceRequests.get(workspaceId) === controllers) {
+        this.workspaceRequests.delete(workspaceId);
+      }
     };
   }
 

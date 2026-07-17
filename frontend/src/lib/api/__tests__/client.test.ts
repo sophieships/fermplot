@@ -117,6 +117,34 @@ describe('APIClient', () => {
       expect(signal?.aborted).toBe(true);
     });
 
+    it('keeps newer same-workspace requests tracked after cancelled requests settle', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      mockFetch.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const cancelledRequest = client.get('/runs/old');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+      client.cancelWorkspaceRequests(workspaceA);
+      const cancelledResult = expect(cancelledRequest).rejects.toMatchObject({
+        name: 'AbortError',
+      });
+
+      const newerRequest = client.get('/runs/new');
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+      await cancelledResult;
+      client.cancelWorkspaceRequests(workspaceA);
+
+      await expect(newerRequest).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockFetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    });
+
     it('honors a caller abort signal', async () => {
       const controller = new AbortController();
       mockFetch.mockImplementationOnce(
