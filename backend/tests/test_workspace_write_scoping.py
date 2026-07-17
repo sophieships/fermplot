@@ -34,6 +34,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.curation_errors import CurationValidationError
+from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
 UNKNOWN_COLUMN = "Private Catalyst Signal XYZ"
@@ -618,6 +619,21 @@ def test_dormant_writes_inherit_existing_workspace_owners(
             assert remapped.status_code == 200, remapped.text
 
         with Session(engine) as db:
+            direct_job = IngestionPipeline(db).reprocess(
+                payload["data_source_id"],
+                actor="dormant-direct-service",
+            )
+            db.commit()
+            assert direct_job.step_details["workspace_id"] == str(
+                COMPANY_HISTORY_ID
+            )
+            assert {
+                measurement.workspace_id
+                for measurement in db.query(Measurement)
+                .filter(Measurement.run_id == UUID(payload["run_id"]))
+                .all()
+            } == {COMPANY_HISTORY_ID}
+
             curation_actions = db.query(CurationAction).all()
             assert curation_actions
             assert {action.workspace_id for action in curation_actions} == {

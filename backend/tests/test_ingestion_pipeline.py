@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -38,6 +39,7 @@ def _write_csv(df: pd.DataFrame) -> str:
 def _make_data_source(run_id=None, checksum="abc123"):
     ds = DataSource(
         id=uuid4(),
+        workspace_id=LEGACY_QUARANTINE_ID,
         run_id=run_id or uuid4(),
         source_type="csv_upload",
         source_name="test.csv",
@@ -573,6 +575,7 @@ class TestStepCurate:
         uploaded_file_id = uuid4()
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
             checksum="abc123",
@@ -643,6 +646,7 @@ class TestStepCurate:
         measurement_type = MagicMock(id=measurement_type_id, code="od_600")
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
             checksum="abc123",
@@ -726,6 +730,7 @@ class TestReprocess:
 
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file_id,
             source_type="csv_upload",
@@ -735,19 +740,25 @@ class TestReprocess:
         )
         uploaded_file = UploadedFile(
             id=uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             filename="stored.csv",
             file_path=str(file_path),
             file_size=file_path.stat().st_size,
             status="completed",
         )
-        run = Run(id=run_id, name="Stored Run", timezone="UTC")
+        run = Run(
+            id=run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Stored Run",
+            timezone="UTC",
+        )
 
         def get_side_effect(model, identifier):
             if model is DataSource and identifier == str(data_source_id):
                 return data_source
             if model is UploadedFile and identifier == uploaded_file_id:
                 return uploaded_file
-            if model is Run and identifier == run_id:
+            if model is Run and str(identifier) == str(run_id):
                 return run
             return None
 
@@ -816,6 +827,7 @@ class TestReprocess:
 
         data_source = DataSource(
             id=data_source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             uploaded_file_id=uploaded_file_id,
             source_type="csv_upload",
@@ -825,19 +837,25 @@ class TestReprocess:
         )
         uploaded_file = UploadedFile(
             id=uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
             filename="missing.csv",
             file_path=str(missing_file_path),
             file_size=0,
             status="completed",
         )
-        run = Run(id=run_id, name="Missing Source Run", timezone="UTC")
+        run = Run(
+            id=run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Missing Source Run",
+            timezone="UTC",
+        )
 
         def get_side_effect(model, identifier):
             if model is DataSource and identifier == str(data_source_id):
                 return data_source
             if model is UploadedFile and identifier == uploaded_file_id:
                 return uploaded_file
-            if model is Run and identifier == run_id:
+            if model is Run and str(identifier) == str(run_id):
                 return run
             return None
 
@@ -885,7 +903,15 @@ class TestRunWorkerJobShortCircuit:
             current_step="claimed",
             step_details={},
         )
-        db.get.return_value = data_source
+        run = Run(
+            id=data_source.run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name="Short-circuit run",
+        )
+        db.get.side_effect = lambda model, identifier: {
+            DataSource: data_source,
+            Run: run,
+        }.get(model)
         pipeline._find_completed_job = MagicMock(return_value=existing_job)
 
         result = pipeline.run(
