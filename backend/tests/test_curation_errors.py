@@ -37,8 +37,18 @@ def _mapped_response(exc: CurationError):
     return handler(_request(), exc)
 
 
-def test_curation_not_found_error_maps_to_404():
-    """Missing curation resources should preserve the old detail string."""
+def test_curation_not_found_error_preserves_legacy_detail(monkeypatch):
+    """Dormant workspace enforcement should preserve the old detail string."""
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+    response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
+
+    assert response.status_code == 404
+    assert json.loads(response.body) == {"detail": "Measurement m-1 not found"}
+
+
+def test_curation_not_found_error_is_generic_when_enforced(monkeypatch):
+    """Enforced workspace routes should not enumerate hidden identifiers."""
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
 
     assert response.status_code == 404

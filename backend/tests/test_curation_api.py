@@ -196,7 +196,7 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == {"code": "not_found"}
+    assert response.json()["detail"] == f"CurationAction {action_id} not found"
     db.rollback.assert_called_once()
 
 

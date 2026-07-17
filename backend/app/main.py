@@ -27,6 +27,7 @@ from app.api.endpoints import (
     units,
     upload,
 )
+from app.core.auth import workspace_enforcement_enabled
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import AuditContextMiddleware
@@ -77,10 +78,12 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
             },
         )
     if isinstance(exc, CurationNotFoundError):
-        return JSONResponse(
-            status_code=404,
-            content={"detail": {"code": "not_found"}},
-        )
+        if workspace_enforcement_enabled():
+            return JSONResponse(
+                status_code=404,
+                content={"detail": {"code": "not_found"}},
+            )
+        status_code = 404
     elif isinstance(exc, CurationConflictError):
         status_code = 409
     else:
