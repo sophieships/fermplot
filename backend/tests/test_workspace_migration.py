@@ -88,8 +88,18 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
         "run",
         "file",
         "source",
+        "job",
+        "mapping",
+        "raw",
+        "normalized",
         "measurement",
         "analysis",
+        "result",
+        "derived",
+        "event",
+        "phase",
+        "sample",
+        "assay",
         "curation",
     )}
     with engine.begin() as connection:
@@ -138,12 +148,78 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
         connection.execute(
             text(
                 """
-                INSERT INTO measurements (
-                    id, file_id, run_id, measurement_type_id, time_hours,
+                INSERT INTO ingestion_jobs (id, data_source_id)
+                VALUES (:id, :source_id)
+                """
+            ),
+            {"id": ids["job"], "source_id": ids["source"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO metric_mappings (
+                    id, data_source_id, column_name, measurement_type_id,
+                    resolution_method
+                )
+                VALUES (
+                    :id, :source_id, 'value', :measurement_type_id, 'exact'
+                )
+                """
+            ),
+            {
+                "id": ids["mapping"],
+                "source_id": ids["source"],
+                "measurement_type_id": measurement_type_id,
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO measurements_raw (
+                    id, job_id, data_source_id, row_index, column_name
+                )
+                VALUES (:id, :job_id, :source_id, 0, 'value')
+                """
+            ),
+            {
+                "id": ids["raw"],
+                "job_id": ids["job"],
+                "source_id": ids["source"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO measurements_normalized (
+                    id, raw_measurement_id, job_id, data_source_id,
+                    measurement_type_id, metric_mapping_id, time_hours,
                     value_numeric
                 )
                 VALUES (
-                    :id, :file_id, :run_id, :measurement_type_id, 0, 1
+                    :id, :raw_id, :job_id, :source_id,
+                    :measurement_type_id, :mapping_id, 0, 1
+                )
+                """
+            ),
+            {
+                "id": ids["normalized"],
+                "raw_id": ids["raw"],
+                "job_id": ids["job"],
+                "source_id": ids["source"],
+                "measurement_type_id": measurement_type_id,
+                "mapping_id": ids["mapping"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO measurements (
+                    id, file_id, run_id, measurement_type_id, time_hours,
+                    value_numeric, normalized_measurement_id
+                )
+                VALUES (
+                    :id, :file_id, :run_id, :measurement_type_id, 0, 1,
+                    :normalized_id
                 )
                 """
             ),
@@ -152,6 +228,7 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
                 "file_id": ids["file"],
                 "run_id": ids["run"],
                 "measurement_type_id": measurement_type_id,
+                "normalized_id": ids["normalized"],
             },
         )
         connection.execute(
@@ -169,6 +246,105 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
                 "id": ids["analysis"],
                 "file_id": ids["file"],
                 "run_id": ids["run"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO analysis_results (
+                    id, analysis_run_id, result_type, measurement_type_id
+                )
+                VALUES (:id, :analysis_id, 'scalar', :measurement_type_id)
+                """
+            ),
+            {
+                "id": ids["result"],
+                "analysis_id": ids["analysis"],
+                "measurement_type_id": measurement_type_id,
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO derived_metrics (
+                    id, run_id, analysis_run_id, analysis_result_id,
+                    result_type, method_version, version, lineage_hash
+                )
+                VALUES (
+                    :id, :run_id, :analysis_id, :result_id,
+                    'scalar', 'v1', 1, 'legacy-lineage'
+                )
+                """
+            ),
+            {
+                "id": ids["derived"],
+                "run_id": ids["run"],
+                "analysis_id": ids["analysis"],
+                "result_id": ids["result"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO run_events (id, run_id, event_type)
+                VALUES (:id, :run_id, 'sample')
+                """
+            ),
+            {"id": ids["event"], "run_id": ids["run"]},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO process_phases (
+                    id, run_id, phase_type, start_event_id
+                )
+                VALUES (:id, :run_id, 'production', :event_id)
+                """
+            ),
+            {
+                "id": ids["phase"],
+                "run_id": ids["run"],
+                "event_id": ids["event"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO samples (
+                    id, run_id, data_source_id, sample_code, run_event_id
+                )
+                VALUES (
+                    :id, :run_id, :source_id, 'legacy-sample', :event_id
+                )
+                """
+            ),
+            {
+                "id": ids["sample"],
+                "run_id": ids["run"],
+                "source_id": ids["source"],
+                "event_id": ids["event"],
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO assay_results (
+                    id, sample_id, run_id, data_source_id,
+                    measurement_type_id, measurement_id, value_numeric
+                )
+                VALUES (
+                    :id, :sample_id, :run_id, :source_id,
+                    :measurement_type_id, :measurement_id, 1
+                )
+                """
+            ),
+            {
+                "id": ids["assay"],
+                "sample_id": ids["sample"],
+                "run_id": ids["run"],
+                "source_id": ids["source"],
+                "measurement_type_id": measurement_type_id,
+                "measurement_id": ids["measurement"],
             },
         )
         connection.execute(
@@ -223,6 +399,17 @@ def test_legacy_rows_are_backfilled_only_to_quarantine(guarded_database):
                 ).scalar_one()
                 == 0
             )
+        for table_name in (
+            "derived_metrics",
+            "process_phases",
+            "measurements_raw",
+            "measurements_normalized",
+            "samples",
+            "assay_results",
+        ):
+            assert connection.execute(
+                text(f"SELECT count(*) FROM {table_name}")
+            ).scalar_one() == 1
 
     command.downgrade(config, "0005_audit_target_type_assay")
     with engine.connect() as connection:

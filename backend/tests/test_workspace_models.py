@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import CheckConstraint, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
 
 from app.models.domain import (
     AnalysisRun,
@@ -38,7 +38,7 @@ def test_direct_owners_have_nullable_workspace_foreign_keys():
         foreign_keys = {fk.target_fullname for fk in column.foreign_keys}
 
         assert column.nullable is True
-        assert foreign_keys == {"workspaces.id"}
+        assert "workspaces.id" in foreign_keys
         assert any(
             isinstance(constraint, UniqueConstraint)
             and [item.name for item in constraint.columns] == ["id", "workspace_id"]
@@ -80,3 +80,48 @@ def test_membership_requires_exactly_one_principal_and_unique_scope():
 def test_global_reference_models_have_no_workspace_owner():
     for model in (MeasurementType, MetricRevision, Unit, Role, SystemSetting):
         assert "workspace_id" not in model.__table__.c
+
+
+def test_direct_owner_links_include_workspace_in_foreign_keys():
+    expected = {
+        Run: {
+            ("experiment_id", "workspace_id"),
+        },
+        DataSource: {
+            ("run_id", "workspace_id"),
+            ("uploaded_file_id", "workspace_id"),
+        },
+        Measurement: {
+            ("run_id", "workspace_id"),
+            ("file_id", "workspace_id"),
+        },
+        AnalysisRun: {
+            ("run_id", "workspace_id"),
+            ("uploaded_file_id", "workspace_id"),
+        },
+        CurationAction: {
+            ("reversed_action_id", "workspace_id"),
+            ("reversed_by_action_id", "workspace_id"),
+        },
+    }
+
+    for model, required_columns in expected.items():
+        composite_columns = {
+            tuple(column.name for column in constraint.columns)
+            for constraint in model.__table__.constraints
+            if isinstance(constraint, ForeignKeyConstraint)
+            and len(constraint.columns) > 1
+        }
+        assert required_columns <= composite_columns
+
+
+def test_measurement_run_delete_is_restricted():
+    run_link = next(
+        constraint
+        for constraint in Measurement.__table__.constraints
+        if isinstance(constraint, ForeignKeyConstraint)
+        and tuple(column.name for column in constraint.columns)
+        == ("run_id", "workspace_id")
+    )
+
+    assert run_link.ondelete == "RESTRICT"

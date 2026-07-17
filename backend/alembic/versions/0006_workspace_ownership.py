@@ -238,11 +238,13 @@ def upgrade() -> None:
     )
     _seed_workspace_roles()
     _quarantine_legacy_data()
+    _enforce_workspace_links()
 
 
 def downgrade() -> None:
     """Remove nullable workspace ownership foundations."""
     _assert_downgrade_safe()
+    _drop_workspace_links()
     op.drop_index(
         "idx_curation_actions_workspace_created",
         table_name="curation_actions",
@@ -365,3 +367,502 @@ def _assert_downgrade_safe() -> None:
         f"{DESTRUCTIVE_DOWNGRADE_CONFIRMATION}="
         f"{DESTRUCTIVE_DOWNGRADE_CONFIRMATION_VALUE!r} to confirm ownership loss."
     )
+
+
+def _enforce_workspace_links() -> None:
+    _replace_direct_foreign_keys()
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_derived_metric_workspace()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            expected_workspace uuid;
+            linked_workspace uuid;
+            result_analysis_run_id uuid;
+        BEGIN
+            SELECT workspace_id INTO expected_workspace
+            FROM runs WHERE id = NEW.run_id;
+
+            IF NEW.analysis_run_id IS NOT NULL THEN
+                SELECT workspace_id INTO linked_workspace
+                FROM analysis_runs WHERE id = NEW.analysis_run_id;
+                IF linked_workspace IS DISTINCT FROM expected_workspace THEN
+                    RAISE EXCEPTION 'derived metric analysis run crosses workspace'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+
+            IF NEW.analysis_result_id IS NOT NULL THEN
+                SELECT ar.id, ar.workspace_id
+                INTO result_analysis_run_id, linked_workspace
+                FROM analysis_results result
+                JOIN analysis_runs ar ON ar.id = result.analysis_run_id
+                WHERE result.id = NEW.analysis_result_id;
+
+                IF linked_workspace IS DISTINCT FROM expected_workspace THEN
+                    RAISE EXCEPTION 'derived metric result crosses workspace'
+                        USING ERRCODE = '23514';
+                END IF;
+                IF NEW.analysis_run_id IS NOT NULL
+                   AND result_analysis_run_id IS DISTINCT FROM NEW.analysis_run_id THEN
+                    RAISE EXCEPTION 'derived metric result has another analysis run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_derived_metrics_workspace
+        AFTER INSERT OR UPDATE ON derived_metrics
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_derived_metric_workspace();
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_process_phase_events()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            linked_run_id uuid;
+        BEGIN
+            IF NEW.start_event_id IS NOT NULL THEN
+                SELECT run_id INTO linked_run_id
+                FROM run_events WHERE id = NEW.start_event_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                    RAISE EXCEPTION 'phase start event belongs to another run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            IF NEW.end_event_id IS NOT NULL THEN
+                SELECT run_id INTO linked_run_id
+                FROM run_events WHERE id = NEW.end_event_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                    RAISE EXCEPTION 'phase end event belongs to another run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_process_phases_event_run
+        AFTER INSERT OR UPDATE ON process_phases
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_process_phase_events();
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_raw_measurement_lineage()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            job_source_id uuid;
+        BEGIN
+            SELECT data_source_id INTO job_source_id
+            FROM ingestion_jobs WHERE id = NEW.job_id;
+            IF job_source_id IS DISTINCT FROM NEW.data_source_id THEN
+                RAISE EXCEPTION 'raw measurement job and source disagree'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_measurements_raw_lineage
+        AFTER INSERT OR UPDATE ON measurements_raw
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_raw_measurement_lineage();
+
+        CREATE FUNCTION fermplot_keep_ingestion_source()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        BEGIN
+            IF NEW.data_source_id IS DISTINCT FROM OLD.data_source_id THEN
+                RAISE EXCEPTION 'ingestion job source is immutable'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE TRIGGER trg_ingestion_jobs_immutable_source
+        BEFORE UPDATE OF data_source_id ON ingestion_jobs
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_keep_ingestion_source();
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_normalized_measurement_lineage()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            raw_job_id uuid;
+            raw_source_id uuid;
+            job_source_id uuid;
+            mapping_source_id uuid;
+        BEGIN
+            SELECT job_id, data_source_id
+            INTO raw_job_id, raw_source_id
+            FROM measurements_raw
+            WHERE id = NEW.raw_measurement_id;
+
+            SELECT data_source_id INTO job_source_id
+            FROM ingestion_jobs WHERE id = NEW.job_id;
+
+            IF raw_job_id IS DISTINCT FROM NEW.job_id
+               OR raw_source_id IS DISTINCT FROM NEW.data_source_id
+               OR job_source_id IS DISTINCT FROM NEW.data_source_id THEN
+                RAISE EXCEPTION 'normalized measurement lineage disagrees'
+                    USING ERRCODE = '23514';
+            END IF;
+
+            IF NEW.metric_mapping_id IS NOT NULL THEN
+                SELECT data_source_id INTO mapping_source_id
+                FROM metric_mappings WHERE id = NEW.metric_mapping_id;
+                IF mapping_source_id IS DISTINCT FROM NEW.data_source_id THEN
+                    RAISE EXCEPTION 'normalized mapping belongs to another source'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_measurements_normalized_lineage
+        AFTER INSERT OR UPDATE ON measurements_normalized
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_normalized_measurement_lineage();
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_sample_lineage()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            linked_run_id uuid;
+        BEGIN
+            IF NEW.data_source_id IS NOT NULL THEN
+                SELECT run_id INTO linked_run_id
+                FROM data_sources WHERE id = NEW.data_source_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                    RAISE EXCEPTION 'sample source belongs to another run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            IF NEW.run_event_id IS NOT NULL THEN
+                SELECT run_id INTO linked_run_id
+                FROM run_events WHERE id = NEW.run_event_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                    RAISE EXCEPTION 'sample event belongs to another run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_samples_run_lineage
+        AFTER INSERT OR UPDATE ON samples
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_sample_lineage();
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION fermplot_check_assay_lineage()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        DECLARE
+            linked_run_id uuid;
+            expected_workspace uuid;
+            measurement_workspace uuid;
+        BEGIN
+            SELECT run_id INTO linked_run_id
+            FROM samples WHERE id = NEW.sample_id;
+            IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                RAISE EXCEPTION 'assay sample belongs to another run'
+                    USING ERRCODE = '23514';
+            END IF;
+
+            IF NEW.data_source_id IS NOT NULL THEN
+                SELECT run_id INTO linked_run_id
+                FROM data_sources WHERE id = NEW.data_source_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id THEN
+                    RAISE EXCEPTION 'assay source belongs to another run'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+
+            IF NEW.measurement_id IS NOT NULL THEN
+                SELECT run_id, workspace_id
+                INTO linked_run_id, measurement_workspace
+                FROM measurements WHERE id = NEW.measurement_id;
+                SELECT workspace_id INTO expected_workspace
+                FROM runs WHERE id = NEW.run_id;
+                IF linked_run_id IS DISTINCT FROM NEW.run_id
+                   OR measurement_workspace IS DISTINCT FROM expected_workspace THEN
+                    RAISE EXCEPTION 'assay measurement belongs to another run or workspace'
+                        USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+
+        CREATE CONSTRAINT TRIGGER trg_assay_results_run_lineage
+        AFTER INSERT OR UPDATE ON assay_results
+        DEFERRABLE INITIALLY IMMEDIATE
+        FOR EACH ROW
+        EXECUTE FUNCTION fermplot_check_assay_lineage();
+        """
+    )
+
+
+def _replace_direct_foreign_keys() -> None:
+    replacements = (
+        (
+            "runs",
+            "runs_experiment_id_fkey",
+            ["experiment_id", "workspace_id"],
+            "experiments",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "data_sources",
+            "data_sources_run_id_fkey",
+            ["run_id", "workspace_id"],
+            "runs",
+            ["id", "workspace_id"],
+            "CASCADE",
+        ),
+        (
+            "data_sources",
+            "data_sources_uploaded_file_id_fkey",
+            ["uploaded_file_id", "workspace_id"],
+            "uploaded_files",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "measurements",
+            "measurements_run_id_fkey",
+            ["run_id", "workspace_id"],
+            "runs",
+            ["id", "workspace_id"],
+            "RESTRICT",
+        ),
+        (
+            "measurements",
+            "measurements_file_id_fkey",
+            ["file_id", "workspace_id"],
+            "uploaded_files",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "analysis_runs",
+            "analysis_runs_run_id_fkey",
+            ["run_id", "workspace_id"],
+            "runs",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "analysis_runs",
+            "analysis_runs_uploaded_file_id_fkey",
+            ["uploaded_file_id", "workspace_id"],
+            "uploaded_files",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "curation_actions",
+            "curation_actions_reversed_action_id_fkey",
+            ["reversed_action_id", "workspace_id"],
+            "curation_actions",
+            ["id", "workspace_id"],
+            None,
+        ),
+        (
+            "curation_actions",
+            "curation_actions_reversed_by_action_id_fkey",
+            ["reversed_by_action_id", "workspace_id"],
+            "curation_actions",
+            ["id", "workspace_id"],
+            None,
+        ),
+    )
+    for (
+        table_name,
+        constraint_name,
+        local_columns,
+        remote_table,
+        remote_columns,
+        ondelete,
+    ) in replacements:
+        op.drop_constraint(
+            constraint_name,
+            table_name,
+            type_="foreignkey",
+        )
+        op.create_foreign_key(
+            constraint_name,
+            table_name,
+            remote_table,
+            local_columns,
+            remote_columns,
+            ondelete=ondelete,
+        )
+
+
+def _drop_workspace_links() -> None:
+    for table_name, trigger_name, function_name in (
+        (
+            "assay_results",
+            "trg_assay_results_run_lineage",
+            "fermplot_check_assay_lineage",
+        ),
+        ("samples", "trg_samples_run_lineage", "fermplot_check_sample_lineage"),
+        (
+            "measurements_normalized",
+            "trg_measurements_normalized_lineage",
+            "fermplot_check_normalized_measurement_lineage",
+        ),
+        (
+            "measurements_raw",
+            "trg_measurements_raw_lineage",
+            "fermplot_check_raw_measurement_lineage",
+        ),
+        (
+            "ingestion_jobs",
+            "trg_ingestion_jobs_immutable_source",
+            "fermplot_keep_ingestion_source",
+        ),
+        (
+            "process_phases",
+            "trg_process_phases_event_run",
+            "fermplot_check_process_phase_events",
+        ),
+        (
+            "derived_metrics",
+            "trg_derived_metrics_workspace",
+            "fermplot_check_derived_metric_workspace",
+        ),
+    ):
+        op.execute(f"DROP TRIGGER IF EXISTS {trigger_name} ON {table_name}")
+        op.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
+
+    original_foreign_keys = (
+        (
+            "curation_actions",
+            "curation_actions_reversed_by_action_id_fkey",
+            ["reversed_by_action_id"],
+            "curation_actions",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "curation_actions",
+            "curation_actions_reversed_action_id_fkey",
+            ["reversed_action_id"],
+            "curation_actions",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "analysis_runs",
+            "analysis_runs_uploaded_file_id_fkey",
+            ["uploaded_file_id"],
+            "uploaded_files",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "analysis_runs",
+            "analysis_runs_run_id_fkey",
+            ["run_id"],
+            "runs",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "measurements",
+            "measurements_file_id_fkey",
+            ["file_id"],
+            "uploaded_files",
+            ["id"],
+            None,
+        ),
+        (
+            "measurements",
+            "measurements_run_id_fkey",
+            ["run_id"],
+            "runs",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "data_sources",
+            "data_sources_uploaded_file_id_fkey",
+            ["uploaded_file_id"],
+            "uploaded_files",
+            ["id"],
+            "SET NULL",
+        ),
+        (
+            "data_sources",
+            "data_sources_run_id_fkey",
+            ["run_id"],
+            "runs",
+            ["id"],
+            "CASCADE",
+        ),
+        (
+            "runs",
+            "runs_experiment_id_fkey",
+            ["experiment_id"],
+            "experiments",
+            ["id"],
+            "SET NULL",
+        ),
+    )
+    for (
+        table_name,
+        constraint_name,
+        local_columns,
+        remote_table,
+        remote_columns,
+        ondelete,
+    ) in original_foreign_keys:
+        op.drop_constraint(
+            constraint_name,
+            table_name,
+            type_="foreignkey",
+        )
+        op.create_foreign_key(
+            constraint_name,
+            table_name,
+            remote_table,
+            local_columns,
+            remote_columns,
+            ondelete=ondelete,
+        )

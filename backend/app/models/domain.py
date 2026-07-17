@@ -33,6 +33,7 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -741,6 +742,17 @@ class Measurement(Base):
         Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
         UniqueConstraint("id", "workspace_id", name="uq_measurements_id_workspace"),
         Index("idx_measurements_workspace_time", "workspace_id", text("time_hours DESC")),
+        ForeignKeyConstraint(
+            ["file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="measurements_file_id_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="measurements_run_id_fkey",
+            ondelete="RESTRICT",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -749,8 +761,8 @@ class Measurement(Base):
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    file_id = Column(UUID(as_uuid=True), ForeignKey("uploaded_files.id"), nullable=True)
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    file_id = Column(UUID(as_uuid=True), nullable=True)
+    run_id = Column(UUID(as_uuid=True), nullable=True)
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
@@ -828,6 +840,16 @@ class CurationAction(Base):
         Index("idx_curation_actions_status", "status"),
         UniqueConstraint("id", "workspace_id", name="uq_curation_actions_id_workspace"),
         Index("idx_curation_actions_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["reversed_action_id", "workspace_id"],
+            ["curation_actions.id", "curation_actions.workspace_id"],
+            name="curation_actions_reversed_action_id_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["reversed_by_action_id", "workspace_id"],
+            ["curation_actions.id", "curation_actions.workspace_id"],
+            name="curation_actions_reversed_by_action_id_fkey",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -848,12 +870,10 @@ class CurationAction(Base):
     audit_target_metadata = Column(JSONB, nullable=True)
     reversed_action_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("curation_actions.id", ondelete="SET NULL"),
         nullable=True,
     )
     reversed_by_action_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("curation_actions.id", ondelete="SET NULL"),
         nullable=True,
     )
     created_at = Column(
@@ -953,6 +973,16 @@ class AnalysisRun(Base):
         Index("idx_analysis_runs_created_at", "created_at"),
         UniqueConstraint("id", "workspace_id", name="uq_analysis_runs_id_workspace"),
         Index("idx_analysis_runs_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["uploaded_file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="analysis_runs_uploaded_file_id_fkey",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="analysis_runs_run_id_fkey",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -962,9 +992,10 @@ class AnalysisRun(Base):
         nullable=True,
     )
     uploaded_file_id = Column(
-        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        nullable=True,
     )
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    run_id = Column(UUID(as_uuid=True), nullable=True)
     analysis_type = Column(String(50), nullable=False)
     method_version = Column(String(100), nullable=False)
     parameters = Column(JSONB, nullable=True)
@@ -1230,6 +1261,11 @@ class Run(Base):
         UniqueConstraint("id", "workspace_id", name="uq_runs_id_workspace"),
         Index("idx_runs_workspace_created", "workspace_id", "created_at"),
         Index("idx_runs_workspace_name", "workspace_id", "name"),
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="runs_experiment_id_fkey",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1239,7 +1275,8 @@ class Run(Base):
         nullable=True,
     )
     experiment_id = Column(
-        UUID(as_uuid=True), ForeignKey("experiments.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        nullable=True,
     )
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
@@ -1380,6 +1417,17 @@ class DataSource(Base):
         ),
         UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
         Index("idx_data_sources_workspace_created", "workspace_id", "created_at"),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="data_sources_run_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_file_id", "workspace_id"],
+            ["uploaded_files.id", "uploaded_files.workspace_id"],
+            name="data_sources_uploaded_file_id_fkey",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1388,9 +1436,10 @@ class DataSource(Base):
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
+    run_id = Column(UUID(as_uuid=True), nullable=False)
     uploaded_file_id = Column(
-        UUID(as_uuid=True), ForeignKey("uploaded_files.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        nullable=True,
     )
     source_type = Column(String(50), nullable=False)
     source_name = Column(String(255), nullable=True)
