@@ -7,6 +7,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -30,7 +32,8 @@ function initials(displayName: string): string {
 
 export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
-  const { error, isAuthenticated, isLoading, principal, retry } = useCurrentUser();
+  const { error, isAuthenticated, isLoading, isSwitching, principal, retry, selectWorkspace } =
+    useCurrentUser();
 
   if (isLoading) {
     return (
@@ -164,6 +167,33 @@ export function NavUser(): React.ReactElement {
                     {principal.platform_roles.join(', ')}
                   </span>
                 </DropdownMenuLabel>
+              </>
+            )}
+            {principal.workspaces.length > 1 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={principal.active_workspace?.id ?? ''}
+                  onValueChange={(workspaceId) => {
+                    void selectWorkspace(workspaceId).catch(() => undefined);
+                  }}
+                >
+                  {principal.workspaces.map((workspace) => (
+                    <DropdownMenuRadioItem
+                      key={workspace.id}
+                      value={workspace.id}
+                      disabled={isSwitching}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate">{workspace.name}</span>
+                        <span className="text-muted-foreground block text-xs capitalize">
+                          {workspace.role}
+                        </span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
               </>
             )}
           </DropdownMenuContent>

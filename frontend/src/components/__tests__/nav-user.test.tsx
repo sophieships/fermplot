@@ -16,6 +16,12 @@ const workspace = {
   name: 'Development Sandbox',
   role: 'scientist',
 };
+const companyWorkspace = {
+  id: '00000000-0000-0000-0000-000000000101',
+  slug: 'fictional-company-history',
+  name: 'Fictional Company History',
+  role: 'admin',
+};
 
 function principal(email: string | null): Principal {
   return {
@@ -103,5 +109,38 @@ describe('NavUser', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry identity' }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('exposes a semantic workspace switcher only for multi-membership users', async () => {
+    const selectWorkspace = vi.fn().mockResolvedValue(undefined);
+    const adminPrincipal: Principal = {
+      ...principal('workspace-administrator@fermplot.local'),
+      display_name: 'Workspace Administrator',
+      roles: ['admin'],
+      platform_roles: ['admin'],
+      workspaces: [{ ...workspace, role: 'admin' }, companyWorkspace],
+      active_workspace: { ...workspace, role: 'admin' },
+    };
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({
+        principal: adminPrincipal,
+        selectWorkspace,
+      })
+    );
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'WA Workspace Administrator workspace-administrator@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.getByText('Switch workspace')).toBeInTheDocument();
+    const companyOption = screen.getByRole('menuitemradio', {
+      name: 'Fictional Company History admin',
+    });
+    await user.click(companyOption);
+    expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
   });
 });
