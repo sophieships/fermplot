@@ -453,16 +453,17 @@ def test_real_membership_query_hides_inactive_and_archived_workspaces(
             membership.is_active = True
             workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
             assert workspace is not None
-            workspace.status = "archived"
-            db.commit()
+            for unavailable_status in ("archived", "quarantined"):
+                workspace.status = unavailable_status
+                db.commit()
 
-            with pytest.raises(HTTPException) as archived_error:
-                resolve_workspace_context(
-                    db,
-                    principal,
-                    str(DEVELOPMENT_SANDBOX_ID),
-                )
-            assert archived_error.value.status_code == 404
+                with pytest.raises(HTTPException) as unavailable_error:
+                    resolve_workspace_context(
+                        db,
+                        principal,
+                        str(DEVELOPMENT_SANDBOX_ID),
+                    )
+                assert unavailable_error.value.status_code == 404
     finally:
         engine.dispose()
 
