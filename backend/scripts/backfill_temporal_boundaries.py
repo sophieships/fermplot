@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.models.domain import Run
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from scripts.workspace_cli import resolve_workspace
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,11 +42,17 @@ def get_database_url() -> str:
     return url
 
 
-def find_runs_missing_temporal_boundaries(session: Session) -> list[Run]:
+def find_runs_missing_temporal_boundaries(
+    session: Session,
+    workspace_id,
+) -> list[Run]:
     """Return runs that still need their start boundary backfilled."""
     return (
         session.query(Run)
-        .filter(Run.run_start_ts_utc.is_(None))
+        .filter(
+            Run.workspace_id == workspace_id,
+            Run.run_start_ts_utc.is_(None),
+        )
         .order_by(Run.created_at.asc())
         .all()
     )
@@ -95,6 +102,11 @@ def main() -> None:
         description="Backfill missing run temporal boundaries",
     )
     parser.add_argument(
+        "--workspace",
+        required=True,
+        help="Target workspace UUID or slug",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Preview changes without applying them",
@@ -108,7 +120,8 @@ def main() -> None:
     session_local = sessionmaker(bind=engine)
 
     with session_local() as session:
-        runs = find_runs_missing_temporal_boundaries(session)
+        workspace = resolve_workspace(session, args.workspace)
+        runs = find_runs_missing_temporal_boundaries(session, workspace.id)
         logger.info("Found %s runs missing temporal boundaries", len(runs))
 
         updated = 0

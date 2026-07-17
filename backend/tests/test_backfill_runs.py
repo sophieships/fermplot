@@ -33,10 +33,20 @@ def test_create_run_sets_source_metadata():
     )
     uploaded.id = uuid4()
     uploaded.created_at = datetime.now(timezone.utc)
+    workspace_id = uuid4()
 
-    _, data_source = create_run_for_file(session, uploaded, dry_run=False)
+    run, data_source = create_run_for_file(
+        session,
+        uploaded,
+        workspace_id,
+        dry_run=False,
+    )
 
+    assert run is not None
     assert data_source is not None
+    assert run.workspace_id == workspace_id
+    assert uploaded.workspace_id == workspace_id
+    assert data_source.workspace_id == workspace_id
     assert data_source.source_metadata == {"backfilled": True}
 
 
@@ -67,6 +77,7 @@ def test_update_measurements_uses_batch_ids():
         session=session,
         file_id=uuid4(),
         run_id=uuid4(),
+        workspace_id=uuid4(),
         dry_run=False,
     )
 
