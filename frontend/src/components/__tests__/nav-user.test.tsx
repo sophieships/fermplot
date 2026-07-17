@@ -37,6 +37,17 @@ function principal(email: string | null): Principal {
   };
 }
 
+function workspaceAdminPrincipal(): Principal {
+  return {
+    ...principal('workspace-administrator@fermplot.local'),
+    display_name: 'Workspace Administrator',
+    roles: ['admin'],
+    platform_roles: ['admin'],
+    workspaces: [{ ...workspace, role: 'admin' }, companyWorkspace],
+    active_workspace: { ...workspace, role: 'admin' },
+  };
+}
+
 function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {}) {
   return {
     principal: principal('developer@fermplot.local'),
@@ -116,17 +127,9 @@ describe('NavUser', () => {
 
   it('exposes a semantic workspace switcher only for multi-membership users', async () => {
     const selectWorkspace = vi.fn().mockResolvedValue(undefined);
-    const adminPrincipal: Principal = {
-      ...principal('workspace-administrator@fermplot.local'),
-      display_name: 'Workspace Administrator',
-      roles: ['admin'],
-      platform_roles: ['admin'],
-      workspaces: [{ ...workspace, role: 'admin' }, companyWorkspace],
-      active_workspace: { ...workspace, role: 'admin' },
-    };
     vi.mocked(useCurrentUser).mockReturnValue(
       currentUser({
-        principal: adminPrincipal,
+        principal: workspaceAdminPrincipal(),
         selectWorkspace,
       })
     );
@@ -144,6 +147,28 @@ describe('NavUser', () => {
       name: 'Fictional Company History admin',
     });
     await user.click(companyOption);
+    expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
+  });
+
+  it('supports keyboard navigation and selection in the workspace switcher', async () => {
+    const selectWorkspace = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({
+        principal: workspaceAdminPrincipal(),
+        selectWorkspace,
+      })
+    );
+    const user = userEvent.setup();
+    renderNav();
+    const profileButton = screen.getByRole('button', {
+      name: 'WA Workspace Administrator workspace-administrator@fermplot.local Development Sandbox',
+    });
+    profileButton.focus();
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitemradio', { name: 'Development Sandbox admin' })).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}{Enter}');
     expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
   });
 
