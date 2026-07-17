@@ -255,9 +255,18 @@ export function RunsTable({
           .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
           .map((node) => node.data.data.id)
       );
+      const representedIds = new Set<string>();
+      gridRef.current?.api?.forEachNode((node) => {
+        if (node.data?.rowType === 'data') {
+          representedIds.add(node.data.data.id);
+        }
+      });
+      for (const runId of selectedRunIds) {
+        if (!representedIds.has(runId)) selectedIds.add(runId);
+      }
       onSelectionChange(selectedIds);
     },
-    [onSelectionChange]
+    [onSelectionChange, selectedRunIds]
   );
 
   const displayData = useMemo(
