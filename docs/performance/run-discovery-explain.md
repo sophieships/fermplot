@@ -64,13 +64,18 @@ Seq Scan on runs (actual time=0.335..0.478 rows=1)
 Execution Time: 0.506 ms
 ```
 
-The workspace/seed expression index returns the unique row directly:
+The hardened workspace/seed expression index returns the unique row directly
+while treating non-numeric legacy metadata as missing:
 
 ```text
-Index Scan using idx_runs_workspace_seed (actual time=0.006..0.006 rows=1)
+Index Scan using idx_runs_workspace_seed (actual time=0.016..0.017 rows=1)
   Index Cond: workspace_id = <company>
-              AND ((metadata ->> 'seed')::integer) = 900501
-Execution Time: 0.026 ms
+              AND CASE
+                    WHEN jsonb_typeof(metadata -> 'seed') = 'number'
+                    THEN (metadata ->> 'seed')::integer
+                    ELSE NULL
+                  END = 900501
+Execution Time: 0.041 ms
 ```
 
 ## Repeated tag filtering
