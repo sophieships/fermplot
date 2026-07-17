@@ -1,0 +1,79 @@
+'use client';
+
+import { AppSidebar } from '@/components/app-sidebar';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
+import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
+import { SearchModal } from '@/components/modals/search-modal';
+import { SiteHeader } from '@/components/site-header';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
+import { useCurrentUser } from '@/providers/auth-provider';
+
+function WorkspaceStatus({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}): React.ReactElement {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center px-6">
+      <div className="max-w-md text-center">
+        <p className="text-base font-medium">{title}</p>
+        <p className="text-muted-foreground mt-2 text-sm">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+export function WorkspaceAppShell({ children }: { children: React.ReactNode }): React.ReactElement {
+  const { error, isAuthenticated, isLoading, isSwitching, isWorkspaceReady, scopeKey } =
+    useCurrentUser();
+
+  let content: React.ReactNode = children;
+  if (isLoading || isSwitching) {
+    content = (
+      <WorkspaceStatus
+        title={isSwitching ? 'Switching workspace…' : 'Loading your workspace…'}
+        description="Preparing an isolated view of your fermPlot data."
+      />
+    );
+  } else if (error) {
+    content = (
+      <WorkspaceStatus
+        title="Identity unavailable"
+        description="fermPlot could not verify your current profile. Use the profile control to retry."
+      />
+    );
+  } else if (!isAuthenticated) {
+    content = (
+      <WorkspaceStatus
+        title="Not signed in"
+        description="An authenticated profile is required to view workspace data."
+      />
+    );
+  } else if (!isWorkspaceReady) {
+    content = (
+      <WorkspaceStatus
+        title="Choose a workspace"
+        description="Select one from your profile menu before opening workspace data."
+      />
+    );
+  }
+
+  return (
+    <SidebarProvider>
+      <KeyboardShortcutsProvider>
+        <AppSidebar variant="inset" />
+        <SidebarInset>
+          <SiteHeader />
+          <FeatureErrorBoundary featureName="Application">
+            <div key={scopeKey}>{content}</div>
+          </FeatureErrorBoundary>
+        </SidebarInset>
+        <KeyboardShortcutsModal />
+        <SearchModal />
+      </KeyboardShortcutsProvider>
+    </SidebarProvider>
+  );
+}

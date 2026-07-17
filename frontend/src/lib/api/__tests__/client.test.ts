@@ -54,6 +54,45 @@ describe('APIClient', () => {
         expect.any(Object)
       );
     });
+
+    it('captures the active workspace when a request starts', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      const workspaceB = '00000000-0000-0000-0000-000000000101';
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      const request = client.get('/test');
+      client.setActiveWorkspace(workspaceB);
+      await request;
+
+      const headers = new Headers(mockFetch.mock.calls[0][1]?.headers);
+      expect(headers.get('X-Workspace-ID')).toBe(workspaceA);
+      expect(headers.get('Authorization')).toBeNull();
+      expect(headers.get('X-CSRF-Token')).toBeNull();
+    });
+
+    it('supports an explicit revalidation workspace without changing the active one', async () => {
+      const workspaceA = '00000000-0000-0000-0000-000000000100';
+      const workspaceB = '00000000-0000-0000-0000-000000000101';
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+      client.setActiveWorkspace(workspaceA);
+
+      await client.get('/auth/me', { workspaceId: workspaceB });
+
+      const headers = new Headers(mockFetch.mock.calls[0][1]?.headers);
+      expect(headers.get('X-Workspace-ID')).toBe(workspaceB);
+      expect(client.getActiveWorkspace()).toBe(workspaceA);
+    });
   });
 
   describe('HTTP methods', () => {

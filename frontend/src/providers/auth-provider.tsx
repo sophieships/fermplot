@@ -1,59 +1,200 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import type { Principal } from '@/lib/validation/auth.schema';
+import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
 
 interface CurrentUser {
   principal: Principal | null;
   isLoading: boolean;
+  isSwitching: boolean;
   isAuthenticated: boolean;
+  isWorkspaceReady: boolean;
+  scopeKey: string;
   hasRole: (role: UserRole) => boolean;
+  selectWorkspace: (workspaceId: string) => Promise<void>;
+  retry: () => void;
   error: Error | null;
 }
 
 const AuthContext = createContext<CurrentUser | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const {
-    data: principal,
-    isLoading,
-    error,
-  } = useQuery({
-    queryKey: ['auth', 'me'],
-    queryFn: () => authAPI.me(),
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
+function workspaceStorageKey(principalId: string): string {
+  return `fermplot.workspace.${principalId}`;
+}
 
-  // Log auth errors (but not 401s, which are expected for unauthenticated users)
-  useEffect(() => {
-    if (error) {
-      const is401 = isAPIError(error) && error.status === 401;
-      if (!is401) {
-        logError(error, { context: 'auth', operation: 'fetchCurrentUser' });
-      }
+function readRememberedWorkspace(principal: Principal): string | null {
+  try {
+    return localStorage.getItem(workspaceStorageKey(principal.id));
+  } catch {
+    return null;
+  }
+}
+
+function rememberValidatedWorkspace(principal: Principal): void {
+  if (!principal.active_workspace) return;
+  try {
+    localStorage.setItem(workspaceStorageKey(principal.id), principal.active_workspace.id);
+  } catch {
+    // Storage can be unavailable in private or restricted browser contexts.
+  }
+}
+
+function forgetRememberedWorkspace(principalId: string): void {
+  try {
+    localStorage.removeItem(workspaceStorageKey(principalId));
+  } catch {
+    // Storage can be unavailable in private or restricted browser contexts.
+  }
+}
+
+function isValidatedWorkspace(
+  principal: Principal,
+  principalId: string,
+  workspaceId: string
+): principal is Principal & { active_workspace: WorkspaceAccess } {
+  return (
+    principal.id === principalId &&
+    principal.active_workspace?.id === workspaceId &&
+    principal.workspaces.some((workspace) => workspace.id === workspaceId)
+  );
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [principal, setPrincipal] = useState<Principal | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const applyPrincipal = useCallback((nextPrincipal: Principal) => {
+    apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
+    rememberValidatedWorkspace(nextPrincipal);
+    setPrincipal(nextPrincipal);
+  }, []);
+
+  const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
+    const basePrincipal = await authAPI.me(null, { signal, retry: { times: 1 } });
+    const rememberedWorkspaceId = readRememberedWorkspace(basePrincipal);
+    if (!basePrincipal.context_required || !rememberedWorkspaceId) {
+      return basePrincipal;
     }
-  }, [error]);
+    if (!basePrincipal.workspaces.some((workspace) => workspace.id === rememberedWorkspaceId)) {
+      forgetRememberedWorkspace(basePrincipal.id);
+      return basePrincipal;
+    }
+
+    try {
+      const validatedPrincipal = await authAPI.me(rememberedWorkspaceId, {
+        signal,
+        retry: { times: 1 },
+      });
+      if (!isValidatedWorkspace(validatedPrincipal, basePrincipal.id, rememberedWorkspaceId)) {
+        forgetRememberedWorkspace(basePrincipal.id);
+        return basePrincipal;
+      }
+      return validatedPrincipal;
+    } catch (validationError) {
+      if (
+        isAPIError(validationError) &&
+        (validationError.status === 404 || validationError.status === 422)
+      ) {
+        forgetRememberedWorkspace(basePrincipal.id);
+        return basePrincipal;
+      }
+      throw validationError;
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiClient.setActiveWorkspace(null);
+    setIsLoading(true);
+    setError(null);
+
+    resolvePrincipal(controller.signal)
+      .then((nextPrincipal) => {
+        if (!controller.signal.aborted) applyPrincipal(nextPrincipal);
+      })
+      .catch((loadError: unknown) => {
+        if (controller.signal.aborted) return;
+        apiClient.setActiveWorkspace(null);
+        setPrincipal(null);
+        if (isAPIError(loadError) && loadError.status === 401) {
+          return;
+        }
+        const normalizedError =
+          loadError instanceof Error ? loadError : new Error('Unable to load identity');
+        setError(normalizedError);
+        logError(normalizedError, {
+          context: 'auth',
+          operation: 'fetchCurrentUser',
+          attempt: reloadToken + 1,
+        });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [applyPrincipal, reloadToken, resolvePrincipal]);
+
+  const selectWorkspace = useCallback(
+    async (workspaceId: string) => {
+      if (!principal || isSwitching) return;
+      setIsSwitching(true);
+      setError(null);
+      try {
+        const validatedPrincipal = await authAPI.me(workspaceId, {
+          retry: { times: 1 },
+        });
+        if (!isValidatedWorkspace(validatedPrincipal, principal.id, workspaceId)) {
+          throw new Error('Workspace validation returned an inconsistent principal');
+        }
+        applyPrincipal(validatedPrincipal);
+      } catch (selectionError) {
+        const normalizedError =
+          selectionError instanceof Error
+            ? selectionError
+            : new Error('Unable to switch workspace');
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSwitching(false);
+      }
+    },
+    [applyPrincipal, isSwitching, principal]
+  );
+
+  const retry = useCallback(() => {
+    setReloadToken((current) => current + 1);
+  }, []);
 
   const value: CurrentUser = useMemo(
     () => ({
-      principal: principal ?? null,
+      principal,
       isLoading,
+      isSwitching,
       isAuthenticated: Boolean(principal),
+      isWorkspaceReady: Boolean(principal?.active_workspace),
+      scopeKey: principal
+        ? `${principal.id}:${principal.active_workspace?.id ?? 'context-required'}`
+        : 'anonymous',
       hasRole: (role: UserRole) => {
         if (error && !(isAPIError(error) && error.status === 401)) {
           console.warn('[Auth] hasRole called while auth error is pending:', error);
         }
         return principal?.roles.includes(role) ?? false;
       },
-      error: error as Error | null,
+      selectWorkspace,
+      retry,
+      error,
     }),
-    [principal, isLoading, error]
+    [principal, isLoading, isSwitching, selectWorkspace, retry, error]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

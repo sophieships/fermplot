@@ -2,15 +2,35 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from './errors'
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
 
+function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
+  const merged = new Headers();
+  for (const source of sources) {
+    if (!source) continue;
+    new Headers(source).forEach((value, name) => {
+      merged.set(name, value);
+    });
+  }
+  return merged;
+}
+
 class APIClient {
   private baseURL: string;
   private defaultHeaders: HeadersInit;
   private defaultTimeout: number;
+  private activeWorkspaceId: string | null = null;
 
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
     this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
     this.defaultTimeout = defaultTimeout;
     this.defaultHeaders = { 'Content-Type': 'application/json' };
+  }
+
+  setActiveWorkspace(workspaceId: string | null): void {
+    this.activeWorkspaceId = workspaceId;
+  }
+
+  getActiveWorkspace(): string | null {
+    return this.activeWorkspaceId;
   }
 
   private buildURL(endpoint: string, params?: Record<string, string | number | boolean>): string {
@@ -68,7 +88,7 @@ class APIClient {
         fetch(interceptedConfig.url, {
           ...interceptedConfig,
           signal: controller.signal,
-          headers: { ...this.defaultHeaders, ...interceptedConfig.headers },
+          headers: mergeHeaders(this.defaultHeaders, interceptedConfig.headers),
         }),
         timeoutPromise,
       ]);
@@ -107,8 +127,26 @@ class APIClient {
   }
 
   async request<T = unknown>(endpoint: string, config: RequestConfig = {}): Promise<T> {
-    const { params, schema, timeout = this.defaultTimeout, retry = {}, ...fetchConfig } = config;
+    const {
+      params,
+      schema,
+      timeout = this.defaultTimeout,
+      retry = {},
+      workspaceId,
+      ...fetchConfig
+    } = config;
     const url = this.buildURL(endpoint, params);
+    const capturedWorkspaceId = workspaceId === undefined ? this.activeWorkspaceId : workspaceId;
+    const requestHeaders = new Headers(fetchConfig.headers);
+    if (capturedWorkspaceId) {
+      requestHeaders.set('X-Workspace-ID', capturedWorkspaceId);
+    } else {
+      requestHeaders.delete('X-Workspace-ID');
+    }
+    const capturedConfig = {
+      ...fetchConfig,
+      headers: requestHeaders,
+    };
 
     const {
       times = 3,
@@ -134,7 +172,7 @@ class APIClient {
           await new Promise((resolve) => setTimeout(resolve, backoffDelay + jitter));
         }
 
-        const response = await this.attemptRequest(url, fetchConfig, timeout);
+        const response = await this.attemptRequest(url, capturedConfig, timeout);
 
         const contentLength = response.headers.get('content-length');
         if (contentLength === '0' || response.status === 204) {
