@@ -45,6 +45,8 @@ const AuthContext = createContext<CurrentUser | null>(null);
 interface PendingScopeTransition {
   principal: Principal;
   targetHref: string;
+  resolve: () => void;
+  reject: (error: Error) => void;
 }
 
 function workspaceSafeHref(pathname: string): string | null {
@@ -138,15 +140,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const activatePrincipal = useCallback(
-    (nextPrincipal: Principal) => {
+    async (nextPrincipal: Principal): Promise<void> => {
       const targetHref = workspaceSafeHref(pathname);
       if (!targetHref || observedHref === targetHref) {
         applyPrincipal(nextPrincipal);
         setIsSwitching(false);
         return;
       }
-      setPendingScopeTransition({ principal: nextPrincipal, targetHref });
-      router.replace(targetHref);
+
+      await new Promise<void>((resolve, reject) => {
+        setPendingScopeTransition({
+          principal: nextPrincipal,
+          targetHref,
+          resolve,
+          reject,
+        });
+        try {
+          router.replace(targetHref);
+        } catch (navigationError) {
+          setPendingScopeTransition(null);
+          reject(
+            navigationError instanceof Error
+              ? navigationError
+              : new Error('Unable to start workspace navigation')
+          );
+        }
+      });
     },
     [applyPrincipal, observedHref, pathname, router]
   );
@@ -154,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!pendingScopeTransition || observedHref !== pendingScopeTransition.targetHref) return;
     applyPrincipal(pendingScopeTransition.principal);
+    pendingScopeTransition.resolve();
     setPendingScopeTransition(null);
     setIsSwitching(false);
   }, [applyPrincipal, observedHref, pendingScopeTransition]);
@@ -161,9 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!pendingScopeTransition) return;
     const timeoutId = setTimeout(() => {
+      pendingScopeTransition.reject(new Error('Unable to complete workspace navigation'));
       setPendingScopeTransition(null);
-      setIsSwitching(false);
-      setError(new Error('Unable to complete workspace navigation'));
     }, 5000);
     return () => clearTimeout(timeoutId);
   }, [pendingScopeTransition]);
@@ -247,7 +266,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Workspace validation returned an inconsistent principal');
         }
         await clearWorkspaceState(principal.active_workspace?.id);
-        activatePrincipal(validatedPrincipal);
+        await activatePrincipal(validatedPrincipal);
       } catch (selectionError) {
         const normalizedError =
           selectionError instanceof Error
@@ -280,7 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Persona validation returned an inconsistent principal');
         }
         await clearWorkspaceState(principal.active_workspace?.id);
-        activatePrincipal(nextPrincipal);
+        await activatePrincipal(nextPrincipal);
       } catch (selectionError) {
         if (previousPersonaKey) {
           setDevPersonaCookie(previousPersonaKey);

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/lib/api/client';
@@ -83,16 +83,31 @@ function companyScientistPrincipal(): Principal {
 }
 
 function AuthProbe(): React.ReactElement {
-  const { isLoading, isSwitching, principal, selectDevPersona, selectWorkspace } = useCurrentUser();
+  const { error, isLoading, isSwitching, principal, retry, selectDevPersona, selectWorkspace } =
+    useCurrentUser();
   return (
     <div>
       <span>{isLoading ? 'loading' : (principal?.active_workspace?.name ?? 'choose')}</span>
       <span data-testid="switching">{isSwitching ? 'switching' : 'idle'}</span>
-      <button type="button" onClick={() => selectWorkspace(companyId)}>
+      {error && <span>{error.message}</span>}
+      <button
+        type="button"
+        onClick={() => {
+          void selectWorkspace(companyId).catch(() => undefined);
+        }}
+      >
         Select company
       </button>
-      <button type="button" onClick={() => selectDevPersona('company-scientist')}>
+      <button
+        type="button"
+        onClick={() => {
+          void selectDevPersona('company-scientist').catch(() => undefined);
+        }}
+      >
         Select scientist
+      </button>
+      <button type="button" onClick={retry}>
+        Retry identity
       </button>
     </div>
   );
@@ -128,7 +143,10 @@ describe('AuthProvider workspace resolution', () => {
     document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+  });
 
   it('revalidates a remembered workspace before activating it', async () => {
     vi.mocked(localStorage.getItem).mockReturnValue(companyId);
@@ -237,5 +255,66 @@ describe('AuthProvider workspace resolution', () => {
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(screen.getByTestId('switching')).toHaveTextContent('idle');
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
+  });
+
+  it('rolls back a persona when safe navigation times out', async () => {
+    navigationMocks.pathname = '/runs/old-workspace-run';
+    navigationMocks.autoComplete = false;
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(companyScientistPrincipal())
+      .mockResolvedValueOnce(adminPrincipal(sandboxId));
+    renderProvider();
+    await screen.findByText('Development Sandbox');
+    vi.useFakeTimers();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Select scientist' }));
+      await vi.waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Unable to complete workspace navigation')).toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
+
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Retry identity' }));
+
+    expect(await screen.findByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+  });
+
+  it('clears a pending persona when navigation throws synchronously', async () => {
+    navigationMocks.pathname = '/runs/old-workspace-run';
+    navigationMocks.autoComplete = false;
+    navigationMocks.replace.mockImplementationOnce(() => {
+      throw new Error('navigation unavailable');
+    });
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(companyScientistPrincipal());
+    const { rerender } = renderProvider();
+    await screen.findByText('Development Sandbox');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Select scientist' }));
+
+    expect(await screen.findByText('navigation unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
+
+    navigationMocks.pathname = '/runs';
+    rerender();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
   });
 });
