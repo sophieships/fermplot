@@ -56,6 +56,11 @@ def _environment(**overrides: str) -> dict[str, str]:
         ),
         (
             "TEST_DATABASE_URL",
+            "postgresql+psycopg://app:app@localhost:5532/"
+            "fermplot_test?hostaddr=203.0.113.10",
+        ),
+        (
+            "TEST_DATABASE_URL",
             "postgresql+psycopg://app:app@localhost:5532/fermplot_test?dbname=fermplot",
         ),
     ],

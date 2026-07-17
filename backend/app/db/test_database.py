@@ -17,7 +17,9 @@ from sqlalchemy.exc import ArgumentError
 
 _ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(_[a-z0-9]+)?$")
 _SYSTEM_DATABASE_NAMES = frozenset({"fermplot", "postgres", "template0", "template1"})
-_ROUTING_QUERY_KEYS = frozenset({"database", "dbname", "host", "port", "service"})
+_ROUTING_QUERY_KEYS = frozenset(
+    {"database", "dbname", "host", "hostaddr", "port", "service"}
+)
 _CONFIGURED_NON_TEST_URLS = (
     "DEVELOPMENT_DATABASE_URL",
     "DEMO_DATABASE_URL",
