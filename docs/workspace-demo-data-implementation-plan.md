@@ -896,3 +896,26 @@ may need a minimal edit to the existing integration job's database name/environm
 guard works. That maintenance does not add CI minutes in the way a new job or schedule would. The
 full-corpus and cross-feature acceptance workflow remains explicitly local/manual until open-source
 release resources are available.
+
+## Final Crosscheck Follow-up
+
+The post-series native/Fable crosscheck found two release-blocking operator defects and several
+smaller correctness gaps that per-PR review had not exposed. The final fix PR therefore:
+
+- accepts any Alembic head descended from the workspace-enforcement boundary and fails startup on
+  every migration error;
+- restricts demo bootstrap/reset to `ENV=development`, the two stable active workspaces, and each
+  profile's intended target;
+- makes backup use the exact `DATABASE_URL` target and serializes reset with corpus loading;
+- makes foreign and unknown phase-event IDs indistinguishable;
+- moves metric-catalog collision policy out of schema migration and into explicit metric seeding;
+- backfills and validates ingestion-job workspace snapshots;
+- fails the local acceptance profile on skips; and
+- closes the confirmed frontend header, stale-detail, and collapsed-selection gaps.
+
+The crosscheck's claim that the acceptance baseline assertion was vacuous was rejected after source
+and runtime verification: the child session cleanup is the mechanism under test, while the parent
+independently compares the resulting revision, all public table counts, sequence state, and upload
+directory. The 1,000-run human scientific/visual gate, production authentication/RLS, production
+rollout locking/index strategy, and a future timezone-independent audit hash version remain
+explicit follow-up work.
