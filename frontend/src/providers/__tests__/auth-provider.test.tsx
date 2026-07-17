@@ -53,6 +53,7 @@ const company = {
 };
 let overlappingTransitions: Promise<PromiseSettledResult<void>[]> | null = null;
 let unmountTransition: Promise<void> | null = null;
+let personaUnmountTransition: Promise<void> | null = null;
 
 function adminPrincipal(activeWorkspaceId: string | null): Principal {
   const activeWorkspace =
@@ -131,6 +132,15 @@ function AuthProbe(): React.ReactElement {
       >
         Start unmount transition
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          personaUnmountTransition = selectDevPersona('company-scientist');
+          void personaUnmountTransition.catch(() => undefined);
+        }}
+      >
+        Start persona unmount transition
+      </button>
     </div>
   );
 }
@@ -162,6 +172,7 @@ describe('AuthProvider workspace resolution', () => {
     navigationMocks.autoComplete = true;
     overlappingTransitions = null;
     unmountTransition = null;
+    personaUnmountTransition = null;
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
     // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
@@ -425,5 +436,72 @@ describe('AuthProvider workspace resolution', () => {
     unmount();
 
     await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('aborts workspace validation without detached scope changes on unmount', async () => {
+    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
+    const workspaceSelection = new Promise<Principal>((resolve) => {
+      resolveWorkspaceSelection = resolve;
+    });
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockReturnValueOnce(workspaceSelection);
+    const { queryClient, unmount } = renderProvider();
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    const validationSignal = vi.mocked(authAPI.me).mock.calls[1]?.[1]?.signal;
+    expect(validationSignal?.aborted).toBe(false);
+
+    unmount();
+    expect(validationSignal?.aborted).toBe(true);
+    await act(async () => {
+      resolveWorkspaceSelection(adminPrincipal(companyId));
+    });
+
+    await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(localStorage.setItem).not.toHaveBeenCalledWith(
+      `fermplot.workspace.${principalId}`,
+      companyId
+    );
+  });
+
+  it('rolls back persona validation without detached scope changes on unmount', async () => {
+    let resolvePersonaSelection: (principal: Principal) => void = () => undefined;
+    const personaSelection = new Promise<Principal>((resolve) => {
+      resolvePersonaSelection = resolve;
+    });
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockReturnValueOnce(personaSelection);
+    const { queryClient, unmount } = renderProvider();
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start persona unmount transition' }));
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
+    const validationSignal = vi.mocked(authAPI.me).mock.calls[1]?.[1]?.signal;
+
+    unmount();
+    expect(validationSignal?.aborted).toBe(true);
+    await act(async () => {
+      resolvePersonaSelection(companyScientistPrincipal());
+    });
+
+    await expect(personaUnmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+    expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(localStorage.setItem).not.toHaveBeenCalledWith(
+      `fermplot.workspace.${principalId}`,
+      companyId
+    );
   });
 });

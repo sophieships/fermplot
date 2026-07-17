@@ -86,6 +86,13 @@ function workspaceStorageKey(principalId: string): string {
   return `fermplot.workspace.${principalId}`;
 }
 
+function throwIfTransitionAborted(signal: AbortSignal): void {
+  if (!signal.aborted) return;
+  throw signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('Workspace transition cancelled', 'AbortError');
+}
+
 function readRememberedWorkspace(principal: Principal): string | null {
   try {
     return localStorage.getItem(workspaceStorageKey(principal.id));
@@ -136,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingScopeTransition, setPendingScopeTransition] =
     useState<PendingScopeTransition | null>(null);
   const transitionInProgressRef = useRef(false);
+  const scopeTransitionControllerRef = useRef<AbortController | null>(null);
   const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
   const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
 
@@ -146,11 +154,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearWorkspaceState = useCallback(
-    async (previousWorkspaceId: string | undefined) => {
+    async (previousWorkspaceId: string | undefined, signal: AbortSignal) => {
       if (previousWorkspaceId) {
         apiClient.cancelWorkspaceRequests(previousWorkspaceId);
       }
       await queryClient.cancelQueries();
+      throwIfTransitionAborted(signal);
       queryClient.removeQueries();
     },
     [queryClient]
@@ -217,6 +226,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(
     () => () => {
+      const transitionController = scopeTransitionControllerRef.current;
+      scopeTransitionControllerRef.current = null;
+      transitionController?.abort(new DOMException('Workspace transition cancelled', 'AbortError'));
       const pendingTransition = pendingScopeTransitionRef.current;
       if (!pendingTransition) return;
       pendingScopeTransitionRef.current = null;
@@ -298,27 +310,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (workspaceId: string) => {
       if (!principal || transitionInProgressRef.current) return;
       transitionInProgressRef.current = true;
+      const controller = new AbortController();
+      scopeTransitionControllerRef.current = controller;
       setIsSwitching(true);
       setError(null);
       try {
         const validatedPrincipal = await authAPI.me(workspaceId, {
+          signal: controller.signal,
           retry: { times: 1 },
         });
+        throwIfTransitionAborted(controller.signal);
         if (!isValidatedWorkspace(validatedPrincipal, principal.id, workspaceId)) {
           throw new Error('Workspace validation returned an inconsistent principal');
         }
-        await clearWorkspaceState(principal.active_workspace?.id);
+        await clearWorkspaceState(principal.active_workspace?.id, controller.signal);
+        throwIfTransitionAborted(controller.signal);
         await activatePrincipal(validatedPrincipal);
       } catch (selectionError) {
         const normalizedError =
           selectionError instanceof Error
             ? selectionError
             : new Error('Unable to switch workspace');
-        setError(normalizedError);
+        if (!controller.signal.aborted) {
+          setError(normalizedError);
+        }
         throw normalizedError;
       } finally {
-        transitionInProgressRef.current = false;
-        setIsSwitching(false);
+        if (scopeTransitionControllerRef.current === controller) {
+          scopeTransitionControllerRef.current = null;
+          transitionInProgressRef.current = false;
+          setIsSwitching(false);
+        }
       }
     },
     [activatePrincipal, clearWorkspaceState, principal]
@@ -338,16 +360,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       transitionInProgressRef.current = true;
+      const controller = new AbortController();
+      scopeTransitionControllerRef.current = controller;
       const previousPersonaKey = devPersonaKeyForPrincipal(principal.id);
       setIsSwitching(true);
       setError(null);
       setDevPersonaCookie(personaKey);
       try {
-        const nextPrincipal = await resolvePrincipal(new AbortController().signal);
+        const nextPrincipal = await resolvePrincipal(controller.signal);
+        throwIfTransitionAborted(controller.signal);
         if (devPersonaKeyForPrincipal(nextPrincipal.id) !== personaKey) {
           throw new Error('Persona validation returned an inconsistent principal');
         }
-        await clearWorkspaceState(principal.active_workspace?.id);
+        await clearWorkspaceState(principal.active_workspace?.id, controller.signal);
+        throwIfTransitionAborted(controller.signal);
         await activatePrincipal(nextPrincipal);
       } catch (selectionError) {
         if (previousPersonaKey) {
@@ -357,11 +383,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           selectionError instanceof Error
             ? selectionError
             : new Error('Unable to switch development persona');
-        setError(normalizedError);
+        if (!controller.signal.aborted) {
+          setError(normalizedError);
+        }
         throw normalizedError;
       } finally {
-        transitionInProgressRef.current = false;
-        setIsSwitching(false);
+        if (scopeTransitionControllerRef.current === controller) {
+          scopeTransitionControllerRef.current = null;
+          transitionInProgressRef.current = false;
+          setIsSwitching(false);
+        }
       }
     },
     [activatePrincipal, clearWorkspaceState, principal, resolvePrincipal]
