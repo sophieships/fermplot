@@ -937,6 +937,7 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
     )
 
     assert len(recompute.metrics) == 1
+    assert recompute.analysis_run.workspace_id == workspace_id
     assert calls[0]["action"] == AuditAction.CREATE
     assert calls[0]["target_type"] == TargetType.DERIVED_METRIC
     assert calls[0]["target_id"] == str(analysis_run.id)
