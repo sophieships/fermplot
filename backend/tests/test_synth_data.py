@@ -33,7 +33,12 @@ from scripts.synth_data.load_corpus import (
     _load_entry,
 )
 from scripts.synth_data.load_corpus import _read_manifest as _read_corpus_manifest
-from scripts.synth_data.models import PathologySpec, RunRecipe
+from scripts.synth_data.models import (
+    GENERATOR_REVISION,
+    MANIFEST_SCHEMA_VERSION,
+    PathologySpec,
+    RunRecipe,
+)
 from scripts.synth_data.organisms.ecoli_glucose import (
     _independent_carbon_audit,
     simulate_clean,
@@ -253,6 +258,20 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
         "yeast_ethanol",
         "bacillus_secreted",
         "penicillium_penicillin",
+    }
+    assert {
+        (
+            row["manifest_schema_version"],
+            row["campaign"],
+            row["generator_revision"],
+        )
+        for row in manifest_rows
+    } == {
+        (
+            MANIFEST_SCHEMA_VERSION,
+            "company_history_preview",
+            GENERATOR_REVISION,
+        )
     }
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)

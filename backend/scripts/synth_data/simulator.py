@@ -11,6 +11,7 @@ from scripts.synth_data.models import (
     Artifact,
     CampaignRecipe,
     Event,
+    GENERATOR_REVISION,
     Phase,
     RunRecipe,
     SamplePoint,
@@ -24,7 +25,12 @@ from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.truth_writer import write_truth
 
 
-def simulate_recipe(recipe: RunRecipe, out_dir: Path) -> Artifact:
+def simulate_recipe(
+    recipe: RunRecipe,
+    out_dir: Path,
+    *,
+    campaign: str = "single_run",
+) -> Artifact:
     """Generate one observed CSV and truth JSON sidecar."""
     clean = get_simulator(recipe.model_key)(recipe)
     groups = _series_groups(clean)
@@ -63,6 +69,7 @@ def simulate_recipe(recipe: RunRecipe, out_dir: Path) -> Artifact:
         csv_path=csv_path,
         truth_path=truth_path,
         out_dir=out_dir,
+        campaign=campaign,
         phases=phases,
         events=events,
     )
@@ -83,7 +90,13 @@ def simulate_campaign(
         recipe_data["seed"] = run.seed
         recipe_data["model_key"] = run.recipe
         recipe_data["pathologies"] = [copy.deepcopy(spec) for spec in run.pathologies]
-        artifacts.append(simulate_recipe(RunRecipe.model_validate(recipe_data), out_dir))
+        artifacts.append(
+            simulate_recipe(
+                RunRecipe.model_validate(recipe_data),
+                out_dir,
+                campaign=campaign.name,
+            )
+        )
     _write_manifest(out_dir / "manifest.jsonl", artifacts)
     return artifacts
 
@@ -123,6 +136,7 @@ def _manifest_entry(
     csv_path: Path,
     truth_path: Path,
     out_dir: Path,
+    campaign: str,
     phases: list[Phase],
     events: list[Event],
 ) -> SyntheticRunManifest:
@@ -132,6 +146,8 @@ def _manifest_entry(
         "golden_batch_candidate" if recipe.anomaly_profile == "normal" else "investigate",
     ]
     return SyntheticRunManifest(
+        campaign=campaign,
+        generator_revision=GENERATOR_REVISION,
         run_name=recipe.name,
         seed=recipe.seed,
         model_key=recipe.model_key,
