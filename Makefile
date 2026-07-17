@@ -1,4 +1,4 @@
-.PHONY: help ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate db-inventory db-backup
+.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate db-inventory db-backup
 
 FERMPLOT_DB_CONTAINER ?= fermplot-db
 
@@ -13,6 +13,7 @@ help:
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks"
 	@echo "  make ci-security           Run backend dependency audit"
+	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
 	@echo "  make test-db-create        Create the validated test database"
 	@echo "  make test-db-reset         Recreate only the validated test database"
@@ -21,6 +22,12 @@ help:
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 
 ci: ci-backend ci-frontend ci-docs
+
+acceptance:
+	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
+	cd backend && uv sync --locked --no-dev --group test
+	cd frontend && bun install --frozen-lockfile
+	cd backend && UV_NO_SYNC=1 uv run python -m scripts.run_acceptance
 
 ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 

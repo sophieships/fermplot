@@ -6,9 +6,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import unquote
 
 import psycopg
@@ -110,6 +112,27 @@ def validate_test_database_environment(
         migration_database_url=migration_database_url,
         target=app_target,
     )
+
+
+def validate_test_upload_storage_path(value: str) -> Path:
+    """Validate a runner-owned temporary upload directory."""
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        raise TestDatabaseSafetyError(
+            "FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be an absolute path"
+        )
+    resolved = candidate.resolve()
+    temporary_root = Path(tempfile.gettempdir()).resolve()
+    if (
+        resolved.parent != temporary_root
+        or not resolved.name.startswith("fermplot-acceptance-uploads-")
+        or candidate.is_symlink()
+    ):
+        raise TestDatabaseSafetyError(
+            "FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be a non-symlinked "
+            "fermplot-acceptance-uploads-* directory under the system temp root"
+        )
+    return resolved
 
 
 def create_test_database(config: TestDatabaseConfig) -> bool:
