@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.settings import SystemSetting
@@ -54,7 +55,11 @@ async def list_settings(
     return [SettingResponse(key=s.key, value=s.value, description=s.description) for s in settings]
 
 
-@router.put("/settings/{key}", response_model=SettingResponse)
+@router.put(
+    "/settings/{key}",
+    response_model=SettingResponse,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def update_setting(
     request: Request,

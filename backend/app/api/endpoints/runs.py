@@ -8,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import (
+    require_workspace_technician,
+    require_workspace_viewer,
+)
 from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
@@ -224,7 +228,11 @@ def _validate_phase_interval(
         )
 
 
-@router.get("/runs", response_model=RunListResponse)
+@router.get(
+    "/runs",
+    response_model=RunListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_runs(
     request: Request,
@@ -266,7 +274,11 @@ async def list_runs(
     )
 
 
-@router.post("/runs/compare", response_model=RunComparisonResponse)
+@router.post(
+    "/runs/compare",
+    response_model=RunComparisonResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def compare_runs(
     request: Request,
@@ -670,7 +682,11 @@ async def compare_runs(
     )
 
 
-@router.get("/runs/{run_id}", response_model=RunDetail)
+@router.get(
+    "/runs/{run_id}",
+    response_model=RunDetail,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_run(
     request: Request,
@@ -698,7 +714,11 @@ async def get_run(
     )
 
 
-@router.get("/runs/{run_id}/data", response_model=RunDataResponse)
+@router.get(
+    "/runs/{run_id}/data",
+    response_model=RunDataResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_run_data(
     request: Request,
@@ -806,7 +826,11 @@ async def get_run_data(
     )
 
 
-@router.get("/runs/{run_id}/events", response_model=RunEventsResponse)
+@router.get(
+    "/runs/{run_id}/events",
+    response_model=RunEventsResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_run_events(
     request: Request,
@@ -844,7 +868,11 @@ async def get_run_events(
     )
 
 
-@router.post("/runs/{run_id}/events", response_model=RunEventSummary)
+@router.post(
+    "/runs/{run_id}/events",
+    response_model=RunEventSummary,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def create_run_event(
     request: Request,
@@ -898,7 +926,11 @@ async def create_run_event(
     )
 
 
-@router.get("/runs/{run_id}/phases", response_model=ProcessPhaseListResponse)
+@router.get(
+    "/runs/{run_id}/phases",
+    response_model=ProcessPhaseListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_run_phases(
     request: Request,
@@ -925,7 +957,11 @@ async def list_run_phases(
     )
 
 
-@router.post("/runs/{run_id}/phases", response_model=ProcessPhaseRead)
+@router.post(
+    "/runs/{run_id}/phases",
+    response_model=ProcessPhaseRead,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def create_run_phase(
     request: Request,
@@ -968,7 +1004,11 @@ async def create_run_phase(
     return _process_phase_read(db_phase)
 
 
-@router.put("/runs/{run_id}/phases/{phase_id}", response_model=ProcessPhaseRead)
+@router.put(
+    "/runs/{run_id}/phases/{phase_id}",
+    response_model=ProcessPhaseRead,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def update_run_phase(
     request: Request,

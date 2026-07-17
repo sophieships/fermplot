@@ -55,7 +55,12 @@ def _make_db(
     role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
         (role_name,) for role_name in (roles or [])
     ]
-    db.query.side_effect = [principal_query, role_query]
+    workspace_query = MagicMock()
+    workspace_result = (
+        workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
+    )
+    workspace_result.all.return_value = []
+    db.query.side_effect = [principal_query, role_query, workspace_query]
     return db
 
 
@@ -450,6 +455,11 @@ def test_get_auth_me_returns_resolved_principal(
         "display_name": "Automation Worker",
         "principal_type": "service",
         "roles": ["admin"],
+        "email": None,
+        "platform_roles": ["admin"],
+        "workspaces": [],
+        "active_workspace": None,
+        "context_required": False,
     }
 
 
@@ -470,6 +480,11 @@ def test_get_auth_me_returns_dev_principal_when_disabled(
         "display_name": "dev",
         "principal_type": "service",
         "roles": ["admin"],
+        "email": None,
+        "platform_roles": ["admin"],
+        "workspaces": [],
+        "active_workspace": None,
+        "context_required": False,
     }
 
 

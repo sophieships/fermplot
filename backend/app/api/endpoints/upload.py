@@ -26,6 +26,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_workspace_technician
 from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
@@ -528,6 +529,7 @@ def _build_upload_response(
     "/upload",
     response_model=FileUploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(UPLOAD_LIMIT)
 async def upload_file(

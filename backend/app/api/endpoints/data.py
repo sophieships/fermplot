@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_workspace_viewer
 from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
@@ -191,7 +192,11 @@ def _get_file_data_impl(
     )
 
 
-@router.get("/data/normalized", response_model=NormalizedMeasurementsResponse)
+@router.get(
+    "/data/normalized",
+    response_model=NormalizedMeasurementsResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_normalized_data(
     request: Request,
@@ -258,7 +263,11 @@ async def get_normalized_data(
     )
 
 
-@router.get("/data/{file_id}", response_model=BioprocessDataResponse)
+@router.get(
+    "/data/{file_id}",
+    response_model=BioprocessDataResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_file_data(
     request: Request,
@@ -272,7 +281,10 @@ async def get_file_data(
     return _get_file_data_impl(file_id=file_id, db=db, allowed_qualities=allowed_qualities)
 
 
-@router.get("/data/{file_id}/interpolated")
+@router.get(
+    "/data/{file_id}/interpolated",
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_interpolated_data(
     request: Request,

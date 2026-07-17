@@ -416,6 +416,10 @@ API-level quarantine invisibility is validated in PR 4 after read scoping exists
 1. `feat(seeds): add workspaces and dev personas`
    - Seed Development Sandbox, Fictional Company History, the three human dev personas, and
      memberships with stable IDs using PR 2's deterministic role rows.
+   - Refuse the privileged seed unless `ENV=development`.
+   - Treat the reserved personas as seed-owned: reruns converge their memberships and platform
+     roles to the exact declarations, identity drift fails closed, and every reserved membership
+     ID is preflighted before mutation.
    - Keep credentials/cookies development-only and seeds idempotent.
 2. `feat(auth): add workspace principal context`
    - Extend schemas with nullable email, platform roles, membership roles, available workspaces,
@@ -426,6 +430,8 @@ API-level quarantine invisibility is validated in PR 4 after read scoping exists
    - Replace both `require_auth` and `get_current_actor` fixed-principal branches with a seeded-user
      selector gated by development, disabled auth, and `WORKSPACE_ENFORCEMENT_ENABLED`.
    - Keep the feature flag false until PR 6 closes the backend boundary.
+   - Accept only explicit `true`/`false` flag values; unset defaults to false and invalid non-empty
+     values fail closed.
 4. `test(auth): cover workspace principal context`
    - Cover seed idempotency, principal resolution, persona gating, registered service principals,
      legacy fallback, ambiguous/malformed/stale selections, inactive memberships, archived
@@ -433,7 +439,8 @@ API-level quarantine invisibility is validated in PR 4 after read scoping exists
 5. `feat(auth): centralize workspace authorization`
    - Add scoped query/object helpers and platform-admin/global-write helpers.
    - Enforce the checked-in per-route/method permission matrix.
-   - Protect global metric/unit/settings/schema mutation and row-count surfaces.
+   - Protect global metric/unit/settings/schema mutation and make live database row counts
+     platform-admin-only.
    - Leave ingestion-service metric auto-creation changes to PR 5; keep broader RBAC management in
      the respecified #186.
 6. `test(authz): cover workspace role behavior`
@@ -445,6 +452,9 @@ API-level quarantine invisibility is validated in PR 4 after read scoping exists
 
 - `/api/auth/me` exposes only validated memberships and distinguishes both role scopes.
 - Dev persona selection is impossible unless all three rollout gates are enabled.
+- Development seeds cannot run outside development, and reruns remove stale grants from reserved
+  personas without silently taking over drifted stable identities.
+- Invalid workspace-enforcement configuration fails closed.
 - Legacy fallback API keys cannot access workspace-owned records.
 - Company Scientist cannot mutate shared global catalog/settings/schema surfaces.
 - Table-driven tests cover every endpoint/method, role, context condition, and expected status.

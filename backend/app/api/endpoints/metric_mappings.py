@@ -8,6 +8,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_actor, require_auth
+from app.core.authorization import (
+    require_workspace_technician,
+    require_workspace_viewer,
+)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -406,7 +410,11 @@ def _build_single_mapping_response(db: Session, mapping: MetricMapping) -> Metri
     )
 
 
-@router.get("/runs/{run_id}/metric-mappings", response_model=MetricMappingListResponse)
+@router.get(
+    "/runs/{run_id}/metric-mappings",
+    response_model=MetricMappingListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 def list_run_metric_mappings(
     request: Request,
@@ -438,6 +446,7 @@ def list_run_metric_mappings(
 @router.get(
     "/data-sources/{data_source_id}/metric-mappings",
     response_model=MetricMappingListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
 def list_data_source_metric_mappings(
@@ -466,7 +475,11 @@ def list_data_source_metric_mappings(
     )
 
 
-@router.patch("/metric-mappings/{mapping_id}", response_model=MetricMappingRead)
+@router.patch(
+    "/metric-mappings/{mapping_id}",
+    response_model=MetricMappingRead,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 def update_metric_mapping(
     request: Request,
@@ -572,7 +585,11 @@ def update_metric_mapping(
     return _build_single_mapping_response(db, mapping)
 
 
-@router.post("/metric-mappings/{mapping_id}/confirm", response_model=MetricMappingRead)
+@router.post(
+    "/metric-mappings/{mapping_id}/confirm",
+    response_model=MetricMappingRead,
+    dependencies=[Depends(require_workspace_technician)],
+)
 @limiter.limit(WRITE_LIMIT)
 def confirm_metric_mapping(
     request: Request,

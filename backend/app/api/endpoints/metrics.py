@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -294,7 +295,12 @@ def _build_metric_response(db: Session, metric: MeasurementType) -> MetricRespon
     return response
 
 
-@router.get("/metrics", response_model=MetricListResponse, response_model_by_alias=False)
+@router.get(
+    "/metrics",
+    response_model=MetricListResponse,
+    response_model_by_alias=False,
+    dependencies=[Depends(require_auth)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_metrics(
     request: Request,
@@ -335,7 +341,12 @@ async def list_metrics(
     )
 
 
-@router.get("/metrics/{code}", response_model=MetricResponse, response_model_by_alias=False)
+@router.get(
+    "/metrics/{code}",
+    response_model=MetricResponse,
+    response_model_by_alias=False,
+    dependencies=[Depends(require_auth)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_metric(
     request: Request,
@@ -347,7 +358,11 @@ async def get_metric(
     return _build_metric_response(db, metric)
 
 
-@router.get("/metrics/{code}/history", response_model=list[MetricRevisionRead])
+@router.get(
+    "/metrics/{code}/history",
+    response_model=list[MetricRevisionRead],
+    dependencies=[Depends(require_auth)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_metric_history(
     request: Request,
@@ -383,7 +398,11 @@ async def get_metric_quality_rules(
     return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
 
 
-@router.put("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
+@router.put(
+    "/metric-types/{metric_id}/quality-rules",
+    response_model=QualityRuleConfigList,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def update_metric_quality_rules(
     request: Request,
@@ -418,6 +437,7 @@ async def update_metric_quality_rules(
     response_model=MetricResponse,
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
 async def create_metric(
@@ -493,7 +513,12 @@ async def create_metric(
     return _build_metric_response(db, metric)
 
 
-@router.put("/metrics/{code}", response_model=MetricResponse, response_model_by_alias=False)
+@router.put(
+    "/metrics/{code}",
+    response_model=MetricResponse,
+    response_model_by_alias=False,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def update_metric(
     request: Request,
@@ -563,7 +588,11 @@ async def update_metric(
     return _build_metric_response(db, metric)
 
 
-@router.delete("/metrics/{code}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/metrics/{code}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def delete_metric(
     request: Request,
@@ -590,7 +619,12 @@ async def delete_metric(
     return None
 
 
-@router.post("/metrics/{code}/review", response_model=MetricResponse, response_model_by_alias=False)
+@router.post(
+    "/metrics/{code}/review",
+    response_model=MetricResponse,
+    response_model_by_alias=False,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def review_metric(
     request: Request,
@@ -622,6 +656,7 @@ async def review_metric(
     "/metrics/resolve",
     response_model=MetricResolveResponse,
     response_model_by_alias=False,
+    dependencies=[Depends(require_auth)],
 )
 @limiter.limit(QUERY_LIMIT)
 async def resolve_metrics(

@@ -5,10 +5,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
     from app.models.domain import ServicePrincipal, User
+
+
+class WorkspaceAccess(BaseModel):
+    """Validated active workspace membership exposed to the client."""
+
+    id: UUID
+    slug: str
+    name: str
+    role: str
 
 
 class Principal(BaseModel):
@@ -20,6 +29,12 @@ class Principal(BaseModel):
     display_name: str
     principal_type: Literal["user", "service"]
     roles: list[str]
+    email: str | None = None
+    platform_roles: list[str] = Field(default_factory=list)
+    workspaces: list[WorkspaceAccess] = Field(default_factory=list)
+    active_workspace: WorkspaceAccess | None = None
+    context_required: bool = False
+    registered: bool = Field(default=True, exclude=True)
 
     @classmethod
     def from_user(cls, user: User, roles: list[str]) -> "Principal":
@@ -29,6 +44,8 @@ class Principal(BaseModel):
             display_name=user.display_name,
             principal_type="user",
             roles=roles,
+            email=user.email,
+            platform_roles=roles,
         )
 
     @classmethod
@@ -41,4 +58,5 @@ class Principal(BaseModel):
             display_name=service_principal.name,
             principal_type="service",
             roles=roles,
+            platform_roles=roles,
         )

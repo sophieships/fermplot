@@ -107,8 +107,13 @@ else:
     cors_config = {
         "allow_origins": allowed_origins,
         "allow_credentials": True,
-        "allow_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        "allow_headers": ["Authorization", "Content-Type", "X-API-Key"],
+        "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        "allow_headers": [
+            "Authorization",
+            "Content-Type",
+            "X-API-Key",
+            "X-Workspace-ID",
+        ],
     }
 
 app.add_middleware(CORSMiddleware, **cors_config)

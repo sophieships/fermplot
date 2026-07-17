@@ -15,6 +15,7 @@ from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, AuditLog, TargetType
@@ -121,7 +122,11 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
     return buffer.getvalue()
 
 
-@router.get("/audit-logs", response_model=AuditLogListResponse)
+@router.get(
+    "/audit-logs",
+    response_model=AuditLogListResponse,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(DATA_LIMIT)
 async def get_audit_logs(
     request: Request,
@@ -173,7 +178,11 @@ async def get_audit_logs(
     )
 
 
-@router.get("/audit-logs/verify", response_model=AuditLogVerifyResponse)
+@router.get(
+    "/audit-logs/verify",
+    response_model=AuditLogVerifyResponse,
+    dependencies=[Depends(require_platform_admin)],
+)
 @limiter.limit(VERIFY_LIMIT)
 async def verify_audit_logs(
     request: Request,

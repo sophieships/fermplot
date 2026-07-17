@@ -8,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import (
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import CurationAction, Run
@@ -54,7 +58,11 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
     )
 
 
-@router.post("/curation/measurements/mark-invalid", response_model=CurationActionResponse)
+@router.post(
+    "/curation/measurements/mark-invalid",
+    response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def mark_measurements_invalid(
     request: Request,
@@ -78,7 +86,11 @@ async def mark_measurements_invalid(
     return _action_response(action)
 
 
-@router.post("/curation/measurements/mark-suspect", response_model=CurationActionResponse)
+@router.post(
+    "/curation/measurements/mark-suspect",
+    response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def mark_measurements_suspect(
     request: Request,
@@ -102,7 +114,11 @@ async def mark_measurements_suspect(
     return _action_response(action)
 
 
-@router.post("/curation/measurements/restore-quality", response_model=CurationActionResponse)
+@router.post(
+    "/curation/measurements/restore-quality",
+    response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def restore_measurement_quality(
     request: Request,
@@ -126,7 +142,11 @@ async def restore_measurement_quality(
     return _action_response(action)
 
 
-@router.post("/curation/measurements/deviation-note", response_model=CurationActionResponse)
+@router.post(
+    "/curation/measurements/deviation-note",
+    response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def add_deviation_note(
     request: Request,
@@ -154,6 +174,7 @@ async def add_deviation_note(
 @router.post(
     "/curation/measurements/{measurement_id}/edit-value",
     response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 async def edit_measurement_value(
@@ -184,6 +205,7 @@ async def edit_measurement_value(
 @router.post(
     "/curation/metric-mappings/{mapping_id}/remap",
     response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 async def remap_metric_mapping(
@@ -219,6 +241,7 @@ async def remap_metric_mapping(
 @router.post(
     "/curation/data-sources/{data_source_id}/columns/remap-metric",
     response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 async def remap_data_source_column_metric(
@@ -252,7 +275,11 @@ async def remap_data_source_column_metric(
     return _action_response(action)
 
 
-@router.post("/curation/actions/{action_id}/reverse", response_model=CurationActionResponse)
+@router.post(
+    "/curation/actions/{action_id}/reverse",
+    response_model=CurationActionResponse,
+    dependencies=[Depends(require_workspace_scientist)],
+)
 @limiter.limit(WRITE_LIMIT)
 async def reverse_curation_action(
     request: Request,
@@ -279,7 +306,11 @@ async def reverse_curation_action(
     return _action_response(action)
 
 
-@router.get("/runs/{run_id}/curation-actions", response_model=CurationActionListResponse)
+@router.get(
+    "/runs/{run_id}/curation-actions",
+    response_model=CurationActionListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
 @limiter.limit(DATA_LIMIT)
 async def list_run_curation_actions(
     request: Request,
