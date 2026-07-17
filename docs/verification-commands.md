@@ -11,7 +11,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | --- | --- | --- | --- |
 | Project discovery | repo root | `bash scripts/discover.sh` | Current stack, routes, docs map, and service status |
 | Backend lint | `backend` | `uv run ruff check .` | Python lint/docstyle rules configured in `backend/pyproject.toml` |
-| Backend tests | `backend` | `uv run pytest` | Backend unit and integration tests that can run in the local environment |
+| Backend unit tests | `backend` | `uv run pytest -m "not integration"` | Backend tests that do not require PostgreSQL |
 | Backend docs | `backend/docs/sphinx` | `make html` | Sphinx HTML docs and ER diagram through the backend uv project |
 | Frontend lint | `frontend` | `npm run lint` | ESLint/Next lint rules |
 | Frontend typecheck | `frontend` | `npm run typecheck` | TypeScript compile checks without emit |
@@ -19,7 +19,10 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend build | `frontend` | `npm run build` | Next.js production build |
 | Frontend Biome check | `frontend` | `npm run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | Backend unit/style/doc checks, frontend checks, and docs build |
-| Local integration CI | repo root | `make ci-integration` | Postgres-backed backend migration and integration tests |
+| Local integration CI | repo root | `make ci-integration` | Reset, migrate, and test only an explicitly named disposable PostgreSQL database |
+| Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
+| Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
+| Development DB backup | repo root | `make db-backup` | Custom-format `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
 
 `npm run check` currently exits successfully with non-blocking warnings in legacy UI and
@@ -46,5 +49,17 @@ handled as normal code-quality work.
 | `.github/workflows/docs-validate.yml` | Inline model docstring validation under `uv run python` |
 
 From the repo root, `make ci` runs the local equivalents that do not require a
-service container. Use `make ci-integration` when a local Postgres instance is
-available with `DATABASE_URL` set appropriately.
+service container. Integration commands never use `DATABASE_URL` as a fallback.
+Set both explicit test URLs before running them:
+
+```bash
+export TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test'
+export TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
+make test-db-check
+make ci-integration
+```
+
+The target database name must match `^(test|fermplot_test)(_[a-z0-9]+)?$`.
+`make test-db-reset` drops and recreates that validated target. No Make target
+resets the development database; inspect and back it up first, then use a
+separately reviewed operator procedure for any destructive development reset.
