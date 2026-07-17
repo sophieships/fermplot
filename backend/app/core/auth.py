@@ -9,12 +9,20 @@ from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Depends, Header, HTTPException, Request, status
-from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.models.domain import Role, ServicePrincipal, ServicePrincipalRole
-from app.schemas.auth import Principal
+from app.models.domain import (
+    Role,
+    ServicePrincipal,
+    ServicePrincipalRole,
+    User,
+    UserRole,
+    Workspace,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +109,8 @@ def _build_dev_principal() -> Principal:
         display_name="dev",
         principal_type="service",
         roles=["admin"],
+        platform_roles=["admin"],
+        registered=False,
     )
 
 
@@ -111,6 +121,7 @@ def _build_anonymous_principal() -> Principal:
         display_name="anonymous",
         principal_type="service",
         roles=[],
+        registered=False,
     )
 
 
@@ -121,6 +132,7 @@ def _build_legacy_api_key_principal(api_key_hash: str) -> Principal:
         display_name=f"api_key:{api_key_hash[:12]}",
         principal_type="service",
         roles=[],
+        registered=False,
     )
 
 
@@ -185,6 +197,113 @@ def _resolve_service_principal(
 def _resolve_api_key_principal(db: Session, api_key: str) -> Principal:
     """Resolve a principal for a validated API key."""
     return _resolve_service_principal(db, _hash_api_key(api_key))
+
+
+def _resolve_user_principal(db: Session, user: User) -> Principal:
+    """Resolve a persisted human principal and its platform roles."""
+    try:
+        role_rows = (
+            db.query(Role.name)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .filter(UserRole.user_id == user.id)
+            .order_by(Role.name)
+            .all()
+        )
+    except SQLAlchemyError:
+        logger.exception("Failed to resolve roles for user %s", user.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    return Principal.from_user(user, [role_name for (role_name,) in role_rows])
+
+
+def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:
+    """Parse the workspace selector with the locked malformed-input status."""
+    if raw_workspace_id is None:
+        return None
+    try:
+        return UUID(raw_workspace_id)
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_workspace_id"},
+        ) from None
+
+
+def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceAccess]:
+    """Load only active memberships in active workspaces for a principal."""
+    if not principal.registered:
+        return []
+    principal_filter = (
+        WorkspaceMembership.user_id == principal.id
+        if principal.principal_type == "user"
+        else WorkspaceMembership.service_principal_id == principal.id
+    )
+    try:
+        rows = (
+            db.query(Workspace, Role.name)
+            .join(
+                WorkspaceMembership,
+                WorkspaceMembership.workspace_id == Workspace.id,
+            )
+            .join(Role, Role.id == WorkspaceMembership.role_id)
+            .filter(
+                principal_filter,
+                WorkspaceMembership.is_active.is_(True),
+                Workspace.status == "active",
+            )
+            .order_by(Workspace.name, Workspace.id)
+            .all()
+        )
+    except SQLAlchemyError:
+        logger.exception("Failed to resolve workspace memberships for %s", principal.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    return [
+        WorkspaceAccess(
+            id=workspace.id,
+            slug=workspace.slug,
+            name=workspace.name,
+            role=role_name,
+        )
+        for workspace, role_name in rows
+    ]
+
+
+def resolve_workspace_context(
+    db: Session,
+    principal: Principal,
+    raw_workspace_id: str | None,
+) -> Principal:
+    """Attach validated workspace choices and the active request context."""
+    selected_id = _parse_workspace_id(raw_workspace_id)
+    workspaces = _load_workspace_access(db, principal)
+    by_id = {workspace.id: workspace for workspace in workspaces}
+
+    if selected_id is not None and selected_id not in by_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "workspace_not_found"},
+        )
+
+    active_workspace = by_id.get(selected_id) if selected_id else None
+    context_required = False
+    if selected_id is None:
+        if len(workspaces) == 1:
+            active_workspace = workspaces[0]
+        elif len(workspaces) > 1:
+            context_required = True
+
+    return principal.model_copy(
+        update={
+            "workspaces": workspaces,
+            "active_workspace": active_workspace,
+            "context_required": context_required,
+        }
+    )
 
 
 async def require_auth(
@@ -290,3 +409,12 @@ async def get_current_actor(
                 ) from None
 
     return _build_anonymous_principal()
+
+
+async def get_principal_context(
+    x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
+    principal: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+) -> Principal:
+    """Return an authenticated principal with validated workspace context."""
+    return resolve_workspace_context(db, principal, x_workspace_id)
