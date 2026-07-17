@@ -116,6 +116,7 @@ DISCOVERY_FACET_FIELDS = (
     "tags",
 )
 INTEGER_JSON_PATTERN = r"^-?[0-9]+$"
+MAX_DOUBLE_PRECISION = "1.7976931348623157e308"
 
 
 @dataclass(frozen=True)
@@ -189,20 +190,36 @@ def _run_discovery_filters(
     )
 
 
-def _metadata_text(field: str):
+def _metadata_text_expression(metadata, field: str):
+    text_value = metadata[field].astext
     return case(
         (
-            func.jsonb_typeof(Run.run_metadata[field]) == "string",
-            Run.run_metadata[field].astext,
+            and_(
+                func.jsonb_typeof(metadata[field]) == "string",
+                func.length(text_value) > 0,
+            ),
+            text_value,
         ),
         else_=None,
     )
 
 
+def _metadata_text(field: str):
+    return _metadata_text_expression(Run.run_metadata, field)
+
+
 def _metadata_number_expression(metadata, field: str, numeric_type):
     text_value = metadata[field].astext
     valid = func.jsonb_typeof(metadata[field]) == "number"
-    if numeric_type is BigInteger:
+    if field == "scale_l":
+        numeric_value = cast(text_value, Numeric)
+        max_double = cast(literal(MAX_DOUBLE_PRECISION), Numeric)
+        valid = and_(
+            valid,
+            numeric_value >= -max_double,
+            numeric_value <= max_double,
+        )
+    elif numeric_type is BigInteger:
         numeric_value = cast(text_value, Numeric)
         valid = and_(
             valid,
@@ -226,7 +243,10 @@ def _valid_string_array(value):
         not_(
             func.jsonb_path_exists(
                 value,
-                cast(literal('$[*] ? (@.type() != "string")'), JSONPATH),
+                cast(
+                    literal('$[*] ? (@.type() != "string" || @ == "")'),
+                    JSONPATH,
+                ),
             )
         ),
     )
@@ -268,8 +288,12 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         query = query.filter(_metadata_number("scale_l", Float) >= filters.scale_l_min)
     if filters.scale_l_max is not None:
         query = query.filter(_metadata_number("scale_l", Float) <= filters.scale_l_max)
+    raw_tags = Run.run_metadata["tags"]
     for tag in filters.tags:
-        query = query.filter(_metadata_tags().contains([tag]))
+        query = query.filter(
+            _valid_string_array(raw_tags),
+            raw_tags.contains([tag]),
+        )
     return query
 
 
@@ -327,13 +351,16 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         created_at=run.created_at,
         experiment_id=str(run.experiment_id) if run.experiment_id else None,
         **{
-            field: value if isinstance((value := metadata.get(field)), str) else None
+            field: value
+            if isinstance((value := metadata.get(field)), str) and len(value) > 0
+            else None
             for field in DISCOVERY_STRING_FIELDS
         },
         scale_l=(
             value
             if isinstance((value := metadata.get("scale_l")), int | float)
             and not isinstance(value, bool)
+            and -float(MAX_DOUBLE_PRECISION) <= value <= float(MAX_DOUBLE_PRECISION)
             else None
         ),
         seed=(
@@ -343,7 +370,11 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             and MIN_SEED <= value <= MAX_SEED
             else None
         ),
-        tags=tags if isinstance(tags, list) and all(isinstance(tag, str) for tag in tags) else None,
+        tags=(
+            tags
+            if isinstance(tags, list) and all(isinstance(tag, str) and len(tag) > 0 for tag in tags)
+            else None
+        ),
     )
 
 
@@ -356,13 +387,7 @@ def _facet_statements(filtered_runs):
         elif field == "seed":
             grouped_value = _metadata_number_expression(metadata, field, BigInteger)
         else:
-            grouped_value = case(
-                (
-                    func.jsonb_typeof(metadata[field]) == "string",
-                    metadata[field].astext,
-                ),
-                else_=None,
-            )
+            grouped_value = _metadata_text_expression(metadata, field)
         value = cast(grouped_value, String)
         statements.extend(
             (

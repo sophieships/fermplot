@@ -98,12 +98,17 @@ Execution Time: 0.642 ms
 The tags `jsonb_path_ops` GIN index supplies the matching run set:
 
 ```text
-Bitmap Heap Scan on runs (actual time=0.026..0.076 rows=50)
+Bitmap Heap Scan on runs (actual time=0.066..0.198 rows=50)
   Recheck Cond: both tag containment predicates
+  Filter: workspace and valid string-array guard
   -> Bitmap Index Scan using idx_runs_metadata_tags_gin
        Index Cond: both tag containment predicates
-Execution Time: 0.120 ms
+Execution Time: 0.227 ms
 ```
+
+The implementation keeps those raw containment predicates intact so PostgreSQL
+can use the GIN index, then applies a separate JSON-array/string-element guard
+that treats malformed legacy tag arrays as missing.
 
 No expression indexes were added for program, site, scale, organism, product,
 model, operation mode, anomaly profile, or campaign. At the 1,000-run target,

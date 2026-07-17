@@ -1,7 +1,7 @@
 """Pydantic schemas for run-centric API endpoints."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
@@ -29,6 +29,7 @@ RunComparisonWarningCode = Literal[
 ]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
+DiscoveryText = Annotated[str, Field(min_length=1)]
 
 
 class RunSummary(BaseModel):
@@ -42,17 +43,17 @@ class RunSummary(BaseModel):
     run_end_ts_utc: Optional[datetime] = None
     created_at: datetime
     experiment_id: Optional[str] = None
-    program: Optional[str] = None
-    site: Optional[str] = None
-    scale_l: Optional[float] = None
-    organism: Optional[str] = None
-    product: Optional[str] = None
-    model_key: Optional[str] = None
-    operation_mode: Optional[str] = None
-    anomaly_profile: Optional[str] = None
-    campaign: Optional[str] = None
+    program: Optional[DiscoveryText] = None
+    site: Optional[DiscoveryText] = None
+    scale_l: Optional[float] = Field(default=None, allow_inf_nan=False)
+    organism: Optional[DiscoveryText] = None
+    product: Optional[DiscoveryText] = None
+    model_key: Optional[DiscoveryText] = None
+    operation_mode: Optional[DiscoveryText] = None
+    anomaly_profile: Optional[DiscoveryText] = None
+    campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
-    tags: Optional[list[str]] = None
+    tags: Optional[list[DiscoveryText]] = None
 
 
 class RunDetail(BaseModel):

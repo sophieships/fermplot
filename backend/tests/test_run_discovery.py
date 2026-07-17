@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -16,6 +17,7 @@ from starlette.requests import Request
 from app.api.endpoints.runs import (
     RunDiscoveryFilters,
     _run_discovery_filters,
+    _run_summary_from_model,
     list_run_facets,
     list_runs,
 )
@@ -93,6 +95,30 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
     assert error.value.status_code == 422
 
 
+def test_model_summary_treats_malformed_discovery_values_as_missing():
+    """Detail-backed summaries follow the same tolerant contract as list projections."""
+    summary = _run_summary_from_model(
+        Run(
+            id=uuid4(),
+            workspace_id=uuid4(),
+            name="Malformed metadata",
+            status="completed",
+            created_at=datetime.now(timezone.utc),
+            run_metadata={
+                "program": "",
+                "scale_l": 10**1000,
+                "seed": 2**63,
+                "tags": [""],
+            },
+        )
+    )
+
+    assert summary.program is None
+    assert summary.scale_l is None
+    assert summary.seed is None
+    assert summary.tags is None
+
+
 @contextmanager
 def _count_statements(engine) -> Iterator[list[str]]:
     statements: list[str] = []
@@ -156,6 +182,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                     "seed": 1.5,
                     "scale_l": {"liters": 2000},
                     "tags": ["company_history", 7],
+                    "program": "",
                 }
             )
             company_runs[-1].run_metadata = malformed_metadata
@@ -165,8 +192,22 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             normalized_scale_metadata = dict(company_runs[-3].run_metadata)
             normalized_scale_metadata["scale_l"] = 2
             company_runs[-3].run_metadata = normalized_scale_metadata
+            empty_metadata = dict(company_runs[-4].run_metadata)
+            empty_metadata["tags"] = [""]
+            company_runs[-4].run_metadata = empty_metadata
             create_run_discovery_fixture(db, sandbox.id, name_prefix="Sandbox")
             create_run_discovery_fixture(db, quarantine.id, name_prefix="Quarantine")
+            db.flush()
+            db.execute(
+                text(
+                    """
+                    UPDATE runs
+                    SET metadata = jsonb_set(metadata, '{scale_l}', '1e1000'::jsonb)
+                    WHERE id = :run_id
+                    """
+                ),
+                {"run_id": company_runs[-5].id},
+            )
             db.commit()
             actor = _actor(company)
             request = MagicMock(spec=Request)
@@ -216,6 +257,18 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 if run.id == str(company_runs[-2].id)
             )
             assert overflow_summary.seed is None
+            huge_scale_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-5].id)
+            )
+            assert huge_scale_summary.scale_l is None
+            empty_tag_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-4].id)
+            )
+            assert empty_tag_summary.tags is None
             assert all(
                 not run.name.startswith(("Sandbox", "Quarantine")) for run in first_page.runs
             )
@@ -306,7 +359,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 actor=actor,
                 db=db,
             )
-            assert company_history.total == 54
+            assert company_history.total == 53
             combined = await list_runs(
                 request=request,
                 filters=_filters(
@@ -336,16 +389,16 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert len(statements) == 2
             assert facets.total == 55
             assert facets.facets.program.missing_count == sum(
-                run.run_metadata["program"] is None for run in company_runs
+                not run.run_metadata["program"] for run in company_runs
             )
             assert facets.facets.site.missing_count == sum(
                 run.run_metadata["site"] is None for run in company_runs
             )
-            assert facets.facets.tags.missing_count == 1
+            assert facets.facets.tags.missing_count == 2
             assert facets.facets.seed.missing_count == 2
-            assert facets.facets.scale_l.missing_count == 1
+            assert facets.facets.scale_l.missing_count == 2
             assert facets.facets.tags.buckets[0].value == "company_history"
-            assert facets.facets.tags.buckets[0].count == 54
+            assert facets.facets.tags.buckets[0].count == 53
             scale_two = [bucket for bucket in facets.facets.scale_l.buckets if bucket.value == 2.0]
             assert len(scale_two) == 1
             assert scale_two[0].count == 14

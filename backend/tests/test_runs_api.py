@@ -315,6 +315,26 @@ class TestRunSchemas:
                 seed=seed,
             )
 
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("program", ""),
+            ("scale_l", float("inf")),
+            ("scale_l", float("nan")),
+            ("tags", [""]),
+        ],
+    )
+    def test_run_summary_rejects_invalid_discovery_values(self, field, value):
+        """Backend response validation stays aligned with the frontend schema."""
+        with pytest.raises(ValidationError, match=field):
+            RunSummary(
+                id=RUN_A_ID,
+                name="Run A",
+                status="completed",
+                created_at=datetime.now(timezone.utc),
+                **{field: value},
+            )
+
     def test_run_comparison_request_rejects_empty_metric_filter(self):
         """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):
