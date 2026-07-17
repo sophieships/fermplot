@@ -300,10 +300,10 @@ class IngestionPipeline:
         workspace_id: str | UUID | None,
     ) -> UUID | None:
         """Validate the immutable source/run workspace snapshot."""
-        if not workspace_enforcement_enabled():
-            return None
         if workspace_id is None:
-            raise ValueError("Workspace snapshot is required for ingestion")
+            if workspace_enforcement_enabled():
+                raise ValueError("Workspace snapshot is required for ingestion")
+            return None
         resolved_workspace_id = UUID(str(workspace_id))
         if data_source.workspace_id != resolved_workspace_id:
             raise ValueError("Data source workspace does not match ingestion snapshot")
