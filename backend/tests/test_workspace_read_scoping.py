@@ -232,8 +232,21 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "X-Dev-Persona": "workspace-administrator",
             "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID),
         }
+        admin_global_audit = client.get(
+            "/api/audit-logs",
+            headers={"X-Dev-Persona": "workspace-administrator"},
+        )
+        ambiguous_admin = client.get(
+            "/api/runs",
+            headers={"X-Dev-Persona": "workspace-administrator"},
+        )
         quarantine_run = client.get(
             f"/api/runs/{ids['quarantine_run']}",
             headers=admin_headers,
         )
+        assert admin_global_audit.status_code == 200
+        assert ambiguous_admin.status_code == 409
+        assert ambiguous_admin.json()["detail"] == {
+            "code": "workspace_context_required"
+        }
         assert quarantine_run.status_code == 404
