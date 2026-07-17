@@ -3,53 +3,12 @@
 from pathlib import Path
 from uuid import uuid4
 
-import psycopg
-import psycopg.sql
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
-TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
-
-
-def _require_local_postgres() -> None:
-    try:
-        with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
-            return
-    except psycopg.Error as exc:
-        pytest.skip(f"Local Postgres not available for migration test: {exc}")
-
-
-def _create_temp_database() -> str:
-    _require_local_postgres()
-    db_name = f"metric_versioning_{uuid4().hex}"
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
-            )
-    return db_name
-
-
-def _drop_temp_database(db_name: str) -> None:
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = %s AND pid <> pg_backend_pid()
-                """,
-                (db_name,),
-            )
-            cur.execute(
-                psycopg.sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
-            )
 
 
 def _alembic_config(db_url: str) -> Config:
@@ -59,16 +18,18 @@ def _alembic_config(db_url: str) -> Config:
     return config
 
 
+@pytest.mark.integration
 def test_metric_versioning_baseline_upgrade_and_downgrade(
+    guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should include metric revisions in the v0.1 baseline."""
-    db_name = _create_temp_database()
-    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+    db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
+        command.downgrade(_alembic_config(db_url), "base")
         command.upgrade(_alembic_config(db_url), "head")
 
         with engine.begin() as conn:
@@ -131,19 +92,20 @@ def test_metric_versioning_baseline_upgrade_and_downgrade(
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        _drop_temp_database(db_name)
 
 
+@pytest.mark.integration
 def test_measurement_lineage_baseline_upgrade_and_downgrade(
+    guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should include nullable metric-version lineage columns in the baseline."""
-    db_name = _create_temp_database()
-    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+    db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
+        command.downgrade(_alembic_config(db_url), "base")
         command.upgrade(_alembic_config(db_url), "head")
 
         inspector = inspect(engine)
@@ -167,4 +129,3 @@ def test_measurement_lineage_baseline_upgrade_and_downgrade(
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        _drop_temp_database(db_name)

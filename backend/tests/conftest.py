@@ -5,6 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -55,6 +56,29 @@ def requires_postgres():
     except OperationalError as exc:
         pytest.fail(f"Configured test database is not available: {exc}")
     return True
+
+
+@pytest.fixture
+def guarded_database(requires_postgres):
+    """Expose only the validated owner/app URL pair to PostgreSQL tests."""
+    assert _INTEGRATION_CONFIG is not None
+    return _INTEGRATION_CONFIG
+
+
+@pytest.fixture(autouse=True)
+def reject_postgres_from_non_integration_tests(request, monkeypatch):
+    """Fail any PostgreSQL connection that is not explicitly integration-marked."""
+    if request.node.get_closest_marker("integration") is not None:
+        yield
+        return
+
+    def reject_connection(*args, **kwargs):
+        pytest.fail(
+            "PostgreSQL connections require the integration marker and guarded URLs"
+        )
+
+    monkeypatch.setattr(psycopg, "connect", reject_connection)
+    yield
 
 
 @pytest.fixture(autouse=True)

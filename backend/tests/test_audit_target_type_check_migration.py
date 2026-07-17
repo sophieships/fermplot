@@ -3,8 +3,6 @@
 from pathlib import Path
 from uuid import uuid4
 
-import psycopg
-import psycopg.sql
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -12,49 +10,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-POSTGRES_ADMIN_DSN = "postgresql://fermplot:fermplot@localhost:5532/postgres"
-TEST_DB_TEMPLATE = "postgresql+psycopg://fermplot:fermplot@localhost:5532/{db_name}"
 CONSTRAINT_NAME = "audit_logs_target_type_check"
 
 # Partition-covered event_time keeps INSERTs deterministic regardless of server clock.
 VALID_EVENT_TIME = "2026-06-15 00:00:00+00"
-
-
-def _require_local_postgres() -> None:
-    try:
-        with psycopg.connect(POSTGRES_ADMIN_DSN, connect_timeout=2):
-            return
-    except psycopg.Error as exc:
-        pytest.skip(f"Local Postgres not available for migration test: {exc}")
-
-
-def _create_temp_database() -> str:
-    _require_local_postgres()
-    db_name = f"audit_target_type_{uuid4().hex}"
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(db_name))
-            )
-    return db_name
-
-
-def _drop_temp_database(db_name: str) -> None:
-    with psycopg.connect(POSTGRES_ADMIN_DSN, autocommit=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = %s AND pid <> pg_backend_pid()
-                """,
-                (db_name,),
-            )
-            cur.execute(
-                psycopg.sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                    psycopg.sql.Identifier(db_name)
-                )
-            )
 
 
 def _alembic_config(db_url: str) -> Config:
@@ -100,14 +59,18 @@ def _insert_audit_log(engine, target_type: str) -> None:
         )
 
 
-def test_audit_target_type_check_constraint_enforced(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.integration
+def test_audit_target_type_check_constraint_enforced(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Should reject out-of-enum target_type values and accept valid ones."""
-    db_name = _create_temp_database()
-    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+    db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
+        command.downgrade(_alembic_config(db_url), "base")
         command.upgrade(_alembic_config(db_url), "head")
 
         assert CONSTRAINT_NAME in _constraint_names(engine, "audit_logs")
@@ -131,17 +94,20 @@ def test_audit_target_type_check_constraint_enforced(monkeypatch: pytest.MonkeyP
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        _drop_temp_database(db_name)
 
 
-def test_audit_target_type_check_accepts_offline_assay_targets(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.integration
+def test_audit_target_type_check_accepts_offline_assay_targets(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
     """Should accept the sample and assay_result targets added by migration 0005."""
-    db_name = _create_temp_database()
-    db_url = TEST_DB_TEMPLATE.format(db_name=db_name)
+    db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
+        command.downgrade(_alembic_config(db_url), "base")
         command.upgrade(_alembic_config(db_url), "head")
 
         assert CONSTRAINT_NAME in _constraint_names(engine, "audit_logs")
@@ -157,4 +123,3 @@ def test_audit_target_type_check_accepts_offline_assay_targets(monkeypatch: pyte
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
-        _drop_temp_database(db_name)
