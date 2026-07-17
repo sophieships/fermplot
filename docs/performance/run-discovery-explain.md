@@ -59,20 +59,24 @@ The unindexed expression scanned all 1,000 rows:
 ```text
 Seq Scan on runs (actual time=0.335..0.478 rows=1)
   Filter: workspace_id = <company>
-          AND ((metadata ->> 'seed')::integer) = 900501
+          AND ((metadata ->> 'seed')::bigint) = 900501
   Rows Removed by Filter: 999
 Execution Time: 0.506 ms
 ```
 
 The hardened workspace/seed expression index returns the unique row directly
-while treating non-numeric legacy metadata as missing:
+while treating decimal, out-of-range, and non-numeric legacy metadata as missing:
 
 ```text
 Index Scan using idx_runs_workspace_seed (actual time=0.016..0.017 rows=1)
   Index Cond: workspace_id = <company>
               AND CASE
                     WHEN jsonb_typeof(metadata -> 'seed') = 'number'
-                    THEN (metadata ->> 'seed')::integer
+                         AND (metadata ->> 'seed') ~ '^-?[0-9]+$'
+                         AND (metadata ->> 'seed')::numeric
+                               BETWEEN -9223372036854775808
+                                   AND 9223372036854775807
+                    THEN (metadata ->> 'seed')::bigint
                     ELSE NULL
                   END = 900501
 Execution Time: 0.041 ms

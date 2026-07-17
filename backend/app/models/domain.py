@@ -1280,7 +1280,12 @@ class Run(Base):
     __tablename__ = "runs"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_runs_id_workspace"),
-        Index("idx_runs_workspace_created", "workspace_id", "created_at"),
+        Index(
+            "idx_runs_workspace_created_id",
+            "workspace_id",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
         Index("idx_runs_workspace_name", "workspace_id", "name"),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],

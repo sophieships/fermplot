@@ -8,12 +8,14 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.runs import (
     RunDiscoveryFilters,
+    _run_discovery_filters,
     list_run_facets,
     list_runs,
 )
@@ -22,7 +24,7 @@ from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
-from app.models.domain import Workspace
+from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from tests.factories.run_discovery import create_run_discovery_fixture
 
@@ -64,6 +66,31 @@ def _actor(workspace: Workspace) -> Principal:
         workspaces=[access],
         active_workspace=access,
     )
+
+
+@pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
+def test_discovery_rejects_non_finite_scale_bounds(bound: float):
+    """Range filtering should reject values without meaningful ordering."""
+    with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
+        _run_discovery_filters(
+            status=None,
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=bound,
+            scale_l_max=None,
+            tag=None,
+        )
+
+    assert error.value.status_code == 422
 
 
 @contextmanager
@@ -112,6 +139,9 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 "idx_runs_metadata_tags_gin",
             }.issubset(index_names)
             assert "idx_runs_workspace_created" not in index_names
+            model_index_names = {index.name for index in Run.__table__.indexes}
+            assert "idx_runs_workspace_created_id" in model_index_names
+            assert "idx_runs_workspace_created" not in model_index_names
             company = db.get(Workspace, COMPANY_HISTORY_ID)
             sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
             quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
@@ -121,8 +151,20 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
 
             company_runs = create_run_discovery_fixture(db, company.id)
             malformed_metadata = dict(company_runs[-1].run_metadata)
-            malformed_metadata.update({"seed": "invalid", "scale_l": {"liters": 2000}})
+            malformed_metadata.update(
+                {
+                    "seed": 1.5,
+                    "scale_l": {"liters": 2000},
+                    "tags": ["company_history", 7],
+                }
+            )
             company_runs[-1].run_metadata = malformed_metadata
+            overflow_metadata = dict(company_runs[-2].run_metadata)
+            overflow_metadata["seed"] = 2**63
+            company_runs[-2].run_metadata = overflow_metadata
+            normalized_scale_metadata = dict(company_runs[-3].run_metadata)
+            normalized_scale_metadata["scale_l"] = 2
+            company_runs[-3].run_metadata = normalized_scale_metadata
             create_run_discovery_fixture(db, sandbox.id, name_prefix="Sandbox")
             create_run_discovery_fixture(db, quarantine.id, name_prefix="Quarantine")
             db.commit()
@@ -167,6 +209,13 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             )
             assert malformed_summary.seed is None
             assert malformed_summary.scale_l is None
+            assert malformed_summary.tags is None
+            overflow_summary = next(
+                run
+                for run in [*first_page.runs, *second_page.runs]
+                if run.id == str(company_runs[-2].id)
+            )
+            assert overflow_summary.seed is None
             assert all(
                 not run.name.startswith(("Sandbox", "Quarantine")) for run in first_page.runs
             )
@@ -249,6 +298,15 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert all(
                 {"company_history", "cohort_2"}.issubset(run.tags or []) for run in tagged.runs
             )
+            company_history = await list_runs(
+                request=request,
+                filters=_filters(tags=("company_history",)),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert company_history.total == 54
             combined = await list_runs(
                 request=request,
                 filters=_filters(
@@ -283,11 +341,14 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert facets.facets.site.missing_count == sum(
                 run.run_metadata["site"] is None for run in company_runs
             )
-            assert facets.facets.tags.missing_count == 0
-            assert facets.facets.seed.missing_count == 1
+            assert facets.facets.tags.missing_count == 1
+            assert facets.facets.seed.missing_count == 2
             assert facets.facets.scale_l.missing_count == 1
             assert facets.facets.tags.buckets[0].value == "company_history"
-            assert facets.facets.tags.buckets[0].count == 55
+            assert facets.facets.tags.buckets[0].count == 54
+            scale_two = [bucket for bucket in facets.facets.scale_l.buckets if bucket.value == 2.0]
+            assert len(scale_two) == 1
+            assert scale_two[0].count == 14
             assert len(facets.facets.seed.buckets) == 50
             assert [bucket.value for bucket in facets.facets.seed.buckets] == list(
                 range(900_001, 900_051)

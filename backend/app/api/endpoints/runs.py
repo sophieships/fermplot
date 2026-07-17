@@ -1,25 +1,29 @@
 """Endpoints for run-centric data access."""
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import (
+    BigInteger,
     Float,
-    Integer,
+    Numeric,
     String,
+    and_,
     case,
     cast,
     func,
     literal,
+    not_,
     or_,
     select,
     true,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -49,6 +53,8 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import (
+    MAX_SEED,
+    MIN_SEED,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -109,6 +115,7 @@ DISCOVERY_FACET_FIELDS = (
     "seed",
     "tags",
 )
+INTEGER_JSON_PATTERN = r"^-?[0-9]+$"
 
 
 @dataclass(frozen=True)
@@ -144,7 +151,7 @@ def _run_discovery_filters(
     operation_mode: str | None = Query(None, min_length=1),
     anomaly_profile: str | None = Query(None, min_length=1),
     campaign: str | None = Query(None, min_length=1),
-    seed: int | None = Query(None),
+    seed: int | None = Query(None, ge=MIN_SEED, le=MAX_SEED),
     scale_l_min: float | None = Query(None),
     scale_l_max: float | None = Query(None),
     tag: list[str] | None = Query(None),
@@ -156,6 +163,8 @@ def _run_discovery_filters(
             raise HTTPException(status_code=422, detail="tag values cannot be empty")
         if normalized not in normalized_tags:
             normalized_tags.append(normalized)
+    if any(value is not None and not math.isfinite(value) for value in (scale_l_min, scale_l_max)):
+        raise HTTPException(status_code=422, detail="scale_l bounds must be finite")
     if scale_l_min is not None and scale_l_max is not None and scale_l_min > scale_l_max:
         raise HTTPException(
             status_code=422,
@@ -190,24 +199,49 @@ def _metadata_text(field: str):
     )
 
 
-def _metadata_number(field: str, numeric_type):
+def _metadata_number_expression(metadata, field: str, numeric_type):
+    text_value = metadata[field].astext
+    valid = func.jsonb_typeof(metadata[field]) == "number"
+    if numeric_type is BigInteger:
+        numeric_value = cast(text_value, Numeric)
+        valid = and_(
+            valid,
+            text_value.op("~")(INTEGER_JSON_PATTERN),
+            numeric_value >= MIN_SEED,
+            numeric_value <= MAX_SEED,
+        )
     return case(
-        (
-            func.jsonb_typeof(Run.run_metadata[field]) == "number",
-            cast(Run.run_metadata[field].astext, numeric_type),
+        (valid, cast(text_value, numeric_type)),
+        else_=None,
+    )
+
+
+def _metadata_number(field: str, numeric_type):
+    return _metadata_number_expression(Run.run_metadata, field, numeric_type)
+
+
+def _valid_string_array(value):
+    return and_(
+        func.jsonb_typeof(value) == "array",
+        not_(
+            func.jsonb_path_exists(
+                value,
+                cast(literal('$[*] ? (@.type() != "string")'), JSONPATH),
+            )
         ),
+    )
+
+
+def _metadata_tags_expression(metadata):
+    tags = metadata["tags"]
+    return case(
+        (_valid_string_array(tags), tags),
         else_=None,
     )
 
 
 def _metadata_tags():
-    return case(
-        (
-            func.jsonb_typeof(Run.run_metadata["tags"]) == "array",
-            Run.run_metadata["tags"],
-        ),
-        else_=None,
-    )
+    return _metadata_tags_expression(Run.run_metadata)
 
 
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
@@ -229,13 +263,13 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         if value is not None:
             query = query.filter(_metadata_text(field) == value)
     if filters.seed is not None:
-        query = query.filter(_metadata_number("seed", Integer) == filters.seed)
+        query = query.filter(_metadata_number("seed", BigInteger) == filters.seed)
     if filters.scale_l_min is not None:
         query = query.filter(_metadata_number("scale_l", Float) >= filters.scale_l_min)
     if filters.scale_l_max is not None:
         query = query.filter(_metadata_number("scale_l", Float) <= filters.scale_l_max)
     for tag in filters.tags:
-        query = query.filter(Run.run_metadata["tags"].contains([tag]))
+        query = query.filter(_metadata_tags().contains([tag]))
     return query
 
 
@@ -251,7 +285,7 @@ def _run_summary_columns():
         Run.experiment_id.label("experiment_id"),
         *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
         _metadata_number("scale_l", Float).label("scale_l"),
-        _metadata_number("seed", Integer).label("seed"),
+        _metadata_number("seed", BigInteger).label("seed"),
         _metadata_tags().label("tags"),
     )
 
@@ -304,7 +338,9 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         ),
         seed=(
             value
-            if isinstance((value := metadata.get("seed")), int) and not isinstance(value, bool)
+            if isinstance((value := metadata.get("seed")), int)
+            and not isinstance(value, bool)
+            and MIN_SEED <= value <= MAX_SEED
             else None
         ),
         tags=tags if isinstance(tags, list) and all(isinstance(tag, str) for tag in tags) else None,
@@ -315,14 +351,19 @@ def _facet_statements(filtered_runs):
     statements = []
     metadata = filtered_runs.c.metadata
     for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
-        expected_type = "number" if field in {"scale_l", "seed"} else "string"
-        value = case(
-            (
-                func.jsonb_typeof(metadata[field]) == expected_type,
-                metadata[field].astext,
-            ),
-            else_=None,
-        )
+        if field == "scale_l":
+            grouped_value = _metadata_number_expression(metadata, field, Numeric)
+        elif field == "seed":
+            grouped_value = _metadata_number_expression(metadata, field, BigInteger)
+        else:
+            grouped_value = case(
+                (
+                    func.jsonb_typeof(metadata[field]) == "string",
+                    metadata[field].astext,
+                ),
+                else_=None,
+            )
+        value = cast(grouped_value, String)
         statements.extend(
             (
                 select(
@@ -332,8 +373,8 @@ def _facet_statements(filtered_runs):
                     literal(False).label("missing"),
                 )
                 .select_from(filtered_runs)
-                .where(value.is_not(None))
-                .group_by(value),
+                .where(grouped_value.is_not(None))
+                .group_by(grouped_value),
                 select(
                     literal(field).label("field"),
                     cast(literal(None), String).label("value"),
@@ -341,15 +382,13 @@ def _facet_statements(filtered_runs):
                     literal(True).label("missing"),
                 )
                 .select_from(filtered_runs)
-                .where(value.is_(None)),
+                .where(grouped_value.is_(None)),
             )
         )
 
+    tags = metadata["tags"]
     safe_tags = case(
-        (
-            func.jsonb_typeof(metadata["tags"]) == "array",
-            metadata["tags"],
-        ),
+        (_valid_string_array(tags), tags),
         else_=cast(literal("[]"), JSONB),
     )
     tag_values = func.jsonb_array_elements_text(safe_tags).table_valued("value").lateral()
@@ -372,10 +411,7 @@ def _facet_statements(filtered_runs):
             .select_from(filtered_runs)
             .where(
                 case(
-                    (
-                        func.jsonb_typeof(metadata["tags"]) == "array",
-                        func.jsonb_array_length(metadata["tags"]),
-                    ),
+                    (_valid_string_array(tags), func.jsonb_array_length(tags)),
                     else_=0,
                 )
                 == 0

@@ -27,6 +27,8 @@ RunComparisonWarningCode = Literal[
     "missing_relative_time",
     "non_numeric_skipped",
 ]
+MIN_SEED = -(2**63)
+MAX_SEED = 2**63 - 1
 
 
 class RunSummary(BaseModel):
@@ -49,7 +51,7 @@ class RunSummary(BaseModel):
     operation_mode: Optional[str] = None
     anomaly_profile: Optional[str] = None
     campaign: Optional[str] = None
-    seed: Optional[int] = None
+    seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[str]] = None
 
 

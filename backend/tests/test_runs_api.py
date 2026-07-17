@@ -303,6 +303,18 @@ class TestRunSchemas:
         with pytest.raises(ValidationError, match="at most 12"):
             RunComparisonRequest(run_ids=run_ids)
 
+    @pytest.mark.parametrize("seed", [-(2**63) - 1, 2**63])
+    def test_run_summary_rejects_seed_outside_signed_bigint(self, seed):
+        """Discovery seed values have one explicit database-safe range."""
+        with pytest.raises(ValidationError, match="seed"):
+            RunSummary(
+                id=RUN_A_ID,
+                name="Run A",
+                status="completed",
+                created_at=datetime.now(timezone.utc),
+                seed=seed,
+            )
+
     def test_run_comparison_request_rejects_empty_metric_filter(self):
         """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):

@@ -29,7 +29,10 @@ def upgrade() -> None:
             (
                 CASE
                     WHEN jsonb_typeof(metadata -> 'seed') = 'number'
-                    THEN (metadata ->> 'seed')::integer
+                         AND (metadata ->> 'seed') ~ '^-?[0-9]+$'
+                         AND (metadata ->> 'seed')::numeric >= -9223372036854775808
+                         AND (metadata ->> 'seed')::numeric <= 9223372036854775807
+                    THEN (metadata ->> 'seed')::bigint
                     ELSE NULL
                 END
             )
