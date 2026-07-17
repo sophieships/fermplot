@@ -1136,6 +1136,10 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
         command.downgrade(config, "0012_corpus_load_ledger")
         ids = _seed_workspace_graph(engine)
         dual_form_job_id = uuid4()
+        wrong_top_job_id = uuid4()
+        wrong_worker_job_id = uuid4()
+        disagreeing_job_id = uuid4()
+        explicit_null_job_id = uuid4()
         with engine.begin() as connection:
             connection.execute(
                 text(
@@ -1161,6 +1165,60 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                     "workspace_id": ids["workspace_a"],
                 },
             )
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO ingestion_jobs (
+                        id, data_source_id, step_details
+                    )
+                    VALUES
+                        (
+                            :wrong_top_id,
+                            :source_id,
+                            jsonb_build_object(
+                                'workspace_id', CAST(:wrong_workspace_id AS text)
+                            )
+                        ),
+                        (
+                            :wrong_worker_id,
+                            :source_id,
+                            jsonb_build_object(
+                                'worker', jsonb_build_object(
+                                    'workspace_id',
+                                    CAST(:wrong_workspace_id AS text)
+                                )
+                            )
+                        ),
+                        (
+                            :disagreeing_id,
+                            :source_id,
+                            jsonb_build_object(
+                                'workspace_id',
+                                CAST(:workspace_id AS text),
+                                'worker',
+                                jsonb_build_object(
+                                    'workspace_id',
+                                    CAST(:wrong_workspace_id AS text)
+                                )
+                            )
+                        ),
+                        (
+                            :explicit_null_id,
+                            :source_id,
+                            '{"workspace_id": null, "progress": 0}'::jsonb
+                        )
+                    """
+                ),
+                {
+                    "wrong_top_id": wrong_top_job_id,
+                    "wrong_worker_id": wrong_worker_job_id,
+                    "disagreeing_id": disagreeing_job_id,
+                    "explicit_null_id": explicit_null_job_id,
+                    "source_id": ids["source_a"],
+                    "workspace_id": ids["workspace_a"],
+                    "wrong_workspace_id": ids["workspace_b"],
+                },
+            )
 
         with engine.connect() as connection:
             assert connection.scalar(
@@ -1184,6 +1242,42 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                 ),
                 {"job_id": ids["job_a"]},
             ) == str(ids["workspace_a"])
+            repaired = connection.execute(
+                text(
+                    """
+                    SELECT
+                        id,
+                        step_details ->> 'workspace_id' AS top_workspace_id,
+                        step_details #>> '{worker,workspace_id}'
+                            AS worker_workspace_id
+                    FROM ingestion_jobs
+                    WHERE id = ANY(:job_ids)
+                    """
+                ),
+                {
+                    "job_ids": [
+                        wrong_top_job_id,
+                        wrong_worker_job_id,
+                        disagreeing_job_id,
+                        explicit_null_job_id,
+                    ]
+                },
+            ).all()
+            assert {
+                row.id: (row.top_workspace_id, row.worker_workspace_id)
+                for row in repaired
+            } == {
+                wrong_top_job_id: (str(ids["workspace_a"]), None),
+                wrong_worker_job_id: (
+                    str(ids["workspace_a"]),
+                    str(ids["workspace_a"]),
+                ),
+                disagreeing_job_id: (
+                    str(ids["workspace_a"]),
+                    str(ids["workspace_a"]),
+                ),
+                explicit_null_job_id: (str(ids["workspace_a"]), None),
+            }
 
         with engine.begin() as connection:
             connection.execute(
@@ -1196,6 +1290,70 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                 ),
                 {"job_id": ids["job_a"]},
             )
+            connection.execute(
+                text(
+                    """
+                    UPDATE ingestion_jobs
+                    SET step_details = jsonb_set(
+                        step_details,
+                        '{progress}',
+                        '1'::jsonb
+                    )
+                    WHERE id = :job_id
+                    """
+                ),
+                {"job_id": explicit_null_job_id},
+            )
+
+        snapshotless_job_id = uuid4()
+        worker_job_id = uuid4()
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO ingestion_jobs (id, data_source_id)
+                    VALUES (:job_id, :source_id)
+                    """
+                ),
+                {
+                    "job_id": snapshotless_job_id,
+                    "source_id": ids["source_a"],
+                },
+            )
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO ingestion_jobs (
+                        id, data_source_id, step_details
+                    )
+                    VALUES (
+                        :job_id,
+                        :source_id,
+                        jsonb_build_object(
+                            'worker',
+                            jsonb_build_object(
+                                'workspace_id', CAST(:workspace_id AS text)
+                            )
+                        )
+                    )
+                    """
+                ),
+                {
+                    "job_id": worker_job_id,
+                    "source_id": ids["source_a"],
+                    "workspace_id": ids["workspace_a"],
+                },
+            )
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details ->> 'workspace_id'
+                    FROM ingestion_jobs
+                    WHERE id = :job_id
+                    """
+                ),
+                {"job_id": snapshotless_job_id},
+            ) == str(ids["workspace_a"])
 
         with pytest.raises(ProgrammingError) as exc_info:
             with engine.begin() as connection:
@@ -1211,6 +1369,35 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                     ),
                     {
                         "job_id": ids["job_a"],
+                        "workspace_id": ids["workspace_b"],
+                    },
+                )
+        assert exc_info.value.orig.sqlstate == "P0001"
+
+        with pytest.raises(ProgrammingError) as exc_info:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO ingestion_jobs (
+                            id, data_source_id, step_details
+                        )
+                        VALUES (
+                            :job_id,
+                            :source_id,
+                            jsonb_build_object(
+                                'worker',
+                                jsonb_build_object(
+                                    'workspace_id',
+                                    CAST(:workspace_id AS text)
+                                )
+                            )
+                        )
+                        """
+                    ),
+                    {
+                        "job_id": uuid4(),
+                        "source_id": ids["source_a"],
                         "workspace_id": ids["workspace_b"],
                     },
                 )
@@ -1305,6 +1492,15 @@ def test_snapshot_repair_upgrades_existing_0012_database(guarded_database):
                 ),
                 {"job_id": ids["job_b"]},
             ) is None
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT step_details
+                    FROM ingestion_jobs WHERE id = :job_id
+                    """
+                ),
+                {"job_id": explicit_null_job_id},
+            ) == {"workspace_id": None, "progress": 1}
     finally:
         engine.dispose()
 

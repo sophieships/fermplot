@@ -48,75 +48,106 @@ def upgrade() -> None:
         END;
         $repair_metric_history$;
 
-        CREATE TABLE {REPAIR_TABLE} (
+        CREATE TABLE public.{REPAIR_TABLE} (
             job_id uuid PRIMARY KEY
-                REFERENCES ingestion_jobs(id) ON DELETE CASCADE,
+                REFERENCES public.ingestion_jobs(id) ON DELETE CASCADE,
             previous_step_details jsonb
         );
 
-        INSERT INTO {REPAIR_TABLE} (job_id, previous_step_details)
+        INSERT INTO public.{REPAIR_TABLE} (job_id, previous_step_details)
         SELECT job.id, job.step_details
-        FROM ingestion_jobs AS job
-        JOIN data_sources AS source ON source.id = job.data_source_id
+        FROM public.ingestion_jobs AS job
+        JOIN public.data_sources AS source ON source.id = job.data_source_id
         WHERE source.workspace_id IS NOT NULL
-          AND job.step_details ->> 'workspace_id' IS NULL
-          AND job.step_details #>> '{{worker,workspace_id}}' IS NULL;
+          AND (
+              job.step_details ->> 'workspace_id'
+                  IS DISTINCT FROM source.workspace_id::text
+              OR (
+                  job.step_details #> '{{worker,workspace_id}}' IS NOT NULL
+                  AND job.step_details #>> '{{worker,workspace_id}}'
+                      IS DISTINCT FROM source.workspace_id::text
+              )
+          );
 
-        UPDATE ingestion_jobs AS job
+        UPDATE public.ingestion_jobs AS job
         SET step_details = jsonb_set(
-            COALESCE(job.step_details, '{{}}'::jsonb),
+            CASE
+                WHEN job.step_details #> '{{worker,workspace_id}}' IS NOT NULL
+                THEN jsonb_set(
+                    COALESCE(job.step_details, '{{}}'::jsonb),
+                    '{{worker,workspace_id}}',
+                    to_jsonb(source.workspace_id::text),
+                    true
+                )
+                ELSE COALESCE(job.step_details, '{{}}'::jsonb)
+            END,
             '{{workspace_id}}',
             to_jsonb(source.workspace_id::text),
             true
         )
-        FROM data_sources AS source, {REPAIR_TABLE} AS repair
+        FROM public.data_sources AS source, public.{REPAIR_TABLE} AS repair
         WHERE repair.job_id = job.id
           AND source.id = job.data_source_id;
 
         CREATE OR REPLACE FUNCTION {FUNCTION_NAME}()
         RETURNS trigger AS $$
         DECLARE
-            old_top_workspace_id text;
-            old_worker_workspace_id text;
             new_top_workspace_id text;
             new_worker_workspace_id text;
+            new_top_workspace_present boolean;
+            new_worker_workspace_present boolean;
             source_workspace_id text;
         BEGIN
-            IF TG_OP = 'UPDATE' THEN
-                old_top_workspace_id := OLD.step_details ->> 'workspace_id';
-                old_worker_workspace_id :=
-                    OLD.step_details #>> '{{worker,workspace_id}}';
+            SELECT workspace_id::text INTO source_workspace_id
+            FROM public.data_sources
+            WHERE id = NEW.data_source_id;
+
+            IF source_workspace_id IS NULL THEN
+                RAISE EXCEPTION
+                    'ingestion job workspace snapshot does not match source';
             END IF;
+
             new_top_workspace_id := NEW.step_details ->> 'workspace_id';
             new_worker_workspace_id :=
                 NEW.step_details #>> '{{worker,workspace_id}}';
+            new_top_workspace_present :=
+                COALESCE(NEW.step_details ? 'workspace_id', false);
+            new_worker_workspace_present :=
+                NEW.step_details #> '{{worker,workspace_id}}' IS NOT NULL;
+
+            IF TG_OP = 'INSERT'
+               AND NOT new_top_workspace_present
+               AND NOT new_worker_workspace_present THEN
+                NEW.step_details := jsonb_set(
+                    COALESCE(NEW.step_details, '{{}}'::jsonb),
+                    '{{workspace_id}}',
+                    to_jsonb(source_workspace_id),
+                    true
+                );
+                new_top_workspace_id := source_workspace_id;
+                new_top_workspace_present := true;
+            END IF;
 
             IF TG_OP = 'UPDATE'
                AND (
-                   old_top_workspace_id IS DISTINCT FROM new_top_workspace_id
-                   OR old_worker_workspace_id
-                       IS DISTINCT FROM new_worker_workspace_id
+                   OLD.step_details -> 'workspace_id'
+                       IS DISTINCT FROM NEW.step_details -> 'workspace_id'
+                   OR OLD.step_details #> '{{worker,workspace_id}}'
+                       IS DISTINCT FROM
+                           NEW.step_details #> '{{worker,workspace_id}}'
                ) THEN
                 RAISE EXCEPTION 'ingestion job workspace snapshot is immutable';
             END IF;
 
-            IF new_top_workspace_id IS NOT NULL
-               OR new_worker_workspace_id IS NOT NULL THEN
-                SELECT workspace_id::text INTO source_workspace_id
-                FROM public.data_sources
-                WHERE id = NEW.data_source_id;
-                IF (
-                    new_top_workspace_id IS NOT NULL
-                    AND source_workspace_id
-                        IS DISTINCT FROM new_top_workspace_id
-                ) OR (
-                    new_worker_workspace_id IS NOT NULL
-                    AND source_workspace_id
-                        IS DISTINCT FROM new_worker_workspace_id
-                ) THEN
-                    RAISE EXCEPTION
-                        'ingestion job workspace snapshot does not match source';
-                END IF;
+            IF (
+                new_top_workspace_present
+                AND source_workspace_id IS DISTINCT FROM new_top_workspace_id
+            ) OR (
+                new_worker_workspace_present
+                AND source_workspace_id IS DISTINCT FROM new_worker_workspace_id
+            ) THEN
+                RAISE EXCEPTION
+                    'ingestion job workspace snapshot does not match source';
             END IF;
             RETURN NEW;
         END;
@@ -136,19 +167,40 @@ def downgrade() -> None:
         f"""
         DROP TRIGGER IF EXISTS {TRIGGER_NAME} ON ingestion_jobs;
 
-        UPDATE ingestion_jobs AS job
+        UPDATE public.ingestion_jobs AS job
         SET step_details = CASE
-            WHEN repair.previous_step_details IS NULL
-             AND (
-                COALESCE(job.step_details, '{{}}'::jsonb) - 'workspace_id'
-             ) = '{{}}'::jsonb
-            THEN NULL
+            WHEN repair.previous_step_details ? 'workspace_id'
+            THEN jsonb_set(
+                COALESCE(job.step_details, '{{}}'::jsonb),
+                '{{workspace_id}}',
+                repair.previous_step_details -> 'workspace_id',
+                true
+            )
             ELSE COALESCE(job.step_details, '{{}}'::jsonb) - 'workspace_id'
         END
-        FROM {REPAIR_TABLE} AS repair
+        FROM public.{REPAIR_TABLE} AS repair
         WHERE repair.job_id = job.id;
 
-        DROP TABLE {REPAIR_TABLE};
+        UPDATE public.ingestion_jobs AS job
+        SET step_details = jsonb_set(
+            COALESCE(job.step_details, '{{}}'::jsonb),
+            '{{worker,workspace_id}}',
+            repair.previous_step_details #> '{{worker,workspace_id}}',
+            true
+        )
+        FROM public.{REPAIR_TABLE} AS repair
+        WHERE repair.job_id = job.id
+          AND repair.previous_step_details
+              #> '{{worker,workspace_id}}' IS NOT NULL;
+
+        UPDATE public.ingestion_jobs AS job
+        SET step_details = NULL
+        FROM public.{REPAIR_TABLE} AS repair
+        WHERE repair.job_id = job.id
+          AND repair.previous_step_details IS NULL
+          AND job.step_details = '{{}}'::jsonb;
+
+        DROP TABLE public.{REPAIR_TABLE};
 
         CREATE OR REPLACE FUNCTION {FUNCTION_NAME}()
         RETURNS trigger AS $$

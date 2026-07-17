@@ -136,7 +136,7 @@ def test_corpus_ledger_metric_policy_is_reversible(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Corpus ledger schema changes must not mutate the global metric catalog."""
+    """Corpus ledger migration must restore exact prior metric activation."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -180,6 +180,88 @@ def test_corpus_ledger_metric_policy_is_reversible(
         assert activity() == {"do_percent": False, "ph_online": False}
         command.downgrade(config, "0011_run_discovery_indexes")
         assert activity() == expected
+    finally:
+        engine.dispose()
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.mark.integration
+def test_snapshot_repair_recovers_historical_metric_policy(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """0013 should repair databases that applied the original 0012."""
+    db_url = guarded_database.migration_database_url
+    engine = create_engine(db_url)
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    config = _alembic_config(db_url)
+    metric_id = uuid4()
+
+    try:
+        command.downgrade(config, "0011_run_discovery_indexes")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO measurement_types (
+                        id, code, name, data_type, is_active
+                    )
+                    VALUES (
+                        :metric_id,
+                        'temperature_c',
+                        'Legacy temperature',
+                        'numeric',
+                        false
+                    )
+                    """
+                ),
+                {"metric_id": metric_id},
+            )
+
+        command.upgrade(config, "0012_corpus_load_ledger")
+        with engine.begin() as connection:
+            connection.execute(
+                text("DROP TABLE public.corpus_metric_activation_changes")
+            )
+
+        command.upgrade(config, "0013_ingestion_snapshot_repair")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM public.corpus_metric_activation_changes
+                    WHERE measurement_type_id = :metric_id
+                    """
+                ),
+                {"metric_id": metric_id},
+            ) == 1
+
+        command.downgrade(config, "0011_run_discovery_indexes")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT is_active
+                    FROM measurement_types
+                    WHERE id = :metric_id
+                    """
+                ),
+                {"metric_id": metric_id},
+            ) is True
+
+        command.upgrade(config, "0013_ingestion_snapshot_repair")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT is_active
+                    FROM measurement_types
+                    WHERE id = :metric_id
+                    """
+                ),
+                {"metric_id": metric_id},
+            ) is False
     finally:
         engine.dispose()
         monkeypatch.delenv("DATABASE_URL", raising=False)
