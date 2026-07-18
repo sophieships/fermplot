@@ -28,6 +28,9 @@ services:
       - UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
       - MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+    healthcheck:
+      # The first checked-in corpus ingestion can take several minutes.
+      start_period: 5m
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     # Development services should recover after Docker Desktop reclaims a
     # process, including OOM exits that can be reported with status code 0.
