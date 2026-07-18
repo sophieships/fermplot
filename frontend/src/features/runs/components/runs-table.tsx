@@ -341,7 +341,9 @@ export function RunsTable({
         selectionColumnDef={selectionColumnDef}
         onSelectionChanged={onSelectionChanged}
         getRowId={(params) =>
-          params.data.rowType === 'data' ? `run-${params.data.data.id}` : params.data.id
+          params.data.rowType === 'data'
+            ? `run-${params.data.data.id}`
+            : `group-${params.data.groupKey}`
         }
       />
     </div>

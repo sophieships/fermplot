@@ -98,6 +98,9 @@ describe('Selection Functionality', () => {
           isRowSelectable: (node: { data?: { rowType?: string } }) => boolean;
         };
         selectionColumnDef: Record<string, unknown>;
+        getRowId: (params: {
+          data: { rowType: 'data'; data: { id: string } } | { rowType: 'group'; groupKey: string };
+        }) => string;
         suppressRowClickSelection?: boolean;
       };
 
@@ -112,6 +115,11 @@ describe('Selection Functionality', () => {
       expect(props.rowSelection.isRowSelectable({ data: { rowType: 'data' } })).toBe(true);
       expect(props.rowSelection.isRowSelectable({ data: { rowType: 'group' } })).toBe(false);
       expect(props.selectionColumnDef).toMatchObject({ pinned: 'left', width: 50 });
+      expect(
+        props.getRowId({
+          data: { rowType: 'group', groupKey: 'status-completed' },
+        })
+      ).toBe('group-status-completed');
       expect(props.suppressRowClickSelection).toBeUndefined();
       expect(props.columnDefs).not.toEqual(
         expect.arrayContaining([
