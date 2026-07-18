@@ -41,10 +41,39 @@ export function getErrorMessage(error: unknown): string {
   return 'An unexpected error occurred';
 }
 
+export function serializeError(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) {
+    return { message: getErrorMessage(error), value: error };
+  }
+
+  const errorWithMetadata = error as Error & {
+    body?: unknown;
+    code?: unknown;
+    details?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    statusText?: unknown;
+  };
+  return {
+    name: error.name,
+    message: error.message,
+    ...(error.stack ? { stack: error.stack } : {}),
+    ...(errorWithMetadata.code !== undefined ? { code: errorWithMetadata.code } : {}),
+    ...(errorWithMetadata.status !== undefined ? { status: errorWithMetadata.status } : {}),
+    ...(errorWithMetadata.statusCode !== undefined
+      ? { statusCode: errorWithMetadata.statusCode }
+      : {}),
+    ...(errorWithMetadata.statusText !== undefined
+      ? { statusText: errorWithMetadata.statusText }
+      : {}),
+    ...(errorWithMetadata.body !== undefined ? { body: errorWithMetadata.body } : {}),
+    ...(errorWithMetadata.details !== undefined ? { details: errorWithMetadata.details } : {}),
+  };
+}
+
 export function logError(error: unknown, context?: Record<string, unknown>): void {
   console.error('Error occurred:', {
-    message: getErrorMessage(error),
-    error,
+    error: serializeError(error),
     context,
     timestamp: new Date().toISOString(),
   });

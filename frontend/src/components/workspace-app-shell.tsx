@@ -6,28 +6,36 @@ import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provi
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
 import { SearchModal } from '@/components/modals/search-modal';
 import { SiteHeader } from '@/components/site-header';
+import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function WorkspaceStatus({
   title,
   description,
+  onRetry,
 }: {
   title: string;
   description: string;
+  onRetry?: () => void;
 }): React.ReactElement {
   return (
     <div className="flex min-h-[50vh] items-center justify-center px-6">
       <div className="max-w-md text-center">
         <p className="text-base font-medium">{title}</p>
         <p className="text-muted-foreground mt-2 text-sm">{description}</p>
+        {onRetry && (
+          <Button className="mt-4" variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
       </div>
     </div>
   );
 }
 
 export function WorkspaceAppShell({ children }: { children: React.ReactNode }): React.ReactElement {
-  const { error, isAuthenticated, isLoading, isSwitching, isWorkspaceReady, scopeKey } =
+  const { error, isAuthenticated, isLoading, isSwitching, isWorkspaceReady, retry, scopeKey } =
     useCurrentUser();
 
   let content: React.ReactNode = children;
@@ -42,7 +50,8 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
     content = (
       <WorkspaceStatus
         title="Identity unavailable"
-        description="fermPlot could not verify your current profile. Use the profile control to retry."
+        description="fermPlot could not verify your current profile. Check your connection and try again."
+        onRetry={retry}
       />
     );
   } else if (!isAuthenticated) {

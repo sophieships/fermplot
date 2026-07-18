@@ -46,6 +46,7 @@ function currentUser(scopeKey: string) {
     isWorkspaceReady: true,
     scopeKey,
     error: null,
+    retry: vi.fn(),
   };
 }
 
@@ -110,5 +111,27 @@ describe('WorkspaceAppShell', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
+  });
+
+  it('offers a direct retry when identity loading fails', () => {
+    const retry = vi.fn();
+    vi.mocked(useCurrentUser).mockReturnValue({
+      ...currentUser('anonymous'),
+      principal: null,
+      isAuthenticated: false,
+      isWorkspaceReady: false,
+      error: new Error('backend unavailable'),
+      retry,
+    } as never);
+
+    render(
+      <WorkspaceAppShell>
+        <p>Hidden content</p>
+      </WorkspaceAppShell>
+    );
+
+    expect(screen.getByText('Identity unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 });
