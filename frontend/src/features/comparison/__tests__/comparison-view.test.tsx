@@ -576,6 +576,21 @@ describe('ComparisonView', () => {
     ).toBeInTheDocument();
   });
 
+  it('does not present an empty workspace as a selectable run range', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<ComparisonView />);
+
+    expect(await screen.findByText('This workspace has no runs to compare')).toBeInTheDocument();
+    expect(screen.getAllByText('No runs available')).toHaveLength(2);
+    expect(screen.queryByText('0 of 12 selected')).not.toBeInTheDocument();
+  });
+
   it('shows pre-selected runs from URL params', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
     vi.mocked(runsAPI.list).mockResolvedValue({

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError, ValidationError } from '../api/errors';
-import { getApiErrorMessage } from '../error-utils';
+import { getApiErrorMessage, logError, serializeError } from '../error-utils';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('getApiErrorMessage', () => {
   it('surfaces a string detail from an APIError body', () => {
@@ -23,5 +25,36 @@ describe('getApiErrorMessage', () => {
 
   it('falls back to the error message when no detail is available', () => {
     expect(getApiErrorMessage(new Error('plain error'))).toBe('plain error');
+  });
+
+  it('serializes error fields that JSON would otherwise discard', () => {
+    const error = new APIError(503, 'Service Unavailable', {
+      detail: 'Backend is starting',
+    });
+
+    expect(serializeError(error)).toMatchObject({
+      name: 'APIError',
+      message: 'API Error: 503 Service Unavailable',
+      status: 503,
+      statusText: 'Service Unavailable',
+      body: { detail: 'Backend is starting' },
+    });
+  });
+
+  it('logs a plain diagnostic object instead of a raw Error', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    logError(new Error('identity request failed'), { operation: 'auth.me' });
+
+    expect(consoleError).toHaveBeenCalledWith(
+      'Error occurred:',
+      expect.objectContaining({
+        error: expect.objectContaining({
+          name: 'Error',
+          message: 'identity request failed',
+        }),
+        context: { operation: 'auth.me' },
+      })
+    );
   });
 });

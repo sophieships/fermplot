@@ -11,6 +11,7 @@ import {
   type ICellRendererParams,
   ModuleRegistry,
   NumberFilterModule,
+  RowApiModule,
   RowSelectionModule,
   type RowSelectionOptions,
   RowStyleModule,
@@ -44,6 +45,7 @@ ModuleRegistry.registerModules([
   ExternalFilterModule,
   RowStyleModule,
   TooltipModule,
+  RowApiModule,
   RowSelectionModule,
   ColumnAutoSizeModule,
 ]);
@@ -339,7 +341,9 @@ export function RunsTable({
         selectionColumnDef={selectionColumnDef}
         onSelectionChanged={onSelectionChanged}
         getRowId={(params) =>
-          params.data.rowType === 'data' ? `run-${params.data.data.id}` : params.data.id
+          params.data.rowType === 'data'
+            ? `run-${params.data.data.id}`
+            : `group-${params.data.groupKey}`
         }
       />
     </div>

@@ -22,6 +22,7 @@ vi.mock('ag-grid-community', () => ({
   ExternalFilterModule: {},
   RowStyleModule: {},
   TooltipModule: {},
+  RowApiModule: {},
   RowSelectionModule: {},
   PaginationModule: {},
   ColumnAutoSizeModule: {},

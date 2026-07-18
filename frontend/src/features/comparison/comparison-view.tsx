@@ -1175,6 +1175,8 @@ export default function ComparisonView() {
   const selectedRuns = selectedRunIds.map(
     (runId) => runLookup.get(runId) ?? { id: runId, name: runId }
   );
+  const workspaceHasNoRuns =
+    !loading && !loadError && runsTotal === 0 && debouncedSearch.trim() === '';
   const runNames = useMemo(() => {
     const names = new Map<string, string>();
     for (const [runId, run] of runLookup) {
@@ -1348,7 +1350,11 @@ export default function ComparisonView() {
               {selectedRunIds.length === 0 ? (
                 <div className="flex h-[420px] flex-col items-center justify-center text-center text-muted-foreground">
                   <IconChartLine className="mb-3 h-12 w-12 opacity-30" />
-                  <p className="text-sm">Select runs from the side rail to begin comparison</p>
+                  <p className="text-sm">
+                    {workspaceHasNoRuns
+                      ? 'This workspace has no runs to compare'
+                      : 'Select runs from the side rail to begin comparison'}
+                  </p>
                 </div>
               ) : comparisonError ? (
                 <div className="flex h-[420px] flex-col items-center justify-center gap-3 text-center">
@@ -1423,7 +1429,9 @@ export default function ComparisonView() {
               />
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
-                  {selectedRunIds.length} of {MAX_COMPARISON_RUNS} selected
+                  {workspaceHasNoRuns
+                    ? 'No runs available'
+                    : `${selectedRunIds.length} of ${MAX_COMPARISON_RUNS} selected`}
                 </span>
                 <span>{runsTotal} matching runs</span>
               </div>
