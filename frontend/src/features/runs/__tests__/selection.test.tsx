@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ModuleRegistry, RowApiModule } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeVisibleSelection, RunsTable } from '../components/runs-table';
@@ -18,6 +19,12 @@ describe('Selection Functionality', () => {
   });
 
   describe('Single Row Selection', () => {
+    it('registers the row API used to synchronize selection', () => {
+      expect(ModuleRegistry.registerModules).toHaveBeenCalledWith(
+        expect.arrayContaining([RowApiModule])
+      );
+    });
+
     it('preserves hidden selections while removing deselected visible rows', () => {
       expect(
         mergeVisibleSelection(

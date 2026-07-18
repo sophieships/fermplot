@@ -11,6 +11,7 @@ import {
   type ICellRendererParams,
   ModuleRegistry,
   NumberFilterModule,
+  RowApiModule,
   RowSelectionModule,
   type RowSelectionOptions,
   RowStyleModule,
@@ -44,6 +45,7 @@ ModuleRegistry.registerModules([
   ExternalFilterModule,
   RowStyleModule,
   TooltipModule,
+  RowApiModule,
   RowSelectionModule,
   ColumnAutoSizeModule,
 ]);
