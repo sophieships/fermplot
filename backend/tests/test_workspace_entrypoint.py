@@ -117,3 +117,66 @@ def test_entrypoint_seeds_personas_after_runtime_readiness(tmp_path: Path):
     assert calls.index("-m app.db.workspace_readiness") < calls.index(
         "-m app.db.seeds.runner development"
     )
+
+
+def test_entrypoint_bootstraps_checked_in_demo_profiles(tmp_path: Path):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
+        "DATABASE_URL": "postgresql://app@database/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "BOOTSTRAP_DEMO_DATA": "true",
+        "ENV": "development",
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0
+    calls = call_log.read_text().splitlines()
+    assert "-m app.db.seeds.runner metrics" in calls
+    assert (
+        "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+        "--workspace development-sandbox --actor local-docker-startup"
+    ) in calls
+    assert (
+        "-m scripts.synth_data.demo_data bootstrap --profile company-preview "
+        "--workspace fictional-company-history --actor local-docker-startup"
+    ) in calls
+    assert calls.index("-m app.db.seeds.runner development") < calls.index(
+        "-m app.db.seeds.runner metrics"
+    )
+
+
+def test_entrypoint_rejects_demo_bootstrap_outside_development(tmp_path: Path):
+    _failing_python(tmp_path)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "BOOTSTRAP_DEMO_DATA": "true",
+        "ENV": "production",
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    assert "requires development workspace enforcement" in completed.stderr

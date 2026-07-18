@@ -22,6 +22,7 @@ services:
       - ENV=development
       - AUTH_MODE=disabled
       - WORKSPACE_ENFORCEMENT_ENABLED=true
+      - BOOTSTRAP_DEMO_DATA=true
       - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
       - UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv

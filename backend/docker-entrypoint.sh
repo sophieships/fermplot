@@ -14,6 +14,26 @@ case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
     ;;
 esac
 
+case "${BOOTSTRAP_DEMO_DATA:-false}" in
+  [Tt][Rr][Uu][Ee])
+    BOOTSTRAP_DEMO_DATA_ACTIVE=1
+    ;;
+  [Ff][Aa][Ll][Ss][Ee]|"")
+    BOOTSTRAP_DEMO_DATA_ACTIVE=0
+    ;;
+  *)
+    echo "BOOTSTRAP_DEMO_DATA must be 'true' or 'false'" >&2
+    exit 1
+    ;;
+esac
+
+if [ "$BOOTSTRAP_DEMO_DATA_ACTIVE" = "1" ] && {
+  [ "${ENV:-production}" != "development" ] || [ "$WORKSPACE_ENFORCEMENT_ACTIVE" != "1" ];
+}; then
+  echo "BOOTSTRAP_DEMO_DATA requires development workspace enforcement." >&2
+  exit 1
+fi
+
 if [ "${SYNC_DEV_VENV:-0}" = "1" ]; then
   DEV_VENV="${UV_PROJECT_ENVIRONMENT:-/opt/fermplot-venv}"
   export UV_PROJECT_ENVIRONMENT="$DEV_VENV"
@@ -74,6 +94,24 @@ if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   if [ "${ENV:-production}" = "development" ]; then
     echo "Ensuring deterministic development personas..."
     python -m app.db.seeds.runner development
+    if [ "$BOOTSTRAP_DEMO_DATA_ACTIVE" = "1" ]; then
+      if [ -z "$MIGRATION_DATABASE_URL" ]; then
+        echo "BOOTSTRAP_DEMO_DATA requires MIGRATION_DATABASE_URL." >&2
+        exit 1
+      fi
+      echo "Ensuring development metric catalog..."
+      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
+      echo "Ensuring Development Sandbox demo data..."
+      python -m scripts.synth_data.demo_data bootstrap \
+        --profile sandbox \
+        --workspace development-sandbox \
+        --actor local-docker-startup
+      echo "Ensuring Fictional Company History preview data..."
+      python -m scripts.synth_data.demo_data bootstrap \
+        --profile company-preview \
+        --workspace fictional-company-history \
+        --actor local-docker-startup
+    fi
   fi
 fi
 

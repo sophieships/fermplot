@@ -20,6 +20,11 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 # Backend API: http://localhost:8100
 ```
 
+The development backend migrates the database and idempotently prepares the
+checked-in demo profiles before it becomes healthy. Developer receives the
+eight-run Development Sandbox; Company Scientist receives the 12-run Fictional
+Company History preview. Existing matching loads are preserved and skipped.
+
 ### Production-like Mode
 
 ```bash
