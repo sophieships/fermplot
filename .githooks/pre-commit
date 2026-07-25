@@ -1,13 +1,17 @@
 #!/bin/bash
-# Git pre-commit hook: gitleaks secret scanning + AGENTS.md sync
+# Git pre-commit hook: gitleaks secret scanning
 set -euo pipefail
-
-PROJECT_ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT_DIR="$PROJECT_ROOT/scripts"
 
 if command -v gitleaks >/dev/null 2>&1; then
     echo "Running gitleaks staged scan..."
-    if ! gitleaks git --pre-commit --staged --no-banner; then
+    # gitleaks renamed the staged scan from `protect` to `git` in 8.18. Support
+    # both so the hook does not silently fail on an older installed binary.
+    if gitleaks git --help >/dev/null 2>&1; then
+        scan=(gitleaks git --pre-commit --staged --no-banner)
+    else
+        scan=(gitleaks protect --staged --no-banner)
+    fi
+    if ! "${scan[@]}"; then
         echo "Error: gitleaks found secrets in staged changes." >&2
         exit 1
     fi
@@ -16,23 +20,6 @@ elif [ "${SKIP_GITLEAKS:-0}" = "1" ]; then
 else
     echo "Error: gitleaks not installed. Install: https://github.com/gitleaks/gitleaks#installing" >&2
     echo "To skip: SKIP_GITLEAKS=1 git commit ..." >&2
-    exit 1
-fi
-
-claude_files_changed=$(git diff --cached --name-only | grep -E "^(CLAUDE|AGENTS)\.md$" || true)
-
-if [ -z "$claude_files_changed" ]; then
-    exit 0
-fi
-
-echo -e "📄 CLAUDE/AGENTS changes detected"
-echo -e "🔄 Syncing AGENTS.md from CLAUDE.md..."
-if output=$("$SCRIPT_DIR/sync_agents.sh" 2>&1); then
-    echo -e "✅ AGENTS.md synced"
-else
-    echo -e "⚠️  Failed to sync AGENTS.md"
-    echo "Error details:"
-    echo "$output"
     exit 1
 fi
 
