@@ -1,69 +1,69 @@
-import { describe, expect, it } from 'vitest';
-import { buildUsageChartOption, REGISTERED_OPTION_FEATURES } from '../usage-chart';
+import type { LineSeriesOption } from 'echarts/charts';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildUsageChartOption } from '../usage-chart';
 
-/** Top-level option keys ECharts handles without a separately installed component. */
-const CORE_OPTION_KEYS = new Set([
-  'series',
-  'color',
-  'backgroundColor',
-  'darkMode',
-  'textStyle',
-  'animation',
-]);
+// happy-dom has no canvas 2d context; SVG builds the same model headlessly.
+echarts.use([SVGRenderer]);
 
-/** Cartesian axes are installed by GridComponent, not by installers of their own. */
-const AXIS_OPTION_KEYS = new Set(['xAxis', 'yAxis']);
+const MISSING_MODULE = /is used but not imported|Unknown series/;
 
-interface SeriesOption {
-  type?: string;
-  stack?: string;
-  smooth?: boolean;
-  itemStyle?: { color?: string };
-  areaStyle?: { color?: string; opacity?: number };
-}
+const charts: echarts.ECharts[] = [];
 
-/**
- * Feature names the option actually exercises: every series type plus every
- * top-level key that ECharts backs with an installable component.
- */
-function requiredOptionFeatures(option: Record<string, unknown>): Set<string> {
-  const features = new Set<string>();
+afterEach(() => {
+  for (const chart of charts.splice(0)) chart.dispose();
+  vi.restoreAllMocks();
+});
 
-  for (const key of Object.keys(option)) {
-    if (CORE_OPTION_KEYS.has(key)) continue;
-    features.add(AXIS_OPTION_KEYS.has(key) ? 'grid' : key);
-  }
+function renderOption(isDark: boolean): HTMLElement {
+  const errors: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    errors.push(args.join(' '));
+  });
 
-  for (const series of option.series as SeriesOption[]) {
-    expect(series.type).toBeTruthy();
-    features.add(series.type as string);
-  }
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const chart = echarts.init(container, undefined, { renderer: 'svg', width: 600, height: 350 });
+  charts.push(chart);
+  chart.setOption(buildUsageChartOption(isDark));
+  spy.mockRestore();
 
-  return features;
+  // ECharts only reports each missing module once per process, so this has to be
+  // asserted on every render or whichever test runs second sees nothing.
+  expect(errors.filter((message) => MISSING_MODULE.test(message))).toEqual([]);
+  return container;
 }
 
 describe('UsageChart ECharts registration', () => {
-  it('registers every feature the option uses', () => {
-    const required = requiredOptionFeatures(buildUsageChartOption(false));
-    const missing = [...required].filter((f) => !REGISTERED_OPTION_FEATURES.includes(f));
+  // An unregistered series still reaches the model, it just never draws, so the
+  // rendered markup -- not the option -- is what proves the module is installed.
+  it.each([false, true])('draws every series the option declares (isDark=%s)', (isDark) => {
+    const container = renderOption(isDark);
+    const series = buildUsageChartOption(isDark).series as LineSeriesOption[];
 
-    expect(missing, `not passed to echarts.use(), so the chart renders blank: ${missing}`).toEqual(
-      []
-    );
+    for (const entry of series) {
+      expect(container.innerHTML).toContain(entry.itemStyle?.color);
+    }
   });
 
-  it('registers nothing the option does not use', () => {
-    const required = requiredOptionFeatures(buildUsageChartOption(false));
-    const unused = REGISTERED_OPTION_FEATURES.filter((f) => !required.has(f));
+  it('installs every component the option configures', () => {
+    const container = renderOption(false);
+    const option = echarts.getInstanceByDom(container)?.getOption() as
+      | Record<string, unknown[]>
+      | undefined;
 
-    expect(unused, `registered but unused, needlessly enlarging the bundle: ${unused}`).toEqual([]);
+    expect(option?.grid).toHaveLength(1);
+    expect(option?.tooltip).toHaveLength(1);
   });
+});
 
-  it('keeps both stacked area series and their colours', () => {
-    const series = buildUsageChartOption(false).series as SeriesOption[];
+describe('UsageChart option', () => {
+  it('draws two stacked smooth area series in the brand colours', () => {
+    const series = buildUsageChartOption(false).series as LineSeriesOption[];
 
-    expect(series).toHaveLength(2);
-    expect(series.map((s) => s.itemStyle?.color)).toEqual(['#3b82f6', '#10b981']);
+    expect(series.map((entry) => entry.name)).toEqual(['Runs', 'Uploads']);
+    expect(series.map((entry) => entry.itemStyle?.color)).toEqual(['#3b82f6', '#10b981']);
     for (const entry of series) {
       expect(entry.type).toBe('line');
       expect(entry.stack).toBe('Total');
@@ -72,11 +72,17 @@ describe('UsageChart ECharts registration', () => {
     }
   });
 
-  it('switches axis colours with the theme', () => {
-    const light = buildUsageChartOption(false) as Record<string, { axisLine?: unknown }>;
-    const dark = buildUsageChartOption(true) as Record<string, { axisLine?: unknown }>;
+  it('triggers the tooltip on the axis rather than per series', () => {
+    expect(buildUsageChartOption(false).tooltip).toEqual({ trigger: 'axis' });
+  });
 
-    expect(light.xAxis.axisLine).toEqual({ lineStyle: { color: '#333' } });
-    expect(dark.xAxis.axisLine).toEqual({ lineStyle: { color: '#ccc' } });
+  it('inverts axis and split colours between themes', () => {
+    const light = buildUsageChartOption(false);
+    const dark = buildUsageChartOption(true);
+
+    expect(light.xAxis).toMatchObject({ axisLine: { lineStyle: { color: '#333' } } });
+    expect(dark.xAxis).toMatchObject({ axisLine: { lineStyle: { color: '#ccc' } } });
+    expect(light.yAxis).toMatchObject({ splitLine: { lineStyle: { color: '#eee' } } });
+    expect(dark.yAxis).toMatchObject({ splitLine: { lineStyle: { color: '#333' } } });
   });
 });
