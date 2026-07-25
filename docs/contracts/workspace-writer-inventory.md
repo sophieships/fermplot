@@ -74,7 +74,7 @@ command becomes the only supported full-corpus loader.
 ## Delivery amendment (2026-07-24)
 
 This amendment supersedes the future-tense framing of this inventory. Every
-"Required change" cell below describes work that shipped in GitHub PRs #425–#436,
+"Required change" cell above describes work that shipped in GitHub PRs #425–#436,
 merged 2026-07-17. Read the PR column as a delivery record, not a plan.
 
 The gating condition in "PR 6 may make direct owners non-null only after every row
