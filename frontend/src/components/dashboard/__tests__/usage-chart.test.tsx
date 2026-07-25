@@ -1,8 +1,28 @@
+import { render } from '@testing-library/react';
 import type { LineSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildUsageChartOption } from '../usage-chart';
+import { buildUsageChartOption, UsageChart, type UsageChartOption } from '../usage-chart';
+
+const mocks = vi.hoisted(() => ({
+  themeState: { theme: 'system', resolvedTheme: 'light' } as {
+    theme: string;
+    resolvedTheme?: string;
+  },
+  renderedOptions: [] as UsageChartOption[],
+}));
+
+vi.mock('next-themes', () => ({ useTheme: () => mocks.themeState }));
+
+// Standing in for the chart keeps the component test off happy-dom's unpaintable
+// canvas and exposes the option the component actually hands ECharts.
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: ({ option }: { option: UsageChartOption }) => {
+    mocks.renderedOptions.push(option);
+    return <div data-testid="usage-chart" />;
+  },
+}));
 
 // These tests only prove anything while vitest gives each file its own module
 // registry: echarts.use() is process-wide, and several other chart modules
@@ -18,8 +38,18 @@ const containers: HTMLElement[] = [];
 afterEach(() => {
   for (const chart of charts.splice(0)) chart.dispose();
   for (const container of containers.splice(0)) container.remove();
+  mocks.renderedOptions.length = 0;
   vi.restoreAllMocks();
 });
+
+function renderUsageChart(theme: string, resolvedTheme?: string): UsageChartOption {
+  mocks.themeState = { theme, resolvedTheme };
+  render(<UsageChart />);
+
+  const option = mocks.renderedOptions.at(-1);
+  if (!option) throw new Error('UsageChart never handed an option to ECharts');
+  return option;
+}
 
 function newContainer(): HTMLElement {
   const container = document.createElement('div');
@@ -118,5 +148,22 @@ describe('UsageChart option', () => {
     expect(dark.xAxis).toMatchObject({ axisLine: { lineStyle: { color: '#ccc' } } });
     expect(light.yAxis).toMatchObject({ splitLine: { lineStyle: { color: '#eee' } } });
     expect(dark.yAxis).toMatchObject({ splitLine: { lineStyle: { color: '#333' } } });
+  });
+
+  // The default theme is 'system', so `theme` never reads 'dark' for anyone who
+  // never picked one -- only resolvedTheme carries the OS preference (#445).
+  it.each([
+    ['system', 'dark', true],
+    ['system', 'light', false],
+    ['dark', 'dark', true],
+    ['light', 'light', false],
+  ])('follows resolvedTheme when theme is %s and it resolves to %s', (theme, resolved, isDark) => {
+    expect(renderUsageChart(theme, resolved)).toEqual(buildUsageChartOption(isDark));
+  });
+
+  // next-themes has no resolution to report until it mounts; the siblings ride out
+  // that first render as light rather than guarding it, and so does this one.
+  it('falls back to light while resolvedTheme is still undefined', () => {
+    expect(renderUsageChart('system', undefined)).toEqual(buildUsageChartOption(false));
   });
 });
