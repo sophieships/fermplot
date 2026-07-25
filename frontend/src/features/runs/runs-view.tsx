@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -9,14 +10,19 @@ import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/vali
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
-import { RunsSkeleton } from './components/runs-skeleton';
-import { RunsTable } from './components/runs-table';
+import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsFilterState, RunView } from './types';
+
+// ag-grid was 253 kB of the /runs first load until this went dynamic.
+const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
+  ssr: false,
+  loading: () => <RunsTableSkeleton />,
+});
 
 const RUNS_PAGE_SIZE = 50;
 

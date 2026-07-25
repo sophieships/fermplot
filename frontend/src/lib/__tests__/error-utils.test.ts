@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError, ValidationError } from '../api/errors';
-import { getApiErrorMessage, logError, serializeError } from '../error-utils';
+import { getApiErrorMessage, isChunkLoadError, logError, serializeError } from '../error-utils';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -56,5 +56,24 @@ describe('getApiErrorMessage', () => {
         context: { operation: 'auth.me' },
       })
     );
+  });
+});
+
+describe('isChunkLoadError', () => {
+  it('recognizes webpack chunk failures by name and by message', () => {
+    const named = new Error('boom');
+    named.name = 'ChunkLoadError';
+
+    expect(isChunkLoadError(named)).toBe(true);
+    expect(isChunkLoadError(new Error('Loading chunk 4821 failed.'))).toBe(true);
+    expect(
+      isChunkLoadError(new Error('Failed to fetch dynamically imported module: /_next/x.js'))
+    ).toBe(true);
+  });
+
+  it('leaves ordinary render errors to the normal retry path', () => {
+    expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
+    expect(isChunkLoadError(new APIError(500, 'Internal Server Error'))).toBe(false);
+    expect(isChunkLoadError('Loading chunk 1 failed.')).toBe(false);
   });
 });

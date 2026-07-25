@@ -35,6 +35,21 @@ export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }
 
+/**
+ * A lazy chunk that failed to download, usually a deploy replacing the hashed
+ * chunk a long-lived tab still wants. Worth singling out because next/dynamic
+ * memoizes the rejection, so an error boundary's reset re-throws the same error
+ * and only a full reload recovers.
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'ChunkLoadError') return true;
+  // The three message shapes, in order: webpack, native ESM, Firefox's wording.
+  return /Loading (CSS )?chunk .* failed|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(
+    error.message
+  );
+}
+
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;

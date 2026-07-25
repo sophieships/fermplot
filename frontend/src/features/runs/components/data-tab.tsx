@@ -1,7 +1,7 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RunTimeSeriesChart } from '@/components/charts/run-time-series-chart';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +10,12 @@ import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/e
 import { logError } from '@/lib/error-utils';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+
+// ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
+const RunTimeSeriesChart = dynamic(
+  () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
+  { ssr: false, loading: () => <Skeleton className="h-[450px] w-full" /> }
+);
 
 interface DataTabProps {
   runId: string;
