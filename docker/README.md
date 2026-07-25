@@ -196,24 +196,6 @@ PORT=8000
 - **Production**: Named volumes for data persistence
 - **Data Volume**: `fermplot_data` - Database files
 - **Upload Volume**: `fermplot_uploads` - Uploaded CSV files
-- **Next Cache Volume**: `fermplot_next_cache` - Dev frontend `/app/.next`
-
-#### Resetting the dev frontend cache
-
-`fermplot_next_cache` persists `/app/.next` across container recreates while
-`node_modules` stays image-owned, so a Next upgrade or a dependency change can
-leave a stale `.next` behind a new dependency tree. Symptoms are module-not-found
-errors or chunks that do not match the source. Reset just that volume — `down -v`
-would also destroy the database and uploads:
-
-```bash
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml rm -sf frontend
-docker volume rm fermplot_fermplot_next_cache
-docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d frontend
-```
-
-The volume name is prefixed with `COMPOSE_PROJECT_NAME` (`fermplot`, set in
-`.env`); confirm yours with `docker volume ls | grep next_cache`.
 
 ## Data Persistence
 
