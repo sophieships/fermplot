@@ -31,11 +31,13 @@ import ComparisonView, {
   buildSmallMultipleChartOption,
   comparisonMetricExtents,
   comparisonSeriesTableRows,
-  connectComparisonChart,
-  disconnectComparisonChartGroup,
   mostActionableComparisonError,
   shouldFallbackToRelativeAlignment,
 } from '../comparison-view';
+import {
+  connectComparisonChart,
+  disconnectComparisonChartGroup,
+} from '../components/comparison-charts';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {

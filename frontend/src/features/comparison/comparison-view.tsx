@@ -8,26 +8,15 @@ import {
   IconRefresh,
   IconX,
 } from '@tabler/icons-react';
-import { LineChart } from 'echarts/charts';
-import {
-  AxisPointerComponent,
-  DataZoomComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-} from 'echarts/components';
-import * as echarts from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { FixedSizeList, type ListChildComponentProps } from 'react-window';
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -43,55 +32,46 @@ import { logError } from '@/lib/error-utils';
 import type {
   RunComparisonMetric,
   RunComparisonResponse,
-  RunComparisonSeries,
   RunSummary,
 } from '@/lib/validation/runs.schema';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useComparisonParams } from './hooks/use-comparison-params';
+import {
+  comparisonSeriesTableRows,
+  metricLabel,
+  shouldFallbackToRelativeAlignment,
+} from './lib/comparison-chart-options';
 
-echarts.use([
-  AxisPointerComponent,
-  TooltipComponent,
-  GridComponent,
-  LegendComponent,
-  DataZoomComponent,
-  LineChart,
-  CanvasRenderer,
-]);
+export type { ComparisonSeriesTableRow } from './lib/comparison-chart-options';
+export {
+  buildComparisonChartOption,
+  buildSmallMultipleChartOption,
+  comparisonMetricExtents,
+  comparisonSeriesTableRows,
+  shouldFallbackToRelativeAlignment,
+} from './lib/comparison-chart-options';
 
-const SERIES_COLORS = [
-  '#2563eb',
-  '#16a34a',
-  '#f97316',
-  '#9333ea',
-  '#db2777',
-  '#0891b2',
-  '#65a30d',
-  '#dc2626',
-  '#4f46e5',
-  '#0f766e',
-];
+// ECharts and react-window are ~230 kB of the /analytics/compare first load.
+// The run picker and the metric selector are usable long before a comparison
+// resolves, so the plotting code arrives on demand instead.
+const ComparisonChart = dynamic(
+  () => import('./components/comparison-charts').then((m) => m.ComparisonChart),
+  { ssr: false, loading: () => <ComparisonChartFallback /> }
+);
 
-const SERIES_COLORS_DARK = [
-  '#60a5fa',
-  '#4ade80',
-  '#fb923c',
-  '#c084fc',
-  '#f472b6',
-  '#22d3ee',
-  '#a3e635',
-  '#f87171',
-  '#818cf8',
-  '#2dd4bf',
-];
+const SmallMultiplesGrid = dynamic(
+  () => import('./components/comparison-charts').then((m) => m.SmallMultiplesGrid),
+  { ssr: false, loading: () => <ComparisonChartFallback /> }
+);
 
-const GRID_PANEL_HEIGHT = 320;
-const GRID_ROW_GAP = 16;
+function ComparisonChartFallback() {
+  return <Skeleton className="h-[420px] w-full" />;
+}
+
 const RUN_SELECTOR_PAGE_SIZE = 50;
 const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
   'Absolute time had no plottable timestamps, so this view switched to relative time.';
 
-type ComparisonChartInstance = echarts.EChartsType & { group?: string };
 type ComparisonLoadResult = {
   available: RunComparisonMetric[];
   comparison: RunComparisonResponse;
@@ -135,70 +115,6 @@ function RunSelectorRow({
   );
 }
 
-function metricLabel(metric: RunComparisonMetric): string {
-  return metric.units.length > 0
-    ? `${metric.variable_display_name} (${metric.units.join(', ')})`
-    : metric.variable_display_name;
-}
-
-function seriesLabel(series: RunComparisonSeries, runNames: Map<string, string>): string {
-  const runName = runNames.get(series.run_id) ?? series.run_id;
-  const unit = series.unit ? ` (${series.unit})` : '';
-  return `${runName} - ${series.variable_display_name}${unit}`;
-}
-
-function latestPoint(
-  series: RunComparisonSeries,
-  xField: RunComparisonResponse['alignment']['x_field']
-) {
-  const points =
-    xField === 'ts_utc' ? series.points.filter((point) => point.ts_utc) : series.points;
-  return points.at(-1);
-}
-
-export interface ComparisonSeriesTableRow {
-  key: string;
-  runName: string;
-  metricName: string;
-  unit: string;
-  plottedPoints: number;
-  rawPoints: number;
-  latestValue: number | null | undefined;
-  qualitySummary: string;
-}
-
-function summarizeQuality(series: RunComparisonSeries): string {
-  const counts = new Map<string, number>();
-  for (const point of series.points) {
-    counts.set(point.quality, (counts.get(point.quality) ?? 0) + 1);
-  }
-  if (counts.size === 0) return '--';
-  return [...counts.entries()]
-    .sort(([qualityA], [qualityB]) => qualityA.localeCompare(qualityB))
-    .map(([quality, count]) => `${quality} ${count}`)
-    .join(', ');
-}
-
-export function comparisonSeriesTableRows(
-  comparison: RunComparisonResponse,
-  runNames: Map<string, string>
-): ComparisonSeriesTableRow[] {
-  return comparison.series.map((series) => {
-    const plotted = plottedPoints(series, comparison.alignment.x_field);
-    const latest = latestPoint(series, comparison.alignment.x_field);
-    return {
-      key: `${series.run_id}-${series.variable_name}`,
-      runName: runNames.get(series.run_id) ?? series.run_id,
-      metricName: series.variable_display_name,
-      unit: series.unit ?? '--',
-      plottedPoints: plotted.length,
-      rawPoints: series.point_count,
-      latestValue: latest?.value,
-      qualitySummary: summarizeQuality(series),
-    };
-  });
-}
-
 function formatValue(value: number | null | undefined): string {
   if (value === null || value === undefined) return '--';
   return Number.isInteger(value)
@@ -206,36 +122,6 @@ function formatValue(value: number | null | undefined): string {
     : value.toLocaleString(undefined, {
         maximumFractionDigits: 4,
       });
-}
-
-function formatAxisTick(value: number | string): string {
-  if (typeof value !== 'number') return String(value);
-  const abs = Math.abs(value);
-  if (abs >= 100 || (abs > 0 && abs < 0.01)) return value.toPrecision(3);
-  return Number.isInteger(value)
-    ? String(value)
-    : value.toLocaleString(undefined, { maximumFractionDigits: 3 });
-}
-
-function plottedPoints(
-  series: RunComparisonSeries,
-  xField: RunComparisonResponse['alignment']['x_field']
-): Array<[string | number, number]> {
-  return series.points
-    .map((point) => {
-      if (xField === 'ts_utc') {
-        return point.ts_utc ? [point.ts_utc, point.value] : null;
-      }
-      return [point.time_hours, point.value];
-    })
-    .filter((point): point is [string | number, number] => point !== null);
-}
-
-function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
-  return comparison.series.reduce(
-    (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
-    0
-  );
 }
 
 function comparisonFallbackKey({
@@ -261,42 +147,6 @@ function comparisonFallbackKey({
     requestedUnit: requestedUnit.trim(),
     compatibilityMode,
   });
-}
-
-export function shouldFallbackToRelativeAlignment(comparison: RunComparisonResponse): boolean {
-  return (
-    comparison.alignment.mode === 'absolute' &&
-    comparison.alignment.x_field === 'ts_utc' &&
-    comparisonPlottedPointCount(comparison) === 0 &&
-    comparison.series.some((series) =>
-      series.points.some((point) => Number.isFinite(point.time_hours))
-    )
-  );
-}
-
-export function comparisonMetricExtents(
-  comparison: RunComparisonResponse
-): Map<string, [number, number]> {
-  const extents = new Map<string, [number, number]>();
-  for (const series of comparison.series) {
-    for (const [, value] of plottedPoints(series, comparison.alignment.x_field)) {
-      const current = extents.get(series.variable_name);
-      if (!current) {
-        extents.set(series.variable_name, [value, value]);
-      } else {
-        current[0] = Math.min(current[0], value);
-        current[1] = Math.max(current[1], value);
-      }
-    }
-  }
-
-  for (const [metric, [min, max]] of extents) {
-    if (min === max) {
-      const pad = Math.abs(min) > 0 ? Math.abs(min) * 0.1 : 1;
-      extents.set(metric, [min - pad, max + pad]);
-    }
-  }
-  return extents;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -378,457 +228,6 @@ export function mostActionableComparisonError(
   if (formatStrictComparisonError(selectedReason) !== null) return selectedReason;
   if (formatStrictComparisonError(availableReason) !== null) return availableReason;
   return selectedReason;
-}
-
-export function buildComparisonChartOption(
-  comparison: RunComparisonResponse,
-  isDark: boolean,
-  options: {
-    seriesFilter?: (series: RunComparisonSeries) => boolean;
-    yExtent?: [number, number];
-    showLegend?: boolean;
-    dataZoomMode?: 'slider' | 'inside' | 'none';
-    compact?: boolean;
-  } = {}
-): echarts.EChartsCoreOption {
-  const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
-  const axisColor = isDark ? '#e5e7eb' : '#333333';
-  const gridColor = isDark ? '#27272a' : '#e5e7eb';
-  const runNames = new Map(comparison.runs.map((run) => [run.id, run.name]));
-  const isAbsolute = comparison.alignment.x_field === 'ts_utc';
-  const showLegend = options.showLegend ?? true;
-  const dataZoomMode = options.dataZoomMode ?? 'slider';
-  const series = options.seriesFilter
-    ? comparison.series.filter(options.seriesFilter)
-    : comparison.series;
-  const dataZoom =
-    dataZoomMode === 'none'
-      ? []
-      : [
-          {
-            type: 'inside',
-            xAxisIndex: 0,
-            yAxisIndex: 'none',
-            start: 0,
-            end: 100,
-          },
-          ...(dataZoomMode === 'slider'
-            ? [
-                {
-                  type: 'slider',
-                  xAxisIndex: 0,
-                  yAxisIndex: 'none',
-                  start: 0,
-                  end: 100,
-                },
-              ]
-            : []),
-        ];
-
-  return {
-    backgroundColor: 'transparent',
-    color: colors,
-    tooltip: {
-      trigger: 'axis',
-      textStyle: { color: axisColor },
-      backgroundColor: isDark ? '#23272e' : '#ffffff',
-      borderColor: isDark ? '#52525b' : '#d1d5db',
-      borderWidth: 1,
-      axisPointer: { type: 'cross' },
-    },
-    axisPointer: {
-      link: [{ xAxisIndex: 'all' }],
-      label: { color: axisColor, backgroundColor: isDark ? '#3f3f46' : '#f4f4f5' },
-    },
-    legend: {
-      type: 'scroll',
-      top: 0,
-      textStyle: { color: axisColor },
-      tooltip: {
-        show: true,
-        confine: true,
-        extraCssText: 'max-width: 320px; white-space: normal; overflow-wrap: anywhere;',
-      },
-      show: showLegend,
-    },
-    grid: {
-      left: options.compact ? 44 : '3%',
-      right: options.compact ? 16 : '4%',
-      bottom: dataZoomMode === 'slider' ? '16%' : 42,
-      top: showLegend ? 48 : 16,
-      containLabel: true,
-    },
-    dataZoom,
-    xAxis: {
-      type: isAbsolute ? 'time' : 'value',
-      name: isAbsolute ? 'Timestamp (UTC)' : 'Time (h)',
-      nameLocation: 'middle',
-      nameGap: 32,
-      axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor, formatter: formatAxisTick },
-      nameTextStyle: { color: axisColor },
-    },
-    yAxis: {
-      type: 'value',
-      min: options.yExtent?.[0],
-      max: options.yExtent?.[1],
-      axisLine: { lineStyle: { color: axisColor } },
-      splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor, formatter: formatAxisTick },
-    },
-    series: series.map((series, index) => {
-      const data = plottedPoints(series, comparison.alignment.x_field);
-
-      return {
-        name: seriesLabel(series, runNames),
-        type: 'line',
-        data,
-        smooth: false,
-        lineStyle: { width: options.compact ? 2 : 2.5 },
-        showSymbol: data.length <= 1,
-        connectNulls: false,
-        itemStyle: { color: colors[index % colors.length] },
-        emphasis: { focus: 'series' },
-      };
-    }),
-    media: [
-      {
-        query: { maxWidth: 600 },
-        option: {
-          legend: {
-            left: 8,
-            right: 8,
-            itemWidth: 18,
-            itemGap: 10,
-            pageIconSize: 10,
-            pageButtonGap: 6,
-            textStyle: {
-              color: axisColor,
-              width: 120,
-              overflow: 'truncate',
-              ellipsis: '…',
-            },
-          },
-        },
-      },
-      {
-        query: { minWidth: 601 },
-        option: {
-          legend: {
-            left: 8,
-            right: 8,
-            itemWidth: 25,
-            itemGap: 10,
-            pageIconSize: 15,
-            pageButtonGap: 6,
-            textStyle: {
-              color: axisColor,
-              width: 260,
-              overflow: 'truncate',
-              ellipsis: '…',
-            },
-          },
-        },
-      },
-    ],
-  };
-}
-
-function ComparisonChart({ comparison }: { comparison: RunComparisonResponse }) {
-  const { resolvedTheme } = useTheme();
-  const option = useMemo(
-    () => buildComparisonChartOption(comparison, resolvedTheme === 'dark'),
-    [comparison, resolvedTheme]
-  );
-
-  const plottedPointCount = comparison.series.reduce((total, series) => {
-    if (comparison.alignment.x_field === 'ts_utc') {
-      return total + series.points.filter((point) => point.ts_utc).length;
-    }
-    return total + series.points.length;
-  }, 0);
-
-  if (plottedPointCount === 0) {
-    return (
-      <div className="flex h-72 items-center justify-center text-sm text-muted-foreground">
-        No plottable points for the selected alignment.
-      </div>
-    );
-  }
-
-  return (
-    <ReactEChartsCore
-      echarts={echarts}
-      option={option}
-      notMerge={true}
-      lazyUpdate={true}
-      style={{ height: 420, width: '100%' }}
-    />
-  );
-}
-
-interface SmallMultiplePanel {
-  key: string;
-  runId: string;
-  runName: string;
-  metricName: string;
-  metricLabel: string;
-  series: RunComparisonSeries[];
-  yExtent: [number, number] | undefined;
-}
-
-function useGridColumnCount() {
-  const [columns, setColumns] = useState(1);
-
-  useEffect(() => {
-    function updateColumns() {
-      if (window.innerWidth >= 1280) {
-        setColumns(3);
-      } else if (window.innerWidth >= 768) {
-        setColumns(2);
-      } else {
-        setColumns(1);
-      }
-    }
-    updateColumns();
-    window.addEventListener('resize', updateColumns);
-    return () => window.removeEventListener('resize', updateColumns);
-  }, []);
-
-  return columns;
-}
-
-export function buildSmallMultipleChartOption(
-  comparison: RunComparisonResponse,
-  isDark: boolean,
-  panel: Pick<SmallMultiplePanel, 'runId' | 'metricName' | 'yExtent'>
-): echarts.EChartsCoreOption {
-  return buildComparisonChartOption(comparison, isDark, {
-    seriesFilter: (series) =>
-      series.run_id === panel.runId && series.variable_name === panel.metricName,
-    yExtent: panel.yExtent,
-    showLegend: false,
-    dataZoomMode: 'inside',
-    compact: true,
-  });
-}
-
-export function connectComparisonChart(
-  chart: ComparisonChartInstance,
-  groupId: string,
-  connectGroup: (groupId: string) => void = echarts.connect
-) {
-  chart.group = groupId;
-  connectGroup(groupId);
-  return () => {
-    chart.group = '';
-  };
-}
-
-export function disconnectComparisonChartGroup(
-  groupId: string,
-  disconnectGroup: (groupId: string) => void = echarts.disconnect
-) {
-  disconnectGroup(groupId);
-}
-
-function SmallMultipleChart({
-  comparison,
-  panel,
-  onChartReady,
-}: {
-  comparison: RunComparisonResponse;
-  panel: SmallMultiplePanel;
-  onChartReady: (chart: ComparisonChartInstance) => () => void;
-}) {
-  const { resolvedTheme } = useTheme();
-  const cleanupRef = useRef<(() => void) | null>(null);
-  const option = useMemo(
-    () => buildSmallMultipleChartOption(comparison, resolvedTheme === 'dark', panel),
-    [comparison, panel, resolvedTheme]
-  );
-  const handleChartReady = useCallback(
-    (chart: ComparisonChartInstance) => {
-      cleanupRef.current?.();
-      cleanupRef.current = onChartReady(chart);
-    },
-    [onChartReady]
-  );
-  useEffect(
-    () => () => {
-      cleanupRef.current?.();
-      cleanupRef.current = null;
-    },
-    []
-  );
-  const pointCount = panel.series.reduce(
-    (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
-    0
-  );
-
-  return (
-    <div className="rounded-lg border bg-background min-w-0" data-testid="small-multiple-panel">
-      <div className="flex items-start justify-between gap-3 border-b px-3 py-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold">{panel.runName}</h3>
-          <p className="truncate text-xs text-muted-foreground">{panel.metricLabel}</p>
-        </div>
-        <Badge variant="outline" className="shrink-0 text-[11px]">
-          {pointCount}
-        </Badge>
-      </div>
-      {pointCount === 0 ? (
-        <div className="flex h-56 items-center justify-center px-4 text-center text-xs text-muted-foreground">
-          No plottable points.
-        </div>
-      ) : (
-        <ReactEChartsCore
-          echarts={echarts}
-          option={option}
-          notMerge={true}
-          lazyUpdate={true}
-          onChartReady={handleChartReady}
-          style={{ height: 240, width: '100%' }}
-        />
-      )}
-    </div>
-  );
-}
-
-function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse }) {
-  const columns = useGridColumnCount();
-  const reactId = useId();
-  const chartGroupId = useMemo(() => `comparison-grid-${reactId.replace(/:/g, '')}`, [reactId]);
-  const chartInstances = useRef(new Set<ComparisonChartInstance>());
-  const registerChart = useCallback(
-    (chart: ComparisonChartInstance) => {
-      chartInstances.current.add(chart);
-      const cleanupChart = connectComparisonChart(chart, chartGroupId);
-      return () => {
-        chartInstances.current.delete(chart);
-        cleanupChart();
-      };
-    },
-    [chartGroupId]
-  );
-  const metricExtents = useMemo(() => comparisonMetricExtents(comparison), [comparison]);
-  const panels = useMemo<SmallMultiplePanel[]>(() => {
-    const runNames = new Map(comparison.runs.map((run) => [run.id, run.name]));
-    const seriesByRunMetric = new Map<string, RunComparisonSeries[]>();
-    for (const series of comparison.series) {
-      const key = `${series.run_id}::${series.variable_name}`;
-      const bucket = seriesByRunMetric.get(key) ?? [];
-      bucket.push(series);
-      seriesByRunMetric.set(key, bucket);
-    }
-    return comparison.runs.flatMap((run) =>
-      comparison.metrics.map((metric) => {
-        const key = `${run.id}::${metric.variable_name}`;
-        return {
-          key,
-          runId: run.id,
-          runName: runNames.get(run.id) ?? run.id,
-          metricName: metric.variable_name,
-          metricLabel: metricLabel(metric),
-          series: seriesByRunMetric.get(key) ?? [],
-          yExtent: metricExtents.get(metric.variable_name),
-        };
-      })
-    );
-  }, [comparison, metricExtents]);
-
-  const rows = useMemo(() => {
-    const chunked: SmallMultiplePanel[][] = [];
-    for (let index = 0; index < panels.length; index += columns) {
-      chunked.push(panels.slice(index, index + columns));
-    }
-    return chunked;
-  }, [columns, panels]);
-
-  useEffect(
-    () => () => {
-      for (const chart of chartInstances.current) {
-        chart.group = '';
-      }
-      chartInstances.current.clear();
-      disconnectComparisonChartGroup(chartGroupId);
-    },
-    [chartGroupId]
-  );
-
-  if (panels.length === 0 || comparison.metrics.length === 0) {
-    return (
-      <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">
-        No grid panels available.
-      </div>
-    );
-  }
-
-  return (
-    <div data-testid="small-multiples-grid" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {comparison.runs.length} runs · {comparison.metrics.length} metrics · synchronized axes
-        </p>
-        <Badge variant="secondary" className="text-xs">
-          Virtualized
-        </Badge>
-      </div>
-      {comparison.missing_series.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
-          data-testid="grid-missing-series-summary"
-        >
-          <span className="font-medium text-foreground">
-            {comparison.missing_series.length} missing series
-          </span>
-          {comparison.missing_series.slice(0, 3).map((item) => (
-            <Badge
-              key={`${item.run_id}-${item.variable_name}`}
-              variant="outline"
-              className="text-[11px]"
-            >
-              {item.variable_name}
-            </Badge>
-          ))}
-          {comparison.missing_series.length > 3 && (
-            <span>+{comparison.missing_series.length - 3} more</span>
-          )}
-        </div>
-      )}
-      <FixedSizeList
-        height={Math.min(760, rows.length * (GRID_PANEL_HEIGHT + GRID_ROW_GAP))}
-        itemCount={rows.length}
-        itemSize={GRID_PANEL_HEIGHT + GRID_ROW_GAP}
-        overscanCount={2}
-        width="100%"
-      >
-        {({ index, style }: ListChildComponentProps) => (
-          <div
-            style={style}
-            className="grid gap-4 pr-2"
-            data-testid="small-multiples-row"
-            data-columns={rows[index].length}
-          >
-            <div
-              className="grid gap-4"
-              style={{ gridTemplateColumns: `repeat(${rows[index].length}, minmax(0, 1fr))` }}
-            >
-              {rows[index].map((panel) => (
-                <SmallMultipleChart
-                  key={panel.key}
-                  comparison={comparison}
-                  panel={panel}
-                  onChartReady={registerChart}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-      </FixedSizeList>
-    </div>
-  );
 }
 
 function ComparisonWarnings({ comparison }: { comparison: RunComparisonResponse }) {
