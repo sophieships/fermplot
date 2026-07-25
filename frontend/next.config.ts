@@ -25,8 +25,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Exclude performance results from file watching (#272), optimize chunks
-  webpack: (config, { isServer }) => {
+  // Next's default `ignored` is a single RegExp, and Webpack's array form takes
+  // only glob strings -- the two can't be merged, so replacing it drops the
+  // defaults. The first three globs restore them; without them the watcher
+  // traverses node_modules/.git/.next. Performance results excluded per #272.
+  webpack: (config) => {
     config.watchOptions = {
       ...config.watchOptions,
       ignored: [
@@ -36,28 +39,6 @@ const nextConfig: NextConfig = {
         '**/scripts/performance/results/**',
       ],
     };
-    if (!isServer && !isDev) {
-      config.optimization.splitChunks = {
-        ...config.optimization.splitChunks,
-        cacheGroups: {
-          ...config.optimization.splitChunks?.cacheGroups,
-          // Separate ag-grid into its own chunk
-          agGrid: {
-            test: /[\\/]node_modules[\\/](ag-grid|ag-grid-community|ag-grid-react)[\\/]/,
-            name: 'ag-grid',
-            chunks: 'all',
-            priority: 20,
-          },
-          // Separate large libraries
-          vendor: {
-            test: /[\\/]node_modules[\\/]/,
-            name: 'vendor',
-            chunks: 'all',
-            priority: 10,
-          },
-        },
-      };
-    }
     return config;
   },
 };
