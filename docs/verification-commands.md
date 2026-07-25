@@ -1,7 +1,5 @@
 # Verification Commands
 
-Last reviewed: 2026-05-08.
-
 This matrix records commands that are expected to exist and run from the listed
 working directory. Prefer these commands over stale notes in old planning docs.
 

@@ -1,6 +1,6 @@
 # Run Comparison Contract
 
-Last reviewed: 2026-05-13.
+**Status:** Locked on 2026-05-13
 
 This contract covers `POST /api/runs/compare`, the backend
 `RunComparisonRequest` and `RunComparisonResponse` schemas, the frontend

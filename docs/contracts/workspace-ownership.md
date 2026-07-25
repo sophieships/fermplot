@@ -136,6 +136,25 @@ non-quarantine workspace blocks downgrade unless the operator sets the explicit
 destructive flag and types the ownership-loss confirmation documented by the
 migration.
 
+#### Delivery amendment (2026-07-24)
+
+This amendment supersedes the future-tense delivery language above. The PR 1–10
+series shipped as GitHub PRs #425–#436 and merged on 2026-07-17. Read every
+"PR N will/introduces/makes" statement in this document as delivered:
+
+- Direct-owner columns are non-null in production shape via
+  `0010_enforce_workspace_ownership` (PR 6 / #430) across `experiments`, `runs`,
+  `uploaded_files`, `data_sources`, `measurements`, `analysis_runs`,
+  `curation_actions`.
+- `AuditLog` carries its nullable direct owner and hash-v2 rows via
+  `0009_workspace_audit_hashes` (PR 6 / #430).
+- `CorpusLoad` / `CorpusLoadItem` exist with direct ownership via
+  `0012_corpus_load_ledger` (PR 9 / #433).
+- The transitional allowance in "Until PR 6 makes ownership non-null" no longer
+  applies; unowned curated rows now fail the migration rather than being tolerated.
+
+The decisions themselves are unchanged and remain locked.
+
 ## Metric Identity Amendment
 
 This contract amends the pre-workspace auto-creation rule in

@@ -1,7 +1,5 @@
 # Pre-v0.1 Migration Policy
 
-Last reviewed: 2026-05-13.
-
 FermPlot used pre-v0.1 schema iteration rules while the product had no user-facing
 v0.1 release, external users, or irreplaceable staging data. Under that policy,
 the migration history could be squashed into a fresh baseline when the schema was

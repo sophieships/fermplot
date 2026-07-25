@@ -1,7 +1,5 @@
 # Company-Scale Synthetic Data
 
-Last reviewed: 2026-07-17.
-
 The company-history synthetic corpus extends the v0.2 fixture generator into a
 larger demo and stress-test data source. It is generated on demand so the full
 1,000-run corpus does not live in git. A 12-run preview is committed under

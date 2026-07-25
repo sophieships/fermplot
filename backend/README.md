@@ -250,8 +250,14 @@ uv run alembic upgrade head
 # Optional: create tables directly for a throwaway local database only
 uv run python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
 
-# Reset database (Warning: deletes all data)
-uv run alembic downgrade base && uv run alembic upgrade head
+# Test-lane reset (the only supported reset). Requires TEST_DATABASE_URL and
+# TEST_MIGRATION_DATABASE_URL; never touches a product database.
+make test-db-reset && make test-db-migrate
+
+# `alembic downgrade base` is NOT a reset recipe. Migration 0009 refuses
+# unconditionally once hash-v2 audit rows exist, and 0006 refuses while any
+# non-quarantine workspace exists. Verify with `make ci`; validate end-to-end
+# with `make acceptance`.
 ```
 
 ## API Testing

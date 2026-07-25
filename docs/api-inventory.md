@@ -1,7 +1,5 @@
 # API Inventory
 
-Last reviewed: 2026-05-13.
-
 This is a current-state orientation document, not a replacement for source inspection. For a live route scan, run:
 
 ```bash

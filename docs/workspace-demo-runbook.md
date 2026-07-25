@@ -1,7 +1,5 @@
 # Workspace Demo Data Runbook
 
-Last reviewed: 2026-07-17.
-
 This runbook rebuilds and validates the local Development Sandbox and Fictional
 Company History workspaces. It keeps disposable acceptance resources separate
 from the development database that holds user-facing demo data.

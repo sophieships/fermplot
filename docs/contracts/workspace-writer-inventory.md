@@ -70,3 +70,17 @@ command becomes the only supported full-corpus loader.
   ingestion.
 - PR 6 may make direct owners non-null only after every row above has dedicated
   positive and cross-workspace negative coverage.
+
+## Delivery amendment (2026-07-24)
+
+This amendment supersedes the future-tense framing of this inventory. Every
+"Required change" cell below describes work that shipped in GitHub PRs #425–#436,
+merged 2026-07-17. Read the PR column as a delivery record, not a plan.
+
+The gating condition in "PR 6 may make direct owners non-null only after every row
+above has dedicated positive and cross-workspace negative coverage" was satisfied;
+`0010_enforce_workspace_ownership` is applied. PR 9's corpus bootstrap is now the
+only supported full-corpus loader; `scripts/synth_data/load_corpus.py` remains only
+for explicit-workspace legacy use.
+
+The "Required Writer Rules" section stays in force for all new writers.
