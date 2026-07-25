@@ -40,12 +40,13 @@ ci-backend-docs-validate:
 	cd backend && uv sync --locked --no-dev
 	cd backend && UV_NO_SYNC=1 uv run python -c "import inspect, sys; from app.models import domain, base; errors=[]; min_len=50; [errors.append(f'{name}: Missing docstring') if not (doc := obj.__doc__) else errors.append(f'{name}: Docstring too short ({len(doc.strip())} chars, min {min_len})') if len(doc.strip()) < min_len else None for module in [domain, base] for name, obj in inspect.getmembers(module) if inspect.isclass(obj) and hasattr(obj, '__tablename__')]; print('\\n'.join(errors) if errors else 'All models have adequate docstrings'); sys.exit(1 if errors else 0)"
 
+# Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend:
 	cd frontend && bun install --frozen-lockfile
 	cd frontend && bun run lint
 	cd frontend && bun run typecheck
 	cd frontend && bun run test:run
-	cd frontend && bun run build
+	cd frontend && node node_modules/next/dist/bin/next build
 
 ci-docs:
 	cd backend && uv sync --locked --no-dev --group docs
