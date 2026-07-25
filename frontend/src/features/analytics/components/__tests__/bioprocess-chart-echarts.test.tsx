@@ -227,10 +227,10 @@ describe('bioprocess chart rendering', () => {
     expect(option?.tooltip).toHaveLength(1);
   });
 
-  // #449's root cause: lazyUpdate defers the render pass onto a zrender frame that
-  // never usefully arrives, so the pass never runs and the display list stays empty.
-  // Nothing observable in the option or in an isolated setOption catches it -- only
-  // the prop itself. This covers this component; the repo-wide scan in
+  // #449's root cause: lazyUpdate defers the render off setOption onto a frame that
+  // has to arrive and complete, and when it does not the series never reach the
+  // canvas. Nothing observable in the option or in an isolated setOption catches it
+  // -- only the prop itself. This covers this component; the repo-wide scan in
   // components/charts/__tests__/echarts-render-props.test.ts covers every other.
   it('applies the option eagerly rather than deferring the render pass', () => {
     render(<Chart data={ROWS} />);

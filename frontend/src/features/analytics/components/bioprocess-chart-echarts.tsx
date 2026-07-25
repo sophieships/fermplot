@@ -161,12 +161,17 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
 
   const option = useMemo(() => buildBioprocessChartOption(data, isDark), [data, isDark]);
 
-  // lazyUpdate would defer the render pass onto a zrender frame that never usefully
-  // arrives: wakeUp() starts the animation loop without setting _needsRefresh, and
-  // the loop sleeps again after 10 still frames. The pending pass does not run at
-  // all -- the display list stays empty and the canvas keeps showing a stale earlier
-  // frame, which is why the axes survive and the series do not. Nothing about this
-  // chart's content gates that, so every chart in the repo drops the prop (#449).
+  // lazyUpdate makes setOption park the work in PENDING_UPDATE and call wakeUp()
+  // instead of running it (echarts/lib/core/echarts.js:396). The eager path runs
+  // update() and _zr.flush() inline, so the paint cannot be stranded. Deferred, it
+  // depends on a frame arriving and completing, and when that does not happen the
+  // canvas keeps showing an earlier frame -- axes and legend, no series (#449).
+  //
+  // Two reviewers measured different internal states mid-failure (empty display
+  // list vs. a populated one with _needsRefresh still true), so treat the exact
+  // stranding point as unsettled; the frame dependency itself is what matters and
+  // is what dropping the prop removes. Nothing about a chart's content gates this,
+  // so every chart in the repo drops it.
   return (
     <ReactEChartsCore
       echarts={echarts}

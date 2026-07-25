@@ -2,11 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// #449: `lazyUpdate` moves ECharts' render pass off setOption and onto a later
-// zrender frame. zrender's wakeUp() starts the animation loop without setting
-// _needsRefresh, so the pending pass rides on a frame event that may never
-// usefully arrive and the loop sleeps after 10 still frames. The chart is left
-// showing a stale frame -- axes and legend from an earlier pass, no series.
+// #449: `lazyUpdate` makes setOption park the work in PENDING_UPDATE and call
+// wakeUp() rather than run it (echarts/lib/core/echarts.js:396), so the render
+// depends on a frame arriving and completing. When it does not, the canvas keeps
+// showing an earlier frame -- axes and legend, no series.
 //
 // It bit four charts before anyone noticed, and the per-component prop
 // assertions cannot see a fifth. Nothing in a built option or an isolated
@@ -25,17 +24,22 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  it('finds the chart components it is meant to guard', () => {
+  // Five files hold the six chart components. Pinned rather than bounded so that
+  // deleting a chart trips this and the number gets re-examined.
+  it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
-    expect(charts.length).toBeGreaterThanOrEqual(4);
+    expect(charts).toHaveLength(5);
   });
 
-  // Matches the JSX prop, not the identifier, so the comments explaining why it
-  // is absent do not read as violations.
+  // `[=:]` covers both spellings: the JSX prop and the object form that
+  // setOption(option, { lazyUpdate: true }) takes, which strands the paint the
+  // same way. Bare mentions still pass, so the comments explaining the ban --
+  // including the one above -- do not read as violations, which is also why the
+  // scan skips __tests__.
   it('never defers the render pass with lazyUpdate', () => {
     const offenders = files
-      .filter((f) => /lazyUpdate\s*=/.test(readFileSync(f, 'utf8')))
+      .filter((f) => /lazyUpdate\s*[=:]/.test(readFileSync(f, 'utf8')))
       .map((f) => path.relative(SRC, f));
 
     expect(offenders).toEqual([]);
