@@ -161,11 +161,12 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
 
   const option = useMemo(() => buildBioprocessChartOption(data, isDark), [data, isDark]);
 
-  // lazyUpdate would defer the render pass off setOption and onto a later zrender
-  // frame. Nothing else on this chart moves -- no dataZoom, no polling, no open
-  // tooltip -- so that deferred pass built the bars and then never got a repaint,
-  // leaving them in the display list unpainted under the axes drawn by the initial
-  // pass (#449).
+  // lazyUpdate would defer the render pass onto a zrender frame that never usefully
+  // arrives: wakeUp() starts the animation loop without setting _needsRefresh, and
+  // the loop sleeps again after 10 still frames. The pending pass does not run at
+  // all -- the display list stays empty and the canvas keeps showing a stale earlier
+  // frame, which is why the axes survive and the series do not. Nothing about this
+  // chart's content gates that, so every chart in the repo drops the prop (#449).
   return (
     <ReactEChartsCore
       echarts={echarts}

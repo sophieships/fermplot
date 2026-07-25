@@ -203,6 +203,11 @@ describe('bioprocess chart rendering', () => {
     const substrateHeights = paintedBarHeights(container, substrate?.itemStyle?.color as string);
     const yieldHeights = paintedBarHeights(container, productYield?.itemStyle?.color as string);
 
+    // Without this the loop below iterates an empty array and passes while no bars
+    // exist at all, which is precisely the state #449 left the chart in.
+    expect(substrateHeights).toHaveLength(ROWS.length);
+    expect(yieldHeights).toHaveLength(ROWS.length);
+
     // Substrate runs ~20-25 g/L against a yield of ~5-6, so every substrate bar
     // must out-tower its neighbour; equal heights would mean nothing was scaled.
     for (const [index, height] of substrateHeights.entries()) {
@@ -222,10 +227,11 @@ describe('bioprocess chart rendering', () => {
     expect(option?.tooltip).toHaveLength(1);
   });
 
-  // #449's root cause: lazyUpdate moves the render pass off setOption and onto a
-  // later zrender frame, and this chart is static enough that no repaint follows,
-  // so the bars are built and never painted. Nothing observable in the option or in
-  // an isolated setOption catches it -- only the prop itself.
+  // #449's root cause: lazyUpdate defers the render pass onto a zrender frame that
+  // never usefully arrives, so the pass never runs and the display list stays empty.
+  // Nothing observable in the option or in an isolated setOption catches it -- only
+  // the prop itself. This covers this component; the repo-wide scan in
+  // components/charts/__tests__/echarts-render-props.test.ts covers every other.
   it('applies the option eagerly rather than deferring the render pass', () => {
     render(<Chart data={ROWS} />);
     const [props] = mocks.chartProps;
