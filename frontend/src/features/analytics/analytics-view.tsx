@@ -54,7 +54,9 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <LazyBioprocessRealtimeChart fileId={fileId} />
+              <AsyncBoundary errorFallbackName="Realtime Chart" fallback={<ChartSkeleton />}>
+                <LazyBioprocessRealtimeChart fileId={fileId} />
+              </AsyncBoundary>
             </CardContent>
           </Card>
 
