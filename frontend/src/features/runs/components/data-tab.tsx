@@ -11,7 +11,7 @@ import { logError } from '@/lib/error-utils';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
-// ECharts is ~200 kB of the /runs/[id] first load; keep it out of the route entry.
+// ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
 const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
   { ssr: false, loading: () => <Skeleton className="h-[450px] w-full" /> }

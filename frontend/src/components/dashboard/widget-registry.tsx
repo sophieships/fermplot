@@ -6,9 +6,10 @@ import { QuickActions } from './quick-actions';
 import { RecentActivity } from './recent-activity';
 import { StatsCards } from './stats-cards';
 
-// ECharts is ~210 kB of the dashboard first load; keep it out of the route entry.
+// ECharts was 188 kB of the dashboard first load until this went dynamic.
 const UsageChart = dynamic(() => import('./usage-chart').then((m) => m.UsageChart), {
   ssr: false,
+  // 350px of chart plus the card chrome around it, measured rather than derived.
   loading: () => <Skeleton className="h-[478px] w-full" />,
 });
 

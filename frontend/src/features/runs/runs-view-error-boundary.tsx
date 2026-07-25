@@ -30,8 +30,6 @@ export class RunsViewErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
-      // React.lazy memoizes a failed chunk load, so resetting the boundary
-      // cannot recover from one -- only a reload can.
       const staleChunk = isChunkLoadError(this.state.error);
 
       return (

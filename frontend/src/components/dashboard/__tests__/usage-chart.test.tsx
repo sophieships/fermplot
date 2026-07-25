@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildUsageChartOption } from '../usage-chart';
 
 // These tests only prove anything while vitest gives each file its own module
-// registry: echarts.use() is process-wide, and comparison-charts.tsx registers a
-// superset of what usage-chart.tsx does. Setting `isolate: false` or sharing a
-// pool in vitest.config.ts would make every assertion below vacuous.
+// registry: echarts.use() is process-wide, and several other chart modules
+// register supersets of what usage-chart.tsx does. Setting `isolate: false` or
+// sharing a pool in vitest.config.ts would make every assertion below vacuous.
 //
 // SVG rather than canvas because happy-dom cannot paint a 2d context.
 echarts.use([SVGRenderer]);

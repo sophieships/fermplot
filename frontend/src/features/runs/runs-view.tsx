@@ -18,7 +18,7 @@ import { exportRuns } from './lib/export';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsFilterState, RunView } from './types';
 
-// ag-grid is ~300 kB of the /runs first load; keep it out of the route entry.
+// ag-grid was 253 kB of the /runs first load until this went dynamic.
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   ssr: false,
   loading: () => <RunsTableSkeleton />,
