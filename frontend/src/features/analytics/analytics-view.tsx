@@ -2,9 +2,11 @@ import { AsyncBoundary } from '@/components/async-error-boundary';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { AnalysisSection } from '@/features/analytics/components/analysis-section';
-import { Chart } from '@/features/analytics/components/bioprocess-chart-echarts';
-import { BioprocessGrid } from '@/features/analytics/components/bioprocess-grid';
-import { BioprocessRealtimeChart } from '@/features/analytics/components/bioprocess-realtime-chart';
+import {
+  LazyBioprocessChart,
+  LazyBioprocessGrid,
+  LazyBioprocessRealtimeChart,
+} from '@/features/analytics/components/lazy-bioprocess-widgets';
 import { RecentActivity } from '@/features/analytics/components/recent-activity';
 import { SummaryMetrics } from '@/features/analytics/components/summary-metrics';
 import { fetchBioprocessChartData, fetchBioprocessGridData } from '@/features/analytics/lib/data';
@@ -12,12 +14,12 @@ import { ChartSkeleton, GridSkeleton } from './analytics-view-skeleton';
 
 async function BioprocessGridWithData() {
   const bioprocessData = await fetchBioprocessGridData();
-  return <BioprocessGrid rowData={bioprocessData} />;
+  return <LazyBioprocessGrid rowData={bioprocessData} />;
 }
 
 async function BioprocessChartWithData() {
   const bioprocessData = await fetchBioprocessChartData();
-  return <Chart data={bioprocessData} />;
+  return <LazyBioprocessChart data={bioprocessData} />;
 }
 
 interface AnalyticsViewProps {
@@ -52,7 +54,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <BioprocessRealtimeChart fileId={fileId} />
+              <LazyBioprocessRealtimeChart fileId={fileId} />
             </CardContent>
           </Card>
 
