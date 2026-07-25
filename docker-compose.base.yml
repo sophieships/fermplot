@@ -66,10 +66,6 @@ volumes:
     driver: local
   fermplot_pgdata:
     driver: local
-  # Next build output / Turbopack cache for the dev frontend, mounted at
-  # /app/.next (see docker-compose.dev.yml for why it is a volume).
-  fermplot_next_cache:
-    driver: local
 
 networks:
   fermplot_network:
