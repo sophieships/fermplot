@@ -290,7 +290,9 @@ Wrap each feature in error boundaries to prevent cascade failures
 - **Frontend lint**: `cd frontend && bun run lint` (ESLint)
 - **Frontend typecheck**: `cd frontend && bun run typecheck` (TypeScript)
 - **Frontend check**: `cd frontend && bun run check` (Biome formatting/lint checks)
-- **Frontend build**: `cd frontend && bun run build` (production build)
+- **Frontend build**: `cd frontend && node node_modules/next/dist/bin/next build`
+  (production build; invoked through Node rather than `bun run build` so it
+  matches `docker/frontend/Dockerfile` — see #440)
 - **Frontend format**: `cd frontend && bun run format` (auto-fix formatting)
 - **Backend lint**: `cd backend && uv run ruff check .`
 - **Backend docs**: `cd backend/docs/sphinx && make html`
