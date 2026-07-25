@@ -1,7 +1,16 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { Skeleton } from '@/components/ui/skeleton';
 import { QuickActions } from './quick-actions';
 import { RecentActivity } from './recent-activity';
 import { StatsCards } from './stats-cards';
-import { UsageChart } from './usage-chart';
+
+// ECharts is ~210 kB of the dashboard first load; keep it out of the route entry.
+const UsageChart = dynamic(() => import('./usage-chart').then((m) => m.UsageChart), {
+  ssr: false,
+  loading: () => <Skeleton className="col-span-full lg:col-span-4 h-[478px]" />,
+});
 
 export type WidgetId = 'stats' | 'quick_actions' | 'usage_chart' | 'recent_activity';
 
