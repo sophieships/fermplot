@@ -16,7 +16,7 @@ COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile --production
 
 # Development stage using Node with Bun for package management
-FROM node:20-bookworm-slim AS development
+FROM node:22-bookworm-slim AS development
 WORKDIR /app
 COPY --from=bun-base /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=deps /app/node_modules ./node_modules
@@ -42,7 +42,7 @@ ENV NODE_ENV=production
 RUN bun run build
 
 # Production image - use Node.js for stable runtime
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
