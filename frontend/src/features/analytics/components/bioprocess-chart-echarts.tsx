@@ -1,10 +1,14 @@
 'use client';
-import { BarChart } from 'echarts/charts';
+import { BarChart, type BarSeriesOption } from 'echarts/charts';
 import {
   GridComponent,
+  type GridComponentOption,
   LegendComponent,
+  type LegendComponentOption,
   ToolboxComponent,
+  type ToolboxComponentOption,
   TooltipComponent,
+  type TooltipComponentOption,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
@@ -21,14 +25,23 @@ echarts.use([
   CanvasRenderer,
 ]);
 
+/** Narrows series to the registered charts; component keys stay open, so see the test. */
+export type BioprocessChartOption = echarts.ComposeOption<
+  | BarSeriesOption
+  | GridComponentOption
+  | LegendComponentOption
+  | ToolboxComponentOption
+  | TooltipComponentOption
+>;
+
 interface BioprocessChartEchartsProps {
   data: BioprocessRow[];
 }
 
-export function Chart({ data }: BioprocessChartEchartsProps) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === 'dark';
-
+export function buildBioprocessChartOption(
+  data: BioprocessRow[],
+  isDark: boolean
+): BioprocessChartOption {
   const theme = {
     background: isDark ? '#18181b' : '#fff',
     axis: isDark ? '#e5e7eb' : '#333',
@@ -40,7 +53,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
     },
   };
 
-  const labelOption = {
+  const labelOption: BarSeriesOption['label'] = {
     show: true,
     position: 'top',
     fontSize: 12,
@@ -53,7 +66,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
   const finalYield = data.map((row) => row.finalProductYield);
   const peakDensity = data.map((row) => row.peakCellDensity);
 
-  const option = {
+  return {
     backgroundColor: theme.background,
     tooltip: {
       trigger: 'axis',
@@ -139,6 +152,13 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
       },
     ],
   };
+}
+
+export function Chart({ data }: BioprocessChartEchartsProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+
+  const option = buildBioprocessChartOption(data, isDark);
 
   return (
     <ReactEChartsCore
