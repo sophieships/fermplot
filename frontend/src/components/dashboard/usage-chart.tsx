@@ -1,9 +1,26 @@
 'use client';
 
-import ReactECharts from 'echarts-for-react';
+import { LineChart, type LineSeriesOption } from 'echarts/charts';
+import {
+  GridComponent,
+  type GridComponentOption,
+  TooltipComponent,
+  type TooltipComponentOption,
+} from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+
+// A module missing here is reported only when NODE_ENV !== 'production'.
+echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+
+/** Narrows series to the registered charts; component keys stay open, so see the test. */
+export type UsageChartOption = echarts.ComposeOption<
+  GridComponentOption | LineSeriesOption | TooltipComponentOption
+>;
 
 const CHART_DATA = {
   days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -16,7 +33,7 @@ const SERIES_COLORS = {
   uploads: '#10b981',
 };
 
-function createLineSeries(name: string, data: number[], color: string): object {
+function createLineSeries(name: string, data: number[], color: string): LineSeriesOption {
   return {
     name,
     type: 'line',
@@ -28,13 +45,11 @@ function createLineSeries(name: string, data: number[], color: string): object {
   };
 }
 
-export function UsageChart(): React.ReactElement {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+export function buildUsageChartOption(isDark: boolean): UsageChartOption {
   const axisColor = isDark ? '#ccc' : '#333';
   const splitColor = isDark ? '#333' : '#eee';
 
-  const option = {
+  return {
     tooltip: { trigger: 'axis' },
     grid: {
       left: '3%',
@@ -58,6 +73,14 @@ export function UsageChart(): React.ReactElement {
       createLineSeries('Uploads', CHART_DATA.uploads, SERIES_COLORS.uploads),
     ],
   };
+}
+
+export function UsageChart(): React.ReactElement {
+  // FIXME: siblings read resolvedTheme; `theme` is 'system' for anyone who never
+  // picked one, so dark mode misses here. Left alone to keep this bundle-size
+  // change at visual parity -- needs its own issue.
+  const { theme } = useTheme();
+  const option = buildUsageChartOption(theme === 'dark');
 
   return (
     <Card className="col-span-full lg:col-span-4">
@@ -68,7 +91,11 @@ export function UsageChart(): React.ReactElement {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <ReactECharts option={option} style={{ height: '350px', width: '100%' }} />
+        <ReactEChartsCore
+          echarts={echarts}
+          option={option}
+          style={{ height: '350px', width: '100%' }}
+        />
       </CardContent>
     </Card>
   );
