@@ -12,11 +12,6 @@ FROM bun-base AS deps
 COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile
 
-# Install only production dependencies for final image
-FROM bun-base AS prod-deps
-COPY package.json bun.lock* ./
-RUN bun install --frozen-lockfile --production
-
 # Development stage using Node with Bun for package management
 FROM node:22-bookworm-slim AS development
 WORKDIR /app
