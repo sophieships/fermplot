@@ -1,9 +1,29 @@
 'use client';
 
-import ReactECharts from 'echarts-for-react';
+import { LineChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+
+/**
+ * ECharts installers required by this chart's option, keyed by the option
+ * feature each one enables. An option feature used without its installer
+ * renders an empty canvas with no error, so `usage-chart.test.tsx` asserts this
+ * map stays in sync with what `buildUsageChartOption` actually emits.
+ */
+const OPTION_FEATURE_MODULES = {
+  line: LineChart,
+  grid: GridComponent,
+  tooltip: TooltipComponent,
+} as const;
+
+export const REGISTERED_OPTION_FEATURES = Object.keys(OPTION_FEATURE_MODULES);
+
+echarts.use([...Object.values(OPTION_FEATURE_MODULES), CanvasRenderer]);
 
 const CHART_DATA = {
   days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -28,13 +48,11 @@ function createLineSeries(name: string, data: number[], color: string): object {
   };
 }
 
-export function UsageChart(): React.ReactElement {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+export function buildUsageChartOption(isDark: boolean): echarts.EChartsCoreOption {
   const axisColor = isDark ? '#ccc' : '#333';
   const splitColor = isDark ? '#333' : '#eee';
 
-  const option = {
+  return {
     tooltip: { trigger: 'axis' },
     grid: {
       left: '3%',
@@ -58,6 +76,11 @@ export function UsageChart(): React.ReactElement {
       createLineSeries('Uploads', CHART_DATA.uploads, SERIES_COLORS.uploads),
     ],
   };
+}
+
+export function UsageChart(): React.ReactElement {
+  const { theme } = useTheme();
+  const option = buildUsageChartOption(theme === 'dark');
 
   return (
     <Card className="col-span-full lg:col-span-4">
@@ -68,7 +91,11 @@ export function UsageChart(): React.ReactElement {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <ReactECharts option={option} style={{ height: '350px', width: '100%' }} />
+        <ReactEChartsCore
+          echarts={echarts}
+          option={option}
+          style={{ height: '350px', width: '100%' }}
+        />
       </CardContent>
     </Card>
   );
