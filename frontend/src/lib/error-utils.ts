@@ -35,6 +35,22 @@ export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }
 
+/**
+ * Detect a failed lazy-chunk download, the usual cause being a deploy that
+ * replaced the hashed chunk a long-lived tab is still asking for.
+ *
+ * Worth singling out because React.lazy memoizes the rejection: the loader is
+ * never re-run, so an error boundary's reset cannot recover from it and only a
+ * full reload will.
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'ChunkLoadError') return true;
+  return /Loading chunk .* failed|Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(
+    error.message
+  );
+}
+
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;

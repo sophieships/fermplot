@@ -4,6 +4,7 @@ import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { isChunkLoadError } from '@/lib/error-utils';
 import { ErrorBoundary } from './error-boundary';
 
 interface FeatureErrorBoundaryProps {
@@ -36,6 +37,7 @@ function FeatureErrorFallback({
   featureName: string;
 }) {
   const router = useRouter();
+  const staleChunk = isChunkLoadError(error);
 
   return (
     <div className="flex items-center justify-center min-h-[600px] p-4">
@@ -46,8 +48,9 @@ function FeatureErrorFallback({
             <CardTitle>{featureName} is temporarily unavailable</CardTitle>
           </div>
           <CardDescription>
-            We encountered an issue loading this section. You can try refreshing or return to the
-            dashboard.
+            {staleChunk
+              ? 'Part of this page could not be downloaded, usually because the app was updated while this tab was open. Reloading picks up the new version.'
+              : 'We encountered an issue loading this section. You can try refreshing or return to the dashboard.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -55,9 +58,13 @@ function FeatureErrorFallback({
             <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
           </div>
           <div className="flex gap-2">
-            <Button onClick={reset} variant="default" className="flex-1">
+            <Button
+              onClick={staleChunk ? () => window.location.reload() : reset}
+              variant="default"
+              className="flex-1"
+            >
               <RefreshCw className="mr-2 h-4 w-4" />
-              Retry
+              {staleChunk ? 'Reload' : 'Retry'}
             </Button>
             <Button onClick={() => router.push('/')} variant="outline" className="flex-1">
               <Home className="mr-2 h-4 w-4" />
