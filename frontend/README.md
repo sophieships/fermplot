@@ -56,6 +56,13 @@ open http://localhost:3100
 | Typecheck | `bun run typecheck` | `npm run typecheck` | Run TypeScript without emit |
 | Check | `bun run check` | `npm run check` | Run Biome formatting/lint checks |
 | Format | `bun run format` | `npm run format` | Format with Biome |
+
+> **Production builds run under Node, not Bun.** The table above compares package
+> managers; it is not a statement about the build runtime. CI and
+> `docker/frontend/Dockerfile` both invoke
+> `node node_modules/next/dist/bin/next build`, because `bun run build` compiles
+> the whole build under Bun (see #440, #450). Use the Node form when reproducing
+> a CI or image build locally.
 | Test (watch) | `bun run test` | `npm run test` | Run tests in watch mode |
 | Test UI | `bun run test:ui` | `npm run test:ui` | Run tests with Vitest UI |
 | Test (CI) | `bun run test:run` | `npm run test:run` | Run tests once (CI mode) |

@@ -56,7 +56,9 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
 }));
 
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
+import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { RunSummary } from '@/lib/validation/runs.schema';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {
@@ -122,13 +124,34 @@ describe('SelectionToolbar — Compare entry point', () => {
   });
 });
 
+function runSummary(overrides: Partial<RunSummary> = {}): RunSummary {
+  return {
+    id: 'run-1',
+    name: 'Run A',
+    status: RunStatus.COMPLETED,
+    created_at: '2026-01-01T00:00:00Z',
+    program: null,
+    site: null,
+    scale_l: null,
+    organism: null,
+    product: null,
+    model_key: null,
+    operation_mode: null,
+    anomaly_profile: null,
+    campaign: null,
+    seed: null,
+    tags: null,
+    ...overrides,
+  };
+}
+
 describe('RunsView — Compare navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        { id: 1, name: 'Run A', status: 'completed' } as never,
-        { id: 2, name: 'Run B', status: 'running' } as never,
+        runSummary({ id: 'run-1', name: 'Run A' }),
+        runSummary({ id: 'run-2', name: 'Run B', status: RunStatus.RUNNING }),
       ],
       total: 2,
       limit: 50,
@@ -136,7 +159,10 @@ describe('RunsView — Compare navigation', () => {
     });
   });
 
-  it('navigates to compare page with selected run IDs', async () => {
+  // Selection runs through ag-grid, which this suite cannot drive, so the
+  // compare-navigation path itself is untested here — see #452. What this does
+  // cover is that RunsView mounts and resolves its list without throwing.
+  it('renders the runs list once loading resolves', async () => {
     // Import RunsView dynamically to ensure navigation mock is in place
     const { default: RunsView } = await import('@/features/runs/runs-view');
     renderWithProviders(<RunsView />);
@@ -149,18 +175,18 @@ describe('Run detail Compare button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.get).mockResolvedValue({
-      id: 42,
+      id: 'run-42',
       name: 'Test Run',
-      status: 'completed',
+      status: RunStatus.COMPLETED,
       timezone: 'UTC',
       run_start_ts_utc: null,
       run_end_ts_utc: null,
-      created_at: null,
-      updated_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
       experiment_id: null,
       description: null,
       run_metadata: {},
-    } as never);
+    });
   });
 
   it('renders Compare button in run detail header', async () => {
@@ -178,20 +204,20 @@ describe('Run detail Compare button', () => {
     const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
     const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
-      id: 42,
+      id: 'run-42',
       name: longRunName,
-      status: 'completed',
+      status: RunStatus.COMPLETED,
       timezone: 'UTC',
       run_start_ts_utc: null,
       run_end_ts_utc: null,
-      created_at: null,
-      updated_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
       experiment_id: longExperimentId,
       description: null,
       run_metadata: {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
-    } as never);
+    });
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);
 
