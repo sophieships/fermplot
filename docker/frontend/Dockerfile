@@ -10,7 +10,10 @@ WORKDIR /app
 # Install all dependencies (dev + production)
 FROM bun-base AS deps
 COPY package.json bun.lock* ./
-RUN bun install --frozen-lockfile
+# puppeteer's postinstall pulls ~630 MB of Chromium into /root/.cache.
+# Nothing in any image launches a browser - puppeteer is used only by
+# scripts/performance, which .dockerignore keeps out of the build context.
+RUN PUPPETEER_SKIP_DOWNLOAD=1 bun install --frozen-lockfile
 
 # Development stage using Node with Bun for package management
 FROM node:22-bookworm-slim AS development
