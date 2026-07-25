@@ -76,11 +76,8 @@ export function buildUsageChartOption(isDark: boolean): UsageChartOption {
 }
 
 export function UsageChart(): React.ReactElement {
-  // FIXME: siblings read resolvedTheme; `theme` is 'system' for anyone who never
-  // picked one, so dark mode misses here. Left alone to keep this bundle-size
-  // change at visual parity -- needs its own issue.
-  const { theme } = useTheme();
-  const option = buildUsageChartOption(theme === 'dark');
+  const { resolvedTheme } = useTheme();
+  const option = buildUsageChartOption(resolvedTheme === 'dark');
 
   return (
     <Card className="col-span-full lg:col-span-4">

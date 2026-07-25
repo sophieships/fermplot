@@ -67,7 +67,6 @@ export function ComparisonChart({ comparison }: { comparison: RunComparisonRespo
       echarts={echarts}
       option={option}
       notMerge={true}
-      lazyUpdate={true}
       style={{ height: 420, width: '100%' }}
     />
   );
@@ -167,7 +166,6 @@ function SmallMultipleChart({
           echarts={echarts}
           option={option}
           notMerge={true}
-          lazyUpdate={true}
           onChartReady={handleChartReady}
           style={{ height: 240, width: '100%' }}
         />

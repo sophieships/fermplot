@@ -1,15 +1,20 @@
 'use client';
-import { BarChart } from 'echarts/charts';
+import { BarChart, type BarSeriesOption } from 'echarts/charts';
 import {
   GridComponent,
+  type GridComponentOption,
   LegendComponent,
+  type LegendComponentOption,
   ToolboxComponent,
+  type ToolboxComponentOption,
   TooltipComponent,
+  type TooltipComponentOption,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
+import { useMemo } from 'react';
 import type { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
 
 echarts.use([
@@ -21,14 +26,23 @@ echarts.use([
   CanvasRenderer,
 ]);
 
+/** Narrows series to the registered charts; component keys stay open, so see the test. */
+export type BioprocessChartOption = echarts.ComposeOption<
+  | BarSeriesOption
+  | GridComponentOption
+  | LegendComponentOption
+  | ToolboxComponentOption
+  | TooltipComponentOption
+>;
+
 interface BioprocessChartEchartsProps {
   data: BioprocessRow[];
 }
 
-export function Chart({ data }: BioprocessChartEchartsProps) {
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === 'dark';
-
+export function buildBioprocessChartOption(
+  data: BioprocessRow[],
+  isDark: boolean
+): BioprocessChartOption {
   const theme = {
     background: isDark ? '#18181b' : '#fff',
     axis: isDark ? '#e5e7eb' : '#333',
@@ -40,7 +54,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
     },
   };
 
-  const labelOption = {
+  const labelOption: BarSeriesOption['label'] = {
     show: true,
     position: 'top',
     fontSize: 12,
@@ -53,7 +67,7 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
   const finalYield = data.map((row) => row.finalProductYield);
   const peakDensity = data.map((row) => row.peakCellDensity);
 
-  const option = {
+  return {
     backgroundColor: theme.background,
     tooltip: {
       trigger: 'axis',
@@ -139,13 +153,30 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
       },
     ],
   };
+}
 
+export function Chart({ data }: BioprocessChartEchartsProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+
+  const option = useMemo(() => buildBioprocessChartOption(data, isDark), [data, isDark]);
+
+  // lazyUpdate makes setOption park the work in PENDING_UPDATE and call wakeUp()
+  // instead of running it (echarts/lib/core/echarts.js:396). The eager path runs
+  // update() and _zr.flush() inline, so the paint cannot be stranded. Deferred, it
+  // depends on a frame arriving and completing, and when that does not happen the
+  // canvas keeps showing an earlier frame -- axes and legend, no series (#449).
+  //
+  // Two reviewers measured different internal states mid-failure (empty display
+  // list vs. a populated one with _needsRefresh still true), so treat the exact
+  // stranding point as unsettled; the frame dependency itself is what matters and
+  // is what dropping the prop removes. Nothing about a chart's content gates this,
+  // so every chart in the repo drops it.
   return (
     <ReactEChartsCore
       echarts={echarts}
       option={option}
       notMerge={true}
-      lazyUpdate={true}
       style={{ height: 350, width: '100%' }}
     />
   );

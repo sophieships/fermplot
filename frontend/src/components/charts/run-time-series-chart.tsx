@@ -142,7 +142,6 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
       echarts={echarts}
       option={option}
       notMerge={true}
-      lazyUpdate={true}
       style={{ height: 450, width: '100%' }}
     />
   );
