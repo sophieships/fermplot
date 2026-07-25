@@ -56,6 +56,7 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
 }));
 
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
+import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
@@ -149,18 +150,18 @@ describe('Run detail Compare button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.get).mockResolvedValue({
-      id: 42,
+      id: 'run-42',
       name: 'Test Run',
-      status: 'completed',
+      status: RunStatus.COMPLETED,
       timezone: 'UTC',
       run_start_ts_utc: null,
       run_end_ts_utc: null,
-      created_at: null,
-      updated_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
       experiment_id: null,
       description: null,
       run_metadata: {},
-    } as never);
+    });
   });
 
   it('renders Compare button in run detail header', async () => {
@@ -178,20 +179,20 @@ describe('Run detail Compare button', () => {
     const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
     const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
-      id: 42,
+      id: 'run-42',
       name: longRunName,
-      status: 'completed',
+      status: RunStatus.COMPLETED,
       timezone: 'UTC',
       run_start_ts_utc: null,
       run_end_ts_utc: null,
-      created_at: null,
-      updated_at: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
       experiment_id: longExperimentId,
       description: null,
       run_metadata: {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
-    } as never);
+    });
     const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);
 
