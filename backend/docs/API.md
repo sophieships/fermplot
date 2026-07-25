@@ -697,9 +697,6 @@ The release-readiness path is:
 5. Run file/run analysis through `/api/analyze/{file_id}` or `/api/analysis-runs`.
 6. Compare curated run measurements through `POST /api/runs/compare`.
 
-See [`docs/v0-1-release-readiness.md`](../../docs/v0-1-release-readiness.md) for
-the release checklist.
-
 ## Data Models
 
 ### TimeSeriesData

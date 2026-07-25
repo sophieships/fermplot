@@ -90,8 +90,6 @@ For development commands and workflows:
 - **Backend Development**: See [`backend/README.md`](backend/README.md) - API development and testing
 - **Docker Operations**: See [`docker/README.md`](docker/README.md) - Container management and deployment
 - **Project Discovery**: Run `bash scripts/discover.sh` to explore current project state
-- **v0.1 Release Readiness**: See [`docs/v0-1-release-readiness.md`](docs/v0-1-release-readiness.md) - Schema baseline, release checklist, and happy path
-- **v0.2 Synthetic Data**: See [`docs/v0-2-synthetic-data.md`](docs/v0-2-synthetic-data.md) - deterministic fixtures for quality rules, derived metrics, and comparison UI
 - **Company-Scale Synthetic Data**: See [`docs/company-scale-synthetic-data.md`](docs/company-scale-synthetic-data.md) - generated 1,000-run demo corpus and loader
 - **Workspace Demo Runbook**: See [`docs/workspace-demo-runbook.md`](docs/workspace-demo-runbook.md) - guarded local acceptance, persona switching, and reproducible demo rebuild
 
