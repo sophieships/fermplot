@@ -64,5 +64,12 @@ services:
       - ./frontend/next.config.ts:/app/next.config.ts
       - ./frontend/postcss.config.mjs:/app/postcss.config.mjs
       - ./frontend/tsconfig.json:/app/tsconfig.json
+      # Keeps Next's build output out of the container's writable layer so it
+      # survives recreates. Measured on Next 15.3.2 this does not yet shorten
+      # recompiles: Turbopack's dev cache is in-memory only here, and
+      # experimental.turbopackPersistentCaching refuses to start outside a
+      # canary build. Next 16 writes that cache to .next/dev, and this mount is
+      # what will make it persist. Delete the volume if .next ever goes stale.
+      - fermplot_next_cache:/app/.next
     command: ["node", "node_modules/next/dist/bin/next", "dev", "--turbopack"]
     restart: unless-stopped
