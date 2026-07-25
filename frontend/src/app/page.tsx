@@ -20,6 +20,7 @@ import { useState } from 'react';
 
 import { SortableWidget } from '@/components/dashboard/sortable-widget';
 import { WIDGET_REGISTRY, type WidgetId } from '@/components/dashboard/widget-registry';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
 import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 
@@ -96,7 +97,9 @@ export default function DashboardPage() {
                   isEditing={isEditing}
                   className={widget.defaultColSpan}
                 >
-                  <Component />
+                  <FeatureErrorBoundary featureName={widget.title}>
+                    <Component />
+                  </FeatureErrorBoundary>
                 </SortableWidget>
               );
             })}

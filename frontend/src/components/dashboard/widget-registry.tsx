@@ -9,7 +9,7 @@ import { StatsCards } from './stats-cards';
 // ECharts is ~210 kB of the dashboard first load; keep it out of the route entry.
 const UsageChart = dynamic(() => import('./usage-chart').then((m) => m.UsageChart), {
   ssr: false,
-  loading: () => <Skeleton className="col-span-full lg:col-span-4 h-[478px]" />,
+  loading: () => <Skeleton className="h-[478px] w-full" />,
 });
 
 export type WidgetId = 'stats' | 'quick_actions' | 'usage_chart' | 'recent_activity';
