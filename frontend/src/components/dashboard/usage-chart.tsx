@@ -14,11 +14,10 @@ import { useTheme } from 'next-themes';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-// ECharts reports a missing installer only when NODE_ENV !== 'production', so an
-// option feature added without its module renders blank in prod with no signal.
+// A module missing here is reported only when NODE_ENV !== 'production'.
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
-/** Narrowed to the registered modules so an unregistered feature fails to compile. */
+/** Narrows series to the registered charts; component keys stay open, so see the test. */
 export type UsageChartOption = echarts.ComposeOption<
   GridComponentOption | LineSeriesOption | TooltipComponentOption
 >;
