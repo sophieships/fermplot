@@ -42,10 +42,30 @@ services:
       target: development
     ports:
       - "3100:3000"
+    # Ceiling for the whole container. Left unbounded, the Next dev server grows
+    # until Docker Desktop reclaims it, and every reclaim costs a full cold
+    # recompile. 2g fits the observed ~1.2 GiB working set with room for the
+    # Turbopack native heap. memswap_limit pins swap to the same figure: Docker
+    # otherwise permits a total of 2x mem_limit, i.e. another 2 GiB in swap,
+    # which converts the bound into slow thrashing rather than enforcing it.
+    # The tradeoff is deliberate - a spike past 2 GiB is now a kill and a
+    # restart rather than a slowdown. If compiles get OOM-killed, check
+    # `docker stats` and raise these with max-old-space-size (see #439) rather
+    # than dropping the bound.
+    mem_limit: 2g
+    memswap_limit: 2g
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
       - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
+      # Required alongside mem_limit, not merely defensive. Left unset, Next
+      # sizes the heap itself at os.totalmem()/2, and os.totalmem() reports the
+      # whole VM inside a container: 3919 MB here, so Next would pick a 1959 MB
+      # ceiling under a 2048 MB cgroup and get killed reaching it. The cap is
+      # per Node process (the CLI forks the dev server), so it is set well under
+      # mem_limit rather than just below it. Effective only because the dev
+      # command below runs real Node - Bun's JavaScriptCore ignores the flag.
+      - NODE_OPTIONS=--max-old-space-size=1536
     volumes:
       # Keep dependencies image-owned so native binaries match the container.
       - ./frontend/src:/app/src
