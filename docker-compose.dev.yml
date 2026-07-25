@@ -42,10 +42,21 @@ services:
       target: development
     ports:
       - "3100:3000"
+    # Ceiling for the whole container. Left unbounded, the Next dev server grows
+    # until Docker Desktop reclaims it, and every reclaim costs a full cold
+    # recompile. 2g fits the observed working set with room for the Turbopack
+    # native heap; if compiles start getting OOM-killed, measure first and raise
+    # both this and max-old-space-size together rather than dropping the bound.
+    mem_limit: 2g
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
       - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
+      # V8 heap cap, deliberately ~512 MiB below mem_limit so the JS heap hits
+      # GC pressure before the kernel OOM-kills the container. Effective only
+      # because the dev command below runs real Node - Bun's JavaScriptCore
+      # ignores --max-old-space-size.
+      - NODE_OPTIONS=--max-old-space-size=1536
     volumes:
       # Keep dependencies image-owned so native binaries match the container.
       - ./frontend/src:/app/src
