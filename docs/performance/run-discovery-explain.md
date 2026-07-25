@@ -1,7 +1,5 @@
 # Run Discovery Query Plans
 
-Last reviewed: 2026-07-17.
-
 These plans use PostgreSQL with exactly 1,000 lightweight runs in the Fictional
 Company History workspace. The rows use the reusable discovery fixture, the
 database was analyzed before each comparison, and each measured query was

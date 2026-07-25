@@ -1,304 +1,67 @@
-# fermPlot - Claude Code Development Guide
-
-Last reviewed: 2026-05-08
-
-Note: historical agent task files may be absent; prefer the current docs and discovery script over old task trackers.
-
-This guide provides essential patterns, principles, and discovery methods for Claude Code instances working on the fermPlot platform.
-
-## Project Philosophy
-
-fermPlot is a web-based bioprocess data analysis platform for scientists and engineers in biotechnology. The platform processes complex CSV files with multiple time-series measurements at different sampling frequencies and stores the parsed data in a database. Users can then visualize and analyze all of their data in one place.
-
-## Discovery Guide
-
-**Always explore before coding.** Use the discovery script to understand the current project state:
-
-### Quick Project Discovery
-```bash
-# Run complete project discovery
-bash scripts/discover.sh
-
-# Or run specific sections
-bash scripts/discover.sh overview    # Project overview and git status
-bash scripts/discover.sh structure  # Directory structure  
-bash scripts/discover.sh tech       # Technology stack
-bash scripts/discover.sh api        # API endpoints discovery
-bash scripts/discover.sh dev        # Development environment
-bash scripts/discover.sh data       # Sample data files
-bash scripts/discover.sh docs       # Documentation structure
-bash scripts/discover.sh health     # Quick health check
-```
-
-The discovery script provides:
-- **Current project state** - Always accurate, never stale
-- **Technology stack** - Runtime versions and dependencies
-- **API endpoints** - Live discovery from code
-- **Development environment** - Service status and setup
-- **Documentation map** - Available guides and references
-
-## Commit Standards
-
-### Commit Structure
-```
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-### Subject Line Rules
-- **Keep under 50 characters**
-- **Use imperative mood** ("Add feature" not "Added feature")
-- **No period at the end**
-- **Capitalize first letter**
-
-### Commit Types
-- `feat:` - New features
-- `fix:` - Bug fixes
-- `docs:` - Documentation changes
-- `style:` - Code style changes (formatting, etc.)
-- `refactor:` - Code refactoring without functional changes
-- `test:` - Adding or updating tests
-- `chore:` - Build process, dependencies, tooling
-
-### Examples
-```bash
-# Good commits
-feat(auth): add OAuth2 integration
-fix(parser): handle edge case with empty strings
-docs(api): update endpoint documentation
-refactor(utils): extract common validation logic
-
-# Bad commits
-fixed stuff
-WIP
-updated files
-More changes
-```
-
-### Best Practices
-- **One logical change per commit** - atomic commits
-- **Test before committing** - don't break builds
-- **Explain the "why"** in commit body when needed
-- **Reference issues** when relevant: `Closes #123` or `Fixes #456`
-## Contributing
-
-### Development Workflow
-
-1. Create a feature branch from `main`
-2. Make your changes, commiting as you go based on the commit standards in ([Commit Standards](CLAUDE.md#commit-standards))
-3. Write/update tests as needed
-4. Ensure all tests pass
-5. Submit a pull request
-
-### Code Standards
-
-- **TypeScript**: Strict mode enforced
-- **Linting**: ESLint configuration must pass
-- **Testing**: Write tests for new functionality
-- **Commit Standards**: Follow conventional commits - see ([Commit Standards](CLAUDE.md#commit-standards))
-
-## Code Comment Standards
-
-**Philosophy: Comments explain WHY, code explains WHAT.**
-
-Good code is self-documenting through clear naming and structure. Comments should add context that code cannot express—business rules, non-obvious decisions, and edge case reasoning.
-
-### When to Comment
-
-**DO comment:**
-- Non-obvious business logic or domain rules
-- Workarounds with links to issues/bugs
-- Complex algorithms (brief summary, not line-by-line)
-- Regex patterns (what they match)
-- Security-sensitive code decisions
-
-**DON'T comment:**
-- What the code literally does (let code speak)
-- Type information already in annotations
-- Obvious operations (`# increment counter` before `i += 1`)
-- Closing braces or trivial control flow
-
-### Python Docstrings (Google Style)
-
-**Module docstrings**: 1-3 sentences describing purpose. Skip feature lists unless truly helpful.
-
-```python
-"""CSV parsing utilities for multi-frequency bioprocess measurements."""
-```
-
-**Function docstrings**: Summary line + sections only when needed.
-
-```python
-# Simple function - one line is enough
-def _extract_unit(self, column_name: str) -> Optional[str]:
-    """Extract unit symbol from parentheses in column header."""
-
-# Complex function - add sections
-def process_file(self, file_path: str) -> Dict[str, Any]:
-    """Parse CSV with multiple time columns and sampling frequencies.
-
-    Args:
-        file_path: Path to CSV file.
-
-    Returns:
-        Dict with 'success', 'measurements', 'variables', and 'metadata' keys.
-
-    Raises:
-        Exception: Caught and returned as success=False with error message.
-    """
-```
-
-**Class docstrings**: Brief purpose + Attributes section. Skip extensive examples for simple models.
-
-```python
-class Unit(Base):
-    """Measurement units with conversion factors.
-
-    Attributes:
-        symbol: Short unit symbol (e.g., '°C', '%').
-        name: Full unit name.
-        unit_type: Category ('temperature', 'concentration', etc.).
-        conversion_factor: Multiplier to base unit (optional).
-        base_unit_id: Reference to base unit (optional).
-    """
-```
-
-**Avoid:**
-- Repeating type annotations in Attributes descriptions
-- Multi-paragraph explanations for simple models
-- Extensive Examples blocks unless usage is genuinely non-obvious
-- Bullet lists describing standard database/ORM concepts
-
-### Inline Comments
-
-```python
-# Good: explains WHY
-# Use iloc to handle duplicate column labels in the CSV
-subset = df.iloc[:, [time_col_idx, var_col_idx]]
-
-# Bad: explains WHAT (obvious from code)
-# Build a two-column view by POSITION (not name) to handle duplicate
-# column labels like repeated "Time (h)" blocks in the CSV.
-# Using iloc avoids selecting all columns that share the same label.
-subset = df.iloc[:, [time_col_idx, var_col_idx]]
-```
-
-### TypeScript/React Comments
-
-**Prefer self-documenting code** - the frontend should have minimal comments.
-
-```typescript
-// Good: JSDoc for exported interfaces/types
-/** Navigation item configuration for sidebar menu. */
-interface NavItem {
-  title: string;
-  url?: string;
-  icon?: React.ComponentType;
-}
-
-// Good: brief inline comment for non-obvious logic
-// Skip keyboard shortcuts when user is typing in form fields
-if (target instanceof HTMLInputElement) return;
-
-// Avoid: extensive JSDoc for internal components
-// Avoid: comments restating prop types
-```
-
-**Comment sparingly:**
-- One-line JSDoc for exported types/interfaces
-- Brief "why" comments for workarounds or edge cases
-- TODO/FIXME with issue references
-
-### Enforcement
-
-- **Python**: Use `ruff check` (config in `backend/pyproject.toml`)
-- **TypeScript**: ESLint handles style; no mandatory JSDoc enforcement
-- **Code review**: Flag comments that restate obvious code
-
-### Documentation Tiers
-
-**Tier 1: Sphinx-autodoc files** (files referenced in `backend/docs/sphinx/database/models.rst`)
-These generate user-facing documentation via Sphinx autodoc. Keep comprehensive docstrings:
-- Class docstrings with full Attributes sections
-- Examples when usage is non-obvious
-- Must pass CI validation (50+ character minimum per `docs-validate.yml`)
-
-Check `models.rst` for the current list of autodoc modules before simplifying any model file.
-
-**Tier 2: Developer-only Python** (all other backend files)
-Follow Google-style docstrings, validated by `ruff check` in CI (`backend-docstyle.yml`):
-- Module docstring: 1-2 sentences max
-- Function docstrings: One-line summary; add Args/Returns only if non-obvious from type hints
-- Class docstrings: Brief purpose only
-- Inline comments: "Why" not "what" - one line max
-- No Examples sections
-
-**Tier 3: Frontend** (TypeScript/React)
-Minimal comments - code should be self-documenting.
-
-## Development Patterns
-
-### Frontend Architecture
-
-#### 1. Server Components by Default
-```typescript
-// Default: Server Component
-export default async function Page() {
-  const data = await fetch(...);
-  return <Component data={data} />;
-}
-
-// Only use client when needed
-"use client";
-export function InteractiveComponent() {
-  const [state, setState] = useState();
-  return <div onClick={() => setState(...)}>...</div>;
-}
-```
-
-#### 2. Type Safety Requirements
-- **No `any` types allowed** - Use proper typing
-- **Validate external data** - Use Zod schemas for API responses
-- **Explicit interfaces** - Define clear data contracts
-
-#### 3. Error Boundaries
-Wrap each feature in error boundaries to prevent cascade failures
-
-#### 4. File Naming Conventions
-- **Components**: `component-name.tsx` (kebab-case file, PascalCase export)
-- **Hooks**: `use-hook-name.ts`
-- **Types**: `[domain].types.ts`
-- **Schemas**: `[domain].schema.ts`
-
-## Quick Reference
-
-### Key Documentation
-- **Setup & Commands**: `README.md` (root), `frontend/README.md`, `backend/README.md`
-- **API Documentation**: `backend/docs/API.md`
-- **Design Contracts**: `docs/contracts/` — locked decisions for metric identity and measurement read/write. **Read before working on any metric, quality, curation, or comparison issue.**
-- **Docker Operations**: `docker/README.md`
-- **Comment Standards**: [Code Comment Standards](#code-comment-standards) (this file)
-
-### Testing
-- **Frontend**: Vitest (`cd frontend && bun run test`)
-- **Backend**: pytest (`cd backend && uv run pytest`)
-
-### Linting & Formatting
-- **Frontend lint**: `cd frontend && bun run lint` (ESLint)
-- **Frontend typecheck**: `cd frontend && bun run typecheck` (TypeScript)
-- **Frontend check**: `cd frontend && bun run check` (Biome formatting/lint checks)
-- **Frontend build**: `cd frontend && node node_modules/next/dist/bin/next build`
-  (production build; invoked through Node rather than `bun run build` so it
-  matches `docker/frontend/Dockerfile` — see #440)
-- **Frontend format**: `cd frontend && bun run format` (auto-fix formatting)
-- **Backend lint**: `cd backend && uv run ruff check .`
-- **Backend docs**: `cd backend/docs/sphinx && make html`
-
-### Environment Requirements
-- **Bun**: For frontend development (faster than npm)
-- **UV**: For backend development (faster than pip)
-- **Python**: 3.13+ (for backend)
-- **Docker**: For full-stack development
+# fermPlot — Agent Guide
+
+`AGENTS.md` is the single source of agent guidance. Claude Code reads it via the
+`@AGENTS.md` import in `CLAUDE.md` — edit only this file, never `CLAUDE.md`.
+
+Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
+`README.md`, `backend/README.md`, `frontend/README.md`, `docker/README.md`.
+
+## Gates (run these, not raw sub-commands)
+
+- `make ci` — backend unit + ruff + model-docstring validation, frontend
+  lint/typecheck/test/build, Sphinx docs. No services required.
+- `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
+- `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
+  the Makefile is the contract.
+- The frontend production build goes through Node, not `bun run build`, so it matches
+  `docker/frontend/Dockerfile` (see #440, `Makefile:43-49`).
+
+## Workspace model — read before touching any data path
+
+- Workspaces own private product data. Metrics, units, roles, and settings stay global.
+  Locked: `docs/contracts/workspace-ownership.md`; per-writer duties:
+  `docs/contracts/workspace-writer-inventory.md`.
+- `X-Workspace-ID` is the **sole** request workspace selector. The server resolves
+  context; a request body can never choose an owner
+  (`backend/app/core/authorization.py:28-36`).
+- Fixed outcomes: malformed UUID `422`; multiple active memberships with no selection
+  `409 workspace_context_required`; unknown / inactive / archived / quarantined /
+  non-member workspace, and any hidden or mixed-workspace object, a **generic `404`** —
+  never leak existence (`backend/app/core/authorization.py:39-56`).
+- Insufficient permission on a *visible* object is `403 workspace_permission_denied`.
+  Ladder: viewer < technician < scientist < admin (`authorization.py:19-24`).
+- Direct-owner columns are NON-NULL since `0010_enforce_workspace_ownership`:
+  experiments, runs, uploaded_files, data_sources, measurements, analysis_runs,
+  curation_actions. A new writer without a workspace fails at insert.
+- Same-workspace lineage is enforced in the database (composite FKs + deferrable
+  constraint triggers). App-level checks improve messages; they are never the only
+  enforcement.
+- Migrations 0006–0013 are the workspace series. Downgrades are refused: `0006` needs
+  `FERMPLOT_ALLOW_WORKSPACE_OWNERSHIP_LOSS=1` **and**
+  `FERMPLOT_WORKSPACE_DOWNGRADE_CONFIRM="DROP WORKSPACE OWNERSHIP"`; `0009` refuses
+  unconditionally once hash-v2 audit rows exist. `alembic downgrade base` is not a reset.
+- Every OpenAPI operation must be classified in `workspace-route-permissions.json`;
+  a contract test fails when a route is added or removed without updating it.
+
+## Test databases: two DSNs, always explicit
+
+- Both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are required. There is no
+  fallback to ambient `DATABASE_URL` (`backend/app/db/test_database.py:205-213`).
+- They must target the same host/port/database, and that target must not collide with
+  `DATABASE_URL`, `DEVELOPMENT_DATABASE_URL`, or `DEMO_DATABASE_URL`
+  (`backend/app/db/test_database.py:85-104`).
+- Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
+  lane at a product database.
+
+## Contracts are locked
+
+`docs/contracts/` holds locked decisions. Read the relevant one before any metric,
+quality, curation, comparison, or ownership work. Amend by appending a dated section —
+never edit an original decision. Pattern: `docs/contracts/metric-identity.md:46-51`.
+
+## Code standards
+
+- TypeScript strict, no `any`, Zod-validate external data, Server Components by default.
+- Files: `component-name.tsx`, `use-hook-name.ts`, `[domain].types.ts`, `[domain].schema.ts`.
+- Comments explain WHY. Docstring tiers: `.claude/skills/docstring-tiers/SKILL.md`.
+- Conventional commits, one logical change per commit.

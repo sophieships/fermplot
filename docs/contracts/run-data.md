@@ -1,6 +1,6 @@
 # Run Data Contract
 
-Last reviewed: 2026-05-08.
+**Status:** Locked on 2026-05-08
 
 This contract covers `GET /api/runs/{run_id}/data`, the backend `RunDataResponse`
 schema, the frontend `RunDataResponseSchema`, and the run time-series chart.
