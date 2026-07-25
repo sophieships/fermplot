@@ -44,10 +44,14 @@ services:
       - "3100:3000"
     # Ceiling for the whole container. Left unbounded, the Next dev server grows
     # until Docker Desktop reclaims it, and every reclaim costs a full cold
-    # recompile. 2g fits the observed working set with room for the Turbopack
-    # native heap; if compiles start getting OOM-killed, measure first and raise
-    # both this and max-old-space-size together rather than dropping the bound.
+    # recompile. 2g fits the observed ~1.2 GiB working set with room for the
+    # Turbopack native heap. memswap_limit pins swap to the same figure: Docker
+    # otherwise grants swap of 2x mem_limit, which converts the bound into slow
+    # thrashing rather than enforcing it. If compiles get OOM-killed, check
+    # `docker stats` and raise these with max-old-space-size (see #439) rather
+    # than dropping the bound.
     mem_limit: 2g
+    memswap_limit: 2g
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
