@@ -1,8 +1,10 @@
 # Multi-stage build for production optimization
 # Use Bun for package management and building, Node for production runtime
 
-# Bun stage for dependency installation and building
-FROM oven/bun:1 AS bun-base
+# Bun stage for dependency installation and building.
+# Pinned to the multi-arch index digest of oven/bun:1 as of 2026-07-25, which is
+# Bun 1.3.14. Bump deliberately; a floating tag silently adopts new releases.
+FROM oven/bun:1@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS bun-base
 WORKDIR /app
 
 # Install all dependencies (dev + production)
