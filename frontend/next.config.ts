@@ -25,7 +25,10 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Exclude performance results from file watching (#272)
+  // Next's default `ignored` is a single RegExp, and Webpack's array form takes
+  // only glob strings -- the two can't be merged, so replacing it drops the
+  // defaults. The first three globs restore them; without them the watcher
+  // traverses node_modules/.git/.next. Performance results excluded per #272.
   webpack: (config) => {
     config.watchOptions = {
       ...config.watchOptions,
