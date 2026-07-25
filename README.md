@@ -202,7 +202,7 @@ More changes
 - **🔌 API Documentation**: [`backend/docs/API.md`](backend/docs/API.md) - Complete API reference with examples
 
 ### For AI Agents
-- **🤖 Agent Development Guides**: [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) - Patterns, principles, and discovery methods
+- **🤖 Agent Development Guide**: [`AGENTS.md`](AGENTS.md) — the single canonical guide (`CLAUDE.md` is a one-line import of it; edit only `AGENTS.md`)
 - **🔍 Project Discovery**: Run `bash scripts/discover.sh` for current project state
 - **📐 Locked Contracts**: [`docs/contracts/`](docs/contracts/) - Current metric identity and measurement read/write decisions
 
