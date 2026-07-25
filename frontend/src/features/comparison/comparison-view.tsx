@@ -11,6 +11,7 @@ import {
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -42,31 +43,18 @@ import {
   shouldFallbackToRelativeAlignment,
 } from './lib/comparison-chart-options';
 
-export type { ComparisonSeriesTableRow } from './lib/comparison-chart-options';
-export {
-  buildComparisonChartOption,
-  buildSmallMultipleChartOption,
-  comparisonMetricExtents,
-  comparisonSeriesTableRows,
-  shouldFallbackToRelativeAlignment,
-} from './lib/comparison-chart-options';
-
 // ECharts and react-window are ~230 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
 // resolves, so the plotting code arrives on demand instead.
 const ComparisonChart = dynamic(
   () => import('./components/comparison-charts').then((m) => m.ComparisonChart),
-  { ssr: false, loading: () => <ComparisonChartFallback /> }
+  { ssr: false, loading: () => <Skeleton className="h-[420px] w-full" /> }
 );
 
 const SmallMultiplesGrid = dynamic(
   () => import('./components/comparison-charts').then((m) => m.SmallMultiplesGrid),
-  { ssr: false, loading: () => <ComparisonChartFallback /> }
+  { ssr: false, loading: () => <Skeleton className="h-[600px] w-full" /> }
 );
-
-function ComparisonChartFallback() {
-  return <Skeleton className="h-[420px] w-full" />;
-}
 
 const RUN_SELECTOR_PAGE_SIZE = 50;
 const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
@@ -777,11 +765,13 @@ export default function ComparisonView() {
                     </div>
                   )}
                   <ComparisonWarnings comparison={comparison} />
-                  {viewMode === 'grid' ? (
-                    <SmallMultiplesGrid comparison={comparison} />
-                  ) : (
-                    <ComparisonChart comparison={comparison} />
-                  )}
+                  <FeatureErrorBoundary featureName="The comparison chart">
+                    {viewMode === 'grid' ? (
+                      <SmallMultiplesGrid comparison={comparison} />
+                    ) : (
+                      <ComparisonChart comparison={comparison} />
+                    )}
+                  </FeatureErrorBoundary>
                 </div>
               ) : (
                 <div className="flex h-[420px] items-center justify-center text-sm text-muted-foreground">

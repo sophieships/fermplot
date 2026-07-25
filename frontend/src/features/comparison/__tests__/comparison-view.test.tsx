@@ -26,18 +26,18 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import ComparisonView, {
-  buildComparisonChartOption,
-  buildSmallMultipleChartOption,
-  comparisonMetricExtents,
-  comparisonSeriesTableRows,
-  mostActionableComparisonError,
-  shouldFallbackToRelativeAlignment,
-} from '../comparison-view';
+import ComparisonView, { mostActionableComparisonError } from '../comparison-view';
 import {
   connectComparisonChart,
   disconnectComparisonChartGroup,
 } from '../components/comparison-charts';
+import {
+  buildComparisonChartOption,
+  buildSmallMultipleChartOption,
+  comparisonMetricExtents,
+  comparisonSeriesTableRows,
+  shouldFallbackToRelativeAlignment,
+} from '../lib/comparison-chart-options';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   function Wrapper({ children }: { children: ReactNode }) {
