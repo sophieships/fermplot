@@ -97,7 +97,10 @@ export default function DashboardPage() {
                   isEditing={isEditing}
                   className={widget.defaultColSpan}
                 >
-                  <FeatureErrorBoundary featureName={widget.title}>
+                  <FeatureErrorBoundary
+                    featureName={widget.title}
+                    minHeightClassName="min-h-[220px]"
+                  >
                     <Component />
                   </FeatureErrorBoundary>
                 </SortableWidget>

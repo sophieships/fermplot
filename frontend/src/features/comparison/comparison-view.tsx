@@ -765,7 +765,12 @@ export default function ComparisonView() {
                     </div>
                   )}
                   <ComparisonWarnings comparison={comparison} />
-                  <FeatureErrorBoundary featureName="The comparison chart">
+                  {/* Keyed so switching view clears a failure from the other one. */}
+                  <FeatureErrorBoundary
+                    key={viewMode}
+                    featureName="The comparison chart"
+                    minHeightClassName="min-h-[420px]"
+                  >
                     {viewMode === 'grid' ? (
                       <SmallMultiplesGrid comparison={comparison} />
                     ) : (

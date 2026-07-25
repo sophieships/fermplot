@@ -6,6 +6,7 @@ import { WorkspaceAppShell } from '../workspace-app-shell';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/runs',
 }));
 
 vi.mock('@/providers/auth-provider', () => ({

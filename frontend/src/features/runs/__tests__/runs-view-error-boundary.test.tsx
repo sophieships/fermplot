@@ -42,6 +42,31 @@ describe('RunsViewErrorBoundary', () => {
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
 
+  it('offers a reload instead of a retry when a lazy chunk failed', async () => {
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, reload },
+    });
+
+    try {
+      renderWithProviders(
+        <RunsViewErrorBoundary>
+          <ThrowingComponent message="Loading chunk 4821 failed." />
+        </RunsViewErrorBoundary>
+      );
+
+      // Resetting cannot recover a memoized chunk rejection, so the retry is gone.
+      expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /reload/i }));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
   it('resets error state when Try Again is clicked', async () => {
     const user = userEvent.setup();
 
