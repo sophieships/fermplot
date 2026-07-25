@@ -43,7 +43,7 @@ import {
   shouldFallbackToRelativeAlignment,
 } from './lib/comparison-chart-options';
 
-// ECharts and react-window were 212 kB of the /analytics/compare first load.
+// ECharts and react-window were 211 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
 // resolves, so the plotting code arrives on demand instead.
 const ComparisonChart = dynamic(
