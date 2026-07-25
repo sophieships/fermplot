@@ -1,9 +1,29 @@
+import { render } from '@testing-library/react';
 import type { BarSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
-import { buildBioprocessChartOption } from '../bioprocess-chart-echarts';
+import {
+  type BioprocessChartOption,
+  buildBioprocessChartOption,
+  Chart,
+} from '../bioprocess-chart-echarts';
+
+const mocks = vi.hoisted(() => ({
+  chartProps: [] as Record<string, unknown>[],
+}));
+
+vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
+
+// Standing in for the chart keeps the component test off happy-dom's unpaintable
+// canvas and exposes the props the component hands echarts-for-react.
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.chartProps.push(props);
+    return <div data-testid="bioprocess-chart" />;
+  },
+}));
 
 // These tests only prove anything while vitest gives each file its own module
 // registry: echarts.use() is process-wide, and several other chart modules
@@ -56,6 +76,7 @@ const containers: HTMLElement[] = [];
 afterEach(() => {
   for (const chart of charts.splice(0)) chart.dispose();
   for (const container of containers.splice(0)) container.remove();
+  mocks.chartProps.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -199,6 +220,24 @@ describe('bioprocess chart rendering', () => {
     expect(option?.legend).toHaveLength(1);
     expect(option?.toolbox).toHaveLength(1);
     expect(option?.tooltip).toHaveLength(1);
+  });
+
+  // #449's root cause: lazyUpdate moves the render pass off setOption and onto a
+  // later zrender frame, and this chart is static enough that no repaint follows,
+  // so the bars are built and never painted. Nothing observable in the option or in
+  // an isolated setOption catches it -- only the prop itself.
+  it('applies the option eagerly rather than deferring the render pass', () => {
+    render(<Chart data={ROWS} />);
+    const [props] = mocks.chartProps;
+
+    expect(props?.lazyUpdate).toBeFalsy();
+  });
+
+  it('hands the built option straight to echarts', () => {
+    render(<Chart data={ROWS} />);
+    const [props] = mocks.chartProps;
+
+    expect(props?.option as BioprocessChartOption).toEqual(buildBioprocessChartOption(ROWS, false));
   });
 
   // The renderer is the one module the SVG-based tests above cannot exercise, and

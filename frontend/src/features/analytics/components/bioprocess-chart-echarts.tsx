@@ -14,6 +14,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
+import { useMemo } from 'react';
 import type { BioprocessRow } from '@/app/(dashboard)/analytics/demo-data/types';
 
 echarts.use([
@@ -158,14 +159,18 @@ export function Chart({ data }: BioprocessChartEchartsProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
-  const option = buildBioprocessChartOption(data, isDark);
+  const option = useMemo(() => buildBioprocessChartOption(data, isDark), [data, isDark]);
 
+  // lazyUpdate would defer the render pass off setOption and onto a later zrender
+  // frame. Nothing else on this chart moves -- no dataZoom, no polling, no open
+  // tooltip -- so that deferred pass built the bars and then never got a repaint,
+  // leaving them in the display list unpainted under the axes drawn by the initial
+  // pass (#449).
   return (
     <ReactEChartsCore
       echarts={echarts}
       option={option}
       notMerge={true}
-      lazyUpdate={true}
       style={{ height: 350, width: '100%' }}
     />
   );
