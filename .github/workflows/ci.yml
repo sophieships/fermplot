@@ -1,15 +1,26 @@
 name: CI
 
 on:
-  # No paths filter here, deliberately: "CI success" is the required status
-  # check on main, and a required check only resolves if the workflow actually
-  # runs. A docs-only PR filtered out at the trigger would sit at "Expected"
-  # forever. detect-changes now does the path classification that used to live
-  # in five separate `paths:` blocks, so the same jobs run for the same diffs --
-  # just skipped inside the run instead of never started.
+  # No paths filter on pull_request, deliberately: "CI success" is the required
+  # status check on main, and a required check only resolves if the workflow
+  # actually runs. A docs-only PR filtered out at the trigger would sit at
+  # "Expected" forever. detect-changes now does the path classification that
+  # used to live in five separate `paths:` blocks, so the same jobs run for the
+  # same diffs -- just skipped inside the run instead of never started.
   pull_request:
   push:
     branches: [ main ]
+    # Paths ARE safe on push: no required status check resolves against a push
+    # run, so a filtered-out push strands nothing. This keeps a docs-only merge
+    # from paying for detect-changes + CI success, which is the whole cost of
+    # the always-on design. The union below covers every area detect-changes
+    # classifies -- the docstyle and docs areas are all subsets of backend/**.
+    paths:
+      - 'backend/**'
+      - 'docker/backend/**'
+      - 'frontend/**'
+      - 'docker/frontend/**'
+      - '.github/workflows/**'
   workflow_dispatch:
     inputs:
       task_id:
@@ -20,7 +31,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # PR runs supersede earlier runs on the same branch, as before. Push runs are
+  # keyed by SHA instead so a later merge never cancels an earlier merge's run:
+  # a push run classifies only its own `before..sha` diff, so the changes in a
+  # cancelled run would never be revalidated by the run that replaced it. (The
+  # old per-workflow groups did not have this problem: each job tested the whole
+  # tree at the tip, so a superseding run subsumed the one it cancelled.)
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
   cancel-in-progress: true
 
 jobs:
@@ -52,6 +69,11 @@ jobs:
         run: |
           set -euo pipefail
 
+          # core.quotepath=off above: with the default (on), git wraps any path
+          # containing a non-ASCII byte in double quotes with octal escapes
+          # ("backend/app/t\303\253st.py"). The leading quote matches no case
+          # arm below, so such a file would classify as touching nothing and
+          # every job would skip while "CI success" went green.
           backend=false
           frontend=false
           docstyle=false
@@ -67,7 +89,7 @@ jobs:
               # Three-dot compares against the merge base, so commits that
               # landed on the base branch after this PR diverged are not
               # misattributed to the PR and do not over-trigger jobs.
-              changed_files="$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")"
+              changed_files="$(git -c core.quotepath=off diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")"
               if [ -z "$changed_files" ]; then
                 echo "::warning::No changed files detected; running all checks (fail-open)."
                 run_all=true
@@ -78,7 +100,7 @@ jobs:
               # old tip, leaves nothing to diff against.
               if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
                 run_all=true
-              elif ! changed_files="$(git diff --name-only "$PUSH_BEFORE_SHA" "$CURRENT_SHA" 2>/dev/null)"; then
+              elif ! changed_files="$(git -c core.quotepath=off diff --name-only "$PUSH_BEFORE_SHA" "$CURRENT_SHA" 2>/dev/null)"; then
                 echo "::warning::Could not diff $PUSH_BEFORE_SHA..$CURRENT_SHA; running all checks (fail-open)."
                 run_all=true
               elif [ -z "$changed_files" ]; then
@@ -174,7 +196,9 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Sequential where the three old jobs were parallel, so this needs more than
+    # any one of their old caps (10/15/10). A full green run measures ~11 min.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -595,6 +619,9 @@ jobs:
     # (skips are allowed). Make this the sole required status check rather than
     # the per-area job names, which cannot resolve on a diff that skips them.
     name: CI success
+    # EVERY job in this file must be listed here. The gate can only see jobs it
+    # needs; one added below without being added here can fail while this stays
+    # green, which is exactly the hole the gate exists to close.
     needs:
       - detect-changes
       - backend
