@@ -9,5 +9,5 @@ useDefault = true
 [allowlist]
 paths = [
     '''backend/docs/API\.md''',
-    '''\.github/workflows/ci-backend\.yml''',
+    '''\.github/workflows/ci\.yml''',
 ]
