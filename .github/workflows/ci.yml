@@ -1,0 +1,652 @@
+name: CI
+
+on:
+  # No paths filter on pull_request, deliberately: "CI success" is the required
+  # status check on main, and a required check only resolves if the workflow
+  # actually runs. A docs-only PR filtered out at the trigger would sit at
+  # "Expected" forever. detect-changes now does the path classification that
+  # used to live in five separate `paths:` blocks, so the same jobs run for the
+  # same diffs -- just skipped inside the run instead of never started.
+  pull_request:
+  push:
+    branches: [ main ]
+    # Paths ARE safe on push: no required status check resolves against a push
+    # run, so a filtered-out push strands nothing. This keeps a docs-only merge
+    # from paying for detect-changes + CI success, which is the whole cost of
+    # the always-on design. The union below covers every area detect-changes
+    # classifies -- the docstyle and docs areas are all subsets of backend/**.
+    paths:
+      - 'backend/**'
+      - 'docker/backend/**'
+      - 'frontend/**'
+      - 'docker/frontend/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: 'Orchestrator task ID for logging'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR runs supersede earlier runs on the same branch, as before. Push runs are
+  # keyed by SHA instead so a later merge never cancels an earlier merge's run:
+  # a push run classifies only its own `before..sha` diff, so the changes in a
+  # cancelled run would never be revalidated by the run that replaced it. (The
+  # old per-workflow groups did not have this problem: each job tested the whole
+  # tree at the tip, so a superseding run subsumed the one it cancelled.)
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
+  cancel-in-progress: true
+
+jobs:
+  detect-changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    # Every run pays for this job, and every other job waits on it.
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.changes.outputs.backend }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+      docstyle: ${{ steps.changes.outputs.docstyle }}
+      docs_models: ${{ steps.changes.outputs.docs_models }}
+      docs_build: ${{ steps.changes.outputs.docs_build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          # core.quotepath=off above: with the default (on), git wraps any path
+          # containing a non-ASCII byte in double quotes with octal escapes
+          # ("backend/app/t\303\253st.py"). The leading quote matches no case
+          # arm below, so such a file would classify as touching nothing and
+          # every job would skip while "CI success" went green.
+          backend=false
+          frontend=false
+          docstyle=false
+          docs_models=false
+          docs_build=false
+
+          # Every branch below either populates changed_files or sets run_all.
+          # Anything unclassifiable fails open (run everything) rather than
+          # silently skipping validation and reporting a green gate.
+          run_all=false
+          case "$EVENT_NAME" in
+            pull_request)
+              # Three-dot compares against the merge base, so commits that
+              # landed on the base branch after this PR diverged are not
+              # misattributed to the PR and do not over-trigger jobs.
+              changed_files="$(git -c core.quotepath=off diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")"
+              if [ -z "$changed_files" ]; then
+                echo "::warning::No changed files detected; running all checks (fail-open)."
+                run_all=true
+              fi
+              ;;
+            push)
+              # First push to a new branch, or a force-push that orphaned the
+              # old tip, leaves nothing to diff against.
+              if [ -z "$PUSH_BEFORE_SHA" ] || [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+                run_all=true
+              elif ! changed_files="$(git -c core.quotepath=off diff --name-only "$PUSH_BEFORE_SHA" "$CURRENT_SHA" 2>/dev/null)"; then
+                echo "::warning::Could not diff $PUSH_BEFORE_SHA..$CURRENT_SHA; running all checks (fail-open)."
+                run_all=true
+              elif [ -z "$changed_files" ]; then
+                run_all=true
+              fi
+              ;;
+            *)
+              # workflow_dispatch and any future trigger.
+              run_all=true
+              ;;
+          esac
+
+          if [ "$run_all" = true ]; then
+            backend=true
+            frontend=true
+            docstyle=true
+            docs_models=true
+            docs_build=true
+          fi
+
+          if [ "${changed_files+x}" ]; then
+            while IFS= read -r path; do
+              [ -z "$path" ] && continue
+              # First match wins, so the narrow backend paths are listed before
+              # the catch-all. `dir/*` already spans slashes in a case pattern.
+              case "$path" in
+                .github/workflows/*)
+                  # A workflow edit changes how every area is validated, so
+                  # revalidate all of them -- this replaces the old per-workflow
+                  # `.github/workflows/<name>.yml` self-reference in each
+                  # `paths:` block.
+                  backend=true
+                  frontend=true
+                  docstyle=true
+                  docs_models=true
+                  docs_build=true
+                  ;;
+                frontend/*|docker/frontend/*)
+                  frontend=true
+                  ;;
+                backend/app/models/*)
+                  # Models feed autodoc and the docstring validator.
+                  backend=true
+                  docstyle=true
+                  docs_models=true
+                  docs_build=true
+                  ;;
+                backend/app/db/*)
+                  backend=true
+                  docstyle=true
+                  docs_build=true
+                  ;;
+                backend/app/*)
+                  backend=true
+                  docstyle=true
+                  ;;
+                backend/alembic/versions/*|backend/docs/*)
+                  # Migrations change the schema the ER diagram renders.
+                  backend=true
+                  docs_build=true
+                  ;;
+                backend/pyproject.toml)
+                  backend=true
+                  docstyle=true
+                  docs_build=true
+                  ;;
+                backend/uv.lock)
+                  backend=true
+                  docs_build=true
+                  ;;
+                backend/*|docker/backend/*)
+                  backend=true
+                  ;;
+              esac
+            done <<< "$changed_files"
+          fi
+
+          {
+            echo "backend=$backend"
+            echo "frontend=$frontend"
+            echo "docstyle=$docstyle"
+            echo "docs_models=$docs_models"
+            echo "docs_build=$docs_build"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    # Unit tests, migrations, integration tests and the dependency audit in ONE
+    # job. As three jobs they paid for checkout + `uv sync` three times over and
+    # each rounded up to a full billable minute. Step granularity in the UI still
+    # shows exactly which check failed; the trade-off is that a unit-test failure
+    # now stops the job before integration runs.
+    name: Backend (unit, integration, security)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    # Sequential where the three old jobs were parallel, so this needs more than
+    # any one of their old caps (10/15/10). A full green run measures ~11 min.
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fermplot_test
+          POSTGRES_USER: fermplot
+          POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fermplot -d fermplot_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    # Disable uv run's implicit sync. The explicit
+    # `uv sync --locked --no-dev --group test` step below already installs the exact
+    # environment we need. Without this, subsequent `uv run` calls re-sync and
+    # default-include the `dev` group, which transitively pulls in `docs` →
+    # `eralchemy2` → `pygraphviz` — and pygraphviz fails to build without
+    # `libgraphviz-dev` on the runner.
+    env:
+      UV_NO_SYNC: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install dependencies (base + test)
+        run: uv sync --locked --no-dev --group test
+
+      # MUST stay above "Export integration database environment". conftest.py
+      # decides at import time whether the session is an integration session by
+      # looking for TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL; unit
+      # collection is required not to inherit either credential
+      # (backend/tests/conftest.py:38-43). Moving this step below the export
+      # would silently run the unit lane in integration mode.
+      - name: Run unit tests with coverage
+        run: uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+
+      - name: Export integration database environment
+        run: |
+          {
+            echo "TEST_DATABASE_URL=$DSN"
+            echo "TEST_MIGRATION_DATABASE_URL=$DSN"
+            echo "DATABASE_URL=$DSN"
+            echo "MIGRATION_DATABASE_URL=$DSN"
+            echo "RATE_LIMIT_UPLOAD=100/minute"
+            echo "RATE_LIMIT_VERIFY=100/minute"
+          } >> "$GITHUB_ENV"
+        env:
+          DSN: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
+
+      - name: Wait for Postgres
+        run: |
+          pg_ready=false
+          for _ in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U fermplot -d fermplot_test; then
+              pg_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$pg_ready" = "false" ]; then
+            echo "::warning::pg_isready exhausted 30 retries; falling back to Python connection check"
+          fi
+          uv run python - <<'PY'
+          import os, time, sys
+          import psycopg
+          # DATABASE_URL uses SQLAlchemy dialect (postgresql+psycopg://);
+          # strip the dialect suffix for raw psycopg.connect().
+          url = os.environ["TEST_DATABASE_URL"]
+          url = url.replace("+psycopg", "")
+          last_err = None
+          for i in range(60):
+              try:
+                  with psycopg.connect(url, connect_timeout=2):
+                      sys.exit(0)
+              except Exception as e:
+                  last_err = e
+                  if i % 10 == 9:
+                      print(f"Still waiting for Postgres (attempt {i+1}/60): {e}", file=sys.stderr)
+                  time.sleep(2)
+          print(f"Postgres not ready after 60 attempts. Last error: {last_err}", file=sys.stderr)
+          sys.exit(1)
+          PY
+
+      - name: Run Alembic migrations
+        run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
+
+      - name: Run integration tests with coverage
+        run: uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: backend-test-coverage
+          path: backend/htmlcov/
+
+      - name: Audit dependencies
+        # Independent of the test lanes, as it was when it lived in its own job:
+        # a failing test should not hide a vulnerable dependency.
+        if: ${{ !cancelled() }}
+        run: |
+          uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
+          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' /tmp/requirements.txt || true)
+          if [ "$pkg_count" -lt 5 ]; then
+            echo "::error::uv export produced only $pkg_count non-trivial lines -- expected production dependencies"
+            head -20 /tmp/requirements.txt
+            exit 1
+          fi
+          uvx pip-audit -r /tmp/requirements.txt
+
+  frontend:
+    name: Frontend (lint, typecheck, unit tests, build)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Bun installs and runs the JS gates; Node runs the build. This mirrors
+      # docker/frontend/Dockerfile, where bun is copied into a node:22 base for
+      # `bun install` but the build is invoked through Node. Both versions are
+      # pinned to what that image resolves to, so CI cannot drift off the image.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Unit tests
+        run: bun run test:run
+
+      - name: Build
+        run: node node_modules/next/dist/bin/next build
+
+  docstyle:
+    name: Docstring style (ruff)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.docstyle == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+
+      - name: Run ruff checks
+        run: uvx ruff check app/
+
+      - name: Comment style results on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const success = ${{ job.status == 'success' }};
+            const emoji = success ? '✅' : '⚠️';
+            const status = success ? 'passed' : 'needs attention';
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## ${emoji} Backend Docstring Style ${status.charAt(0).toUpperCase() + status.slice(1)}\n\nRuff checks have ${status}. See workflow logs for details.`
+            });
+
+  docs-validate:
+    name: Validate Docstring Quality
+    needs: detect-changes
+    if: needs.detect-changes.outputs.docs_models == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    defaults:
+      run:
+        working-directory: backend
+    # The explicit sync step installs only runtime dependencies. Without this,
+    # `uv run` may re-sync the default dev group, pulling docs dependencies
+    # (`eralchemy2` -> `pygraphviz`) that need Graphviz system headers.
+    env:
+      UV_NO_SYNC: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Validate model docstrings
+        run: |
+          uv run python -c "
+          import sys
+          from app.models import domain, base
+          import inspect
+
+          MIN_DOCSTRING_LENGTH = 50
+          errors = []
+
+          # Check all SQLAlchemy models
+          for module in [domain, base]:
+              for name, obj in inspect.getmembers(module):
+                  if inspect.isclass(obj) and hasattr(obj, '__tablename__'):
+                      docstring = obj.__doc__
+                      if not docstring:
+                          errors.append(f'{name}: Missing docstring')
+                      elif len(docstring.strip()) < MIN_DOCSTRING_LENGTH:
+                          errors.append(f'{name}: Docstring too short ({len(docstring.strip())} chars, min {MIN_DOCSTRING_LENGTH})')
+
+          if errors:
+              print('❌ Docstring validation failed:')
+              for error in errors:
+                  print(f'  - {error}')
+              sys.exit(1)
+          else:
+              print('✅ All models have adequate docstrings')
+          "
+
+      - name: Comment validation results on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const success = ${{ job.status == 'success' }};
+            const emoji = success ? '✅' : '⚠️';
+            const status = success ? 'passed' : 'needs attention';
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## ${emoji} Documentation Validation ${status.charAt(0).toUpperCase() + status.slice(1)}\n\nDocstring quality checks have ${status}. See workflow details for specific issues.`
+            });
+
+  docs-build:
+    name: Build Sphinx Documentation
+    needs: detect-changes
+    if: needs.detect-changes.outputs.docs_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
+          echo "✓ Graphviz installed for ER diagram generation"
+
+      - name: Install Python dependencies
+        run: uv sync --locked --no-dev --group docs
+
+      - name: Generate ER diagram
+        run: |
+          cd docs/sphinx
+          uv run --project ../.. python generate_diagram.py
+          echo "✓ ER diagram generated"
+
+      - name: Build HTML documentation
+        run: |
+          cd docs/sphinx
+          uv run --project ../.. make html
+          echo "✓ Sphinx documentation built"
+
+      - name: Fix schema diagram path
+        run: |
+          cd docs/sphinx/_build/html
+          # Fix the incorrect path from _images to _static in database/index.html
+          if [ -f database/index.html ]; then
+            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            rm database/index.html.bak
+            echo "✓ Fixed schema diagram path in database/index.html"
+          fi
+
+      - name: Verify critical files
+        run: |
+          # Ensure key files exist
+          test -f docs/sphinx/_build/html/index.html
+          test -f docs/sphinx/_build/html/database/models.html
+          test -f docs/sphinx/_build/html/database/index.html
+          test -f docs/sphinx/_build/html/_static/schema-diagram.png
+          echo "✓ All critical documentation files generated"
+
+          # Verify the path was fixed
+          if grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
+            echo "✓ Schema diagram path correctly references _static directory"
+          else
+            echo "::error::Schema diagram path not fixed in database/index.html"
+            exit 1
+          fi
+
+      - name: Prepare minimal documentation bundle
+        run: |
+          cd docs/sphinx/_build
+
+          # Create minimal bundle directory
+          mkdir -p minimal-docs
+
+          # Copy only essential files
+          # 1. All HTML files
+          cp -r html/*.html minimal-docs/
+          cp -r html/database minimal-docs/
+
+          # 2. Essential CSS and JS for functionality
+          mkdir -p minimal-docs/_static/css
+          mkdir -p minimal-docs/_static/js
+          cp html/_static/css/theme.css minimal-docs/_static/css/
+          cp html/_static/pygments.css minimal-docs/_static/
+          cp html/_static/jquery.js minimal-docs/_static/
+          cp html/_static/js/theme.js minimal-docs/_static/js/
+          cp html/_static/documentation_options.js minimal-docs/_static/
+          cp html/_static/doctools.js minimal-docs/_static/
+          cp html/_static/sphinx_highlight.js minimal-docs/_static/
+          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
+
+          # 3. Search functionality
+          cp html/searchindex.js minimal-docs/
+          cp html/_static/searchtools.js minimal-docs/_static/
+
+          # 4. Essential images only
+          cp html/_static/*.png minimal-docs/_static/
+
+          # 5. ER diagram if it exists
+          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
+
+          echo "✓ Minimal bundle created"
+          echo "📊 Original size: $(du -sh html | cut -f1)"
+          echo "📦 Minimal size: $(du -sh minimal-docs | cut -f1)"
+          echo "📁 File count: $(find minimal-docs -type f | wc -l) files"
+
+      - name: Upload documentation artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: fermplot-docs-${{ github.sha }}
+          path: backend/docs/sphinx/_build/minimal-docs/
+          retention-days: 30
+
+      - name: Comment PR with preview link
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const artifactUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 📚 Documentation Build Successful!\n\n✅ Sphinx docs built successfully\n✅ ER diagram generated\n✅ All critical files verified\n\n[📥 Download Documentation Artifact](${artifactUrl})\n\n> Artifact: \`fermplot-docs-${context.sha.substring(0, 7)}\``
+            });
+
+  ci-success:
+    # Single aggregation gate for branch protection. Because every job above is
+    # path-gated, a misclassification would leave them all "skipped" and the PR
+    # would look green with nothing validated. This job always runs and fails if
+    # change detection errored or any job actually failed or was cancelled
+    # (skips are allowed). Make this the sole required status check rather than
+    # the per-area job names, which cannot resolve on a diff that skips them.
+    name: CI success
+    # EVERY job in this file must be listed here. The gate can only see jobs it
+    # needs; one added below without being added here can fail while this stays
+    # green, which is exactly the hole the gate exists to close.
+    needs:
+      - detect-changes
+      - backend
+      - frontend
+      - docstyle
+      - docs-validate
+      - docs-build
+    # always() so skipped upstream jobs do not skip the gate itself.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if change detection did not succeed
+        if: needs.detect-changes.result != 'success'
+        env:
+          DETECT_RESULT: ${{ needs.detect-changes.result }}
+        run: |
+          echo "::error::detect-changes did not succeed (result=$DETECT_RESULT); change classification errored, so gating cannot be trusted."
+          exit 1
+
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "::error::One or more CI jobs failed or were cancelled."
+          exit 1
+
+      - name: Report success
+        run: echo "All CI jobs passed or were intentionally skipped."

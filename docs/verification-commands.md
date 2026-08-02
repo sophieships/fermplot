@@ -30,13 +30,19 @@ handled as normal code-quality work.
 
 ## CI Mapping
 
-| Workflow | Canonical commands |
-| --- | --- |
-| `.github/workflows/ci-backend.yml` | `uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"` and integration pytest with coverage append |
-| `.github/workflows/ci-frontend.yml` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
-| `.github/workflows/docs-build.yml` | `uv run --project ../.. python generate_diagram.py`, `uv run --project ../.. make html` |
-| `.github/workflows/backend-docstyle.yml` | `uvx ruff check app/` |
-| `.github/workflows/docs-validate.yml` | Inline model docstring validation under `uv run python` |
+All PR checks live in `.github/workflows/ci.yml`. It always runs; its `detect-changes`
+job classifies the diff and each job below is gated on the areas it owns, and the
+always-running `CI success` job aggregates them into the one required status check.
+
+| `ci.yml` job | Runs when the diff touches | Canonical commands |
+| --- | --- | --- |
+| `Backend (unit, integration, security)` | `backend/**`, `docker/backend/**` | `uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"`, integration pytest with coverage append, `uvx pip-audit` |
+| `Frontend (lint, typecheck, unit tests, build)` | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
+| `Docstring style (ruff)` | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
+| `Validate Docstring Quality` | `backend/app/models/**` | Inline model docstring validation under `uv run python` |
+| `Build Sphinx Documentation` | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `uv run --project ../.. python generate_diagram.py`, `uv run --project ../.. make html` |
+
+Any change under `.github/workflows/` runs every job.
 
 From the repo root, `make ci` runs the local equivalents that do not require a
 service container. Integration commands never use `DATABASE_URL` as a fallback.

@@ -1,6 +1,6 @@
 ---
 name: docstring-tiers
-description: fermPlot docstring standards and documentation tiers. Use when writing or reviewing Python docstrings in this repo, when touching a model listed in backend/docs/sphinx/database/models.rst, when working on Sphinx or autodoc output, or when docs-validate / backend-docstyle CI fails on docstring length or style.
+description: fermPlot docstring standards and documentation tiers. Use when writing or reviewing Python docstrings in this repo, when touching a model listed in backend/docs/sphinx/database/models.rst, when working on Sphinx or autodoc output, or when the Validate Docstring Quality or Docstring style CI jobs fail on docstring length or style.
 ---
 
 # Docstring Tiers
@@ -68,12 +68,12 @@ class Unit(Base):
 These generate user-facing documentation via Sphinx autodoc. Keep comprehensive docstrings:
 - Class docstrings with full Attributes sections
 - Examples when usage is non-obvious
-- Must pass CI validation (50+ character minimum per `docs-validate.yml`)
+- Must pass CI validation (50+ character minimum, enforced by the `Validate Docstring Quality` job in `.github/workflows/ci.yml`)
 
 Check `models.rst` for the current list of autodoc modules before simplifying any model file.
 
 **Tier 2: Developer-only Python** (all other backend files)
-Follow Google-style docstrings, validated by `ruff check` in CI (`backend-docstyle.yml`):
+Follow Google-style docstrings, validated by `ruff check` in CI (the `Docstring style (ruff)` job in `.github/workflows/ci.yml`):
 - Module docstring: 1-2 sentences max
 - Function docstrings: One-line summary; add Args/Returns only if non-obvious from type hints
 - Class docstrings: Brief purpose only
