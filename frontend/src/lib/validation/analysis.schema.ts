@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 /**
- * The subset of `AnalysisRunRead` list consumers use. Zod strips the rest — nested
- * `results` in particular — so the payload stays the backend's without being retyped here.
+ * The subset of `AnalysisRunRead` list consumers use, so `AnalysisRunRead` need not be
+ * retyped here. Note the endpoint still serializes and sends the nested `results` tree;
+ * Zod only drops it on arrival.
  */
 export const AnalysisRunListItemSchema = z.object({
   id: z.string().min(1),
@@ -11,7 +12,8 @@ export const AnalysisRunListItemSchema = z.object({
   analysis_type: z.string().min(1),
   status: z.string().min(1),
   created_at: z.string(),
-  created_by: z.string().min(1).nullable().optional(),
+  // Unconstrained: display-only, and the column is NOT NULL without a non-empty CHECK.
+  created_by: z.string().nullable().optional(),
 });
 
 export const AnalysisRunListResponseSchema = z.object({

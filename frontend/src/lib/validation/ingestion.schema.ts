@@ -4,13 +4,16 @@ export const IngestionJobListItemSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
   status: z.string().min(1),
-  current_step: z.string().min(1).nullable().optional(),
+  // Display-only strings are left unconstrained: the columns behind them are NOT NULL but
+  // never CHECKed for emptiness, and one empty value would reject the whole page.
+  current_step: z.string().nullable().optional(),
   created_at: z.string(),
   completed_at: z.string().nullable().optional(),
   run_id: z.string().min(1),
-  run_name: z.string().min(1),
-  // Null once the uploaded file behind the job is gone (backend/app/schemas/ingestion.py).
-  filename: z.string().min(1).nullable().optional(),
+  run_name: z.string(),
+  // Null whenever the job's data source has no uploaded file — a non-CSV source such as an
+  // API or historian import, or a file cleared by the SET NULL foreign key.
+  filename: z.string().nullable().optional(),
 });
 
 export const IngestionJobListResponseSchema = z.object({
