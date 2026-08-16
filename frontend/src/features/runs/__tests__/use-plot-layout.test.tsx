@@ -151,6 +151,105 @@ describe('usePlotLayout', () => {
     expect(restored.result.current.layout.hidden).toEqual([]);
   });
 
+  // The pruning above can empty an axis that `normalize` then drops, so the
+  // capacity check has to count the survivors: counting the emptied one folds
+  // the new variable onto someone else's scale with a slot standing free.
+  it('gives a new unit its own axis after a stored four-axis layout loses one', () => {
+    const four = [
+      variable('DO', '%'),
+      variable('pH', 'pH'),
+      variable('OD', 'AU'),
+      variable('TEMP', '°C'),
+    ];
+    const { result } = renderHook(() => usePlotLayout('run-1', four));
+    act(() => result.current.toggleVariable('DO'));
+
+    const next = [four[0], four[2], four[3], variable('PRESSURE', 'bar')];
+    const restored = renderHook(() => usePlotLayout('run-1', next));
+
+    expect(restored.result.current.layout.axes.map((axis) => axis.variables)).toEqual([
+      ['DO'],
+      ['OD'],
+      ['TEMP'],
+      ['PRESSURE'],
+    ]);
+    expect(restored.result.current.layout.axes.every((axis) => axis.mixed === undefined)).toBe(
+      true
+    );
+  });
+
+  // A hidden variable is not on the plot, so it must not keep naming the axis
+  // or keep it flagged mixed -- both of which the chart titles the axis from.
+  it('re-derives the unit and the mixed flag from what the axis still draws', () => {
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+    act(() => result.current.setAxis('DO', 2));
+
+    act(() => result.current.toggleVariable('DO'));
+
+    expect(result.current.layout.axes[1]).toEqual({
+      id: 2,
+      unit: 'pH',
+      variables: ['pH', 'DO'],
+    });
+  });
+
+  it('names an axis after the variable still drawn on it', () => {
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+    act(() => result.current.setAxis('DO', 2));
+
+    act(() => result.current.toggleVariable('pH'));
+
+    expect(result.current.layout.axes[1]).toMatchObject({ unit: '%', variables: ['pH', 'DO'] });
+  });
+
+  // `localStorage` is hand-editable and the schema admits the same name twice;
+  // two chips under one element id is what that renders as.
+  it('keeps a hand-edited duplicate to one axis', () => {
+    store.set(
+      keyFor('ws-1', 'run-1'),
+      JSON.stringify({
+        axes: [
+          { id: 1, unit: '%', variables: ['DO', 'CO2'] },
+          { id: 2, unit: 'pH', variables: ['pH', 'DO'] },
+        ],
+        hidden: ['pH', 'pH'],
+      })
+    );
+
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+
+    expect(result.current.layout.axes.map((axis) => axis.variables)).toEqual([
+      ['DO', 'CO2'],
+      ['pH'],
+    ]);
+    expect(result.current.layout.hidden).toEqual(['pH']);
+  });
+
+  it('shows a variable again', () => {
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+    act(() => result.current.toggleVariable('pH'));
+
+    act(() => result.current.toggleVariable('pH'));
+
+    expect(result.current.layout.hidden).toEqual([]);
+    expect(result.current.isCustom).toBe(true);
+  });
+
+  // A full or blocked store costs the memory, not the edit.
+  it('keeps the edit when the store refuses the write', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(localStorage.setItem).mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+
+    act(() => result.current.toggleVariable('pH'));
+
+    expect(result.current.layout.hidden).toEqual(['pH']);
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it('moves a variable to another axis and flags the mixed units', () => {
     const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
 
