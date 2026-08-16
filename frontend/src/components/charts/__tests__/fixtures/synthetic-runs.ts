@@ -1,10 +1,9 @@
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
-
 /**
  * Golden inputs for the multi-axis chart tests: one run per interesting axis
- * shape. They are plain literals rather than generated so the expected axis
- * count of each is readable at the call site.
+ * shape, so the axis count a test expects is readable from the fixture's name.
+ * Reused by #465 and #466.
  */
+import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 
 function ramp(count: number, start: number, step: number): RunDataVariable['values'] {
   return Array.from({ length: count }, (_, idx) => start + idx * step);
@@ -53,9 +52,10 @@ export const fourUnitRun: RunDataResponse = {
 };
 
 /**
- * One unit, two series -- the "renders exactly as before" case. The first
- * series carries more than 50 points -- the legacy marker cutoff -- so the
- * length rule is exercised alongside a short series on the same axis.
+ * One unit, so the chart keeps the single-axis geometry it had before the
+ * layout engine. The first series carries more than 50 non-null points -- the
+ * legacy marker cutoff -- so the length rule is exercised alongside a short
+ * series on the same axis.
  */
 export const singleUnitRun: RunDataResponse = {
   run_id: 'run-single-unit',

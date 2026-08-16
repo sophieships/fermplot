@@ -12,7 +12,11 @@ import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
 interface Breakpoint {
   width: number;
-  /** `[domainRightFor2or3Axes, domainRightFor3or4Axes]`, as in `constants.py`. */
+  /**
+   * The two shrunken x-domain right edges, verbatim from `constants.py`, which
+   * names the field only `domains`: `[0]` is used for two or three axes, `[1]`
+   * for three or four. The descriptive names below are this port's.
+   */
   domains: [number, number];
   /** Figure-fraction position of y3. */
   position: number;
@@ -67,13 +71,21 @@ export const MAX_MARKER_POINTS = 50;
  */
 export const AXIS_NAME_ROOM_PX = 60;
 
-/** Legacy `get_y_title` printed at most three groups before eliding. */
+/**
+ * Legacy `get_y_title` (`graph_styling.py:53-56`) printed at most three entries
+ * before appending ", ...". Same number, different unit of counting: the legacy
+ * counted name/unit *groups* after `group_by_name_and_units` had collapsed
+ * `X_1`/`X_2` into one, whereas this counts variables.
+ */
 export const MAX_TITLE_NAMES = 3;
 
 /** Unit-group key for variables the backend delivers without a unit. */
 export const NO_UNIT_KEY = '—';
 
-/** One axis per unit, as in the legacy app's four y-axis pickers. */
+/**
+ * The legacy had four y-axis pickers, and only that cap of four carries over --
+ * it assigned variables to them by hand, where this assigns one axis per unit.
+ */
 export const MAX_AXES = 4;
 
 const MARKER_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow'] as const;
@@ -233,6 +245,9 @@ export function defaultAxisAssignment(variables: readonly RunDataVariable[]): Pl
  * (`update_graph.py:29,58,63`), which gave every axis a circle for its first
  * series. Offsetting the cycle by the axis keeps the per-axis reset while
  * letting two axes' first series be told apart.
+ *
+ * `axisIndex` is the 0-based position in the rendered axis array -- the same
+ * number ECharts calls `yAxisIndex` -- not the 1-based {@link AxisId}.
  */
 export function markerSymbolFor(axisIndex: number, seriesIndexWithinAxis: number): string {
   return MARKER_SYMBOLS[(axisIndex + seriesIndexWithinAxis) % MARKER_SYMBOLS.length];
@@ -244,7 +259,11 @@ export function showMarkers(nonNullCount: number): boolean {
 }
 
 /**
- * Axis title, following legacy `get_y_title`.
+ * Axis title.
+ *
+ * The elision follows legacy `get_y_title`; the naming rule does not. The
+ * legacy always printed `Name unit` per group and never named an axis by its
+ * unit alone, which only makes sense now that an axis holds exactly one unit.
  *
  * A single-unit axis is named by its unit alone -- every series on it already
  * carries its own name in the legend -- except when it holds exactly one

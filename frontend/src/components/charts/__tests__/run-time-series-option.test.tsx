@@ -16,8 +16,9 @@ import type { RunTimeSeriesSeries } from '../run-time-series-options';
 import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
 
 // SVG rather than canvas because happy-dom cannot paint a 2d context. As in
-// usage-chart.test.tsx, this only proves anything while vitest gives the file
-// its own module registry -- echarts.use() is process-wide.
+// src/components/dashboard/__tests__/usage-chart.test.tsx, this only proves
+// anything while vitest gives the file its own module registry -- echarts.use()
+// is process-wide, and other chart modules register supersets of this one.
 echarts.use([SVGRenderer]);
 
 /** Width every SVG render in this file uses, so name positions can be compared to it. */
@@ -136,8 +137,8 @@ describe('buildRunTimeSeriesOption axes', () => {
 });
 
 describe('buildRunTimeSeriesOption grid', () => {
-  // The single-unit run is the "renders exactly as before" case, so its margins
-  // must stay the percentages the chart shipped with.
+  // A single-unit run keeps the geometry it had before the layout engine, so
+  // its margins must stay the percentages the chart shipped with.
   it('keeps the original percentage margins for a single axis', () => {
     expect(optionFor(singleUnitRun, { width: 1200 }).grid).toMatchObject({
       left: '3%',

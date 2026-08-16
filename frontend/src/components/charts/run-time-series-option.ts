@@ -49,7 +49,13 @@ const SERIES_COLORS_DARK = [
   '#a3e635',
 ];
 
-/** Clears the tick labels an axis name would otherwise sit on top of. */
+/**
+ * Distance from the axis line to its name, in px. It has to clear the tick
+ * labels, so it tracks the widest label a value axis is likely to draw; the
+ * name reserve in the layout engine is sized to hold this plus the glyphs, and
+ * the render test in `run-time-series-option.test.tsx` fails if it stops doing
+ * so.
+ */
 const Y_AXIS_NAME_GAP = 45;
 
 export interface RunTimeSeriesOptionInput {
@@ -63,7 +69,8 @@ export interface RunTimeSeriesOptionInput {
  * Build the ECharts option for a run's time series.
  *
  * Pure so the option can be asserted without mounting the chart; the component
- * only supplies the theme and the measured width.
+ * supplies only what it alone knows -- the theme, the measured width, and the
+ * assay overlay.
  */
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
@@ -100,8 +107,10 @@ export function buildRunTimeSeriesOption(
     data.variables.map((variable, index) => [variable.variable_name, colors[index % colors.length]])
   );
 
-  // A single axis is the pre-existing chart: no gutter to carve out, no axis to
-  // tell apart from another, so it keeps the margins and chrome it shipped with.
+  // A single axis is the pre-existing chart: no gutter to carve out and no axis
+  // to tell apart from another, so it keeps the margins and the neutral axis
+  // line it shipped with. It does gain a name -- that much is the point of the
+  // change -- and markers when it is short enough.
   const multiAxis = visible.axes.length > 1;
 
   const yAxis = visible.axes.map((axis, index) => ({

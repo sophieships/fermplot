@@ -16,8 +16,9 @@ import { fourUnitRun, singleUnitRun, sixUnitRun } from './fixtures/synthetic-run
 // Expected values read straight off the legacy Python
 // (`get_adjusted_domain_and_y3_position.py`) for the breakpoint table in
 // `constants.py`. `domainRight` is the Plotly x-domain's right edge and
-// `y3Position` the figure fraction y3 was pinned to; everything the ECharts
-// layout returns is derived from those two.
+// `y3Position` the figure fraction y3 was pinned to. The gutter and the y3/y4
+// offsets are derived from those two and the width; the grid's left margin and
+// the y1/y2 placements are constants and are asserted separately.
 const DOMAIN_CASES: Array<{
   name: string;
   width: number | null;
