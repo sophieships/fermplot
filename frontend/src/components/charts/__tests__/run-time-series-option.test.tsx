@@ -20,6 +20,9 @@ import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixture
 // its own module registry -- echarts.use() is process-wide.
 echarts.use([SVGRenderer]);
 
+/** Width every SVG render in this file uses, so name positions can be compared to it. */
+const RENDER_WIDTH = 1200;
+
 const charts: echarts.ECharts[] = [];
 const containers: HTMLElement[] = [];
 
@@ -65,7 +68,7 @@ function renderExpectingNoMissingModules(option: RunTimeSeriesOption): HTMLEleme
   try {
     const chart = echarts.init(container, undefined, {
       renderer: 'svg',
-      width: 1200,
+      width: RENDER_WIDTH,
       height: 450,
     });
     charts.push(chart);
@@ -155,6 +158,39 @@ describe('buildRunTimeSeriesOption grid', () => {
     const expected = axisLayout(null, [1, 2, 3, 4]);
 
     expect(optionFor(fourUnitRun).grid).toMatchObject({ right: expected.gridRight });
+  });
+});
+
+/**
+ * Global x of every rotated Y-axis name in the rendered SVG.
+ *
+ * ECharts draws a `nameLocation: 'middle'` Y-axis name with a quarter-turn
+ * matrix whose e/f components are its position on the canvas; the legend draws
+ * the same strings upright, so the matrix is also what tells the two apart.
+ */
+function axisNameXs(container: HTMLElement): number[] {
+  return [...container.querySelectorAll('text')]
+    .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.getAttribute('transform') ?? ''))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => Number(match[1]));
+}
+
+// The ported domains are figure fractions; Plotly grew its margins for axis
+// titles and ECharts' containLabel does not, so before AXIS_NAME_ROOM_PX these
+// rendered at x=-17 (y1, every multi-axis layout) and x=1230 on a 1200 canvas
+// (the outermost right axis, two- and three-unit runs). Nothing in the option
+// shows that; only the rendered geometry does.
+describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
+  it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
+    const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
+    const container = renderExpectingNoMissingModules(optionFor(data, { width: RENDER_WIDTH }));
+
+    const xs = axisNameXs(container);
+    expect(xs).toHaveLength(axisCount);
+    for (const x of xs) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(RENDER_WIDTH);
+    }
   });
 });
 

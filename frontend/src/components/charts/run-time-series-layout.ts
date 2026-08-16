@@ -51,8 +51,21 @@ export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
  */
 export const UNMEASURED_WIDTH_PX = 800;
 
-/** Legacy `add_trace_with_mode.py:5-6`: markers only while the series stays sparse. */
+/** Legacy `add_trace_with_mode.py:5-6`: `lines+markers` while the series stays sparse. */
 export const MAX_MARKER_POINTS = 50;
+
+/**
+ * Pixels reserved on each side of the plot for a Y axis *name*.
+ *
+ * Plotly grew its margins for tick labels and axis titles alike
+ * (`margin.autoexpand`, on by default, which is why `update_graph.py:87` could
+ * set `l=0, r=0`). ECharts' `containLabel` only subtracts the tick-label rect
+ * (`echarts/lib/coord/cartesian/Grid.js` -> `estimateLabelUnionRect`), so a
+ * straight fraction-to-pixel port put y1's name at x=-17 and the outermost
+ * right-hand name past the canvas edge. The legacy fractions are applied to the
+ * width that remains after this reserve, which is the same thing autoexpand did.
+ */
+export const AXIS_NAME_ROOM_PX = 60;
 
 /** Legacy `get_y_title` printed at most three groups before eliding. */
 export const MAX_TITLE_NAMES = 3;
@@ -143,9 +156,10 @@ function measuredDomain(usedAxes: readonly AxisId[], bp: Breakpoint): PlotlyDoma
 /**
  * Grid margins and axis placement for the axes in use.
  *
- * The Plotly domain `[0, d]` becomes `grid.right = (1 - d) * width` px, which
- * is the gutter y3 and y4 are offset into: y2 stays at the plot edge, y3 lands
- * on the legacy `position`, y4 on the figure edge.
+ * The Plotly domain `[0, d]` becomes a `(1 - d)` share of the width left after
+ * {@link AXIS_NAME_ROOM_PX} is reserved at each edge. That share is the gutter
+ * y3 and y4 are offset into: y2 stays at the plot edge, y3 lands on the legacy
+ * `position`, y4 on the inner edge of the right-hand name reserve.
  */
 export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): AxisLayout {
   const { domainRight, y3Position } =
@@ -153,17 +167,20 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
       ? unmeasuredDomain(usedAxes)
       : measuredDomain(usedAxes, breakpointForWidth(width));
   const pixels = width ?? UNMEASURED_WIDTH_PX;
-  const gutter = (1 - domainRight) * pixels;
+  // Never let the reserve eat the whole container: a very narrow chart is
+  // cramped, but a negative plot width would invert the axis placement.
+  const plotWidth = Math.max(pixels - 2 * AXIS_NAME_ROOM_PX, 0);
+  const gutter = (1 - domainRight) * plotWidth;
 
   return {
-    // The legacy x domain always started at 0; ECharts' containLabel keeps the
-    // y1 tick labels visible the way Plotly's margin autoexpand did.
-    gridLeft: 0,
-    gridRight: gutter,
+    // The legacy x domain always started at 0; containLabel then adds the
+    // tick-label inset, and the reserve leaves room for y1's name outside that.
+    gridLeft: AXIS_NAME_ROOM_PX,
+    gridRight: gutter + AXIS_NAME_ROOM_PX,
     positions: {
       1: { position: 'left', offset: 0 },
       2: { position: 'right', offset: 0 },
-      3: { position: 'right', offset: (y3Position - domainRight) * pixels },
+      3: { position: 'right', offset: (y3Position - domainRight) * plotWidth },
       4: { position: 'right', offset: gutter },
     },
   };

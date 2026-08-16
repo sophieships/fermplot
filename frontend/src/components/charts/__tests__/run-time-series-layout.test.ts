@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import { PlotLayoutSchema } from '@/lib/validation/plot-layout.schema';
 import {
+  AXIS_NAME_ROOM_PX,
   axisLayout,
   axisTitle,
   defaultAxisAssignment,
@@ -71,6 +72,9 @@ const DOMAIN_CASES: Array<{
   { name: '600px, y2 y3 y4', width: 600, usedAxes: [2, 3, 4], domainRight: 0.66, y3Position: 0.82 },
   { name: 'unmeasured, one axis', width: null, usedAxes: [1], domainRight: 1, y3Position: 1 },
   { name: 'unmeasured, y1 and y2', width: null, usedAxes: [1, 2], domainRight: 1, y3Position: 1 },
+  // Legacy quirk worth pinning: unmeasured, y2-without-y1 keeps the full width,
+  // where the same pair under a measured width shrinks to bp.domains[0].
+  { name: 'unmeasured, y2 and y4', width: null, usedAxes: [2, 4], domainRight: 1, y3Position: 1 },
   {
     name: 'unmeasured, y3 and y4',
     width: null,
@@ -116,12 +120,26 @@ describe('axisLayout', () => {
     y3Position,
   }) => {
     const pixels = width ?? UNMEASURED_WIDTH_PX;
+    // The legacy fractions apply to what is left once both name reserves are
+    // taken out; the reserve is then added back as grid margin.
+    const plotWidth = Math.max(pixels - 2 * AXIS_NAME_ROOM_PX, 0);
     const layout = axisLayout(width, usedAxes);
 
-    expect(layout.gridLeft).toBe(0);
-    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * pixels, 6);
-    expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * pixels, 6);
-    expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * pixels, 6);
+    expect(layout.gridLeft).toBe(AXIS_NAME_ROOM_PX);
+    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * plotWidth + AXIS_NAME_ROOM_PX, 6);
+    expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * plotWidth, 6);
+    expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * plotWidth, 6);
+  });
+
+  // The table above re-derives the pixel conversion, so it can only catch a
+  // changed fraction, never a changed formula. These literals pin the formula.
+  it('converts the 1200px four-axis case to known pixel margins', () => {
+    const layout = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(layout.gridLeft).toBe(60);
+    expect(layout.gridRight).toBeCloseTo(254.4, 5);
+    expect(layout.positions[3].offset).toBeCloseTo(97.2, 5);
+    expect(layout.positions[4].offset).toBeCloseTo(194.4, 5);
   });
 
   it('anchors y1 left and y2 at the plot edge', () => {
@@ -133,15 +151,20 @@ describe('axisLayout', () => {
     expect(layout.positions[4].position).toBe('right');
   });
 
-  // A single axis needs no gutter, which is what keeps a one-unit run looking
-  // like it did before the layout engine existed.
-  it('leaves no right gutter for a single axis', () => {
-    expect(axisLayout(1200, [1]).gridRight).toBe(0);
+  // A single axis needs no gutter beyond the name reserve. The option builder
+  // does not use these margins for one axis anyway -- see the grid tests.
+  it('leaves no right gutter beyond the name reserve for a single axis', () => {
+    expect(axisLayout(1200, [1]).gridRight).toBe(AXIS_NAME_ROOM_PX);
   });
 
   // The legacy helpers returned None here; the port has to hand ECharts a grid.
   it('falls back to the full width when no axis is in use', () => {
-    expect(axisLayout(1200, []).gridRight).toBe(0);
+    expect(axisLayout(1200, []).gridRight).toBe(AXIS_NAME_ROOM_PX);
+  });
+
+  // A container narrower than the two reserves would otherwise invert the plot.
+  it('never derives a negative plot width', () => {
+    expect(axisLayout(50, [1, 2, 3, 4]).positions[4].offset).toBe(0);
   });
 });
 
