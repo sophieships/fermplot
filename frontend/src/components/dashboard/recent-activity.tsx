@@ -49,8 +49,9 @@ function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): Act
       kind: 'ingestion' as const,
       timestamp: job.created_at,
       title: `Ingestion ${job.status}`,
-      // No filename when the source is not a CSV upload, or when its file was cleared.
-      subtitle: job.filename ?? job.run_name,
+      // No filename when the source is not a CSV upload, or when its file was cleared. Empty
+      // counts as absent: the schema no longer rejects an empty string for either field.
+      subtitle: job.filename || job.run_name,
       href: `/runs/${job.run_id}`,
     })),
     ...analysisRuns.map((analysisRun) => ({
