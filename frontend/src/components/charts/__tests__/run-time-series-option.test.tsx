@@ -1,0 +1,363 @@
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// The chart component is imported below only for the echarts.use() call it makes
+// at module load, which is what these options are checked against. Standing in
+// for the React wrapper keeps that import off happy-dom's unpaintable canvas.
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="run-time-series-chart" />,
+}));
+
+import '../run-time-series-chart';
+import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { buildRunTimeSeriesOption, type RunTimeSeriesOption } from '../run-time-series-option';
+import type { RunTimeSeriesSeries } from '../run-time-series-options';
+import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
+
+// SVG rather than canvas because happy-dom cannot paint a 2d context. As in
+// src/components/dashboard/__tests__/usage-chart.test.tsx, this only proves
+// anything while vitest gives the file its own module registry -- echarts.use()
+// is process-wide, and other chart modules register supersets of this one.
+echarts.use([SVGRenderer]);
+
+/** Default width for the SVG renders here, so name positions can be compared to it. */
+const RENDER_WIDTH = 1200;
+
+const charts: echarts.ECharts[] = [];
+const containers: HTMLElement[] = [];
+
+afterEach(() => {
+  for (const chart of charts.splice(0)) chart.dispose();
+  for (const container of containers.splice(0)) container.remove();
+  vi.restoreAllMocks();
+});
+
+function optionFor(
+  data: (typeof syntheticRuns)[number],
+  overrides: { isDark?: boolean; width?: number | null } = {}
+): RunTimeSeriesOption {
+  return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
+    isDark: overrides.isDark ?? false,
+    width: overrides.width ?? null,
+  });
+}
+
+function yAxes(option: RunTimeSeriesOption): Array<Record<string, unknown>> {
+  return option.yAxis as Array<Record<string, unknown>>;
+}
+
+function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
+  return option.series as RunTimeSeriesSeries[];
+}
+
+/**
+ * ECharts reports each missing module once per process and never resets, so the
+ * first setOption in this file is the only one that can observe the diagnostic.
+ * Every render here must go through this helper or that first one goes unchecked.
+ */
+function renderExpectingNoMissingModules(
+  option: RunTimeSeriesOption,
+  width = RENDER_WIDTH
+): HTMLElement {
+  const errors: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    errors.push(args.join(' '));
+  });
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  containers.push(container);
+
+  try {
+    const chart = echarts.init(container, undefined, {
+      renderer: 'svg',
+      width,
+      height: 450,
+    });
+    charts.push(chart);
+    chart.setOption({ ...option, animation: false });
+  } finally {
+    spy.mockRestore();
+  }
+
+  expect(errors).toEqual([]);
+  return container;
+}
+
+describe('buildRunTimeSeriesOption axes', () => {
+  it.each([
+    ['four distinct units', fourUnitRun, 4],
+    ['a single unit', singleUnitRun, 1],
+    ['six units capped at four axes', sixUnitRun, 4],
+  ])('renders one axis per unit for %s', (_name, data, expected) => {
+    expect(yAxes(optionFor(data))).toHaveLength(expected);
+  });
+
+  it('names each axis after the unit it carries', () => {
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.name)).toEqual([
+      'Dissolved Oxygen (%)',
+      'pH (pH)',
+      'OD600 (AU)',
+      'Temperature (°C)',
+    ]);
+  });
+
+  it('falls back to variable names on the axis that absorbed the overflow', () => {
+    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe('Temperature, Glucose, Agitation');
+  });
+
+  it('points every series at the axis holding its unit', () => {
+    expect(lineSeries(optionFor(fourUnitRun)).map((entry) => entry.yAxisIndex)).toEqual([
+      0, 1, 2, 3,
+    ]);
+    expect(lineSeries(optionFor(sixUnitRun)).map((entry) => entry.yAxisIndex)).toEqual([
+      0, 1, 2, 3, 3, 3,
+    ]);
+  });
+
+  it('places the extra axes on the right at the ported offsets', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+    const expected = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right', 'right']);
+    expect(yAxes(option).map((axis) => axis.offset)).toEqual([
+      0,
+      0,
+      expected.positions[3].offset,
+      expected.positions[4].offset,
+    ]);
+  });
+
+  it('rules the plot from the first axis only', () => {
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.splitLine)).toMatchObject([
+      { show: true },
+      { show: false },
+      { show: false },
+      { show: false },
+    ]);
+  });
+});
+
+describe('buildRunTimeSeriesOption grid', () => {
+  // A single axis carries a name too, so it gets the engine's margins rather
+  // than the old percentages -- but no gutter beyond the name reserve, which is
+  // what leaves its plot area essentially where it was.
+  it('gives a single axis the name reserve and no gutter', () => {
+    const expected = axisLayout(1200, [1]);
+
+    expect(optionFor(singleUnitRun, { width: 1200 }).grid).toMatchObject({
+      left: expected.gridLeft,
+      right: expected.gridRight,
+    });
+    expect(expected.gridLeft).toBe(expected.gridRight);
+  });
+
+  it('reserves the ported gutter once a second axis needs room', () => {
+    const expected = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(optionFor(fourUnitRun, { width: 1200 }).grid).toMatchObject({
+      left: expected.gridLeft,
+      right: expected.gridRight,
+    });
+  });
+
+  it('uses the no-width fallback until the container is measured', () => {
+    const expected = axisLayout(null, [1, 2, 3, 4]);
+
+    expect(optionFor(fourUnitRun).grid).toMatchObject({ right: expected.gridRight });
+  });
+});
+
+/**
+ * Global x of every rotated Y-axis name in the rendered SVG.
+ *
+ * ECharts draws a `nameLocation: 'middle'` Y-axis name with a quarter-turn
+ * matrix whose e/f components are its position on the canvas; the legend draws
+ * the same strings upright, so the matrix is also what tells the two apart.
+ */
+function axisNameXs(container: HTMLElement): number[] {
+  return [...container.querySelectorAll('text')]
+    .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.getAttribute('transform') ?? ''))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => Number(match[1]));
+}
+
+// The ported domains are figure fractions and neither Plotly nor ECharts
+// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
+// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
+// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
+// that; only the rendered geometry does.
+describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
+  it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
+    const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
+    const container = renderExpectingNoMissingModules(optionFor(data, { width: RENDER_WIDTH }));
+
+    const xs = axisNameXs(container);
+    expect(xs).toHaveLength(axisCount);
+    for (const x of xs) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(RENDER_WIDTH);
+    }
+  });
+});
+
+// The single-axis branch kept the old '3%' margin, which was fine until the
+// axis gained a name: measured, that name clipped from about 800px down and sat
+// fully off-canvas below about 560px. A one-unit run is the common case, and
+// the chart's container is a full-width tab panel.
+describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => {
+  it.each([320, 560, 800, 1200])('keeps the axis name inside a %ipx canvas', (width) => {
+    const container = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
+
+    const [x, ...rest] = axisNameXs(container);
+    expect(rest).toEqual([]);
+    expect(x).toBeGreaterThan(0);
+    expect(x).toBeLessThan(width);
+  });
+});
+
+describe('buildRunTimeSeriesOption rendering', () => {
+  it.each(
+    syntheticRuns.map((run) => [run.run_name, run] as const)
+  )('sets the option ECharts is given for %s', (_name, data) => {
+    const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
+
+    expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the dark theme axis colours', () => {
+    const dark = optionFor(fourUnitRun, { isDark: true });
+
+    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject([
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+    ]);
+  });
+});
+
+describe('buildRunTimeSeriesOption hidden variables', () => {
+  // The series builder has always filtered `hidden`; an axis left behind would
+  // draw nothing and still claim gutter. (Filtering the `yAxis` list alone --
+  // rather than the layout both halves read -- is what would mis-index.)
+  it('drops an axis whose every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: ['pH'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option).map((axis) => axis.name)).toEqual([
+      'Dissolved Oxygen (%)',
+      'OD600 (AU)',
+      'Temperature (°C)',
+    ]);
+    expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
+  });
+
+  // Needs two variables on one axis *and* a second axis, or the single-axis
+  // branch serves the neutral colour and the assertion proves nothing.
+  it('colours an axis after the first variable still drawn on it', () => {
+    const sharedAxis: RunDataResponse = {
+      ...fourUnitRun,
+      variables: [
+        fourUnitRun.variables[0],
+        {
+          ...fourUnitRun.variables[0],
+          variable_name: 'CO2',
+          variable_display_name: 'Off-gas CO2',
+        },
+        fourUnitRun.variables[1],
+      ],
+    };
+    const layout = defaultAxisAssignment(sharedAxis.variables);
+    const option = buildRunTimeSeriesOption(
+      sharedAxis,
+      { ...layout, hidden: ['DO'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    // Colours stay indexed off data.variables, so CO2 keeps the second colour
+    // rather than inheriting the hidden DO's first one.
+    expect(yAxes(option)[0].axisLine).toMatchObject({ lineStyle: { color: '#22c55e' } });
+    expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
+  });
+
+  // Losing axis 1 must not leave every survivor on the right: placement follows
+  // the drawn order, not the id the axis was stored under.
+  it('re-anchors the first surviving axis on the left', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: ['DO'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right']);
+    expect(yAxes(option).map((axis) => axis.offset)).toEqual(
+      [1, 2, 3].map((id) => axisLayout(RENDER_WIDTH, [1, 2, 3]).positions[id as 1 | 2 | 3].offset)
+    );
+  });
+
+  // Filtering introduced the only way to reach an empty axis array, which
+  // ECharts throws on rather than rendering.
+  it('keeps the stored axes when every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: fourUnitRun.variables.map((variable) => variable.variable_name) },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option)).toHaveLength(4);
+    expect(lineSeries(option)).toEqual([]);
+    expect(() => renderExpectingNoMissingModules(option)).not.toThrow();
+  });
+});
+
+describe('buildRunTimeSeriesOption axis colours', () => {
+  // colorByVariable is indexed off data.variables and must stay in lockstep
+  // with the series builder's colors[i % colors.length]; asserting both sides
+  // against each other is what makes a drift between them visible.
+  it('takes each axis line colour from the first series drawn on it', () => {
+    const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
+    const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
+
+    expect(seriesColors).toEqual(['#2563eb', '#22c55e', '#f59e42', '#a855f7']);
+    expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
+      seriesColors.map((color) => ({ lineStyle: { color } }))
+    );
+  });
+
+  // With one axis there is nothing to tell apart, so the axis keeps the neutral
+  // theme colour it had before this branch.
+  it('leaves a single axis the neutral theme colour', () => {
+    expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
+      lineStyle: { color: '#333' },
+    });
+  });
+});
+
+// AC1's second half. What must not move for a one-unit run, and the two things
+// that deliberately do: the axis gains a name, and series under the legacy
+// 50-point cutoff gain markers where the old code hardcoded showSymbol: false.
+describe('buildRunTimeSeriesOption single-unit runs', () => {
+  it('keeps one left-hand axis at no offset', () => {
+    const [axis, ...rest] = yAxes(optionFor(singleUnitRun, { width: RENDER_WIDTH }));
+
+    expect(rest).toEqual([]);
+    expect(axis).toMatchObject({ position: 'left', offset: 0, splitLine: { show: true } });
+  });
+
+  it('names the axis and marks only the series under the cutoff', () => {
+    const option = optionFor(singleUnitRun, { width: RENDER_WIDTH });
+
+    expect(yAxes(option)[0].name).toBe('%');
+    expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
+    expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
+  });
+});

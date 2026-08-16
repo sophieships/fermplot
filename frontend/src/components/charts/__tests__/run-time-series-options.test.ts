@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { defaultAxisAssignment } from '../run-time-series-layout';
 import {
   buildRunAssayScatterSeries,
   buildRunTimeSeriesSeries,
   hasRunTimeSeriesPoints,
 } from '../run-time-series-options';
+import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
+
+/** The default one-axis-per-unit assignment, which is what the chart passes. */
+function layoutFor(data: RunDataResponse) {
+  return defaultAxisAssignment(data.variables);
+}
 
 const runData: RunDataResponse = {
   run_id: 'run-1',
@@ -57,7 +64,7 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
 
 describe('run time-series chart options', () => {
   it('pairs variable values with variable times instead of unified_time indexes', () => {
-    const [series] = buildRunTimeSeriesSeries(runData, ['#000']);
+    const [series] = buildRunTimeSeriesSeries(runData, ['#000'], layoutFor(runData));
 
     expect(series.data).toEqual([
       [0, 0.1],
@@ -77,7 +84,7 @@ describe('run time-series chart options', () => {
 
 describe('assay scatter overlay', () => {
   it('builds a scatter series for analytes matching a continuous variable', () => {
-    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], layoutFor(runData), {
       results: [makeAssay({ value_numeric: 0.5 })],
       samples: [makeSample({ sample_time_hours: 1 })],
     });
@@ -88,7 +95,7 @@ describe('assay scatter overlay', () => {
   });
 
   it('excludes analytes with no continuous counterpart', () => {
-    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], layoutFor(runData), {
       results: [makeAssay({ metric_code: 'lactate', metric_display_name: 'Lactate' })],
       samples: [makeSample()],
     });
@@ -97,7 +104,7 @@ describe('assay scatter overlay', () => {
   });
 
   it('skips assay points whose sample has no time anchor', () => {
-    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], layoutFor(runData), {
       results: [makeAssay()],
       samples: [makeSample({ sample_time_hours: null })],
     });
@@ -106,7 +113,7 @@ describe('assay scatter overlay', () => {
   });
 
   it('appends scatter series after line series when an overlay is provided', () => {
-    const series = buildRunTimeSeriesSeries(runData, ['#000'], {
+    const series = buildRunTimeSeriesSeries(runData, ['#000'], layoutFor(runData), {
       results: [makeAssay()],
       samples: [makeSample()],
     });
@@ -115,7 +122,7 @@ describe('assay scatter overlay', () => {
   });
 
   it('excludes matching results that carry no numeric value', () => {
-    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], layoutFor(runData), {
       results: [makeAssay({ value_numeric: null, value_text: 'trace' })],
       samples: [makeSample()],
     });
@@ -124,7 +131,7 @@ describe('assay scatter overlay', () => {
   });
 
   it('sorts scatter points chronologically by sample time', () => {
-    const series = buildRunAssayScatterSeries(runData, ['#000'], {
+    const series = buildRunAssayScatterSeries(runData, ['#000'], layoutFor(runData), {
       results: [
         makeAssay({ id: 'late', sample_id: 'late', value_numeric: 0.9 }),
         makeAssay({ id: 'early', sample_id: 'early', value_numeric: 0.2 }),
@@ -150,13 +157,92 @@ describe('assay scatter overlay', () => {
       ],
     };
 
-    const series = buildRunAssayScatterSeries(twoVariableData, ['#aaa', '#bbb'], {
-      results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH' })],
-      samples: [makeSample()],
-    });
+    const series = buildRunAssayScatterSeries(
+      twoVariableData,
+      ['#aaa', '#bbb'],
+      layoutFor(twoVariableData),
+      {
+        results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH' })],
+        samples: [makeSample()],
+      }
+    );
 
     expect(series).toHaveLength(1);
     expect(series[0].name).toBe('pH (assay)');
     expect(series[0].itemStyle.color).toBe('#bbb');
+  });
+});
+
+describe('axis assignment', () => {
+  it('sends each unit group to its own axis', () => {
+    const series = buildRunTimeSeriesSeries(fourUnitRun, ['#000'], layoutFor(fourUnitRun));
+
+    expect(series.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('keeps every variable of a shared unit on one axis', () => {
+    const series = buildRunTimeSeriesSeries(singleUnitRun, ['#000'], layoutFor(singleUnitRun));
+
+    expect(series.map((entry) => entry.yAxisIndex)).toEqual([0, 0]);
+  });
+
+  it('drops markers on series past the legacy 50-point cutoff', () => {
+    const series = buildRunTimeSeriesSeries(singleUnitRun, ['#000'], layoutFor(singleUnitRun));
+
+    expect(series.map((entry) => 'showSymbol' in entry && entry.showSymbol)).toEqual([false, true]);
+  });
+
+  it('gives two series on the same axis different marker symbols', () => {
+    const series = buildRunTimeSeriesSeries(singleUnitRun, ['#000'], layoutFor(singleUnitRun));
+
+    expect(series.map((entry) => 'symbol' in entry && entry.symbol)).toEqual(['circle', 'rect']);
+  });
+
+  // Long by sample count, sparse by content: the legacy counted non-null values
+  // (`add_trace_with_mode.py:5`), so simplifying the reduce to `values.length`
+  // would flip this series to line-only.
+  it('counts only non-null points towards the marker cutoff', () => {
+    const sparse: RunDataResponse = {
+      ...runData,
+      unified_time: Array.from({ length: 60 }, (_, index) => index),
+      variables: [
+        {
+          variable_name: 'OD600',
+          variable_display_name: 'OD600',
+          unit: 'AU',
+          times: Array.from({ length: 60 }, (_, index) => index),
+          values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
+        },
+      ],
+    };
+
+    const [series] = buildRunTimeSeriesSeries(sparse, ['#000'], layoutFor(sparse));
+
+    expect(sparse.variables[0].values.filter((value) => value !== null)).toHaveLength(40);
+    expect('showSymbol' in series && series.showSymbol).toBe(true);
+  });
+
+  it('anchors an assay overlay to the axis of the variable it overlays', () => {
+    const layout = layoutFor(fourUnitRun);
+    const series = buildRunAssayScatterSeries(fourUnitRun, ['#000'], layout, {
+      results: [makeAssay({ metric_code: 'OD600', metric_display_name: 'OD600' })],
+      samples: [makeSample()],
+    });
+
+    expect(series[0].yAxisIndex).toBe(2);
+  });
+
+  it('leaves hidden variables and their overlay out of the chart', () => {
+    const layout = { ...layoutFor(fourUnitRun), hidden: ['OD600'] };
+    const series = buildRunTimeSeriesSeries(fourUnitRun, ['#000'], layout, {
+      results: [makeAssay({ metric_code: 'OD600', metric_display_name: 'OD600' })],
+      samples: [makeSample()],
+    });
+
+    expect(series.map((entry) => entry.name)).toEqual([
+      'Dissolved Oxygen (%)',
+      'pH (pH)',
+      'Temperature (°C)',
+    ]);
   });
 });
