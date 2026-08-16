@@ -40,7 +40,14 @@ interface SeriesPlacement {
   seriesIndex: number;
 }
 
-/** A variable the layout does not mention falls back to the first axis rather than vanishing. */
+/**
+ * A variable no axis mentions falls back to the first axis.
+ *
+ * Unreachable today -- the only producer, `defaultAxisAssignment`, is built
+ * from the same variables this walks. It goes live with the stored layouts of
+ * #465, where the alternative to a possibly-wrong scale is not plotting the
+ * variable at all; that trade is that issue's to make.
+ */
 function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement {
   const axisIndex = layout.axes.findIndex((axis) => axis.variables.includes(variableName));
   if (axisIndex === -1) return { axisIndex: 0, seriesIndex: 0 };

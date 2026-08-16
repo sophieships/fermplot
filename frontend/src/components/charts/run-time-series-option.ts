@@ -74,9 +74,24 @@ export function buildRunTimeSeriesOption(
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
+  // Resolve `hidden` once, here. An axis whose variables are all hidden would
+  // otherwise still be titled, coloured and paid for in gutter while drawing
+  // nothing, and the series builder's own filtering would leave the two views
+  // of the layout disagreeing about which axis a series sits on.
+  const hiddenVariables = new Set(layout.hidden);
+  const visible: PlotLayout = {
+    axes: layout.axes
+      .map((axis) => ({
+        ...axis,
+        variables: axis.variables.filter((name) => !hiddenVariables.has(name)),
+      }))
+      .filter((axis) => axis.variables.length > 0),
+    hidden: layout.hidden,
+  };
+
   const placement = axisLayout(
     width,
-    layout.axes.map((axis) => axis.id)
+    visible.axes.map((axis) => axis.id)
   );
   const displayNames = new Map(
     data.variables.map((variable) => [variable.variable_name, variable.variable_display_name])
@@ -87,17 +102,17 @@ export function buildRunTimeSeriesOption(
 
   // A single axis is the pre-existing chart: no gutter to carve out, no axis to
   // tell apart from another, so it keeps the margins and chrome it shipped with.
-  const multiAxis = layout.axes.length > 1;
+  const multiAxis = visible.axes.length > 1;
 
-  const yAxis = layout.axes.map((axis, index) => ({
+  const yAxis = visible.axes.map((axis, index) => ({
     type: 'value' as const,
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,
     position: placement.positions[axis.id].position,
     offset: placement.positions[axis.id].offset,
-    // The axis line takes its first series' colour, which is the only thing
-    // linking a right-hand axis to the curves it scales.
+    // The axis line takes the colour of the first series actually drawn on it;
+    // together with the name it is what links a right-hand axis to its curves.
     axisLine: {
       lineStyle: {
         color: multiAxis ? (colorByVariable.get(axis.variables[0]) ?? axisColor) : axisColor,
@@ -154,6 +169,6 @@ export function buildRunTimeSeriesOption(
       nameTextStyle: { color: axisColor },
     },
     yAxis,
-    series: buildRunTimeSeriesSeries(data, colors, layout, overlay),
+    series: buildRunTimeSeriesSeries(data, colors, visible, overlay),
   };
 }

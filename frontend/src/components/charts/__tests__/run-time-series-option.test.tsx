@@ -214,3 +214,37 @@ describe('buildRunTimeSeriesOption rendering', () => {
     ]);
   });
 });
+
+describe('buildRunTimeSeriesOption hidden variables', () => {
+  // The series builder has always filtered `hidden`; an axis left behind would
+  // draw nothing, claim gutter, and shift every yAxisIndex off its own axis.
+  it('drops an axis whose every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: ['pH'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option).map((axis) => axis.name)).toEqual([
+      'Dissolved Oxygen (%)',
+      'OD600 (AU)',
+      'Temperature (°C)',
+    ]);
+    expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
+  });
+
+  it('colours an axis after the first variable still drawn on it', () => {
+    const layout = defaultAxisAssignment(singleUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      singleUnitRun,
+      { ...layout, hidden: ['DO'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    // Colours are indexed off data.variables, so CO2 keeps the second colour
+    // even though it is now the only series on the axis.
+    expect(lineSeries(option)[0].itemStyle.color).toBe('#22c55e');
+    expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
+  });
+});
