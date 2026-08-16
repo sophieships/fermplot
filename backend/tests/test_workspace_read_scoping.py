@@ -395,6 +395,21 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             (job["run_id"], job["run_name"], job["filename"])
             for job in workspace_jobs
         ] == [(ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")]
+        # The unit doubles never execute since/status as SQL; these do.
+        filtered_jobs = client.get(
+            "/api/ingestions?status=completed&since=2000-01-01T00:00:00Z"
+        )
+        unmatched_status = client.get("/api/ingestions?status=failed")
+        assert filtered_jobs.status_code == 200, filtered_jobs.text
+        assert len(filtered_jobs.json()["jobs"]) == 1
+        assert unmatched_status.status_code == 200, unmatched_status.text
+        assert unmatched_status.json() == {
+            "jobs": [],
+            "total": 0,
+            "limit": 20,
+            "offset": 0,
+            "has_more": False,
+        }
 
         scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
         scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()

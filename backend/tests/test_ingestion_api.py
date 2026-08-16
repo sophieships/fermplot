@@ -18,7 +18,7 @@ from app.api.endpoints.ingestion import (
     router,
 )
 from app.core.auth import require_auth
-from app.models.domain import DataSource, IngestionJob
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal, WorkspaceAccess
 
 
@@ -148,23 +148,25 @@ def _matches(row: dict, criterion) -> bool:
 
 
 class _FakeIngestionQuery:
-    """Chainable query double that evaluates filter criteria against in-memory rows.
+    """Query double evaluating filters in memory; proves nothing about the endpoint's joins.
 
-    Joins are no-ops and the row shape comes from the fixture, so this proves
-    nothing about the endpoint's joins; ordering is applied newest-first and the
-    order_by terms are recorded so tests can assert them.
+    Join targets and order_by terms are recorded instead, so tests can pin the
+    query the endpoint builds without a database.
     """
 
     def __init__(self, rows):
         self.rows = list(rows)
+        self.joins: list[tuple[str, object]] = []
         self.order_by_terms: list[str] = []
         self._offset = 0
         self._limit = None
 
-    def join(self, *args, **kwargs):
+    def join(self, target, *args, **kwargs):
+        self.joins.append(("join", target))
         return self
 
-    def outerjoin(self, *args, **kwargs):
+    def outerjoin(self, target, *args, **kwargs):
+        self.joins.append(("outerjoin", target))
         return self
 
     def filter(self, criterion):
@@ -199,7 +201,7 @@ class _FakeIngestionQuery:
 
 
 class _FakeIngestionListDB:
-    """Session double handing every query the same in-memory row set."""
+    """Session double returning one shared, stateful query; build a fresh instance per call."""
 
     def __init__(self, rows):
         self.query_object = _FakeIngestionQuery(rows)
@@ -284,8 +286,17 @@ def test_list_ingestions_returns_run_and_file_context(workspace_enforcement):
     api_row = _row(workspace_id, run_name="API import", filename=None)
     db = _FakeIngestionListDB([row, api_row])
 
-    jobs = {job.id: job for job in _list_ingestions(db, _viewer(workspace_id)).jobs}
+    response = _list_ingestions(db, _viewer(workspace_id))
+    jobs = {job.id: job for job in response.jobs}
 
+    # The row-shaped double cannot see join semantics, so pin the join kinds:
+    # an inner join to UploadedFile would drop every source without a file.
+    assert db.query_object.joins == [
+        ("join", DataSource),
+        ("join", Run),
+        ("outerjoin", UploadedFile),
+    ]
+    assert response.limit == 20
     listed = jobs[str(row["job"].id)]
     assert listed.run_id == str(row["run_id"])
     assert listed.run_name == "Fed-batch 12"
@@ -329,8 +340,8 @@ def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
     since = BASE_TIME - timedelta(hours=1)
     recent_failure = _row(workspace_id, status="failed")
     recent_success = _row(workspace_id, status="completed")
-    # `since` is the dashboard's polling cursor, so the boundary job must be
-    # returned rather than skipped on the next poll.
+    # `since` is an inclusive lower bound, so a job created exactly on the
+    # boundary is returned rather than skipped.
     boundary_failure = _row(workspace_id, status="failed", created_at=since)
     old_failure = _row(
         workspace_id,
