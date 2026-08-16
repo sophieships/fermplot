@@ -1,3 +1,4 @@
+import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -225,6 +226,18 @@ describe('buildRunTimeSeriesOption rendering', () => {
     const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
 
     expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
+
+  // #466: the data tab's Export menu is the only export path now. The toolbox's
+  // own save button wrote a canvas PNG at the on-screen size and theme, which is
+  // a different figure from the one the menu produces.
+  it('leaves image saving to the export menu', () => {
+    const toolbox = optionFor(fourUnitRun).toolbox as ToolboxComponentOption;
+
+    expect(toolbox.feature).toEqual({
+      dataZoom: { yAxisIndex: 'none' },
+      restore: {},
+    });
   });
 
   it('keeps the dark theme axis colours', () => {
