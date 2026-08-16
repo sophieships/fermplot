@@ -1,14 +1,130 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecentActivity } from '../recent-activity';
 
+function run(id: string, name: string, createdAt: string) {
+  return { id, name, status: 'completed', created_at: createdAt };
+}
+
+function ingestion(id: string, createdAt: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    data_source_id: `ds-${id}`,
+    status: 'completed',
+    created_at: createdAt,
+    run_id: `run-${id}`,
+    run_name: `Run ${id}`,
+    filename: `${id}.csv`,
+    ...overrides,
+  };
+}
+
+function analysisRun(id: string, createdAt: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    run_id: `run-${id}`,
+    analysis_type: 'growth_rate',
+    status: 'completed',
+    created_at: createdAt,
+    created_by: null,
+    ...overrides,
+  };
+}
+
+const mocks = vi.hoisted(() => ({
+  activity: {
+    runs: [] as ReturnType<typeof run>[],
+    ingestions: [] as ReturnType<typeof ingestion>[],
+    analysisRuns: [] as ReturnType<typeof analysisRun>[],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
+}));
+
+vi.mock('@/features/dashboard/hooks/use-dashboard-data', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/dashboard/hooks/use-dashboard-data')>()),
+  useDashboardActivity: () => mocks.activity,
+}));
+
+function rowTexts(): string[] {
+  return screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
+}
+
+beforeEach(() => {
+  mocks.activity = {
+    runs: [],
+    ingestions: [],
+    analysisRuns: [],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  };
+});
+
 describe('RecentActivity', () => {
-  it('renders initials without requesting missing avatar assets', () => {
+  it('interleaves the three sources newest first and links each to its run', () => {
+    mocks.activity.runs = [run('r1', 'Fed-batch A', '2026-08-14T09:00:00Z')];
+    mocks.activity.ingestions = [ingestion('i1', '2026-08-15T12:00:00Z')];
+    mocks.activity.analysisRuns = [
+      analysisRun('a1', '2026-08-13T08:00:00Z', { created_by: 'scientist@fermplot.local' }),
+    ];
+    render(<RecentActivity />);
+
+    const texts = rowTexts();
+    expect(texts[0]).toContain('Ingestion completed');
+    expect(texts[0]).toContain('i1.csv');
+    expect(texts[1]).toContain('Run created');
+    expect(texts[1]).toContain('Fed-batch A');
+    expect(texts[2]).toContain('Analysis completed');
+    expect(texts[2]).toContain('scientist@fermplot.local');
+
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/runs/run-i1',
+      '/runs/r1',
+      '/runs/run-a1',
+    ]);
+  });
+
+  it('falls back to the run name when the uploaded file is gone', () => {
+    mocks.activity.ingestions = [
+      ingestion('i2', '2026-08-15T12:00:00Z', { filename: null, run_name: 'Fed-batch B' }),
+    ];
+    render(<RecentActivity />);
+
+    expect(screen.getByText('Fed-batch B')).toBeInTheDocument();
+  });
+
+  it('caps the merged feed at ten items', () => {
+    mocks.activity.runs = Array.from({ length: 10 }, (_, index) =>
+      run(`r${index}`, `Run ${index}`, `2026-08-0${index % 9}T00:00:00Z`)
+    );
+    mocks.activity.ingestions = Array.from({ length: 10 }, (_, index) =>
+      ingestion(`i${index}`, `2026-08-1${index % 9}T00:00:00Z`)
+    );
+    render(<RecentActivity />);
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(10);
+  });
+
+  it('invites a first upload when the workspace has no activity', () => {
+    render(<RecentActivity />);
+
+    expect(screen.getByText('No activity yet — upload a CSV to get started')).toBeInTheDocument();
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('renders no avatar images for any activity source', () => {
+    mocks.activity.runs = [run('r1', 'Fed-batch A', '2026-08-14T09:00:00Z')];
     const { container } = render(<RecentActivity />);
 
-    expect(screen.getByText('Olivia Martin')).toBeInTheDocument();
-    expect(screen.getByText('OM')).toBeInTheDocument();
-    expect(screen.getByText('JL')).toBeInTheDocument();
     expect(container.querySelectorAll('img[src^="/avatars/"]')).toHaveLength(0);
+  });
+
+  it('offers a retry when the activity sources fail to load', () => {
+    mocks.activity = { ...mocks.activity, isError: true };
+    render(<RecentActivity />);
+
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
