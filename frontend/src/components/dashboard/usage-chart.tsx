@@ -80,7 +80,11 @@ export function bucketActivityByDay(
   return buckets;
 }
 
-/** The fields this tooltip reads; ECharts hands over a superset of them. */
+/**
+ * The fields this tooltip reads; ECharts hands over a superset of them. Every value is
+ * chart-internal — a formatted axis label and one of the two series names — so they go into
+ * the HTML unescaped; escape them if a series is ever named from workspace data.
+ */
 export interface UsageTooltipEntry {
   name?: string;
   // A string in the default HTML render mode, a rich-text descriptor otherwise.
@@ -96,7 +100,7 @@ export function formatUsageTooltip(params: UsageTooltipEntry | UsageTooltipEntry
   const header = entries[0]?.name ?? '';
   const rows = entries.map((entry) => {
     const marker = typeof entry.marker === 'string' ? entry.marker : '';
-    return `${marker}${entry.seriesName}: ${String(entry.value)}`;
+    return `${marker}${entry.seriesName ?? ''}: ${String(entry.value)}`;
   });
   return [header, ...rows, `<span style="opacity:0.6">${CAP_NOTE}</span>`].join('<br/>');
 }
