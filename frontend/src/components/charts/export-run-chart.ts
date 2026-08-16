@@ -13,16 +13,15 @@ import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
-// The same set `run-time-series-chart.tsx` installs, plus the SVG renderer this
-// module alone needs. echarts.use() is process-wide and idempotent, so the two
-// registrations coexist; the option comes from the same builder, so every
-// component it can declare has to be installed here too or ECharts drops it
-// with nothing but a console note.
+// Must stay a superset of what `run-time-series-chart.tsx` installs: both feed
+// the same option builder, so a component added there and not here is dropped
+// from the export with nothing but a console note. echarts.use() is
+// process-wide and idempotent, so the two registrations coexist.
 //
-// Deliberately `echarts.init` and not `echarts-for-react`: an offscreen render
-// has no component to mount, and `__tests__/echarts-render-props.test.ts` pins
-// how many files import that wrapper -- naming it here, even in a comment,
-// would trip the count.
+// Deliberately `echarts.init` and not the React wrapper: an offscreen render has
+// no component to mount. `__tests__/echarts-render-props.test.ts` pins at five
+// the number of non-test files whose *source text* contains that wrapper's
+// export name, so writing the identifier here -- comment included -- trips it.
 echarts.use([
   ToolboxComponent,
   TooltipComponent,
@@ -37,8 +36,9 @@ echarts.use([
 
 /**
  * Publication canvas, in px. Verbatim from the legacy Dash app's
- * `toImageButtonOptions` (`archive/fermplot/app/src/update_graph/graph_config.py:7-13`),
- * which is the size the reports scientists paste these into were laid out for.
+ * `toImageButtonOptions` (`archive/fermplot/app/src/update_graph/graph_config.py:7-13`);
+ * #466 keeps the size so figures still drop into the report templates built
+ * around the old export.
  */
 export const EXPORT_WIDTH_PX = 1200;
 export const EXPORT_HEIGHT_PX = 400;
@@ -65,7 +65,10 @@ export interface ExportRunChartInput {
   overlay?: RunAssayOverlay;
 }
 
-/** Lowercase ASCII-and-dashes, so the filename survives every OS the app runs on. */
+/**
+ * Lowercase ASCII-and-dashes, so the filename survives every OS the app runs on;
+ * a name with no ASCII left to keep falls back to `run`.
+ */
 function slug(runName: string): string {
   return (
     runName
@@ -133,13 +136,13 @@ export function exportRunChart({
         width: EXPORT_WIDTH_PX,
         overlay,
       }),
-      // Both are read the instant setOption returns, so an animating chart would
-      // be captured mid-transition.
+      // `renderToSVGString` and `getDataURL` both read the instant setOption
+      // returns, so an animating chart would be captured mid-transition.
       animation: false,
       backgroundColor: EXPORT_BACKGROUND,
       // Interaction chrome, not figure: a save icon and a zoom slider baked into
-      // a published plot are noise. `show: false` rather than dropping the key so
-      // the toolbox model is still built from the same registration.
+      // a published plot are noise. Overridden off rather than omitted -- the
+      // option is spread from the shared builder, which always declares both.
       toolbox: { show: false },
       dataZoom: [],
     });

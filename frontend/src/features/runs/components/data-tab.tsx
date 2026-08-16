@@ -117,7 +117,9 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   );
 
   // Imported on demand, not with the page: the export module pulls in ECharts,
-  // which is why the chart itself is dynamic (219 kB of the first load).
+  // for the same first-load reason the chart above is dynamic. The static import
+  // of its format type has to stay `import type` -- a value import from that
+  // module would put ECharts back in the page chunk.
   const exportChart = useCallback(
     async (runData: RunDataResponse, format: RunChartExportFormat) => {
       try {
@@ -125,8 +127,8 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         const { exportRunChart } = await import('@/components/charts/export-run-chart');
         exportRunChart({
           data: runData,
-          // The same assignment the chart makes for itself. #465 lifts the layout
-          // into state here and passes it down; until then both derive it.
+          // The same assignment the chart makes for itself, duplicated
+          // deliberately until #465 gives the layout an owner.
           layout: defaultAxisAssignment(runData.variables),
           format,
           runName: runData.run_name,

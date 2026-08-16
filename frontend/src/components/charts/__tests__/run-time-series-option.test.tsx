@@ -228,7 +228,7 @@ describe('buildRunTimeSeriesOption rendering', () => {
     expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
   });
 
-  // #466: the data tab's Export menu is the only export path now. The toolbox's
+  // #466: the data tab's Export menu is the only export path for the run chart. The toolbox's
   // own save button wrote a canvas PNG at the on-screen size and theme, which is
   // a different figure from the one the menu produces.
   it('leaves image saving to the export menu', () => {
