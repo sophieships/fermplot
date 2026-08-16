@@ -1,0 +1,172 @@
+import { LineChart, ScatterChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  ToolboxComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { buildRunTimeSeriesOption } from './run-time-series-option';
+import type { RunAssayOverlay } from './run-time-series-options';
+
+// Must stay a superset of what `run-time-series-chart.tsx` installs: both feed
+// the same option builder, so a component added there and not here is dropped
+// from the export with nothing but a console note. echarts.use() is
+// process-wide and idempotent, so the two registrations coexist.
+//
+// Deliberately `echarts.init` and not the React wrapper: an offscreen render has
+// no component to mount. `__tests__/echarts-render-props.test.ts` pins at five
+// the number of non-test files whose *source text* contains that wrapper's
+// export name, so writing the identifier here -- comment included -- trips it.
+echarts.use([
+  ToolboxComponent,
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  DataZoomComponent,
+  LineChart,
+  ScatterChart,
+  CanvasRenderer,
+  SVGRenderer,
+]);
+
+/**
+ * Publication canvas, in px. Verbatim from the legacy Dash app's
+ * `toImageButtonOptions` (`archive/fermplot/app/src/update_graph/graph_config.py:7-13`);
+ * #466 keeps the size so figures still drop into the report templates built
+ * around the old export.
+ */
+export const EXPORT_WIDTH_PX = 1200;
+export const EXPORT_HEIGHT_PX = 400;
+
+/** PNG is rasterised, so it ships at 2x -- 2400x800 -- to survive print. */
+export const EXPORT_PIXEL_RATIO = 2;
+
+/**
+ * Publication output is white-backed and light-themed whatever the UI is set to:
+ * a dark-theme figure pasted into a report is unreadable, and the on-screen
+ * chart's `transparent` background would leave a PNG with none at all.
+ */
+const EXPORT_BACKGROUND = '#ffffff';
+
+export type RunChartExportFormat = 'svg' | 'png';
+
+export interface ExportRunChartInput {
+  data: RunDataResponse;
+  layout: PlotLayout;
+  format: RunChartExportFormat;
+  /** Names the downloaded file; slugged, so any run name is safe to pass. */
+  runName: string;
+  /** The assay scatter the mounted chart draws. Omitted, the export loses it. */
+  overlay?: RunAssayOverlay;
+}
+
+/**
+ * Lowercase ASCII-and-dashes, so the filename survives every OS the app runs on;
+ * a name with no ASCII left to keep falls back to `run`.
+ */
+function slug(runName: string): string {
+  return (
+    runName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'run'
+  );
+}
+
+function exportFilename(runName: string, format: RunChartExportFormat): string {
+  return `${slug(runName)}-${new Date().toISOString().slice(0, 10)}.${format}`;
+}
+
+/**
+ * Grace period before an object URL is released, in ms.
+ *
+ * `click()` returns before the browser has necessarily read the blob, and a URL
+ * revoked in the same task aborts the download outright on some browsers. A
+ * later task is late enough to be safe and early enough that a few MB of SVG is
+ * not held for the life of the page.
+ */
+const OBJECT_URL_GRACE_MS = 1000;
+
+function triggerDownload(href: string, filename: string): void {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+  }
+}
+
+/**
+ * Download the run chart as a publication-sized SVG or PNG.
+ *
+ * Renders offscreen rather than reusing the mounted chart: the export is a fixed
+ * 1200x400 in light theme, which is neither the on-screen size nor necessarily
+ * the on-screen theme, and `buildRunTimeSeriesOption` is pure so a second render
+ * costs only the detached instance disposed below.
+ *
+ * That the figure is rebuilt from `data` also means it is exported at full range
+ * -- an on-screen dataZoom is a reading aid, not part of the layout.
+ */
+export function exportRunChart({
+  data,
+  layout,
+  format,
+  runName,
+  overlay,
+}: ExportRunChartInput): void {
+  const container = document.createElement('div');
+  const chart = echarts.init(container, undefined, {
+    renderer: format === 'svg' ? 'svg' : 'canvas',
+    width: EXPORT_WIDTH_PX,
+    height: EXPORT_HEIGHT_PX,
+  });
+
+  try {
+    chart.setOption({
+      ...buildRunTimeSeriesOption(data, layout, {
+        isDark: false,
+        width: EXPORT_WIDTH_PX,
+        overlay,
+      }),
+      // `renderToSVGString` and `getDataURL` both read the instant setOption
+      // returns, so an animating chart would be captured mid-transition.
+      animation: false,
+      backgroundColor: EXPORT_BACKGROUND,
+      // Interaction chrome, not figure: a save icon and a zoom slider baked into
+      // a published plot are noise. Overridden off rather than omitted -- the
+      // option is spread from the shared builder, which always declares both.
+      toolbox: { show: false },
+      dataZoom: [],
+    });
+
+    if (format === 'svg') {
+      const url = URL.createObjectURL(
+        new Blob([chart.renderToSVGString()], { type: 'image/svg+xml' })
+      );
+      // Scheduled before the click, so the URL is released even if the click
+      // throws; a timer cannot run before the synchronous download it follows.
+      setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_GRACE_MS);
+      triggerDownload(url, exportFilename(runName, format));
+      return;
+    }
+
+    triggerDownload(
+      chart.getDataURL({
+        type: 'png',
+        pixelRatio: EXPORT_PIXEL_RATIO,
+        backgroundColor: EXPORT_BACKGROUND,
+      }),
+      exportFilename(runName, format)
+    );
+  } finally {
+    chart.dispose();
+  }
+}

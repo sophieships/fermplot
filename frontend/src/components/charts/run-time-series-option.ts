@@ -127,11 +127,13 @@ export function buildRunTimeSeriesOption(
       top: 0,
       textStyle: { color: axisColor },
     },
+    // No saveAsImage: it wrote a canvas PNG at the on-screen size and theme,
+    // which is the export the data tab's Export menu replaces (#466). Two
+    // buttons producing different figures is worse than one.
     toolbox: {
       feature: {
         dataZoom: { yAxisIndex: 'none' },
         restore: {},
-        saveAsImage: {},
       },
       iconStyle: { borderColor: axisColor },
     },

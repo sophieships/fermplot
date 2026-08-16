@@ -2,14 +2,22 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RunChartExportFormat } from '@/components/charts/export-run-chart';
+import { hasRunTimeSeriesPoints } from '@/components/charts/run-time-series-options';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlotBuilder } from '@/features/runs/components/plot-builder';
 import { usePlotLayout } from '@/features/runs/hooks/use-plot-layout';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
-import { logError } from '@/lib/error-utils';
+import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
@@ -39,6 +47,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [samplesTruncated, setSamplesTruncated] = useState(false);
   const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
   // `runId`, not `data`: a refresh keeps the layout.
   const { layout, setAxis, toggleVariable, resetToAuto, isCustom } = usePlotLayout(
@@ -52,6 +61,9 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
       try {
         setLoading(true);
         setError(null);
+        // A failure from the run this reload replaces would otherwise sit over
+        // the new one's healthy chart.
+        setExportError(null);
         const [response, overlayResults, overlaySamples] = await Promise.all([
           runsAPI.getData(runId),
           assayResultsAPI
@@ -113,6 +125,42 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
     [runId]
   );
 
+  // Imported on demand, not with the page: the export module pulls in ECharts,
+  // for the same first-load reason the chart above is dynamic. The static import
+  // of its format type has to stay `import type` -- a value import from that
+  // module would put ECharts back in the page chunk.
+  const exportChart = useCallback(
+    async (runData: RunDataResponse, format: RunChartExportFormat) => {
+      try {
+        setExportError(null);
+        const { exportRunChart } = await import('@/components/charts/export-run-chart');
+        exportRunChart({
+          data: runData,
+          // The layout the user is looking at, not a fresh auto assignment:
+          // #465 made it owned state, and an export that ignored it would
+          // publish a different figure from the one on screen.
+          layout,
+          format,
+          runName: runData.run_name,
+          // Shaped as the chart shapes it: an export missing the assay points
+          // the user is looking at is a different figure, not a smaller one.
+          overlay: assayResults.length > 0 ? { results: assayResults, samples } : undefined,
+        });
+      } catch (err) {
+        logError(err, { runId, format, operation: 'exportChart' });
+        // The chunk is fetched from a hashed URL a deploy has already replaced,
+        // so "try again" is advice that cannot work: a second click asks for the
+        // same missing file, and only a reload picks up the new build.
+        setExportError(
+          isChunkLoadError(err)
+            ? 'The export tools could not be loaded. Reload the page and try again.'
+            : 'The chart could not be exported. Try again; if it keeps failing, reload the page.'
+        );
+      }
+    },
+    [runId, assayResults, samples, layout]
+  );
+
   useEffect(() => {
     void load(refreshKey);
     return () => {
@@ -164,6 +212,28 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           onReset={resetToAuto}
           isCustom={isCustom}
         />
+        {/* No points means the chart below renders its empty state, and an export
+            would either throw on an axis-less option or write a blank figure. */}
+        {hasRunTimeSeriesPoints(data) && (
+          <div className="flex items-center justify-end gap-3">
+            {exportError && <output className="text-sm text-destructive">{exportError}</output>}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm">
+                  Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void exportChart(data, 'svg')}>
+                  SVG (1200×400)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void exportChart(data, 'png')}>
+                  PNG (2400×800 @2x)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
         <RunTimeSeriesChart
           data={data}
           layout={layout}
