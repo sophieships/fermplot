@@ -41,19 +41,28 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
+  const layout = defaultAxisAssignment(data.variables);
+  // Only a multi-axis layout spends the width. Measuring a single-axis run
+  // would rebuild the option on every resize frame -- and `notMerge` rebuilds
+  // reset the user's zoom -- for a value the option then ignores.
+  const needsWidth = layout.axes.length > 1;
+
   // The gutter the right-hand axes are offset into is a pixel budget, so the
   // layout needs the real container width; until it arrives the engine falls
   // back to the legacy no-width constants.
   useEffect(() => {
     const element = containerRef.current;
-    if (!element) return;
+    if (!element || !needsWidth) return;
 
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
+      // A collapsed or hidden container reports 0, which is "not measured yet"
+      // rather than "no room"; rounding keeps sub-pixel jitter from rebuilding.
+      const measured = Math.round(entry?.contentRect.width ?? 0);
+      if (measured > 0) setWidth(measured);
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [needsWidth]);
 
   const overlay: RunAssayOverlay | undefined =
     assayResults && assayResults.length > 0
@@ -61,7 +70,7 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
       : undefined;
 
   const option = hasRunTimeSeriesPoints(data)
-    ? buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
+    ? buildRunTimeSeriesOption(data, layout, {
         isDark: resolvedTheme === 'dark',
         width,
         overlay,
