@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/charts/run-time-series-chart', () => ({
@@ -18,6 +19,11 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
   ),
 }));
 
+// The real module pulls in ECharts; the tab only owes it a call.
+vi.mock('@/components/charts/export-run-chart', () => ({
+  exportRunChart: vi.fn(),
+}));
+
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: { getData: vi.fn() },
 }));
@@ -27,6 +33,8 @@ vi.mock('@/lib/api/endpoints/samples', () => ({
   assayResultsAPI: { listAllRun: vi.fn() },
 }));
 
+import { exportRunChart } from '@/components/charts/export-run-chart';
+import { defaultAxisAssignment } from '@/components/charts/run-time-series-layout';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
@@ -141,5 +149,85 @@ describe('DataTab assay overlay', () => {
 
     expect(screen.getByTestId('chart')).toHaveTextContent('new-run;New analyte;NEW-SAMPLE');
     expect(screen.getByTestId('chart')).not.toHaveTextContent('Stale');
+  });
+});
+
+const runData = {
+  run_id: 'run-1',
+  run_name: 'Fed-batch Run 42',
+  unified_time: [0, 1],
+  variables: [
+    {
+      variable_name: 'DO',
+      variable_display_name: 'Dissolved Oxygen',
+      unit: '%',
+      times: [0, 1],
+      values: [98, 71],
+    },
+    {
+      variable_name: 'pH',
+      variable_display_name: 'pH',
+      unit: 'pH',
+      times: [0, 1],
+      values: [7.0, 6.9],
+    },
+  ],
+  metadata: {},
+};
+
+describe('DataTab chart export', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // clearAllMocks keeps implementations, and one test below installs a throwing one.
+    vi.mocked(exportRunChart).mockReset();
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData as never);
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [],
+      total: 0,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [],
+      total: 0,
+      truncated: false,
+    } as never);
+  });
+
+  async function openExportMenu(): Promise<ReturnType<typeof userEvent.setup>> {
+    const user = userEvent.setup();
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
+    return user;
+  }
+
+  it.each([
+    ['SVG (1200×400)', 'svg'],
+    ['PNG (2400×800 @2x)', 'png'],
+  ])('exports the run at the publication size from %s', async (item, format) => {
+    const user = await openExportMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: item }));
+
+    expect(exportRunChart).toHaveBeenCalledWith({
+      data: runData,
+      layout: defaultAxisAssignment(runData.variables),
+      format,
+      runName: 'Fed-batch Run 42',
+    });
+  });
+
+  it('reports a failed export instead of dropping it', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(exportRunChart).mockImplementation(() => {
+      throw new Error('renderer unavailable');
+    });
+    const user = await openExportMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
+
+    expect(await screen.findByText('The chart could not be exported. Try again.')).toBeVisible();
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });

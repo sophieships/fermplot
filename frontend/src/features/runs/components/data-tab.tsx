@@ -2,8 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RunChartExportFormat } from '@/components/charts/export-run-chart';
+import { defaultAxisAssignment } from '@/components/charts/run-time-series-layout';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
@@ -34,6 +42,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [samplesTruncated, setSamplesTruncated] = useState(false);
   const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
 
   const load = useCallback(
@@ -103,6 +112,29 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
     [runId]
   );
 
+  // Imported on demand, not with the page: the export module pulls in ECharts,
+  // which is why the chart itself is dynamic (219 kB of the first load).
+  const exportChart = useCallback(
+    async (runData: RunDataResponse, format: RunChartExportFormat) => {
+      try {
+        setExportError(null);
+        const { exportRunChart } = await import('@/components/charts/export-run-chart');
+        exportRunChart({
+          data: runData,
+          // The same assignment the chart makes for itself. #465 lifts the layout
+          // into state here and passes it down; until then both derive it.
+          layout: defaultAxisAssignment(runData.variables),
+          format,
+          runName: runData.run_name,
+        });
+      } catch (err) {
+        logError(err, { runId, format, operation: 'exportChart' });
+        setExportError('The chart could not be exported. Try again.');
+      }
+    },
+    [runId]
+  );
+
   useEffect(() => {
     void load(refreshKey);
     return () => {
@@ -146,6 +178,24 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
             remaining records are not plotted.
           </output>
         )}
+        <div className="flex items-center justify-end gap-3">
+          {exportError && <output className="text-sm text-destructive">{exportError}</output>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm">
+                Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void exportChart(data, 'svg')}>
+                SVG (1200×400)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void exportChart(data, 'png')}>
+                PNG (2400×800 @2x)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
       </div>
     </FeatureErrorBoundary>
