@@ -370,6 +370,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/data/{ids['sandbox_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['sandbox_run']}": ("total", 1),
             f"/api/runs/{ids['sandbox_run']}/ingestions": ("jobs", 1),
+            "/api/ingestions": ("jobs", 1),
             f"/api/runs/{ids['sandbox_run']}/metric-mappings": ("total", 1),
             f"/api/data-sources/{ids['sandbox_source']}/metric-mappings": (
                 "total",
@@ -500,6 +501,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/data/{ids['company_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['company_run']}": ("total", 1),
             f"/api/runs/{ids['company_run']}/ingestions": ("jobs", 1),
+            "/api/ingestions": ("jobs", 1),
             f"/api/runs/{ids['company_run']}/metric-mappings": ("total", 1),
             f"/api/data-sources/{ids['company_source']}/metric-mappings": (
                 "total",

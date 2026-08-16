@@ -1,8 +1,9 @@
 """Regression tests for ingestion endpoint auth wiring."""
 
 import inspect
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -11,13 +12,14 @@ from fastapi.routing import APIRoute
 
 from app.api.endpoints.ingestion import (
     get_ingestion_job,
+    list_ingestions,
     list_run_ingestions,
     reprocess_data_source,
     router,
 )
 from app.core.auth import require_auth
 from app.models.domain import DataSource, IngestionJob
-from app.schemas.auth import Principal
+from app.schemas.auth import Principal, WorkspaceAccess
 
 
 def _assert_signature_does_not_require_auth(func) -> None:
@@ -38,6 +40,7 @@ def test_ingestion_router_declares_require_auth_dependency():
 
 
 def test_ingestion_handlers_do_not_declare_require_auth_directly():
+    _assert_signature_does_not_require_auth(list_ingestions)
     _assert_signature_does_not_require_auth(list_run_ingestions)
     _assert_signature_does_not_require_auth(get_ingestion_job)
     _assert_signature_does_not_require_auth(reprocess_data_source)
@@ -45,6 +48,7 @@ def test_ingestion_handlers_do_not_declare_require_auth_directly():
 
 def test_all_ingestion_routes_include_require_auth_dependency():
     routes = [
+        _get_route("/ingestions", "GET"),
         _get_route("/runs/{run_id}/ingestions", "GET"),
         _get_route("/ingestions/{job_id}", "GET"),
         _get_route("/ingestions/{data_source_id}/reprocess", "POST"),
@@ -127,3 +131,224 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
     }
     assert db.committed is True
     assert db.rolled_back is True
+
+
+BASE_TIME = datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc)
+
+
+def _matches(row: dict, criterion) -> bool:
+    column = criterion.left
+    expected = criterion.right.value
+    actual = (
+        row[column.key]
+        if column.table.name == "data_sources"
+        else getattr(row["job"], column.key)
+    )
+    return criterion.operator(actual, expected)
+
+
+class _FakeIngestionQuery:
+    """Chainable query double that applies the endpoint's criteria in memory."""
+
+    def __init__(self, rows):
+        self.rows = list(rows)
+        self.order_by_terms: list[str] = []
+        self._offset = 0
+        self._limit = None
+
+    def join(self, *args, **kwargs):
+        return self
+
+    def outerjoin(self, *args, **kwargs):
+        return self
+
+    def filter(self, criterion):
+        self.rows = [row for row in self.rows if _matches(row, criterion)]
+        return self
+
+    def order_by(self, *terms):
+        self.order_by_terms = [str(term) for term in terms]
+        self.rows.sort(
+            key=lambda row: (row["job"].created_at, str(row["job"].id)),
+            reverse=True,
+        )
+        return self
+
+    def count(self):
+        return len(self.rows)
+
+    def offset(self, offset):
+        self._offset = offset
+        return self
+
+    def limit(self, limit):
+        self._limit = limit
+        return self
+
+    def all(self):
+        end = None if self._limit is None else self._offset + self._limit
+        return [
+            (row["job"], row["run_id"], row["run_name"], row["filename"])
+            for row in self.rows[self._offset : end]
+        ]
+
+
+class _FakeIngestionListDB:
+    def __init__(self, rows):
+        self.query_object = _FakeIngestionQuery(rows)
+
+    def query(self, *entities):
+        return self.query_object
+
+
+def _row(
+    workspace_id: UUID,
+    *,
+    status: str = "completed",
+    created_at: datetime = BASE_TIME,
+    run_name: str = "Run A",
+    filename: str | None = "batch.csv",
+) -> dict:
+    return {
+        "workspace_id": workspace_id,
+        "run_id": uuid4(),
+        "run_name": run_name,
+        "filename": filename,
+        "job": IngestionJob(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            status=status,
+            current_step="validate",
+            created_at=created_at,
+            completed_at=None,
+        ),
+    }
+
+
+def _viewer(workspace_id: UUID) -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="viewer",
+        principal_type="service",
+        roles=["viewer"],
+        active_workspace=WorkspaceAccess(
+            id=workspace_id,
+            slug="sandbox",
+            name="Sandbox",
+            role="viewer",
+        ),
+    )
+
+
+def _list_ingestions(db, principal, **kwargs):
+    handler = inspect.unwrap(list_ingestions)
+    return handler(
+        request=SimpleNamespace(),
+        principal=principal,
+        db=db,
+        **{"limit": 20, "offset": 0, "since": None, "status": None, **kwargs},
+    )
+
+
+@pytest.fixture
+def workspace_enforcement(monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+
+def test_list_ingestions_returns_only_active_workspace_jobs(workspace_enforcement):
+    workspace_id = uuid4()
+    visible = _row(workspace_id)
+    hidden = _row(uuid4(), run_name="Foreign Run", filename="foreign.csv")
+    db = _FakeIngestionListDB([visible, hidden])
+
+    response = _list_ingestions(db, _viewer(workspace_id))
+
+    assert response.total == 1
+    assert [job.id for job in response.jobs] == [str(visible["job"].id)]
+    assert response.has_more is False
+    serialized = response.model_dump_json()
+    assert str(hidden["job"].id) not in serialized
+    assert "Foreign Run" not in serialized
+
+
+def test_list_ingestions_returns_run_and_file_context(workspace_enforcement):
+    workspace_id = uuid4()
+    row = _row(workspace_id, run_name="Fed-batch 12", filename="fedbatch.csv")
+    api_row = _row(workspace_id, run_name="API import", filename=None)
+    db = _FakeIngestionListDB([row, api_row])
+
+    jobs = {job.id: job for job in _list_ingestions(db, _viewer(workspace_id)).jobs}
+
+    listed = jobs[str(row["job"].id)]
+    assert listed.run_id == str(row["run_id"])
+    assert listed.run_name == "Fed-batch 12"
+    assert listed.filename == "fedbatch.csv"
+    assert listed.data_source_id == str(row["job"].data_source_id)
+    assert jobs[str(api_row["job"].id)].filename is None
+
+
+def test_list_ingestions_paginates_newest_first(workspace_enforcement):
+    workspace_id = uuid4()
+    rows = [
+        _row(workspace_id, created_at=BASE_TIME - timedelta(hours=index))
+        for index in range(3)
+    ]
+    db = _FakeIngestionListDB(rows)
+    principal = _viewer(workspace_id)
+
+    first_page = _list_ingestions(db, principal, limit=2)
+
+    assert first_page.total == 3
+    assert first_page.limit == 2
+    assert first_page.has_more is True
+    assert [job.id for job in first_page.jobs] == [
+        str(rows[0]["job"].id),
+        str(rows[1]["job"].id),
+    ]
+    assert db.query_object.order_by_terms == [
+        "ingestion_jobs.created_at DESC",
+        "ingestion_jobs.id DESC",
+    ]
+
+    last_page = _list_ingestions(_FakeIngestionListDB(rows), principal, limit=2, offset=2)
+
+    assert last_page.offset == 2
+    assert last_page.has_more is False
+    assert [job.id for job in last_page.jobs] == [str(rows[2]["job"].id)]
+
+
+def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
+    workspace_id = uuid4()
+    recent_failure = _row(workspace_id, status="failed")
+    recent_success = _row(workspace_id, status="completed")
+    old_failure = _row(
+        workspace_id,
+        status="failed",
+        created_at=BASE_TIME - timedelta(days=2),
+    )
+    rows = [recent_failure, recent_success, old_failure]
+    principal = _viewer(workspace_id)
+
+    since_only = _list_ingestions(
+        _FakeIngestionListDB(rows),
+        principal,
+        since=BASE_TIME - timedelta(hours=1),
+    )
+    status_only = _list_ingestions(_FakeIngestionListDB(rows), principal, status="failed")
+    both = _list_ingestions(
+        _FakeIngestionListDB(rows),
+        principal,
+        since=BASE_TIME - timedelta(hours=1),
+        status="failed",
+    )
+
+    assert {job.id for job in since_only.jobs} == {
+        str(recent_failure["job"].id),
+        str(recent_success["job"].id),
+    }
+    assert {job.id for job in status_only.jobs} == {
+        str(recent_failure["job"].id),
+        str(old_failure["job"].id),
+    }
+    assert [job.id for job in both.jobs] == [str(recent_failure["job"].id)]
+    assert both.total == 1

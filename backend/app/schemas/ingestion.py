@@ -54,6 +54,38 @@ class IngestionJobDetail(BaseModel):
     updated_at: datetime
 
 
+class IngestionJobListItem(IngestionJobSummary):
+    """Ingestion job enriched with its run and source-file context.
+
+    Attributes:
+        run_id: Run owning the job's data source.
+        run_name: Display name of that run.
+        filename: Uploaded file behind the data source, when one exists.
+    """
+
+    run_id: str
+    run_name: str
+    filename: Optional[str] = None
+
+
+class IngestionJobListResponse(BaseModel):
+    """Paginated workspace-wide ingestion job list.
+
+    Attributes:
+        jobs: Jobs on the requested page, newest first.
+        total: Jobs matching the filters across all pages.
+        limit: Page size applied.
+        offset: Page offset applied.
+        has_more: Whether further pages remain.
+    """
+
+    jobs: list[IngestionJobListItem]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+
+
 class RunIngestionHistoryResponse(BaseModel):
     """List of ingestion jobs for a run."""
 
