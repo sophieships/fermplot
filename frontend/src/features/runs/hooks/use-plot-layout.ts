@@ -68,24 +68,31 @@ function normalize(
     }),
   }));
 
-  return claimed
-    .filter((axis) => axis.variables.length > 0)
-    .slice(0, MAX_AXES)
-    .map((axis, index) => {
-      // The scale an axis draws is set by the variables on the plot, so a
-      // hidden one neither names the axis nor makes it mixed.
-      const shown = axis.variables.filter((name) => !hidden.has(name));
-      const basis = shown.length > 0 ? shown : axis.variables;
-      const distinct = new Set(basis.map((name) => units.get(name) ?? null));
-      return {
-        id: (index + 1) as AxisId,
-        // A mixed axis keeps the unit of its first variable, the way
-        // `defaultAxisAssignment` names the axis it folds the overflow into.
-        unit: units.get(basis[0]) ?? null,
-        variables: axis.variables,
-        ...(distinct.size > 1 ? { mixed: true } : {}),
-      };
-    });
+  return (
+    claimed
+      .filter((axis) => axis.variables.length > 0)
+      // Unreachable: the schema caps a stored layout at four axes and both
+      // callers only ever open one more when fewer than four are in use. It
+      // would drop variables, not just an axis, so it stays last.
+      .slice(0, MAX_AXES)
+      .map((axis, index) => {
+        // The scale an axis draws is set by the variables on the plot, so a
+        // hidden one neither names the axis nor makes it mixed.
+        const shown = axis.variables.filter((name) => !hidden.has(name));
+        // An axis with nothing left on the plot keeps the name it had: the
+        // alternative relabels it the moment the last box comes off.
+        const basis = shown.length > 0 ? shown : axis.variables;
+        const distinct = new Set(basis.map((name) => units.get(name) ?? null));
+        return {
+          id: (index + 1) as AxisId,
+          // A mixed axis keeps the unit of its first variable, the way
+          // `defaultAxisAssignment` names the axis it folds the overflow into.
+          unit: units.get(basis[0]) ?? null,
+          variables: axis.variables,
+          ...(distinct.size > 1 ? { mixed: true } : {}),
+        };
+      })
+  );
 }
 
 /**
@@ -243,8 +250,8 @@ export function usePlotLayout(
     (next: PlotLayout) => {
       setStored(next);
       if (!storageKey) {
-        // The edit still lands on screen, so say where it went instead of
-        // letting the panel claim a memory it does not have.
+        // The edit still lands on screen, and the panel goes on offering the
+        // reset, so the log is the only account of where it did not go.
         logError(new Error('Plot layout not stored: no active workspace'), {
           runId,
           operation: 'writePlotLayout',

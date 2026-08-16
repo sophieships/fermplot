@@ -95,7 +95,8 @@ describe('usePlotLayout', () => {
     expect(other.result.current.layout.hidden).toEqual([]);
   });
 
-  it('neither reads nor writes before a workspace is active', () => {
+  it('neither reads nor writes before a workspace is active, and says so', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     mocks.workspaceId = null;
     const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
 
@@ -103,6 +104,8 @@ describe('usePlotLayout', () => {
 
     expect(result.current.layout.hidden).toEqual(['pH']);
     expect(store.size).toBe(0);
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it('falls back to the auto layout when the stored entry is not JSON', () => {
@@ -191,6 +194,16 @@ describe('usePlotLayout', () => {
       unit: 'pH',
       variables: ['pH', 'DO'],
     });
+  });
+
+  // An axis with nothing left on the plot has no visible unit to be named by,
+  // and falling back to none would relabel it the moment the last box came off.
+  it('keeps the unit of an axis whose every variable is hidden', () => {
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+
+    act(() => result.current.toggleVariable('pH'));
+
+    expect(result.current.layout.axes.map((axis) => axis.unit)).toEqual(['%', 'pH']);
   });
 
   it('names an axis after the variable still drawn on it', () => {
