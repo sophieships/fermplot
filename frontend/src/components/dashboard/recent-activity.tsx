@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
+import { getApiErrorMessage } from '@/lib/error-utils';
 
 const MAX_ITEMS = 10;
 
@@ -90,15 +91,14 @@ function ActivityRow({ kind, timestamp, title, subtitle, href }: ActivityItem): 
 }
 
 export function RecentActivity(): React.ReactElement {
-  const { runs, ingestions, analysisRuns, isLoading, isError, refetch } = useDashboardActivity();
+  const { runs, ingestions, analysisRuns, isLoading, isError, error, refetch } =
+    useDashboardActivity();
 
   let body: React.ReactNode;
   if (isError) {
     body = (
       <div className="flex flex-wrap items-center gap-4">
-        <p className="text-sm text-muted-foreground">
-          fermPlot could not read the activity for this workspace.
-        </p>
+        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again
         </Button>

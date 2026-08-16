@@ -63,6 +63,7 @@ export function useDashboardStats() {
     recentIngestionsTotal: ingestions.data?.total,
     isLoading: runs.isPending || completedRuns.isPending || ingestions.isPending,
     isError: runs.isError || completedRuns.isError || ingestions.isError,
+    error: runs.error ?? completedRuns.error ?? ingestions.error,
     refetch: () => {
       void Promise.all([runs.refetch(), completedRuns.refetch(), ingestions.refetch()]);
     },
@@ -92,6 +93,7 @@ export function useDashboardActivity() {
     analysisRuns: analysisRuns.data?.analysis_runs ?? [],
     isLoading: runs.isPending || ingestions.isPending || analysisRuns.isPending,
     isError: runs.isError || ingestions.isError || analysisRuns.isError,
+    error: runs.error ?? ingestions.error ?? analysisRuns.error,
     refetch: () => {
       void Promise.all([runs.refetch(), ingestions.refetch(), analysisRuns.refetch()]);
     },
@@ -122,6 +124,7 @@ export function useDashboardUsage() {
     runTimestamps: (runs.data?.runs ?? []).map((run) => run.created_at),
     isLoading: ingestions.isPending || runs.isPending,
     isError: ingestions.isError || runs.isError,
+    error: ingestions.error ?? runs.error,
     refetch: () => {
       void Promise.all([ingestions.refetch(), runs.refetch()]);
     },

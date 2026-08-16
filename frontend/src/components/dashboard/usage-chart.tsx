@@ -20,6 +20,7 @@ import {
   USAGE_WINDOW_DAYS,
   useDashboardUsage,
 } from '@/features/dashboard/hooks/use-dashboard-data';
+import { getApiErrorMessage } from '@/lib/error-utils';
 
 // A module missing here is reported only when NODE_ENV !== 'production'.
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
@@ -151,16 +152,14 @@ export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): 
 
 export function UsageChart(): React.ReactElement {
   const { resolvedTheme } = useTheme();
-  const { days, ingestionTimestamps, runTimestamps, isLoading, isError, refetch } =
+  const { days, ingestionTimestamps, runTimestamps, isLoading, isError, error, refetch } =
     useDashboardUsage();
 
   let body: React.ReactNode;
   if (isError) {
     body = (
       <div className="flex flex-wrap items-center gap-4">
-        <p className="text-sm text-muted-foreground">
-          fermPlot could not read the activity for this workspace.
-        </p>
+        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again
         </Button>

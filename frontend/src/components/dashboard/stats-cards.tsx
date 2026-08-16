@@ -10,6 +10,7 @@ import {
   STATS_WINDOW_DAYS,
   useDashboardStats,
 } from '@/features/dashboard/hooks/use-dashboard-data';
+import { getApiErrorMessage } from '@/lib/error-utils';
 
 interface StatCardProps {
   title: string;
@@ -49,8 +50,15 @@ function StatCard({
 }
 
 export function StatsCards(): React.ReactElement {
-  const { runsTotal, completedRunsTotal, recentIngestionsTotal, isLoading, isError, refetch } =
-    useDashboardStats();
+  const {
+    runsTotal,
+    completedRunsTotal,
+    recentIngestionsTotal,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useDashboardStats();
 
   if (isError) {
     return (
@@ -59,9 +67,7 @@ export function StatsCards(): React.ReactElement {
           <CardTitle className="text-sm font-medium">Workspace stats unavailable</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-4">
-          <p className="text-sm text-muted-foreground">
-            fermPlot could not read the runs and ingestions for this workspace.
-          </p>
+          <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
           <Button variant="outline" size="sm" onClick={refetch}>
             Try again
           </Button>

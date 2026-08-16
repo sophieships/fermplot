@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     recentIngestionsTotal: undefined as number | undefined,
     isLoading: false,
     isError: false,
+    error: null as unknown,
     refetch: vi.fn(),
   },
 }));
@@ -32,6 +33,7 @@ beforeEach(() => {
     recentIngestionsTotal: 5,
     isLoading: false,
     isError: false,
+    error: null,
     refetch: vi.fn(),
   };
 });
@@ -61,6 +63,7 @@ describe('StatsCards', () => {
       recentIngestionsTotal: undefined,
       isLoading: true,
       isError: false,
+      error: null,
       refetch: vi.fn(),
     };
     const { container } = render(<StatsCards />);
@@ -71,10 +74,16 @@ describe('StatsCards', () => {
 
   it('offers a retry rather than numbers when the workspace data fails to load', async () => {
     const refetch = vi.fn();
-    mocks.stats = { ...mocks.stats, isError: true, refetch };
+    mocks.stats = {
+      ...mocks.stats,
+      isError: true,
+      error: new Error('Workspace unreachable'),
+      refetch,
+    };
     render(<StatsCards />);
 
     expect(screen.getByText('Workspace stats unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Workspace unreachable')).toBeInTheDocument();
     expect(screen.queryByText('42')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));

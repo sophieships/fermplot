@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecentActivity } from '../recent-activity';
 
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     analysisRuns: [] as ReturnType<typeof analysisRun>[],
     isLoading: false,
     isError: false,
+    error: null as unknown,
     refetch: vi.fn(),
   },
 }));
@@ -58,6 +60,7 @@ beforeEach(() => {
     analysisRuns: [],
     isLoading: false,
     isError: false,
+    error: null,
     refetch: vi.fn(),
   };
 });
@@ -121,10 +124,19 @@ describe('RecentActivity', () => {
     expect(container.querySelectorAll('img[src^="/avatars/"]')).toHaveLength(0);
   });
 
-  it('offers a retry when the activity sources fail to load', () => {
-    mocks.activity = { ...mocks.activity, isError: true };
+  it('offers a retry when the activity sources fail to load', async () => {
+    const refetch = vi.fn();
+    mocks.activity = {
+      ...mocks.activity,
+      isError: true,
+      error: new Error('Activity unreachable'),
+      refetch,
+    };
     render(<RecentActivity />);
 
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByText('Activity unreachable')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
