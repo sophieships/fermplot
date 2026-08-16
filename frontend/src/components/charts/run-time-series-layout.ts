@@ -61,13 +61,17 @@ export const MAX_MARKER_POINTS = 50;
 /**
  * Pixels reserved on each side of the plot for a Y axis *name*.
  *
- * Plotly grew its margins for tick labels and axis titles alike
- * (`margin.autoexpand`, on by default, which is why `update_graph.py:87` could
- * set `l=0, r=0`). ECharts' `containLabel` only subtracts the tick-label rect
- * (`echarts/lib/coord/cartesian/Grid.js` -> `estimateLabelUnionRect`), so a
- * straight fraction-to-pixel port put y1's name at x=-17 and the outermost
- * right-hand name past the canvas edge. The legacy fractions are applied to the
- * width that remains after this reserve, which is the same thing autoexpand did.
+ * A deliberate divergence, not a reproduction. The legacy reserved nothing:
+ * `margin.autoexpand` only lets legends, colorbars and sliders push the
+ * margins, and the per-axis `automargin` that would have grown them for tick
+ * labels and titles defaults to off and is never set (`update_graph.py:87` is
+ * the only margin line), so its y-titles ran off the paper. ECharts is no more
+ * generous -- `containLabel` subtracts the tick-label rect alone
+ * (`Grid.js:148` -> `estimateLabelUnionRect` in `lib/coord/axisHelper.js`) --
+ * so applying the fractions to the full width put y1's name at x=-17 for every
+ * axis count, and the outermost right-hand name at x=1230 with two units and
+ * x=1205 with three, on a 1200px canvas. Applying them to the width left after
+ * this reserve is what puts the names back on it.
  */
 export const AXIS_NAME_ROOM_PX = 60;
 
@@ -110,7 +114,14 @@ interface PlotlyDomain {
 
 const FULL_WIDTH: PlotlyDomain = { domainRight: 1, y3Position: 1 };
 
-/** `get_breakpoint_for_graph_width`: first breakpoint the width falls short of. */
+/**
+ * `get_breakpoint_for_graph_width`: first breakpoint the width falls short of.
+ *
+ * One deliberate divergence: the legacy bucketed on the raw `window_width`
+ * while sizing the figure to `window_width - GRAPH_PADDING`
+ * (`update_graph.py:24,81`). A container-measured chart has no such padding to
+ * subtract, so the same measurement feeds both here.
+ */
 function breakpointForWidth(width: number): Breakpoint {
   return (
     WIDTH_BREAKPOINTS.find((bp) => width < bp.width) ??
@@ -179,16 +190,18 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
       ? unmeasuredDomain(usedAxes)
       : measuredDomain(usedAxes, breakpointForWidth(width));
   const pixels = width ?? UNMEASURED_WIDTH_PX;
-  // Never let the reserve eat the whole container: a very narrow chart is
-  // cramped, but a negative plot width would invert the axis placement.
-  const plotWidth = Math.max(pixels - 2 * AXIS_NAME_ROOM_PX, 0);
+  // The reserve is capped at a quarter of the container so it can never eat
+  // the whole of it: two full reserves on a narrower chart than that would
+  // leave ECharts a negative grid width, which it does not clamp.
+  const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
+  const plotWidth = pixels - 2 * room;
   const gutter = (1 - domainRight) * plotWidth;
 
   return {
     // The legacy x domain always started at 0; containLabel then adds the
     // tick-label inset, and the reserve leaves room for y1's name outside that.
-    gridLeft: AXIS_NAME_ROOM_PX,
-    gridRight: gutter + AXIS_NAME_ROOM_PX,
+    gridLeft: room,
+    gridRight: gutter + room,
     positions: {
       1: { position: 'left', offset: 0 },
       2: { position: 'right', offset: 0 },

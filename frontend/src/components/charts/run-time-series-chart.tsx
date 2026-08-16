@@ -33,9 +33,9 @@ echarts.use([
 /**
  * Width granularity, in px.
  *
- * Above two axes the grid margins are a function of the measured width, so an
- * un-stepped observer rebuilds the option on every frame of a window drag and
- * resets the user's zoom each time. Flooring to a step makes a drag cost one
+ * Once the grid margins are a function of the measured width, an un-stepped
+ * observer rebuilds the option on every frame of a window drag and resets the
+ * user's zoom each time. Flooring to a step makes a drag cost one
  * rebuild per step and small movements cost none; flooring rather than rounding
  * keeps the layout budgeting for no more width than the canvas actually has.
  */
@@ -53,10 +53,12 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
   const [width, setWidth] = useState<number | null>(null);
 
   const layout = defaultAxisAssignment(data.variables);
-  // Only a multi-axis layout spends the width, and every width it spends costs
+  // Only a multi-axis layout can spend the width, and a width it spends costs
   // the user their zoom: echarts-for-react deep-compares the option and calls
   // setOption with notMerge, which snaps dataZoom back to 0-100%. Measuring a
   // single-axis run would trade the zoom away for a value the option ignores.
+  // (Two axes happen to be width-invariant as well, but that falls out of the
+  // breakpoint table rather than anything this component can rely on.)
   const needsWidth = layout.axes.length > 1;
 
   // The gutter the right-hand axes are offset into is a pixel budget, so the
@@ -70,9 +72,12 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
       // A collapsed or hidden container reports 0, which is "not measured yet"
       // rather than "no room".
       const measured = entry?.contentRect.width ?? 0;
-      if (measured <= 0) return;
+      // Under one step there is nothing honest to report: rounding up would
+      // hand the layout more width than the canvas has, which is the one thing
+      // the flooring below exists to prevent.
+      if (measured < WIDTH_STEP_PX) return;
 
-      setWidth(Math.max(Math.floor(measured / WIDTH_STEP_PX) * WIDTH_STEP_PX, WIDTH_STEP_PX));
+      setWidth(Math.floor(measured / WIDTH_STEP_PX) * WIDTH_STEP_PX);
     });
     observer.observe(element);
     return () => observer.disconnect();

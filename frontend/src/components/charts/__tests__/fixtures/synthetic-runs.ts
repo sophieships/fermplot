@@ -80,7 +80,7 @@ export const singleUnitRun: RunDataResponse = {
   metadata: {},
 };
 
-/** Six units, one of them absent: the fifth and sixth fold into axis 4. */
+/** Six unit groups, one of them the no-unit key: the fifth and sixth fold into axis 4. */
 export const sixUnitRun: RunDataResponse = {
   run_id: 'run-six-units',
   run_name: 'Six unit run',

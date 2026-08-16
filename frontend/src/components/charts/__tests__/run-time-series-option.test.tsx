@@ -10,6 +10,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../run-time-series-chart';
+import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { buildRunTimeSeriesOption, type RunTimeSeriesOption } from '../run-time-series-option';
 import type { RunTimeSeriesSeries } from '../run-time-series-options';
@@ -56,7 +57,10 @@ function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
  * first setOption in this file is the only one that can observe the diagnostic.
  * Every render here must go through this helper or that first one goes unchecked.
  */
-function renderExpectingNoMissingModules(option: RunTimeSeriesOption): HTMLElement {
+function renderExpectingNoMissingModules(
+  option: RunTimeSeriesOption,
+  width = RENDER_WIDTH
+): HTMLElement {
   const errors: string[] = [];
   const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
     errors.push(args.join(' '));
@@ -69,7 +73,7 @@ function renderExpectingNoMissingModules(option: RunTimeSeriesOption): HTMLEleme
   try {
     const chart = echarts.init(container, undefined, {
       renderer: 'svg',
-      width: RENDER_WIDTH,
+      width,
       height: 450,
     });
     charts.push(chart);
@@ -137,13 +141,17 @@ describe('buildRunTimeSeriesOption axes', () => {
 });
 
 describe('buildRunTimeSeriesOption grid', () => {
-  // A single-unit run keeps the geometry it had before the layout engine, so
-  // its margins must stay the percentages the chart shipped with.
-  it('keeps the original percentage margins for a single axis', () => {
+  // A single axis carries a name too, so it gets the engine's margins rather
+  // than the old percentages -- but no gutter beyond the name reserve, which is
+  // what leaves its plot area essentially where it was.
+  it('gives a single axis the name reserve and no gutter', () => {
+    const expected = axisLayout(1200, [1]);
+
     expect(optionFor(singleUnitRun, { width: 1200 }).grid).toMatchObject({
-      left: '3%',
-      right: '4%',
+      left: expected.gridLeft,
+      right: expected.gridRight,
     });
+    expect(expected.gridLeft).toBe(expected.gridRight);
   });
 
   it('reserves the ported gutter once a second axis needs room', () => {
@@ -195,6 +203,21 @@ describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   });
 });
 
+// The single-axis branch kept the old '3%' margin, which was fine until the
+// axis gained a name: measured, that name clipped from about 800px down and sat
+// fully off-canvas below about 560px. A one-unit run is the common case, and
+// the chart's container is a full-width tab panel.
+describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => {
+  it.each([320, 560, 800, 1200])('keeps the axis name inside a %ipx canvas', (width) => {
+    const container = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
+
+    const [x, ...rest] = axisNameXs(container);
+    expect(rest).toEqual([]);
+    expect(x).toBeGreaterThan(0);
+    expect(x).toBeLessThan(width);
+  });
+});
+
 describe('buildRunTimeSeriesOption rendering', () => {
   it.each(
     syntheticRuns.map((run) => [run.run_name, run] as const)
@@ -235,18 +258,63 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
   });
 
+  // Needs two variables on one axis *and* a second axis, or the single-axis
+  // branch serves the neutral colour and the assertion proves nothing.
   it('colours an axis after the first variable still drawn on it', () => {
-    const layout = defaultAxisAssignment(singleUnitRun.variables);
+    const sharedAxis: RunDataResponse = {
+      ...fourUnitRun,
+      variables: [
+        fourUnitRun.variables[0],
+        {
+          ...fourUnitRun.variables[0],
+          variable_name: 'CO2',
+          variable_display_name: 'Off-gas CO2',
+        },
+        fourUnitRun.variables[1],
+      ],
+    };
+    const layout = defaultAxisAssignment(sharedAxis.variables);
     const option = buildRunTimeSeriesOption(
-      singleUnitRun,
+      sharedAxis,
       { ...layout, hidden: ['DO'] },
       { isDark: false, width: RENDER_WIDTH }
     );
 
-    // Colours are indexed off data.variables, so CO2 keeps the second colour
-    // even though it is now the only series on the axis.
-    expect(lineSeries(option)[0].itemStyle.color).toBe('#22c55e');
+    // Colours stay indexed off data.variables, so CO2 keeps the second colour
+    // rather than inheriting the hidden DO's first one.
+    expect(yAxes(option)[0].axisLine).toMatchObject({ lineStyle: { color: '#22c55e' } });
     expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
+  });
+
+  // Losing axis 1 must not leave every survivor on the right: placement follows
+  // the drawn order, not the id the axis was stored under.
+  it('re-anchors the first surviving axis on the left', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: ['DO'] },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right']);
+    expect(yAxes(option).map((axis) => axis.offset)).toEqual(
+      [1, 2, 3].map((id) => axisLayout(RENDER_WIDTH, [1, 2, 3]).positions[id as 1 | 2 | 3].offset)
+    );
+  });
+
+  // Filtering introduced the only way to reach an empty axis array, which
+  // ECharts throws on rather than rendering.
+  it('keeps the stored axes when every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      { ...layout, hidden: fourUnitRun.variables.map((variable) => variable.variable_name) },
+      { isDark: false, width: RENDER_WIDTH }
+    );
+
+    expect(yAxes(option)).toHaveLength(4);
+    expect(lineSeries(option)).toEqual([]);
+    expect(() => renderExpectingNoMissingModules(option)).not.toThrow();
   });
 });
 

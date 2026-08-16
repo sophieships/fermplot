@@ -123,11 +123,12 @@ describe('axisLayout', () => {
     const pixels = width ?? UNMEASURED_WIDTH_PX;
     // The legacy fractions apply to what is left once both name reserves are
     // taken out; the reserve is then added back as grid margin.
-    const plotWidth = Math.max(pixels - 2 * AXIS_NAME_ROOM_PX, 0);
+    const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
+    const plotWidth = pixels - 2 * room;
     const layout = axisLayout(width, usedAxes);
 
-    expect(layout.gridLeft).toBe(AXIS_NAME_ROOM_PX);
-    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * plotWidth + AXIS_NAME_ROOM_PX, 6);
+    expect(layout.gridLeft).toBe(room);
+    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * plotWidth + room, 6);
     expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * plotWidth, 6);
     expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * plotWidth, 6);
   });
@@ -163,9 +164,13 @@ describe('axisLayout', () => {
     expect(axisLayout(1200, []).gridRight).toBe(AXIS_NAME_ROOM_PX);
   });
 
-  // A container narrower than the two reserves would otherwise invert the plot.
-  it('never derives a negative plot width', () => {
-    expect(axisLayout(50, [1, 2, 3, 4]).positions[4].offset).toBe(0);
+  // ECharts computes its grid width as `container - left - right` and does not
+  // clamp it, so two fixed reserves would invert the plot on a narrow chart.
+  it.each([40, 50, 100, 240, 1200])('keeps the grid margins inside a %ipx container', (width) => {
+    const layout = axisLayout(width, [1, 2, 3, 4]);
+
+    expect(layout.gridLeft + layout.gridRight).toBeLessThan(width);
+    expect(layout.positions[4].offset).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -281,5 +286,26 @@ describe('axisTitle', () => {
 
   it('lists names without eliding while three or fewer fit', () => {
     expect(axisTitle({ id: 4, unit: null, variables: ['TEMP', 'GLC'] })).toBe('TEMP, GLC');
+  });
+});
+
+// The positive case is covered above via defaultAxisAssignment; these are the
+// constraints the schema exists to enforce once #465 parses a stored layout.
+describe('PlotLayoutSchema', () => {
+  const axis = { id: 1, unit: '%', variables: ['DO'] };
+
+  it.each([
+    ['a fifth axis', { axes: [axis, axis, axis, axis, axis], hidden: [] }],
+    ['an axis id outside 1-4', { axes: [{ ...axis, id: 5 }], hidden: [] }],
+    ['an empty unit', { axes: [{ ...axis, unit: '' }], hidden: [] }],
+    ['an empty variable name', { axes: [{ ...axis, variables: [''] }], hidden: [] }],
+  ])('rejects %s', (_name, layout) => {
+    expect(PlotLayoutSchema.safeParse(layout).success).toBe(false);
+  });
+
+  it('accepts a null unit, which is how an unitless axis is stored', () => {
+    expect(
+      PlotLayoutSchema.safeParse({ axes: [{ ...axis, unit: null }], hidden: [] }).success
+    ).toBe(true);
   });
 });

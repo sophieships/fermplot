@@ -7,7 +7,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
+import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { axisLayout, axisTitle } from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
@@ -51,10 +51,11 @@ const SERIES_COLORS_DARK = [
 
 /**
  * Distance from the axis line to its name, in px. It has to clear the tick
- * labels, so it tracks the widest label a value axis is likely to draw; the
- * name reserve in the layout engine is sized to hold this plus the glyphs, and
- * the render test in `run-time-series-option.test.tsx` fails if it stops doing
- * so.
+ * labels, so it tracks the widest label a value axis is likely to draw, and
+ * {@link AXIS_NAME_ROOM_PX} is sized to hold it plus the glyphs. The render
+ * test in `run-time-series-option.test.tsx` catches a gap big enough to push a
+ * name off a 1200px canvas, which leaves it some slack -- it is a backstop, not
+ * a proof that the two constants agree.
  */
 const Y_AXIS_NAME_GAP = 45;
 
@@ -83,23 +84,30 @@ export function buildRunTimeSeriesOption(
 
   // Resolve `hidden` once, here. An axis whose variables are all hidden would
   // otherwise still be titled, coloured and paid for in gutter while drawing
-  // nothing, and the series builder's own filtering would leave the two views
-  // of the layout disagreeing about which axis a series sits on.
+  // nothing. The invariant to keep is that the list `yAxis` is mapped from and
+  // the list `placementOf` searches are the same one -- filtering only the
+  // former is what would slide every series onto the wrong axis.
   const hiddenVariables = new Set(layout.hidden);
+  const drawn = layout.axes
+    .map((axis) => ({
+      ...axis,
+      variables: axis.variables.filter((name) => !hiddenVariables.has(name)),
+    }))
+    .filter((axis) => axis.variables.length > 0);
+  // Hiding every variable would leave `yAxis: []`, which ECharts throws on.
+  // An empty plot that still has its scales beats a crash, and only #465's
+  // picker can get here anyway.
   const visible: PlotLayout = {
-    axes: layout.axes
-      .map((axis) => ({
-        ...axis,
-        variables: axis.variables.filter((name) => !hiddenVariables.has(name)),
-      }))
-      .filter((axis) => axis.variables.length > 0),
+    axes: drawn.length > 0 ? drawn : layout.axes,
     hidden: layout.hidden,
   };
 
-  const placement = axisLayout(
-    width,
-    visible.axes.map((axis) => axis.id)
-  );
+  // Placement follows the order the axes are *drawn* in, not the ids they were
+  // stored under: id 1 is the left-hand axis, so a layout that has lost its
+  // first axis to `hidden` would otherwise put every survivor on the right and
+  // still reserve a left margin for a name nothing draws.
+  const placedIds = visible.axes.map((_, index) => (index + 1) as AxisId);
+  const placement = axisLayout(width, placedIds);
   const displayNames = new Map(
     data.variables.map((variable) => [variable.variable_name, variable.variable_display_name])
   );
@@ -107,8 +115,7 @@ export function buildRunTimeSeriesOption(
     data.variables.map((variable, index) => [variable.variable_name, colors[index % colors.length]])
   );
 
-  // A single axis is the pre-existing chart: no gutter to carve out and no axis
-  // to tell apart from another, so it keeps the margins and the neutral axis
+  // With one axis there is nothing to tell apart, so it keeps the neutral axis
   // line it shipped with. It does gain a name -- that much is the point of the
   // change -- and markers when it is short enough.
   const multiAxis = visible.axes.length > 1;
@@ -118,8 +125,8 @@ export function buildRunTimeSeriesOption(
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,
-    position: placement.positions[axis.id].position,
-    offset: placement.positions[axis.id].offset,
+    position: placement.positions[placedIds[index]].position,
+    offset: placement.positions[placedIds[index]].offset,
     // The axis line takes the colour of the first series actually drawn on it;
     // together with the name it is what links a right-hand axis to its curves.
     axisLine: {
@@ -156,9 +163,13 @@ export function buildRunTimeSeriesOption(
       },
       iconStyle: { borderColor: axisColor },
     },
+    // Every axis count uses the engine's margins, single included: the name
+    // reserve is what keeps a name on the canvas, and a lone left-hand axis has
+    // one too. The old '3%' left it clipped below ~800px and fully off-canvas
+    // below ~560px once the axis gained a name.
     grid: {
-      left: multiAxis ? placement.gridLeft : '3%',
-      right: multiAxis ? placement.gridRight : '4%',
+      left: placement.gridLeft,
+      right: placement.gridRight,
       bottom: '15%',
       top: 50,
       containLabel: true,

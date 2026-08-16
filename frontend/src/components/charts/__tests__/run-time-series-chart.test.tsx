@@ -24,13 +24,18 @@ import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 // The shared setup mocks ResizeObserver as a no-op, so nothing here can observe
 // a measurement without a stub that hands the callback back.
 const callbacks: ResizeObserverCallback[] = [];
+const observed: Element[] = [];
 let disconnects = 0;
 
 class StubResizeObserver implements ResizeObserver {
   constructor(callback: ResizeObserverCallback) {
     callbacks.push(callback);
   }
-  observe() {}
+  // Recorded, not ignored: a stub that drops the target lets `observe` be
+  // deleted from the component with every test still green.
+  observe(target: Element) {
+    observed.push(target);
+  }
   unobserve() {}
   disconnect() {
     disconnects += 1;
@@ -48,6 +53,7 @@ function reportWidth(width: number): void {
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', StubResizeObserver);
   callbacks.length = 0;
+  observed.length = 0;
   mocks.options.length = 0;
   disconnects = 0;
 });
@@ -79,8 +85,10 @@ describe('RunTimeSeriesChart', () => {
   });
 
   it('lays the multi-axis grid out from the measured width', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} />);
+    const { container } = render(<RunTimeSeriesChart data={fourUnitRun} />);
     reportWidth(1187);
+
+    expect(observed).toEqual([container.firstChild]);
 
     // Floored to the 50px step, so the layout budgets for no more width than
     // the canvas has.
@@ -111,7 +119,7 @@ describe('RunTimeSeriesChart', () => {
     render(<RunTimeSeriesChart data={singleUnitRun} />);
 
     expect(callbacks).toHaveLength(0);
-    expect(lastGridRight()).toBe('4%');
+    expect(lastGridRight()).toBe(axisLayout(null, [1]).gridRight);
   });
 
   it('disconnects the observer on unmount', () => {
