@@ -55,13 +55,7 @@ class IngestionJobDetail(BaseModel):
 
 
 class IngestionJobListItem(IngestionJobSummary):
-    """Ingestion job enriched with its run and source-file context.
-
-    Attributes:
-        run_id: Run owning the job's data source.
-        run_name: Display name of that run.
-        filename: Uploaded file behind the data source, when one exists.
-    """
+    """Ingestion job with its run identity; filename is null for non-upload sources."""
 
     run_id: str
     run_name: str
@@ -69,20 +63,12 @@ class IngestionJobListItem(IngestionJobSummary):
 
 
 class IngestionJobListResponse(BaseModel):
-    """Paginated workspace-wide ingestion job list.
-
-    Attributes:
-        jobs: Jobs on the requested page, newest first.
-        total: Jobs matching the filters across all pages.
-        limit: Page size applied.
-        offset: Page offset applied.
-        has_more: Whether further pages remain.
-    """
+    """Paginated workspace-wide ingestion job list, newest first."""
 
     jobs: list[IngestionJobListItem]
-    total: int
-    limit: int
-    offset: int
+    total: int = Field(..., ge=0)
+    limit: int = Field(..., ge=1)
+    offset: int = Field(..., ge=0)
     has_more: bool
 
 
