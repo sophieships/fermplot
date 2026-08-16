@@ -248,3 +248,46 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
   });
 });
+
+describe('buildRunTimeSeriesOption axis colours', () => {
+  // colorByVariable is indexed off data.variables and must stay in lockstep
+  // with the series builder's colors[i % colors.length]; asserting both sides
+  // against each other is what makes a drift between them visible.
+  it('takes each axis line colour from the first series drawn on it', () => {
+    const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
+    const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
+
+    expect(seriesColors).toEqual(['#2563eb', '#22c55e', '#f59e42', '#a855f7']);
+    expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
+      seriesColors.map((color) => ({ lineStyle: { color } }))
+    );
+  });
+
+  // With one axis there is nothing to tell apart, so the axis keeps the neutral
+  // theme colour it had before this branch.
+  it('leaves a single axis the neutral theme colour', () => {
+    expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
+      lineStyle: { color: '#333' },
+    });
+  });
+});
+
+// AC1's second half. What must not move for a one-unit run, and the two things
+// that deliberately do: the axis gains a name, and series under the legacy
+// 50-point cutoff gain markers where the old code hardcoded showSymbol: false.
+describe('buildRunTimeSeriesOption single-unit runs', () => {
+  it('keeps one left-hand axis at no offset', () => {
+    const [axis, ...rest] = yAxes(optionFor(singleUnitRun, { width: RENDER_WIDTH }));
+
+    expect(rest).toEqual([]);
+    expect(axis).toMatchObject({ position: 'left', offset: 0, splitLine: { show: true } });
+  });
+
+  it('names the axis and marks only the series under the cutoff', () => {
+    const option = optionFor(singleUnitRun, { width: RENDER_WIDTH });
+
+    expect(yAxes(option)[0].name).toBe('%');
+    expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
+    expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
+  });
+});

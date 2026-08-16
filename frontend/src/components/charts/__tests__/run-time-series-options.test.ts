@@ -198,9 +198,27 @@ describe('axis assignment', () => {
     expect(series.map((entry) => 'symbol' in entry && entry.symbol)).toEqual(['circle', 'rect']);
   });
 
+  // Long by sample count, sparse by content: the legacy counted non-null values
+  // (`add_trace_with_mode.py:5`), so simplifying the reduce to `values.length`
+  // would flip this series to line-only.
   it('counts only non-null points towards the marker cutoff', () => {
-    const [series] = buildRunTimeSeriesSeries(runData, ['#000'], layoutFor(runData));
+    const sparse: RunDataResponse = {
+      ...runData,
+      unified_time: Array.from({ length: 60 }, (_, index) => index),
+      variables: [
+        {
+          variable_name: 'OD600',
+          variable_display_name: 'OD600',
+          unit: 'AU',
+          times: Array.from({ length: 60 }, (_, index) => index),
+          values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
+        },
+      ],
+    };
 
+    const [series] = buildRunTimeSeriesSeries(sparse, ['#000'], layoutFor(sparse));
+
+    expect(sparse.variables[0].values.filter((value) => value !== null)).toHaveLength(40);
     expect('showSymbol' in series && series.showSymbol).toBe(true);
   });
 
