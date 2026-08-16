@@ -47,7 +47,7 @@ export function RecentAnalyses(): React.ReactElement {
     body = (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          No analyses in this workspace yet. Open a run and start one from its Analysis tab.
+          No analyses in this workspace yet — every analysis you run lands here.
         </p>
         <Button asChild variant="outline" size="sm">
           <Link href="/runs">Browse runs</Link>
@@ -85,9 +85,10 @@ export function RecentAnalyses(): React.ReactElement {
                       {runNames.get(analysis.run_id) ?? analysis.run_id}
                     </Link>
                   ) : (
-                    // Null for the file-scoped analyses `/analytics?file=` creates; #472
-                    // retires that path and with it this case.
-                    <span className="text-muted-foreground">Uploaded file</span>
+                    // Null when the analyzed measurements belong to no run, and on rows
+                    // whose run was deleted — analysis_runs_run_id_fkey is ON DELETE SET
+                    // NULL, so #472 retiring file analysis does not retire this branch.
+                    <span className="text-muted-foreground">Not linked to a run</span>
                   )}
                 </TableCell>
                 <TableCell>{analysis.analysis_type}</TableCell>
