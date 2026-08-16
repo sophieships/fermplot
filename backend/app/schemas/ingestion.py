@@ -54,6 +54,24 @@ class IngestionJobDetail(BaseModel):
     updated_at: datetime
 
 
+class IngestionJobListItem(IngestionJobSummary):
+    """Ingestion job with its run identity; filename is null when no uploaded file remains."""
+
+    run_id: str
+    run_name: str
+    filename: Optional[str] = None
+
+
+class IngestionJobListResponse(BaseModel):
+    """Paginated list of ingestion jobs."""
+
+    jobs: list[IngestionJobListItem]
+    total: int = Field(..., ge=0)
+    limit: int = Field(..., ge=1)
+    offset: int = Field(..., ge=0)
+    has_more: bool
+
+
 class RunIngestionHistoryResponse(BaseModel):
     """List of ingestion jobs for a run."""
 

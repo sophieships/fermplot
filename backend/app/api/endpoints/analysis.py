@@ -233,12 +233,13 @@ async def create_analysis_run(
 async def list_analysis_runs(
     request: Request,
     file_id: UUID | None = Query(None),
+    run_id: UUID | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List persisted analysis runs."""
+    """List persisted analysis runs, optionally filtered by file and/or run."""
     query = scope_workspace_query(
         db.query(AnalysisRun),
         AnalysisRun.workspace_id,
@@ -246,6 +247,8 @@ async def list_analysis_runs(
     )
     if file_id is not None:
         query = query.filter(AnalysisRun.uploaded_file_id == file_id)
+    if run_id is not None:
+        query = query.filter(AnalysisRun.run_id == run_id)
     total = query.count()
     runs = query.order_by(AnalysisRun.created_at.desc()).offset(offset).limit(limit).all()
     return AnalysisRunListResponse(

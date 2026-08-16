@@ -370,6 +370,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/data/{ids['sandbox_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['sandbox_run']}": ("total", 1),
             f"/api/runs/{ids['sandbox_run']}/ingestions": ("jobs", 1),
+            "/api/ingestions": ("jobs", 1),
             f"/api/runs/{ids['sandbox_run']}/metric-mappings": ("total", 1),
             f"/api/data-sources/{ids['sandbox_source']}/metric-mappings": (
                 "total",
@@ -388,6 +389,27 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             assert (
                 len(value) if isinstance(value, (dict, list)) else value
             ) == expected_size, (path, response.text)
+
+        workspace_jobs = client.get("/api/ingestions").json()["jobs"]
+        assert [
+            (job["run_id"], job["run_name"], job["filename"])
+            for job in workspace_jobs
+        ] == [(ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")]
+        # The unit doubles never execute since/status as SQL; these do.
+        filtered_jobs = client.get(
+            "/api/ingestions?status=completed&since=2000-01-01T00:00:00Z"
+        )
+        unmatched_status = client.get("/api/ingestions?status=failed")
+        assert filtered_jobs.status_code == 200, filtered_jobs.text
+        assert len(filtered_jobs.json()["jobs"]) == 1
+        assert unmatched_status.status_code == 200, unmatched_status.text
+        assert unmatched_status.json() == {
+            "jobs": [],
+            "total": 0,
+            "limit": 20,
+            "offset": 0,
+            "has_more": False,
+        }
 
         scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
         scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
@@ -500,6 +522,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/data/{ids['company_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['company_run']}": ("total", 1),
             f"/api/runs/{ids['company_run']}/ingestions": ("jobs", 1),
+            "/api/ingestions": ("jobs", 1),
             f"/api/runs/{ids['company_run']}/metric-mappings": ("total", 1),
             f"/api/data-sources/{ids['company_source']}/metric-mappings": (
                 "total",

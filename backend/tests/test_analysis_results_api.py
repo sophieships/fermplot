@@ -1405,3 +1405,85 @@ async def test_recompute_run_derived_metrics_returns_created_versions(monkeypatc
     assert response.requested_quality_filter == ["good", "suspect"]
     assert response.metrics[0].version == 3
     assert response.metrics[0].stale is False
+
+
+class FilteringQuery(FakeQuery):
+    """FakeQuery that applies comparison criteria against its in-memory items."""
+
+    def filter(self, *criteria):
+        for criterion in criteria:
+            self.items = [
+                item
+                for item in self.items
+                if criterion.operator(
+                    getattr(item, criterion.left.key), criterion.right.value
+                )
+            ]
+        return self
+
+
+def _listed_analysis_run(run_id, uploaded_file_id=None) -> AnalysisRun:
+    return AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        uploaded_file_id=uploaded_file_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=["m1"],
+        quality_filter=["good"],
+        status="completed",
+        created_at=datetime(2026, 8, 16, tzinfo=timezone.utc),
+        created_by="tester",
+    )
+
+
+async def _list_analysis_runs(items, run_id, file_id=None):
+    return await analysis.list_analysis_runs(
+        request=_request("/api/analysis-runs"),
+        file_id=file_id,
+        run_id=run_id,
+        limit=50,
+        offset=0,
+        actor=_principal(),
+        db=FakeAnalysisDB(query_sequence=[FilteringQuery(items=items)]),
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_analysis_runs_filters_by_run_id():
+    target_run_id = uuid4()
+    target = _listed_analysis_run(target_run_id)
+    other = _listed_analysis_run(uuid4())
+
+    response = await _list_analysis_runs([target, other], target_run_id)
+
+    assert response.total == 1
+    assert [item.id for item in response.analysis_runs] == [target.id]
+    assert response.has_more is False
+
+
+@pytest.mark.asyncio
+async def test_list_analysis_runs_returns_empty_list_for_unknown_run_id():
+    existing = _listed_analysis_run(uuid4())
+
+    response = await _list_analysis_runs([existing], uuid4())
+
+    assert response.total == 0
+    assert response.analysis_runs == []
+    assert response.has_more is False
+
+
+@pytest.mark.asyncio
+async def test_list_analysis_runs_narrows_by_file_and_run_together():
+    file_id = uuid4()
+    run_id = uuid4()
+    matching = _listed_analysis_run(run_id, uploaded_file_id=file_id)
+    same_file_other_run = _listed_analysis_run(uuid4(), uploaded_file_id=file_id)
+    items = [matching, same_file_other_run]
+
+    both = await _list_analysis_runs(items, run_id, file_id=file_id)
+    mismatched = await _list_analysis_runs(items, uuid4(), file_id=file_id)
+
+    # The filters narrow together; a second `elif` branch would ignore one.
+    assert [item.id for item in both.analysis_runs] == [matching.id]
+    assert mismatched.analysis_runs == []

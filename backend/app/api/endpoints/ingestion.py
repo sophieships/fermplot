@@ -1,8 +1,9 @@
 """Ingestion pipeline status and reprocessing endpoints."""
 
 import logging
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -18,10 +19,12 @@ from app.core.authorization import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import DataSource, IngestionJob, Run
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionJobDetail,
+    IngestionJobListItem,
+    IngestionJobListResponse,
     IngestionJobSummary,
     RunIngestionHistoryResponse,
 )
@@ -82,6 +85,65 @@ def list_run_ingestions(
             )
             for j in jobs
         ],
+    )
+
+
+@router.get(
+    "/ingestions",
+    response_model=IngestionJobListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_ingestions(
+    request: Request,
+    limit: int = Query(20, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    since: datetime | None = Query(None),
+    status: str | None = Query(None),
+    principal: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List the workspace's ingestion jobs by creation time, newest first (via DataSource join)."""
+    query = scope_workspace_query(
+        db.query(IngestionJob, DataSource.run_id, Run.name, UploadedFile.filename)
+        .join(DataSource, IngestionJob.data_source_id == DataSource.id)
+        .join(Run, DataSource.run_id == Run.id)
+        .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id),
+        DataSource.workspace_id,
+        principal,
+    )
+    if since is not None:
+        query = query.filter(IngestionJob.created_at >= since)
+    if status is not None:
+        query = query.filter(IngestionJob.status == status)
+
+    total = query.count()
+    rows = (
+        query.order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    return IngestionJobListResponse(
+        jobs=[
+            IngestionJobListItem(
+                id=str(job.id),
+                data_source_id=str(job.data_source_id),
+                status=job.status,
+                current_step=job.current_step,
+                created_at=job.created_at,
+                completed_at=job.completed_at,
+                run_id=str(run_id),
+                run_name=run_name,
+                filename=filename,
+            )
+            for job, run_id, run_name, filename in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+        has_more=offset + len(rows) < total,
     )
 
 
