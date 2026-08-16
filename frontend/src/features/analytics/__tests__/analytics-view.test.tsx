@@ -252,6 +252,30 @@ describe('analytics summary', () => {
     );
   });
 
+  it('scales the bars off the largest bucket even when they arrive out of order', async () => {
+    getFacets.mockResolvedValue(
+      facetsResponse(
+        {
+          program: {
+            buckets: [
+              { value: 'Downstream', count: 12 },
+              { value: 'Upstream', count: 30 },
+            ],
+            missing_count: 0,
+          },
+        },
+        42
+      )
+    );
+    const { container } = renderSummary();
+
+    await screen.findByText('Downstream');
+    await waitFor(() => {
+      const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
+      expect([...bars].map((bar) => bar.style.width)).toEqual(['40%', '100%']);
+    });
+  });
+
   it('reports a failed analyses list instead of claiming the workspace is empty', async () => {
     listAnalyses.mockRejectedValue(new Error('Analyses unreachable'));
     renderSummary();
