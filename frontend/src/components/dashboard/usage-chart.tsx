@@ -50,26 +50,32 @@ const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 
+// Parsed rather than sliced off the string: the API may serialize `created_at` with a
+// non-UTC offset, which would file the row a day away from the UTC days `days` names.
+function utcDayOf(timestamp: string): string | null {
+  const time = Date.parse(timestamp);
+  return Number.isNaN(time) ? null : new Date(time).toISOString().slice(0, 10);
+}
+
 /** Counts each timestamp into its UTC calendar day; anything outside `days` is dropped. */
 export function bucketActivityByDay(
   days: string[],
   ingestionTimestamps: string[],
   runTimestamps: string[]
 ): UsageBucket[] {
-  const buckets = new Map<string, UsageBucket>(
-    days.map((day) => [day, { day, ingestions: 0, runs: 0 }])
-  );
+  const buckets = days.map((day) => ({ day, ingestions: 0, runs: 0 }));
+  const byDay = new Map(buckets.map((bucket) => [bucket.day, bucket]));
 
   for (const timestamp of ingestionTimestamps) {
-    const bucket = buckets.get(timestamp.slice(0, 10));
+    const bucket = byDay.get(utcDayOf(timestamp) ?? '');
     if (bucket) bucket.ingestions += 1;
   }
   for (const timestamp of runTimestamps) {
-    const bucket = buckets.get(timestamp.slice(0, 10));
+    const bucket = byDay.get(utcDayOf(timestamp) ?? '');
     if (bucket) bucket.runs += 1;
   }
 
-  return days.map((day) => buckets.get(day) ?? { day, ingestions: 0, runs: 0 });
+  return buckets;
 }
 
 /** The fields this tooltip reads; ECharts hands over a superset of them. */

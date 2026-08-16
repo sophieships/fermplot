@@ -131,6 +131,13 @@ describe('bucketActivityByDay', () => {
     expect(bucketActivityByDay(DAYS, INGESTION_TIMESTAMPS, RUN_TIMESTAMPS)).toEqual(BUCKETS);
   });
 
+  it('files an offset timestamp under its UTC day, not its local one', () => {
+    expect(bucketActivityByDay(DAYS, ['2026-08-15T01:00:00+02:00'], [])).toEqual([
+      { day: '2026-08-14', ingestions: 1, runs: 0 },
+      { day: '2026-08-15', ingestions: 0, runs: 0 },
+    ]);
+  });
+
   it('keeps a bucket per requested day even with nothing to count', () => {
     expect(bucketActivityByDay(DAYS, [], [])).toEqual([
       { day: '2026-08-14', ingestions: 0, runs: 0 },
