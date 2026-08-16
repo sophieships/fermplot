@@ -45,7 +45,7 @@ const assayResult = { id: 'result-501', metric_display_name: 'Later-page glucose
 describe('DataTab assay overlay', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runsAPI.getData).mockResolvedValue({ run_id: 'run-1' } as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue({ run_id: 'run-1', variables: [] } as never);
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: [sample],
       total: 501,
@@ -112,7 +112,7 @@ describe('DataTab assay overlay', () => {
     });
     vi.mocked(runsAPI.getData)
       .mockReturnValueOnce(oldData as never)
-      .mockResolvedValueOnce({ run_id: 'new-run' } as never);
+      .mockResolvedValueOnce({ run_id: 'new-run', variables: [] } as never);
     vi.mocked(samplesAPI.listAllRun)
       .mockReturnValueOnce(oldSamples as never)
       .mockResolvedValueOnce({
@@ -133,7 +133,7 @@ describe('DataTab assay overlay', () => {
     expect(await screen.findByTestId('chart')).toHaveTextContent('new-run;New analyte;NEW-SAMPLE');
 
     await act(async () => {
-      resolveOldData({ run_id: 'old-run' });
+      resolveOldData({ run_id: 'old-run', variables: [] });
       resolveOldSamples({
         items: [{ id: 'old-sample', sample_code: 'STALE-SAMPLE' }],
         total: 1,
@@ -239,6 +239,19 @@ describe('DataTab chart export', () => {
         overlay: { results: [assayResult], samples: [sample] },
       })
     );
+  });
+
+  // The chart renders its own empty state for these runs; offering an export
+  // beside it would write a blank figure, or throw on an option with no axes.
+  it.each([
+    ['the run has no variables', []],
+    ['no variable has points', [{ ...runData.variables[0], times: [], values: [] }]],
+  ])('hides the export when %s', async (_case, variables) => {
+    vi.mocked(runsAPI.getData).mockResolvedValue({ ...runData, variables } as never);
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument();
   });
 
   it('reports a failed export instead of dropping it', async () => {
