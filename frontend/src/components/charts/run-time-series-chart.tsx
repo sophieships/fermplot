@@ -30,6 +30,17 @@ echarts.use([
   CanvasRenderer,
 ]);
 
+/**
+ * Width granularity, in px.
+ *
+ * Above two axes the grid margins are a function of the measured width, so an
+ * un-stepped observer rebuilds the option on every frame of a window drag and
+ * resets the user's zoom each time. Flooring to a step makes a drag cost one
+ * rebuild per step and small movements cost none; flooring rather than rounding
+ * keeps the layout budgeting for no more width than the canvas actually has.
+ */
+const WIDTH_STEP_PX = 50;
+
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
   assayResults?: AssayResultRead[];
@@ -42,9 +53,10 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
   const [width, setWidth] = useState<number | null>(null);
 
   const layout = defaultAxisAssignment(data.variables);
-  // Only a multi-axis layout spends the width. Measuring a single-axis run
-  // would rebuild the option on every resize frame -- and `notMerge` rebuilds
-  // reset the user's zoom -- for a value the option then ignores.
+  // Only a multi-axis layout spends the width, and every width it spends costs
+  // the user their zoom: echarts-for-react deep-compares the option and calls
+  // setOption with notMerge, which snaps dataZoom back to 0-100%. Measuring a
+  // single-axis run would trade the zoom away for a value the option ignores.
   const needsWidth = layout.axes.length > 1;
 
   // The gutter the right-hand axes are offset into is a pixel budget, so the
@@ -56,9 +68,11 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
 
     const observer = new ResizeObserver(([entry]) => {
       // A collapsed or hidden container reports 0, which is "not measured yet"
-      // rather than "no room"; rounding keeps sub-pixel jitter from rebuilding.
-      const measured = Math.round(entry?.contentRect.width ?? 0);
-      if (measured > 0) setWidth(measured);
+      // rather than "no room".
+      const measured = entry?.contentRect.width ?? 0;
+      if (measured <= 0) return;
+
+      setWidth(Math.max(Math.floor(measured / WIDTH_STEP_PX) * WIDTH_STEP_PX, WIDTH_STEP_PX));
     });
     observer.observe(element);
     return () => observer.disconnect();
