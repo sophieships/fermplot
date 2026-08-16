@@ -79,13 +79,26 @@ function exportFilename(runName: string, format: RunChartExportFormat): string {
   return `${slug(runName)}-${new Date().toISOString().slice(0, 10)}.${format}`;
 }
 
+/**
+ * Grace period before an object URL is released, in ms.
+ *
+ * `click()` returns before the browser has necessarily read the blob, and a URL
+ * revoked in the same task aborts the download outright on some browsers. A
+ * later task is late enough to be safe and early enough that a few MB of SVG is
+ * not held for the life of the page.
+ */
+const OBJECT_URL_GRACE_MS = 1000;
+
 function triggerDownload(href: string, filename: string): void {
   const link = document.createElement('a');
   link.href = href;
   link.download = filename;
   document.body.appendChild(link);
-  link.click();
-  link.remove();
+  try {
+    link.click();
+  } finally {
+    link.remove();
+  }
 }
 
 /**
@@ -135,11 +148,10 @@ export function exportRunChart({
       const url = URL.createObjectURL(
         new Blob([chart.renderToSVGString()], { type: 'image/svg+xml' })
       );
-      try {
-        triggerDownload(url, exportFilename(runName, format));
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      // Scheduled before the click, so the URL is released even if the click
+      // throws; a timer cannot run before the synchronous download it follows.
+      setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_GRACE_MS);
+      triggerDownload(url, exportFilename(runName, format));
       return;
     }
 

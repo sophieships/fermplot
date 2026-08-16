@@ -60,8 +60,8 @@ const revoked: string[] = [];
 const clicks: Array<{ href: string | null; download: string; connected: boolean }> = [];
 
 beforeEach(() => {
-  // Only Date: the chart still needs real timers to lay itself out.
-  vi.useFakeTimers({ toFake: ['Date'] });
+  // Date for the filename's day, the timers for the object URL's grace period.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(new Date('2026-08-16T09:30:00Z'));
   URL.createObjectURL = ((blob: Blob) => {
     blobs.push(blob);
@@ -143,12 +143,22 @@ describe('exportRunChart SVG', () => {
     });
   });
 
-  it('names the file after the run and the day, and releases the blob URL', async () => {
+  it('names the file after the run and the day, and leaves no anchor behind', async () => {
     await exportedSVG();
 
     expect(clicks).toEqual([
       { href: 'blob:stub-1', download: 'fed-batch-run-42-2026-08-16.svg', connected: true },
     ]);
+    expect(document.querySelectorAll('a[download]')).toHaveLength(0);
+  });
+
+  // Revoking in the click's own task aborts the download on some browsers, so
+  // the URL has to outlive the call that started it.
+  it('releases the blob URL only after the download has had its turn', async () => {
+    await exportedSVG();
+
+    expect(revoked).toEqual([]);
+    vi.runAllTimers();
     expect(revoked).toEqual(['blob:stub-1']);
   });
 
