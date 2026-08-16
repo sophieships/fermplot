@@ -5,10 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PlotBuilder } from '@/features/runs/components/plot-builder';
+import { usePlotLayout } from '@/features/runs/hooks/use-plot-layout';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
 import { logError } from '@/lib/error-utils';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 // ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
@@ -16,6 +18,9 @@ const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
   { ssr: false, loading: () => <Skeleton className="h-[450px] w-full" /> }
 );
+
+/** Stable identity, so the layout hook does not re-fold on every render before the data lands. */
+const NO_VARIABLES: RunDataVariable[] = [];
 
 interface DataTabProps {
   runId: string;
@@ -35,6 +40,11 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
   const loadGeneration = useRef(0);
+  // `runId`, not `data`: a refresh keeps the layout.
+  const { layout, setAxis, toggleVariable, resetToAuto, isCustom } = usePlotLayout(
+    runId,
+    data?.variables ?? NO_VARIABLES
+  );
 
   const load = useCallback(
     async (refreshRequestKey: number) => {
@@ -146,7 +156,20 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
             remaining records are not plotted.
           </output>
         )}
-        <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
+        <PlotBuilder
+          variables={data.variables}
+          layout={layout}
+          onToggleVariable={toggleVariable}
+          onSetAxis={setAxis}
+          onReset={resetToAuto}
+          isCustom={isCustom}
+        />
+        <RunTimeSeriesChart
+          data={data}
+          layout={layout}
+          assayResults={assayResults}
+          samples={samples}
+        />
       </div>
     </FeatureErrorBoundary>
   );

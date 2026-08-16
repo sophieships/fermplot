@@ -18,7 +18,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { RunTimeSeriesChart } from '../run-time-series-chart';
-import { axisLayout } from '../run-time-series-layout';
+import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
 // The shared setup mocks ResizeObserver as a no-op, so nothing here can observe
@@ -68,6 +68,9 @@ function lastGridRight(): number | string {
   return option.grid.right;
 }
 
+const FOUR_UNIT_LAYOUT = defaultAxisAssignment(fourUnitRun.variables);
+const SINGLE_UNIT_LAYOUT = defaultAxisAssignment(singleUnitRun.variables);
+
 describe('RunTimeSeriesChart', () => {
   it('shows the empty state instead of a chart when no variable has points', () => {
     const empty: RunDataResponse = {
@@ -78,14 +81,16 @@ describe('RunTimeSeriesChart', () => {
         values: [],
       })),
     };
-    render(<RunTimeSeriesChart data={empty} />);
+    render(<RunTimeSeriesChart data={empty} layout={defaultAxisAssignment(empty.variables)} />);
 
     expect(screen.getByText('No data points available for this run.')).toBeDefined();
     expect(screen.queryByTestId('chart')).toBeNull();
   });
 
   it('lays the multi-axis grid out from the measured width', () => {
-    const { container } = render(<RunTimeSeriesChart data={fourUnitRun} />);
+    const { container } = render(
+      <RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />
+    );
     reportWidth(1187);
 
     expect(observed).toEqual([container.firstChild]);
@@ -96,7 +101,7 @@ describe('RunTimeSeriesChart', () => {
   });
 
   it('ignores a collapsed container rather than reading it as no room', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} />);
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
     const before = mocks.options.length;
     reportWidth(0);
 
@@ -107,7 +112,7 @@ describe('RunTimeSeriesChart', () => {
   // A resize that does not cross a step must not rebuild, because every rebuild
   // is a notMerge setOption and costs the user their zoom.
   it('does not rebuild the option for a resize within one step', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} />);
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
     reportWidth(1187);
     const afterFirst = mocks.options.length;
     reportWidth(1163);
@@ -118,14 +123,27 @@ describe('RunTimeSeriesChart', () => {
   // Not because the option ignores the width -- below a 240px container the
   // reserve scales -- but because never measuring is what keeps the zoom.
   it('never measures a single-axis run, so a resize cannot reset its zoom', () => {
-    render(<RunTimeSeriesChart data={singleUnitRun} />);
+    render(<RunTimeSeriesChart data={singleUnitRun} layout={SINGLE_UNIT_LAYOUT} />);
 
     expect(callbacks).toHaveLength(0);
     expect(lastGridRight()).toBe(axisLayout(null, [1]).gridRight);
   });
 
+  // The stored layout is what decides the axis count now, and it can hide its
+  // way down to one axis; measuring then would cost the zoom for nothing.
+  it('never measures a run left with one drawn axis by its layout', () => {
+    render(
+      <RunTimeSeriesChart
+        data={fourUnitRun}
+        layout={{ ...FOUR_UNIT_LAYOUT, hidden: ['pH', 'OD600', 'TEMP'] }}
+      />
+    );
+
+    expect(callbacks).toHaveLength(0);
+  });
+
   it('disconnects the observer on unmount', () => {
-    render(<RunTimeSeriesChart data={fourUnitRun} />).unmount();
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />).unmount();
 
     expect(disconnects).toBe(1);
   });

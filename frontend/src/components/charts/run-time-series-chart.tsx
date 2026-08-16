@@ -13,9 +13,10 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
+import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from './run-time-series-layout';
+import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import { hasRunTimeSeriesPoints, type RunAssayOverlay } from './run-time-series-options';
 
@@ -43,23 +44,32 @@ const WIDTH_STEP_PX = 50;
 
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
+  /** Which variables go on which axis; owned by the caller so it can be remembered. */
+  layout: PlotLayout;
   assayResults?: AssayResultRead[];
   samples?: SampleRead[];
 }
 
-export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSeriesChartProps) {
+export function RunTimeSeriesChart({
+  data,
+  layout,
+  assayResults,
+  samples,
+}: RunTimeSeriesChartProps) {
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
-  const layout = defaultAxisAssignment(data.variables);
   // A width the option spends costs the user their zoom: echarts-for-react
   // deep-compares the option and calls setOption with notMerge, which snaps
   // dataZoom back to 0-100%. A single axis has no gutter to size and no
   // right-hand axis to place, so measuring it would trade the zoom away for
   // margins that barely move -- only the name reserve, which is constant above
   // a 240px container.
-  const needsWidth = layout.axes.length > 1;
+  //
+  // Counted the way the option builder draws them, not the way the layout
+  // stores them: hiding every variable but one leaves a single-axis chart.
+  const needsWidth = drawnAxes(layout).length > 1;
 
   // The gutter the right-hand axes are offset into is a pixel budget, so the
   // layout needs the real container width; until it arrives the engine falls

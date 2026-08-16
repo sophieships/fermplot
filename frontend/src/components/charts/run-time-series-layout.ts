@@ -53,10 +53,11 @@ export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
  * no-width branch -- so the margins land in the right ballpark for a desktop
  * container.
  *
- * For a multi-axis run this covers the first paint and the ResizeObserver
- * replaces it on the next frame. For a single-axis run it is permanent: that
- * chart never measures (see `run-time-series-chart.tsx`), which is also why the
- * reserve cap below never engages there.
+ * For a multi-axis layout this covers the first paint and the ResizeObserver
+ * replaces it on the next frame. A layout with one drawn axis never measures at
+ * all (see `run-time-series-chart.tsx`), so this is permanent there -- unless
+ * the user hid their way down to one axis after it had measured, which keeps
+ * the last width and can still engage the reserve cap below.
  */
 export const UNMEASURED_WIDTH_PX = 800;
 
@@ -97,6 +98,47 @@ export const NO_UNIT_KEY = '—';
  * it assigned variables to them by hand, where this assigns one axis per unit.
  */
 export const MAX_AXES = 4;
+
+/**
+ * Series colours, one per variable in `data.variables` order and cycled past
+ * the tenth; the dark palette is the same list, one step lighter. They live in
+ * this pure module rather than beside the option builder because the plot
+ * builder (`features/runs/components/plot-builder.tsx`) paints a swatch per
+ * axis and has to land on the same colour the curve does. The option builder
+ * indexes these arrays by hand rather than through {@link seriesColorFor}, so
+ * the two indexings have to move together.
+ */
+export const SERIES_COLORS = [
+  '#2563eb',
+  '#22c55e',
+  '#f59e42',
+  '#a855f7',
+  '#ec4899',
+  '#14b8a6',
+  '#f43f5e',
+  '#8b5cf6',
+  '#06b6d4',
+  '#84cc16',
+];
+
+export const SERIES_COLORS_DARK = [
+  '#60a5fa',
+  '#34d399',
+  '#fbbf24',
+  '#c084fc',
+  '#f472b6',
+  '#2dd4bf',
+  '#fb7185',
+  '#a78bfa',
+  '#22d3ee',
+  '#a3e635',
+];
+
+/** The colour a variable's curve is drawn in, keyed by its index in `data.variables`. */
+export function seriesColorFor(variableIndex: number, isDark: boolean): string {
+  const palette = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
+  return palette[variableIndex % palette.length];
+}
 
 const MARKER_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow'] as const;
 
@@ -199,8 +241,8 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
   // Capped at a quarter of the width the caller passed, so two reserves can
   // never exceed it. That is the floor, not a guarantee of a usable plot: with
   // containLabel ECharts subtracts each axis's tick labels on top, unclamped,
-  // so a four-axis run still runs out of room somewhere under 300px. Narrowing
-  // that gracefully needs the picker (#465), not different margins here. Note
+  // so a four-axis run still runs out of room somewhere under 300px. The plot
+  // builder narrows that by drawing fewer axes, not different margins here. Note
   // the cap is inert on the unmeasured path, where `pixels` is a constant.
   const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
   const plotWidth = pixels - 2 * room;
@@ -258,6 +300,32 @@ export function defaultAxisAssignment(variables: readonly RunDataVariable[]): Pl
   }
 
   return { axes, hidden: [] };
+}
+
+/**
+ * The axes an option built from this layout actually draws.
+ *
+ * `hidden` is resolved away and an axis left with nothing is dropped: it would
+ * otherwise still be titled, coloured and paid for in gutter while drawing
+ * nothing. Hiding every variable would leave no axis at all, which ECharts
+ * throws on, so that case keeps the stored axes -- an empty plot that still has
+ * its scales beats a crash.
+ *
+ * Shared so the option builder and the chart's width measuring agree on how
+ * many axes there are; a stored layout can hide the difference. The axes keep
+ * the ids they were stored under -- `run-time-series-option.ts` renumbers by
+ * drawn position, which is what `hidden` can shift.
+ */
+export function drawnAxes(layout: PlotLayout): PlotLayoutAxis[] {
+  const hidden = new Set(layout.hidden);
+  const drawn = layout.axes
+    .map((axis) => ({
+      ...axis,
+      variables: axis.variables.filter((name) => !hidden.has(name)),
+    }))
+    .filter((axis) => axis.variables.length > 0);
+
+  return drawn.length > 0 ? drawn : layout.axes;
 }
 
 /**

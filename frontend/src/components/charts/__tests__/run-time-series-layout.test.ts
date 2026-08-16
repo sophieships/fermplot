@@ -6,8 +6,11 @@ import {
   axisLayout,
   axisTitle,
   defaultAxisAssignment,
+  drawnAxes,
   groupVariablesByUnit,
   markerSymbolFor,
+  SERIES_COLORS,
+  seriesColorFor,
   showMarkers,
   UNMEASURED_WIDTH_PX,
 } from '../run-time-series-layout';
@@ -234,6 +237,48 @@ describe('defaultAxisAssignment', () => {
   });
 });
 
+describe('drawnAxes', () => {
+  it('drops an axis whose every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+
+    expect(drawnAxes({ ...layout, hidden: ['pH'] }).map((axis) => axis.unit)).toEqual([
+      '%',
+      'AU',
+      '°C',
+    ]);
+  });
+
+  it('keeps an axis that still has one visible variable, without it', () => {
+    const layout = defaultAxisAssignment(singleUnitRun.variables);
+    const [axis, ...rest] = drawnAxes({ ...layout, hidden: ['DO'] });
+
+    expect(rest).toEqual([]);
+    expect(axis.variables).toEqual(['CO2']);
+  });
+
+  // ECharts throws on an empty `yAxis`, so this is the one case that keeps an
+  // axis nothing is drawn on.
+  it('keeps the stored axes when every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const hidden = fourUnitRun.variables.map((variable) => variable.variable_name);
+
+    expect(drawnAxes({ ...layout, hidden })).toEqual(layout.axes);
+  });
+});
+
+describe('seriesColorFor', () => {
+  // The option builder indexes the same palette off `data.variables`, so a
+  // swatch drawn from this helper matches the curve only while they agree.
+  it('cycles the palette past its last colour', () => {
+    expect(seriesColorFor(0, false)).toBe(SERIES_COLORS[0]);
+    expect(seriesColorFor(SERIES_COLORS.length, false)).toBe(SERIES_COLORS[0]);
+  });
+
+  it('serves the dark palette in dark mode', () => {
+    expect(seriesColorFor(0, true)).not.toBe(seriesColorFor(0, false));
+  });
+});
+
 describe('markerSymbolFor', () => {
   it('cycles the symbol list within an axis', () => {
     const symbols = [0, 1, 2, 3, 4, 5, 6].map((index) => markerSymbolFor(0, index));
@@ -291,7 +336,8 @@ describe('axisTitle', () => {
 });
 
 // The positive case is covered above via defaultAxisAssignment; these are the
-// constraints the schema exists to enforce once #465 parses a stored layout.
+// constraints the schema exists to enforce where `usePlotLayout` parses a
+// stored layout.
 describe('PlotLayoutSchema', () => {
   const axis = { id: 1, unit: '%', variables: ['DO'] };
 
