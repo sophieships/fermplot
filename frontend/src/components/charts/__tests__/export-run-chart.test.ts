@@ -1,6 +1,7 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -57,6 +58,31 @@ import {
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
 const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
+
+const assaySample: SampleRead = {
+  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+  run_id: fourUnitRun.run_id,
+  sample_code: 'S-001',
+  sample_time_hours: 2,
+  time_source: 'manual',
+  created_at: '2026-06-01T00:00:00Z',
+  updated_at: '2026-06-01T00:00:00Z',
+};
+
+/** Matches `fourUnitRun`'s OD600 variable, which is what puts it on the chart. */
+const assayResult: AssayResultRead = {
+  id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+  sample_id: assaySample.id,
+  run_id: fourUnitRun.run_id,
+  measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+  metric_code: 'OD600',
+  metric_display_name: 'OD600',
+  value_numeric: 1.5,
+  unit_symbol: 'AU',
+  quality: 'good',
+  created_at: '2026-06-01T00:00:00Z',
+  updated_at: '2026-06-01T00:00:00Z',
+};
 
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -195,6 +221,38 @@ describe('exportRunChart SVG', () => {
     await exportedSVG();
 
     expect(revoked).toEqual([]);
+    vi.runAllTimers();
+    expect(revoked).toEqual(['blob:stub-1']);
+  });
+
+  // The mounted chart draws assay results over the run series. The export takes
+  // the overlay as an argument, so nothing but a render proves it is spent.
+  it('draws the assay overlay it is given', async () => {
+    exportRunChart({
+      data: fourUnitRun,
+      layout,
+      format: 'svg',
+      runName: 'Fed-batch Run 42',
+      overlay: { results: [assayResult], samples: [assaySample] },
+    });
+    const blob = blobs.at(-1);
+    if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
+
+    expect(await blob.text()).toContain('>OD600 (assay)</text>');
+  });
+
+  // A click that throws must not strand the anchor in the body or the object URL
+  // in the browser's table -- the cleanup order is what makes both true.
+  it('cleans up after a click the browser refuses', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+      throw new Error('download blocked');
+    });
+
+    expect(() =>
+      exportRunChart({ data: fourUnitRun, layout, format: 'svg', runName: 'Fed-batch Run 42' })
+    ).toThrow('download blocked');
+
+    expect(document.querySelectorAll('a[download]')).toHaveLength(0);
     vi.runAllTimers();
     expect(revoked).toEqual(['blob:stub-1']);
   });
