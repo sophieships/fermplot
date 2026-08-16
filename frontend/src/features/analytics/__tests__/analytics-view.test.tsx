@@ -198,8 +198,7 @@ describe('analytics summary', () => {
     expect(screen.getByText('mAb-1')).toBeInTheDocument();
 
     await waitFor(() => {
-      // `li div` keeps the CTA button, which is also bg-primary, out of the count.
-      const bars = container.querySelectorAll<HTMLElement>('li div.bg-primary');
+      const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
       expect(bars).toHaveLength(4);
       expect(bars[0].style.width).toBe('100%');
       expect(bars[1].style.width).toBe('40%');

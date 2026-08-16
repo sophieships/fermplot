@@ -7,7 +7,7 @@ import { useWorkspaceRunFacets } from '@/features/dashboard/hooks/use-dashboard-
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { RunFacetField } from '@/lib/validation/runs.schema';
 
-/** Buckets shown per facet; the API returns up to 50, and a long tail reads as noise. */
+/** Buckets shown per facet; the API returns up to 50 count-descending, and a tail reads as noise. */
 const MAX_BUCKETS = 5;
 
 const FACETS = [
@@ -18,10 +18,11 @@ const FACETS = [
 
 function FacetBars({ label, field }: { label: string; field: RunFacetField }): React.ReactElement {
   const buckets = field.buckets.slice(0, MAX_BUCKETS);
-  // The API sorts buckets count-descending, so the first is the largest. Bars are scaled
-  // against the leading bucket of their own facet: each facet fills its width and the
-  // three are read column by column, never against each other.
-  const largest = buckets[0]?.count ?? 0;
+  // Bars are scaled against the largest bucket of their own facet: each facet fills its
+  // width and the three are read column by column, never against each other. Taken with
+  // Math.max rather than the first bucket, which is only the largest while the API keeps
+  // sorting count-descending — an order the schema does not enforce.
+  const largest = Math.max(0, ...buckets.map((bucket) => bucket.count));
 
   return (
     <div className="space-y-3">
@@ -40,6 +41,7 @@ function FacetBars({ label, field }: { label: string; field: RunFacetField }): R
                 <div
                   className="h-2 rounded-full bg-primary"
                   style={{ width: `${largest === 0 ? 0 : (bucket.count / largest) * 100}%` }}
+                  data-testid="facet-bar"
                   aria-hidden="true"
                 />
               </div>
@@ -53,8 +55,8 @@ function FacetBars({ label, field }: { label: string; field: RunFacetField }): R
 
 /** How the workspace's runs distribute across program, site, and product. */
 export function FacetBreakdown(): React.ReactElement {
-  // isPending, not isLoading: a paused query (offline) reports isLoading false and the
-  // card would then claim the workspace has no programs, sites, or products.
+  // isPending, not isLoading: a paused query (offline) reports isLoading false while its
+  // data is still undefined, and the success branch below dereferences that data.
   const { data, isPending, isError, error, refetch } = useWorkspaceRunFacets();
 
   let body: React.ReactNode;
