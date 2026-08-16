@@ -1,6 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
 import { RunStatus } from '@/features/runs/types';
@@ -100,6 +101,17 @@ function renderSummary(): RenderResult {
   );
 }
 
+/** The KPI card carrying `title`, so a number is asserted against the card that owns it. */
+function kpiCard(title: string): HTMLElement {
+  const card = screen.getByText(title).closest('a');
+  if (!card) throw new Error(`No link wraps the "${title}" card`);
+  return card;
+}
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   getFacets.mockImplementation((params) =>
@@ -142,9 +154,13 @@ describe('analytics summary', () => {
   it('reports the workspace KPIs the dashboard reports', async () => {
     renderSummary();
 
-    expect(await screen.findByText('42')).toBeInTheDocument();
-    expect(screen.getByText('17')).toBeInTheDocument();
-    expect(screen.getByText('5')).toBeInTheDocument();
+    await screen.findByText('42');
+    expect(within(kpiCard('Runs in workspace')).getByText('42')).toBeInTheDocument();
+    expect(within(kpiCard('Completed runs')).getByText('17')).toBeInTheDocument();
+    expect(within(kpiCard('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
+    // The KPI and the breakdown read one shared cache entry, so only the unfiltered call
+    // and the completed-runs call reach the API.
+    expect(getFacets).toHaveBeenCalledTimes(2);
   });
 
   it('lists each analysis run with its run link, method version and warning count', async () => {
@@ -163,8 +179,15 @@ describe('analytics summary', () => {
     const named = (await screen.findByText('Fermentation 12')).closest('tr');
     if (!named) throw new Error('The analysis row is not a table row');
     expect(within(named).getByRole('link')).toHaveAttribute('href', '/runs/run-1');
+    expect(within(named).getByText('growth_rate')).toBeInTheDocument();
     expect(within(named).getByText('growth_rate.v2')).toBeInTheDocument();
+    expect(within(named).getByText('completed')).toBeInTheDocument();
     expect(within(named).getByText('2')).toBeInTheDocument();
+    // The rendered timestamp is locale- and zone-dependent; the machine-readable one is not.
+    expect(within(named).getByText(/2026/).closest('time')).toHaveAttribute(
+      'dateTime',
+      '2026-08-10T09:00:00Z'
+    );
 
     // A run outside the sampled page still links; only its label falls back to the id.
     expect(screen.getByRole('link', { name: 'run-unlisted' })).toHaveAttribute(
@@ -190,7 +213,22 @@ describe('analytics summary', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('draws one facet bar per bucket, scaled against the leading bucket', async () => {
+  it('names an analysis with no run rather than inventing a link', async () => {
+    listAnalyses.mockResolvedValue({
+      analysis_runs: [analysis({ run_id: null })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    });
+    renderSummary();
+
+    const row = (await screen.findByText('Not linked to a run')).closest('tr');
+    if (!row) throw new Error('The analysis row is not a table row');
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('draws one facet bar per bucket, each scaled within its own facet', async () => {
     const { container } = renderSummary();
 
     expect(await screen.findByText('Upstream')).toBeInTheDocument();
@@ -199,9 +237,9 @@ describe('analytics summary', () => {
 
     await waitFor(() => {
       const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
-      expect(bars).toHaveLength(4);
-      expect(bars[0].style.width).toBe('100%');
-      expect(bars[1].style.width).toBe('40%');
+      // Site and product lead their own facets at 100% even though 25 and 20 are below
+      // the program leader's 30 — the facets are read column by column.
+      expect([...bars].map((bar) => bar.style.width)).toEqual(['100%', '40%', '100%', '100%']);
     });
   });
 
@@ -212,5 +250,49 @@ describe('analytics summary', () => {
       'href',
       '/analytics/compare'
     );
+  });
+
+  it('reports a failed analyses list instead of claiming the workspace is empty', async () => {
+    listAnalyses.mockRejectedValue(new Error('Analyses unreachable'));
+    renderSummary();
+
+    expect(await screen.findByText('Recent analyses could not load.')).toBeInTheDocument();
+    expect(screen.getByText('Analyses unreachable')).toBeInTheDocument();
+    expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
+
+    listAnalyses.mockClear();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]);
+    expect(listAnalyses).toHaveBeenCalled();
+  });
+
+  it('falls back to run ids and says so when the run list fails', async () => {
+    listRuns.mockRejectedValue(new Error('Runs unreachable'));
+    renderSummary();
+
+    expect(await screen.findByRole('link', { name: 'run-1' })).toHaveAttribute(
+      'href',
+      '/runs/run-1'
+    );
+    expect(screen.getByText(/Run names could not load/)).toBeInTheDocument();
+    expect(screen.queryByText('Recent analyses could not load.')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry rather than an empty breakdown when facets fail', async () => {
+    getFacets.mockRejectedValue(new Error('Facets unreachable'));
+    renderSummary();
+
+    expect(await screen.findByText('Run breakdown could not load.')).toBeInTheDocument();
+    expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
+  });
+
+  it('shows placeholders, not an empty workspace, while queries are paused offline', async () => {
+    onlineManager.setOnline(false);
+    const { container } = renderSummary();
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
   });
 });
