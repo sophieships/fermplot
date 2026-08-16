@@ -115,7 +115,9 @@ describe('RunTimeSeriesChart', () => {
     expect(mocks.options.length).toBe(afterFirst);
   });
 
-  it('never measures a single-axis run, whose option ignores the width', () => {
+  // Not because the option ignores the width -- below a 240px container the
+  // reserve scales -- but because never measuring is what keeps the zoom.
+  it('never measures a single-axis run, so a resize cannot reset its zoom', () => {
     render(<RunTimeSeriesChart data={singleUnitRun} />);
 
     expect(callbacks).toHaveLength(0);

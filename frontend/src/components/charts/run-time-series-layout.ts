@@ -48,10 +48,15 @@ export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
 ];
 
 /**
- * Stand-in width for the first paint, before the ResizeObserver reports. Only
- * the pixel conversion uses it -- the domain fractions still come from the
- * legacy no-width branch -- so the margins are in the right ballpark for a
- * desktop container and settle on the next frame.
+ * Stand-in width when the container has not been measured. Only the pixel
+ * conversion uses it -- the domain fractions still come from the legacy
+ * no-width branch -- so the margins land in the right ballpark for a desktop
+ * container.
+ *
+ * For a multi-axis run this covers the first paint and the ResizeObserver
+ * replaces it on the next frame. For a single-axis run it is permanent: that
+ * chart never measures (see `run-time-series-chart.tsx`), which is also why the
+ * reserve cap below never engages there.
  */
 export const UNMEASURED_WIDTH_PX = 800;
 
