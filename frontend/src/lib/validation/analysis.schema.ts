@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+/**
+ * The subset of `AnalysisRunRead` list consumers use. Zod strips the rest — nested
+ * `results` in particular — so the payload stays the backend's without being retyped here.
+ */
+export const AnalysisRunListItemSchema = z.object({
+  id: z.string().min(1),
+  uploaded_file_id: z.string().min(1).nullable().optional(),
+  run_id: z.string().min(1).nullable().optional(),
+  analysis_type: z.string().min(1),
+  status: z.string().min(1),
+  created_at: z.string(),
+  created_by: z.string().min(1).nullable().optional(),
+});
+
+export const AnalysisRunListResponseSchema = z.object({
+  analysis_runs: z.array(AnalysisRunListItemSchema),
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+  has_more: z.boolean(),
+});
+
+export type AnalysisRunListItem = z.infer<typeof AnalysisRunListItemSchema>;
+export type AnalysisRunListResponse = z.infer<typeof AnalysisRunListResponseSchema>;
