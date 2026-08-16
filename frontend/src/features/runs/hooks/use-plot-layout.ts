@@ -268,10 +268,12 @@ export function usePlotLayout(
         commit(withHidden(layout, variables, [...layout.hidden, variableName]));
         return;
       }
-      commit({
-        ...withVariableOnAxis(layout, variables, variableName, axisId),
-        hidden: layout.hidden.filter((name) => name !== variableName),
-      });
+      // Back on an axis is back on the plot, and `withHidden` re-derives the
+      // units over the new visible set rather than the one that still hid it.
+      const hidden = layout.hidden.filter((name) => name !== variableName);
+      commit(
+        withHidden(withVariableOnAxis(layout, variables, variableName, axisId), variables, hidden)
+      );
     },
     [commit, layout, variables]
   );

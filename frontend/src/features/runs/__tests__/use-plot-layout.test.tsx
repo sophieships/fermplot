@@ -283,6 +283,18 @@ describe('usePlotLayout', () => {
     ]);
   });
 
+  it('puts a hidden variable back on the plot when it is moved to an axis', () => {
+    const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
+    act(() => result.current.toggleVariable('pH'));
+
+    act(() => result.current.setAxis('pH', 1));
+
+    expect(result.current.layout.hidden).toEqual([]);
+    expect(result.current.layout.axes).toEqual([
+      { id: 1, unit: '%', variables: ['DO', 'CO2', 'pH'], mixed: true },
+    ]);
+  });
+
   it('takes a variable off the plot when it is moved to no axis', () => {
     const { result } = renderHook(() => usePlotLayout('run-1', VARIABLES));
 
