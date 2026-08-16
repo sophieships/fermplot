@@ -143,7 +143,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         setExportError(
           isChunkLoadError(err)
             ? 'The export tools could not be loaded. Reload the page and try again.'
-            : 'The chart could not be exported. Try again.'
+            : 'The chart could not be exported. Try again; if it keeps failing, reload the page.'
         );
       }
     },

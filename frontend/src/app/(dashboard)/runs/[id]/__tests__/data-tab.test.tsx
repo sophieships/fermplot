@@ -263,13 +263,18 @@ describe('DataTab chart export', () => {
 
     await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
 
-    expect(await screen.findByText('The chart could not be exported. Try again.')).toBeVisible();
+    expect(
+      await screen.findByText(
+        'The chart could not be exported. Try again; if it keeps failing, reload the page.'
+      )
+    ).toBeVisible();
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
 
-  // The export module is fetched on click, so a deploy under a long-lived tab
-  // fails here first -- and next/dynamic memoizes it, so retrying cannot work.
+  // A deploy under a long-lived tab fails the on-click chunk fetch first, and
+  // next/dynamic memoizes the rejection, so retrying cannot work. The module is
+  // mocked here, so the error's shape stands in for the rejected import.
   it('sends the user to reload when the export module cannot be fetched', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(exportRunChart).mockImplementation(() => {
@@ -298,13 +303,19 @@ describe('DataTab chart export', () => {
     const { rerender } = render(<DataTab runId="run-1" refreshKey={0} />);
     await user.click(await screen.findByRole('button', { name: 'Export' }));
     await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
-    expect(await screen.findByText('The chart could not be exported. Try again.')).toBeVisible();
+    expect(
+      await screen.findByText(
+        'The chart could not be exported. Try again; if it keeps failing, reload the page.'
+      )
+    ).toBeVisible();
 
     rerender(<DataTab runId="run-1" refreshKey={1} />);
 
     expect(await screen.findByRole('button', { name: 'Export' })).toBeVisible();
     expect(
-      screen.queryByText('The chart could not be exported. Try again.')
+      screen.queryByText(
+        'The chart could not be exported. Try again; if it keeps failing, reload the page.'
+      )
     ).not.toBeInTheDocument();
     consoleError.mockRestore();
   });
