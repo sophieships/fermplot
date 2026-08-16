@@ -10,6 +10,11 @@ export const AnalysisRunListItemSchema = z.object({
   uploaded_file_id: z.string().min(1).nullable().optional(),
   run_id: z.string().min(1).nullable().optional(),
   analysis_type: z.string().min(1),
+  // NOT NULL on analysis_runs, so it is required here even though it is display-only.
+  method_version: z.string().min(1),
+  // Entries stay unmodelled: consumers only count them, and a warning shape the backend
+  // widens later would otherwise reject the whole page.
+  warnings: z.array(z.unknown()).nullable().optional(),
   status: z.string().min(1),
   created_at: z.string(),
   // Unconstrained: display-only, and no CHECK keeps the column from holding an empty string.
