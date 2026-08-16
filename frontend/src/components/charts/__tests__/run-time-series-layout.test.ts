@@ -6,6 +6,7 @@ import {
   axisLayout,
   axisTitle,
   defaultAxisAssignment,
+  drawnAxes,
   groupVariablesByUnit,
   markerSymbolFor,
   showMarkers,
@@ -231,6 +232,35 @@ describe('defaultAxisAssignment', () => {
 
   it('assigns no axes to a run with no variables', () => {
     expect(defaultAxisAssignment([])).toEqual({ axes: [], hidden: [] });
+  });
+});
+
+describe('drawnAxes', () => {
+  it('drops an axis whose every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+
+    expect(drawnAxes({ ...layout, hidden: ['pH'] }).map((axis) => axis.unit)).toEqual([
+      '%',
+      'AU',
+      '°C',
+    ]);
+  });
+
+  it('keeps an axis that still has one visible variable, without it', () => {
+    const layout = defaultAxisAssignment(singleUnitRun.variables);
+    const [axis, ...rest] = drawnAxes({ ...layout, hidden: ['DO'] });
+
+    expect(rest).toEqual([]);
+    expect(axis.variables).toEqual(['CO2']);
+  });
+
+  // ECharts throws on an empty `yAxis`, so this is the one case that keeps an
+  // axis nothing is drawn on.
+  it('keeps the stored axes when every variable is hidden', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    const hidden = fourUnitRun.variables.map((variable) => variable.variable_name);
+
+    expect(drawnAxes({ ...layout, hidden })).toEqual(layout.axes);
   });
 });
 

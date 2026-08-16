@@ -9,7 +9,7 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import { axisLayout, axisTitle } from './run-time-series-layout';
+import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
@@ -88,25 +88,11 @@ export function buildRunTimeSeriesOption(
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
-  // Resolve `hidden` once, here. An axis whose variables are all hidden would
-  // otherwise still be titled, coloured and paid for in gutter while drawing
-  // nothing. The invariant to keep is that the list `yAxis` is mapped from and
-  // the list `placementOf` searches are the same one -- filtering only the
-  // former is what would slide every series onto the wrong axis.
-  const hiddenVariables = new Set(layout.hidden);
-  const drawn = layout.axes
-    .map((axis) => ({
-      ...axis,
-      variables: axis.variables.filter((name) => !hiddenVariables.has(name)),
-    }))
-    .filter((axis) => axis.variables.length > 0);
-  // Hiding every variable would leave `yAxis: []`, which ECharts throws on.
-  // An empty plot that still has its scales beats a crash, and only #465's
-  // picker can get here anyway.
-  const visible: PlotLayout = {
-    axes: drawn.length > 0 ? drawn : layout.axes,
-    hidden: layout.hidden,
-  };
+  // Resolve `hidden` once, here. The invariant to keep is that the list `yAxis`
+  // is mapped from and the list `placementOf` searches are the same one --
+  // filtering only the former is what would slide every series onto the wrong
+  // axis.
+  const visible: PlotLayout = { axes: drawnAxes(layout), hidden: layout.hidden };
 
   // Placement follows the order the axes are *drawn* in, not the ids they were
   // stored under: id 1 is the left-hand axis, so a layout that has lost its

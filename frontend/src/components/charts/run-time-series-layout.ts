@@ -261,6 +261,30 @@ export function defaultAxisAssignment(variables: readonly RunDataVariable[]): Pl
 }
 
 /**
+ * The axes an option built from this layout actually draws.
+ *
+ * `hidden` is resolved away and an axis left with nothing is dropped: it would
+ * otherwise still be titled, coloured and paid for in gutter while drawing
+ * nothing. Hiding every variable would leave no axis at all, which ECharts
+ * throws on, so that case keeps the stored axes -- an empty plot that still has
+ * its scales beats a crash.
+ *
+ * Shared so the option builder and the chart's width measuring agree on how
+ * many axes there are; a stored layout can hide the difference.
+ */
+export function drawnAxes(layout: PlotLayout): PlotLayoutAxis[] {
+  const hidden = new Set(layout.hidden);
+  const drawn = layout.axes
+    .map((axis) => ({
+      ...axis,
+      variables: axis.variables.filter((name) => !hidden.has(name)),
+    }))
+    .filter((axis) => axis.variables.length > 0);
+
+  return drawn.length > 0 ? drawn : layout.axes;
+}
+
+/**
  * Marker symbol for a series.
  *
  * The legacy app reset its symbol counter per axis
