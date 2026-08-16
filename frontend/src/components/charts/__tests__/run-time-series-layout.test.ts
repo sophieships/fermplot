@@ -1,0 +1,261 @@
+import { describe, expect, it } from 'vitest';
+import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import { PlotLayoutSchema } from '@/lib/validation/plot-layout.schema';
+import {
+  axisLayout,
+  axisTitle,
+  defaultAxisAssignment,
+  groupVariablesByUnit,
+  markerSymbolFor,
+  showMarkers,
+  UNMEASURED_WIDTH_PX,
+} from '../run-time-series-layout';
+import { fourUnitRun, singleUnitRun, sixUnitRun } from './fixtures/synthetic-runs';
+
+// Expected values read straight off the legacy Python
+// (`get_adjusted_domain_and_y3_position.py`) for the breakpoint table in
+// `constants.py`. `domainRight` is the Plotly x-domain's right edge and
+// `y3Position` the figure fraction y3 was pinned to; everything the ECharts
+// layout returns is derived from those two.
+const DOMAIN_CASES: Array<{
+  name: string;
+  width: number | null;
+  usedAxes: AxisId[];
+  domainRight: number;
+  y3Position: number;
+}> = [
+  // The breakpoint lookup is `width < bp.width`, so 1200 lands on the 1300 row
+  // and only a width below 1200 gets the 1200 row's 0.8 / 0.9.
+  {
+    name: '1200px, four axes',
+    width: 1200,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.82,
+    y3Position: 0.91,
+  },
+  {
+    name: '1199px, four axes',
+    width: 1199,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.8,
+    y3Position: 0.9,
+  },
+  {
+    name: 'first row, four axes',
+    width: 50,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.58,
+    y3Position: 0.79,
+  },
+  {
+    name: 'exactly 100px, four axes',
+    width: 100,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.6,
+    y3Position: 0.8,
+  },
+  // Past the last row the legacy fell back to it rather than extrapolating.
+  {
+    name: 'beyond the table, four axes',
+    width: 10000,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.94,
+    y3Position: 0.97,
+  },
+  { name: '600px, one axis', width: 600, usedAxes: [1], domainRight: 1, y3Position: 1 },
+  { name: '600px, y1 and y2', width: 600, usedAxes: [1, 2], domainRight: 1, y3Position: 1 },
+  { name: '600px, y2 and y3', width: 600, usedAxes: [2, 3], domainRight: 0.82, y3Position: 1 },
+  { name: '600px, y2 and y4', width: 600, usedAxes: [2, 4], domainRight: 0.82, y3Position: 0.82 },
+  { name: '600px, y1 y2 y3', width: 600, usedAxes: [1, 2, 3], domainRight: 0.82, y3Position: 1 },
+  { name: '600px, y1 y3 y4', width: 600, usedAxes: [1, 3, 4], domainRight: 0.82, y3Position: 0.82 },
+  { name: '600px, y2 y3 y4', width: 600, usedAxes: [2, 3, 4], domainRight: 0.66, y3Position: 0.82 },
+  { name: 'unmeasured, one axis', width: null, usedAxes: [1], domainRight: 1, y3Position: 1 },
+  { name: 'unmeasured, y1 and y2', width: null, usedAxes: [1, 2], domainRight: 1, y3Position: 1 },
+  {
+    name: 'unmeasured, y3 and y4',
+    width: null,
+    usedAxes: [3, 4],
+    domainRight: 0.925,
+    y3Position: 0.925,
+  },
+  {
+    name: 'unmeasured, y1 y2 y3',
+    width: null,
+    usedAxes: [1, 2, 3],
+    domainRight: 0.925,
+    y3Position: 1,
+  },
+  {
+    name: 'unmeasured, y1 y3 y4',
+    width: null,
+    usedAxes: [1, 3, 4],
+    domainRight: 0.925,
+    y3Position: 0.925,
+  },
+  {
+    name: 'unmeasured, y2 y3 y4',
+    width: null,
+    usedAxes: [2, 3, 4],
+    domainRight: 0.85,
+    y3Position: 0.925,
+  },
+  {
+    name: 'unmeasured, four axes',
+    width: null,
+    usedAxes: [1, 2, 3, 4],
+    domainRight: 0.85,
+    y3Position: 0.925,
+  },
+];
+
+describe('axisLayout', () => {
+  it.each(DOMAIN_CASES)('reproduces the legacy domain and y3 position for $name', ({
+    width,
+    usedAxes,
+    domainRight,
+    y3Position,
+  }) => {
+    const pixels = width ?? UNMEASURED_WIDTH_PX;
+    const layout = axisLayout(width, usedAxes);
+
+    expect(layout.gridLeft).toBe(0);
+    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * pixels, 6);
+    expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * pixels, 6);
+    expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * pixels, 6);
+  });
+
+  it('anchors y1 left and y2 at the plot edge', () => {
+    const layout = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(layout.positions[1]).toEqual({ position: 'left', offset: 0 });
+    expect(layout.positions[2]).toEqual({ position: 'right', offset: 0 });
+    expect(layout.positions[3].position).toBe('right');
+    expect(layout.positions[4].position).toBe('right');
+  });
+
+  // A single axis needs no gutter, which is what keeps a one-unit run looking
+  // like it did before the layout engine existed.
+  it('leaves no right gutter for a single axis', () => {
+    expect(axisLayout(1200, [1]).gridRight).toBe(0);
+  });
+
+  // The legacy helpers returned None here; the port has to hand ECharts a grid.
+  it('falls back to the full width when no axis is in use', () => {
+    expect(axisLayout(1200, []).gridRight).toBe(0);
+  });
+});
+
+describe('groupVariablesByUnit', () => {
+  it('keys each unit once, in first-seen order', () => {
+    expect([...groupVariablesByUnit(fourUnitRun.variables).keys()]).toEqual([
+      '%',
+      'pH',
+      'AU',
+      '°C',
+    ]);
+  });
+
+  it('collects every variable that shares a unit', () => {
+    const groups = groupVariablesByUnit(singleUnitRun.variables);
+
+    expect(groups.size).toBe(1);
+    expect(groups.get('%')?.map((variable) => variable.variable_name)).toEqual(['DO', 'CO2']);
+  });
+
+  it('keys a missing unit as the em dash placeholder', () => {
+    expect([...groupVariablesByUnit(sixUnitRun.variables).keys()]).toContain('—');
+  });
+});
+
+describe('defaultAxisAssignment', () => {
+  it('gives each unit its own axis, numbered in first-seen order', () => {
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+
+    expect(layout.axes.map((axis) => axis.id)).toEqual([1, 2, 3, 4]);
+    expect(layout.axes.map((axis) => axis.unit)).toEqual(['%', 'pH', 'AU', '°C']);
+    expect(layout.axes.every((axis) => axis.mixed === undefined)).toBe(true);
+    expect(layout.hidden).toEqual([]);
+  });
+
+  it('puts every variable sharing a unit on one axis', () => {
+    const layout = defaultAxisAssignment(singleUnitRun.variables);
+
+    expect(layout.axes).toHaveLength(1);
+    expect(layout.axes[0].variables).toEqual(['DO', 'CO2']);
+  });
+
+  it('folds units past the fourth into axis 4 and flags it mixed', () => {
+    const layout = defaultAxisAssignment(sixUnitRun.variables);
+
+    expect(layout.axes).toHaveLength(4);
+    expect(layout.axes[3].variables).toEqual(['TEMP', 'GLC', 'AGITATION']);
+    expect(layout.axes[3].mixed).toBe(true);
+    expect(layout.axes.slice(0, 3).every((axis) => axis.mixed === undefined)).toBe(true);
+  });
+
+  it('produces layouts the persisted schema accepts', () => {
+    for (const run of [fourUnitRun, singleUnitRun, sixUnitRun]) {
+      expect(() => PlotLayoutSchema.parse(defaultAxisAssignment(run.variables))).not.toThrow();
+    }
+  });
+
+  it('assigns no axes to a run with no variables', () => {
+    expect(defaultAxisAssignment([])).toEqual({ axes: [], hidden: [] });
+  });
+});
+
+describe('markerSymbolFor', () => {
+  it('cycles the symbol list within an axis', () => {
+    const symbols = [0, 1, 2, 3, 4, 5, 6].map((index) => markerSymbolFor(0, index));
+
+    expect(symbols).toEqual(['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow', 'circle']);
+  });
+
+  it('starts each axis on a different symbol', () => {
+    expect([0, 1, 2, 3].map((axis) => markerSymbolFor(axis, 0))).toEqual([
+      'circle',
+      'rect',
+      'triangle',
+      'diamond',
+    ]);
+  });
+});
+
+describe('showMarkers', () => {
+  it.each([
+    [0, true],
+    [50, true],
+    [51, false],
+    [500, false],
+  ])('returns %s -> %s', (count, expected) => {
+    expect(showMarkers(count)).toBe(expected);
+  });
+});
+
+describe('axisTitle', () => {
+  it('names a single-variable axis with its unit in parentheses', () => {
+    expect(axisTitle({ id: 3, unit: 'AU', variables: ['OD600'] })).toBe('OD600 (AU)');
+  });
+
+  it('names a shared-unit axis by the unit alone', () => {
+    expect(axisTitle({ id: 1, unit: '%', variables: ['DO', 'CO2'] })).toBe('%');
+  });
+
+  it('prefers display names over stored variable identities', () => {
+    const displayNames = new Map([['OD600', 'Optical density']]);
+
+    expect(axisTitle({ id: 3, unit: 'AU', variables: ['OD600'] }, displayNames)).toBe(
+      'Optical density (AU)'
+    );
+  });
+
+  it('lists names on a mixed axis and elides after three', () => {
+    expect(
+      axisTitle({ id: 4, unit: '°C', variables: ['TEMP', 'GLC', 'AGITATION', 'RPM'], mixed: true })
+    ).toBe('TEMP, GLC, AGITATION, …');
+  });
+
+  it('lists names without eliding while three or fewer fit', () => {
+    expect(axisTitle({ id: 4, unit: null, variables: ['TEMP', 'GLC'] })).toBe('TEMP, GLC');
+  });
+});
