@@ -153,8 +153,8 @@ describe('axisLayout', () => {
     expect(layout.positions[4].position).toBe('right');
   });
 
-  // A single axis needs no gutter beyond the name reserve. The option builder
-  // does not use these margins for one axis anyway -- see the grid tests.
+  // A single axis needs no gutter beyond the name reserve -- which it still
+  // gets, because a lone left-hand axis carries a name like any other.
   it('leaves no right gutter beyond the name reserve for a single axis', () => {
     expect(axisLayout(1200, [1]).gridRight).toBe(AXIS_NAME_ROOM_PX);
   });

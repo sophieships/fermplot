@@ -3,7 +3,8 @@ import { z } from 'zod';
 /**
  * Four assignable Y axes, matching the legacy Dash app. The cap is a layout
  * constraint, not a preference: the domain/position table in
- * `run-time-series-layout.ts` only reserves gutter space for y2/y3/y4.
+ * `run-time-series-layout.ts` only offsets y3 and y4 into a gutter, and only
+ * one of those positions is free.
  */
 export const AxisIdSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 

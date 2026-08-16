@@ -52,10 +52,15 @@ const SERIES_COLORS_DARK = [
 /**
  * Distance from the axis line to its name, in px. It has to clear the tick
  * labels, so it tracks the widest label a value axis is likely to draw, and
- * {@link AXIS_NAME_ROOM_PX} is sized to hold it plus the glyphs. The render
- * test in `run-time-series-option.test.tsx` catches a gap big enough to push a
- * name off a 1200px canvas, which leaves it some slack -- it is a backstop, not
- * a proof that the two constants agree.
+ * `AXIS_NAME_ROOM_PX` is sized to hold it plus the glyphs. The render test in
+ * `run-time-series-option.test.tsx` catches a gap big enough to push a name off
+ * a 1200px canvas, which leaves it some slack -- it is a backstop, not a proof
+ * that the two constants agree.
+ *
+ * Being a constant, it also stops clearing its neighbour once the axes are
+ * closer together than the gap: measured, a four-axis run crowds below ~440px
+ * and a three-axis one below ~335px. That is a narrow-viewport problem for the
+ * picker in #465 to answer by showing fewer axes, not by shrinking this.
  */
 const Y_AXIS_NAME_GAP = 45;
 

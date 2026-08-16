@@ -53,12 +53,12 @@ export function RunTimeSeriesChart({ data, assayResults, samples }: RunTimeSerie
   const [width, setWidth] = useState<number | null>(null);
 
   const layout = defaultAxisAssignment(data.variables);
-  // Only a multi-axis layout can spend the width, and a width it spends costs
-  // the user their zoom: echarts-for-react deep-compares the option and calls
-  // setOption with notMerge, which snaps dataZoom back to 0-100%. Measuring a
-  // single-axis run would trade the zoom away for a value the option ignores.
-  // (Two axes happen to be width-invariant as well, but that falls out of the
-  // breakpoint table rather than anything this component can rely on.)
+  // A width the option spends costs the user their zoom: echarts-for-react
+  // deep-compares the option and calls setOption with notMerge, which snaps
+  // dataZoom back to 0-100%. A single axis has no gutter to size and no
+  // right-hand axis to place, so measuring it would trade the zoom away for
+  // margins that barely move -- only the name reserve, which is constant above
+  // a 240px container.
   const needsWidth = layout.axes.length > 1;
 
   // The gutter the right-hand axes are offset into is a pixel budget, so the

@@ -62,10 +62,11 @@ export const MAX_MARKER_POINTS = 50;
  * Pixels reserved on each side of the plot for a Y axis *name*.
  *
  * A deliberate divergence, not a reproduction. The legacy reserved nothing:
- * `margin.autoexpand` only lets legends, colorbars and sliders push the
- * margins, and the per-axis `automargin` that would have grown them for tick
- * labels and titles defaults to off and is never set (`update_graph.py:87` is
- * the only margin line), so its y-titles ran off the paper. ECharts is no more
+ * `margin.autoexpand` only lets legends, colorbars, sliders and the like push
+ * the margins, and the per-axis `automargin` that would have grown them for
+ * tick labels and titles defaults to off and is never set (`update_graph.py:87`
+ * is the only live margin line -- `constants.py:42` defines another that
+ * nothing imports), so its y-titles ran off the paper. ECharts is no more
  * generous -- `containLabel` subtracts the tick-label rect alone
  * (`Grid.js:148` -> `estimateLabelUnionRect` in `lib/coord/axisHelper.js`) --
  * so applying the fractions to the full width put y1's name at x=-17 for every
@@ -190,9 +191,12 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
       ? unmeasuredDomain(usedAxes)
       : measuredDomain(usedAxes, breakpointForWidth(width));
   const pixels = width ?? UNMEASURED_WIDTH_PX;
-  // The reserve is capped at a quarter of the container so it can never eat
-  // the whole of it: two full reserves on a narrower chart than that would
-  // leave ECharts a negative grid width, which it does not clamp.
+  // Capped at a quarter of the width the caller passed, so two reserves can
+  // never exceed it. That is the floor, not a guarantee of a usable plot: with
+  // containLabel ECharts subtracts each axis's tick labels on top, unclamped,
+  // so a four-axis run still runs out of room somewhere under 300px. Narrowing
+  // that gracefully needs the picker (#465), not different margins here. Note
+  // the cap is inert on the unmeasured path, where `pixels` is a constant.
   const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
   const plotWidth = pixels - 2 * room;
   const gutter = (1 - domainRight) * plotWidth;

@@ -22,7 +22,7 @@ import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixture
 // is process-wide, and other chart modules register supersets of this one.
 echarts.use([SVGRenderer]);
 
-/** Width every SVG render in this file uses, so name positions can be compared to it. */
+/** Default width for the SVG renders here, so name positions can be compared to it. */
 const RENDER_WIDTH = 1200;
 
 const charts: echarts.ECharts[] = [];
@@ -184,11 +184,11 @@ function axisNameXs(container: HTMLElement): number[] {
     .map((match) => Number(match[1]));
 }
 
-// The ported domains are figure fractions; Plotly grew its margins for axis
-// titles and ECharts' containLabel does not, so before AXIS_NAME_ROOM_PX these
-// rendered at x=-17 (y1, every multi-axis layout) and x=1230 on a 1200 canvas
-// (the outermost right axis, two- and three-unit runs). Nothing in the option
-// shows that; only the rendered geometry does.
+// The ported domains are figure fractions and neither Plotly nor ECharts
+// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
+// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
+// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
+// that; only the rendered geometry does.
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
@@ -241,7 +241,8 @@ describe('buildRunTimeSeriesOption rendering', () => {
 
 describe('buildRunTimeSeriesOption hidden variables', () => {
   // The series builder has always filtered `hidden`; an axis left behind would
-  // draw nothing, claim gutter, and shift every yAxisIndex off its own axis.
+  // draw nothing and still claim gutter. (Filtering the `yAxis` list alone --
+  // rather than the layout both halves read -- is what would mis-index.)
   it('drops an axis whose every variable is hidden', () => {
     const layout = defaultAxisAssignment(fourUnitRun.variables);
     const option = buildRunTimeSeriesOption(
