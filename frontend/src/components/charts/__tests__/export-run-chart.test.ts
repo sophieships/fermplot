@@ -1,6 +1,7 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultAxisAssignment } from '../run-time-series-layout';
+import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
 interface InitCall {
@@ -13,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   setOptions: [] as Array<Record<string, unknown>>,
   dataURLCalls: [] as Array<Record<string, unknown> | undefined>,
   pngDataURL: 'data:image/png;base64,STUB',
+  /** The unmocked `init`, so one test can observe the renderers this module registered. */
+  actualInit: null as typeof import('echarts/core').init | null,
 }));
 
 /**
@@ -23,6 +26,7 @@ const mocks = vi.hoisted(() => ({
  */
 vi.mock('echarts/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('echarts/core')>();
+  mocks.actualInit = actual.init;
 
   return {
     ...actual,
@@ -52,6 +56,7 @@ import {
 } from '../export-run-chart';
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
+const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
 
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -102,6 +107,16 @@ async function exportedSVG(): Promise<string> {
   return blob.text();
 }
 
+describe('exportRunChart size', () => {
+  // Pinned to the literals rather than the constants: every other assertion in
+  // this file reads the constants, so shrinking them would move the lot together
+  // and leave the menu labels in data-tab.tsx as the only thing telling the
+  // truth. 1200x400 is the legacy export size the reports were laid out for.
+  it('is the legacy 1200x400, rasterised at 2x', () => {
+    expect([EXPORT_WIDTH_PX, EXPORT_HEIGHT_PX, EXPORT_PIXEL_RATIO]).toEqual([1200, 400, 2]);
+  });
+});
+
 describe('exportRunChart SVG', () => {
   it('renders at the legacy publication size', async () => {
     const svg = await exportedSVG();
@@ -124,10 +139,32 @@ describe('exportRunChart SVG', () => {
     }
   });
 
-  it('backs the figure in white however the UI is themed', async () => {
+  it('backs the figure in white', async () => {
     const svg = await exportedSVG();
 
     expect(svg).toMatch(/<rect[^>]*fill="#ffffff"/);
+  });
+
+  // The white background alone would not catch this: a dark-theme figure keeps
+  // it and draws near-invisible #e5e7eb axes on top. #333 is the light axis
+  // colour and #60a5fa a dark-only series colour, so the pair separates them.
+  it('draws in the light theme whatever the UI is set to', async () => {
+    const svg = await exportedSVG();
+
+    expect(svg).toContain('#333');
+    expect(svg).not.toContain('#60a5fa');
+  });
+
+  // The instance is sized 1200px wide; an option budgeted for a different width
+  // still renders, it just crowds its axes into the margin.
+  it('budgets the grid for the width it renders at', async () => {
+    await exportedSVG();
+    const expected = axisLayout(EXPORT_WIDTH_PX, [1, 2, 3, 4]);
+
+    expect(mocks.setOptions.at(-1)?.grid).toMatchObject({
+      left: expected.gridLeft,
+      right: expected.gridRight,
+    });
   });
 
   // Interaction chrome would otherwise be baked into the published figure, and an
@@ -162,10 +199,34 @@ describe('exportRunChart SVG', () => {
     expect(revoked).toEqual(['blob:stub-1']);
   });
 
+  it('names the file after nothing sluggable with a generic stand-in', async () => {
+    exportRunChart({ data: fourUnitRun, layout, format: 'svg', runName: '—' });
+
+    expect(clicks.at(-1)?.download).toBe('run-2026-08-16.svg');
+  });
+
   it('disposes the offscreen instance', async () => {
     await exportedSVG();
 
     expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
+  });
+
+  // A run with no variables yields no y axes, which ECharts throws on. The
+  // instance still has to go, or every click leaks one.
+  it('disposes the offscreen instance when the render throws', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect(() =>
+      exportRunChart({
+        data: emptyRun,
+        layout: defaultAxisAssignment(emptyRun.variables),
+        format: 'svg',
+        runName: 'Empty run',
+      })
+    ).toThrow();
+
+    expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
+    consoleError.mockRestore();
   });
 });
 
@@ -201,5 +262,20 @@ describe('exportRunChart PNG', () => {
     exportPNG();
 
     expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
+  });
+
+  // The mock paints everything with the SVG painter, so nothing above would
+  // notice this module dropping CanvasRenderer from its echarts.use() -- and at
+  // runtime the mounted chart registers it too, which would hide the break until
+  // someone exported a PNG from a page without a chart.
+  it('registers the canvas renderer the raster needs', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const chart = mocks.actualInit?.(container, undefined, { width: 100, height: 100 });
+
+    expect(chart?.getZr().painter.type).toBe('canvas');
+
+    chart?.dispose();
+    container.remove();
   });
 });
