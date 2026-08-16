@@ -1,0 +1,98 @@
+'use client';
+
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useWorkspaceRunFacets } from '@/features/dashboard/hooks/use-dashboard-data';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import type { RunFacetField } from '@/lib/validation/runs.schema';
+
+/** Buckets shown per facet; the API returns up to 50, and a long tail reads as noise. */
+const MAX_BUCKETS = 5;
+
+const FACETS = [
+  { key: 'program', label: 'Program' },
+  { key: 'site', label: 'Site' },
+  { key: 'product', label: 'Product' },
+] as const;
+
+function FacetBars({ label, field }: { label: string; field: RunFacetField }): React.ReactElement {
+  const buckets = field.buckets.slice(0, MAX_BUCKETS);
+  // The API sorts buckets count-descending, so the first is the largest. Bars are scaled
+  // against the leading bucket of their own facet: each facet fills its width and the
+  // three are read column by column, never against each other.
+  const largest = buckets[0]?.count ?? 0;
+
+  return (
+    <div className="space-y-3">
+      <h3 className="text-sm font-medium">{label}</h3>
+      {buckets.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No {label.toLowerCase()} recorded</p>
+      ) : (
+        <ul className="space-y-2">
+          {buckets.map((bucket) => (
+            <li key={String(bucket.value)} className="space-y-1">
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="truncate">{bucket.value}</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">{bucket.count}</span>
+              </div>
+              <div className="h-2 rounded-full bg-muted">
+                <div
+                  className="h-2 rounded-full bg-primary"
+                  style={{ width: `${largest === 0 ? 0 : (bucket.count / largest) * 100}%` }}
+                  aria-hidden="true"
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** How the workspace's runs distribute across program, site, and product. */
+export function FacetBreakdown(): React.ReactElement {
+  // isPending, not isLoading: a paused query (offline) reports isLoading false and the
+  // card would then claim the workspace has no programs, sites, or products.
+  const { data, isPending, isError, error, refetch } = useWorkspaceRunFacets();
+
+  let body: React.ReactNode;
+  if (isError) {
+    body = (
+      <div className="space-y-3">
+        <p className="text-sm font-medium">Run breakdown could not load.</p>
+        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (isPending) {
+    body = (
+      <div className="grid gap-6 md:grid-cols-3">
+        {FACETS.map((facet) => (
+          <Skeleton key={facet.key} className="h-32 w-full" />
+        ))}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="grid gap-6 md:grid-cols-3">
+        {FACETS.map((facet) => (
+          <FacetBars key={facet.key} label={facet.label} field={data.facets[facet.key]} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Run breakdown</CardTitle>
+        <CardDescription>Top programs, sites, and products across this workspace</CardDescription>
+      </CardHeader>
+      <CardContent>{body}</CardContent>
+    </Card>
+  );
+}
