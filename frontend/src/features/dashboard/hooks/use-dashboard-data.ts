@@ -34,6 +34,10 @@ export function windowStart(dayKeys: string[]): string {
   return `${dayKeys[0]}T00:00:00Z`;
 }
 
+// isPending rather than isLoading throughout: a query with no cached data that cannot run
+// (offline, so react-query pauses it) reports isLoading false, and the widgets would then
+// render their success branch and tell the user the workspace is empty.
+
 /** The three dashboard KPIs: runs, completed runs, and recent ingestions. */
 export function useDashboardStats() {
   const { scopeKey } = useCurrentUser();
@@ -57,7 +61,7 @@ export function useDashboardStats() {
     runsTotal: runs.data?.total,
     completedRunsTotal: completedRuns.data?.total,
     recentIngestionsTotal: ingestions.data?.total,
-    isLoading: runs.isLoading || completedRuns.isLoading || ingestions.isLoading,
+    isLoading: runs.isPending || completedRuns.isPending || ingestions.isPending,
     isError: runs.isError || completedRuns.isError || ingestions.isError,
     refetch: () => {
       void Promise.all([runs.refetch(), completedRuns.refetch(), ingestions.refetch()]);
@@ -86,7 +90,7 @@ export function useDashboardActivity() {
     runs: runs.data?.runs ?? [],
     ingestions: ingestions.data?.jobs ?? [],
     analysisRuns: analysisRuns.data?.analysis_runs ?? [],
-    isLoading: runs.isLoading || ingestions.isLoading || analysisRuns.isLoading,
+    isLoading: runs.isPending || ingestions.isPending || analysisRuns.isPending,
     isError: runs.isError || ingestions.isError || analysisRuns.isError,
     refetch: () => {
       void Promise.all([runs.refetch(), ingestions.refetch(), analysisRuns.refetch()]);
@@ -116,7 +120,7 @@ export function useDashboardUsage() {
     days,
     ingestionTimestamps: (ingestions.data?.jobs ?? []).map((job) => job.created_at),
     runTimestamps: (runs.data?.runs ?? []).map((run) => run.created_at),
-    isLoading: ingestions.isLoading || runs.isLoading,
+    isLoading: ingestions.isPending || runs.isPending,
     isError: ingestions.isError || runs.isError,
     refetch: () => {
       void Promise.all([ingestions.refetch(), runs.refetch()]);
