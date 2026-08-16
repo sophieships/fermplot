@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // showing an earlier frame -- axes and legend, no series.
 //
 // It bit four charts before anyone noticed, and the per-component prop
-// assertions cannot see a fifth. Nothing in a built option or an isolated
+// assertions cannot see the next one. Nothing in a built option or an isolated
 // setOption reproduces it -- the SVG tests bypass React and the prop entirely --
 // so a source scan is the only guard that scales to new call sites.
 const SRC = path.resolve(__dirname, '../../..');

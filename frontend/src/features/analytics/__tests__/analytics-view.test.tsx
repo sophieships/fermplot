@@ -12,8 +12,8 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 
-// The sections AnalyticsView renders below its `?file=` branch. The server component holds
-// no logic of its own beyond that branch, so the client summary is what there is to cover.
+// The sections AnalyticsView renders below its `?file=` branch. That branch is deliberately
+// uncovered: #472 retires it.
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
