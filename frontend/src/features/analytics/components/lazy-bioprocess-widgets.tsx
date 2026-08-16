@@ -1,21 +1,11 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { ChartSkeleton, GridSkeleton } from '../analytics-view-skeleton';
+import { ChartSkeleton } from '../analytics-view-skeleton';
 
-// ag-grid and ECharts were 481 kB of the /analytics first load between them.
-// `ssr: false` needs a client boundary, so these wrappers exist purely to own the
-// dynamic() calls.
-
-export const LazyBioprocessGrid = dynamic(
-  () => import('./bioprocess-grid').then((m) => m.BioprocessGrid),
-  { ssr: false, loading: () => <GridSkeleton /> }
-);
-
-export const LazyBioprocessChart = dynamic(
-  () => import('./bioprocess-chart-echarts').then((m) => m.Chart),
-  { ssr: false, loading: () => <ChartSkeleton /> }
-);
+// ECharts is heavy and `ssr: false` needs a client boundary, so this wrapper exists purely
+// to own the dynamic() call. Since #469 its only caller sits behind `?file=`, so ECharts is
+// off the default /analytics first load entirely.
 
 export const LazyBioprocessRealtimeChart = dynamic(
   () => import('./bioprocess-realtime-chart').then((m) => m.BioprocessRealtimeChart),

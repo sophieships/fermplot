@@ -43,15 +43,25 @@ export function windowStart(dayKeys: string[]): string {
 // (offline, so react-query pauses it) reports isLoading false, and the widgets would then
 // render their success branch and tell the user the workspace is empty.
 
+/**
+ * Unfiltered run facets for the active workspace. Exported so the analytics breakdown
+ * shares this cache entry with the runs KPI instead of repeating the request.
+ */
+export function useWorkspaceRunFacets() {
+  const { scopeKey } = useCurrentUser();
+
+  return useQuery({
+    queryKey: ['dashboard', scopeKey, 'facets', 'all'],
+    queryFn: () => runsAPI.facets(),
+  });
+}
+
 /** The three dashboard KPIs: runs, completed runs, and recent ingestions. */
 export function useDashboardStats() {
   const { scopeKey } = useCurrentUser();
   const since = windowStart(utcDayKeys(new Date(), STATS_WINDOW_DAYS));
 
-  const runs = useQuery({
-    queryKey: ['dashboard', scopeKey, 'facets', 'all'],
-    queryFn: () => runsAPI.facets(),
-  });
+  const runs = useWorkspaceRunFacets();
   const completedRuns = useQuery({
     queryKey: ['dashboard', scopeKey, 'facets', 'completed'],
     queryFn: () => runsAPI.facets({ status: 'completed' }),

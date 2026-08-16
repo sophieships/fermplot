@@ -1,7 +1,5 @@
-export * from './bioprocess.schema';
 export * from './common.schema';
 export * from './curation.schema';
-export * from './demo-data.schema';
 export * from './equipment.schema';
 export * from './file-upload.schema';
 export * from './measurement.schema';

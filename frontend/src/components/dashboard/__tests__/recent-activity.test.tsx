@@ -54,6 +54,7 @@ function analysisRun(
     id,
     run_id: `run-${id}`,
     analysis_type: 'growth_rate',
+    method_version: 'v1',
     status: 'completed',
     created_at: createdAt,
     created_by: null,

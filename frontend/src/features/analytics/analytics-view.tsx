@@ -1,26 +1,9 @@
 import { AsyncBoundary } from '@/components/async-error-boundary';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import { AnalysisSection } from '@/features/analytics/components/analysis-section';
-import {
-  LazyBioprocessChart,
-  LazyBioprocessGrid,
-  LazyBioprocessRealtimeChart,
-} from '@/features/analytics/components/lazy-bioprocess-widgets';
-import { RecentActivity } from '@/features/analytics/components/recent-activity';
-import { SummaryMetrics } from '@/features/analytics/components/summary-metrics';
-import { fetchBioprocessChartData, fetchBioprocessGridData } from '@/features/analytics/lib/data';
-import { ChartSkeleton, GridSkeleton } from './analytics-view-skeleton';
-
-async function BioprocessGridWithData() {
-  const bioprocessData = await fetchBioprocessGridData();
-  return <LazyBioprocessGrid rowData={bioprocessData} />;
-}
-
-async function BioprocessChartWithData() {
-  const bioprocessData = await fetchBioprocessChartData();
-  return <LazyBioprocessChart data={bioprocessData} />;
-}
+import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
+import { LazyBioprocessRealtimeChart } from '@/features/analytics/components/lazy-bioprocess-widgets';
+import { ChartSkeleton } from './analytics-view-skeleton';
 
 interface AnalyticsViewProps {
   fileId?: string;
@@ -34,7 +17,7 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
         <p className="text-muted-foreground">
           {fileId
             ? 'Real-time analysis of your uploaded bioprocess data'
-            : 'Run file-level analysis from uploaded data or review the sample bioprocess dataset'}
+            : 'Workspace totals, the analyses you have run, and how your runs break down'}
         </p>
       </div>
 
@@ -61,118 +44,10 @@ export default async function AnalyticsView({ fileId }: AnalyticsViewProps) {
           </Card>
 
           <AnalysisSection fileId={fileId} />
-
-          <div className="relative">
-            <Separator />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="bg-background px-4 text-sm text-muted-foreground font-medium">
-                Example Dataset
-              </span>
-            </div>
-          </div>
         </>
       )}
 
-      <AsyncBoundary
-        errorFallbackName="Summary Metrics"
-        fallback={
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-            {[...Array(5)].map((_, i) => (
-              <Card key={i}>
-                <CardHeader className="pb-2">
-                  <div className="h-4 bg-muted rounded animate-pulse" />
-                </CardHeader>
-                <CardContent>
-                  <div className="h-8 bg-muted rounded animate-pulse" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        }
-      >
-        <SummaryMetrics />
-      </AsyncBoundary>
-
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              {fileId ? (
-                <>
-                  Example Batch Context
-                  <span className="text-sm font-normal text-muted-foreground">
-                    (Sample dataset)
-                  </span>
-                </>
-              ) : (
-                'Batch Overview'
-              )}
-            </CardTitle>
-            <CardDescription>
-              {fileId
-                ? 'Sample visualization shown beside the uploaded-file analysis'
-                : 'Review key metrics across the sample bioprocess dataset'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <AsyncBoundary errorFallbackName="Batch Comparison Chart" fallback={<ChartSkeleton />}>
-              <BioprocessChartWithData />
-            </AsyncBoundary>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Activity</CardTitle>
-            <CardDescription>Latest batch updates and status changes</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <AsyncBoundary
-              errorFallbackName="Recent Activity"
-              fallback={
-                <div className="space-y-4">
-                  {[...Array(4)].map((_, i) => (
-                    <div key={i} className="flex items-center space-x-4">
-                      <div className="h-2 w-2 bg-muted rounded-full animate-pulse" />
-                      <div className="space-y-1 flex-1">
-                        <div className="h-4 bg-muted rounded animate-pulse" />
-                        <div className="h-3 bg-muted rounded animate-pulse w-2/3" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              }
-            >
-              <RecentActivity />
-            </AsyncBoundary>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {fileId ? (
-              <>
-                Example Process Data
-                <span className="text-sm font-normal text-muted-foreground">(Sample dataset)</span>
-              </>
-            ) : (
-              'Process Data'
-            )}
-          </CardTitle>
-          <CardDescription>
-            {fileId
-              ? 'Sample bioprocess dataset with filtering and sorting capabilities'
-              : 'Detailed view of the sample bioprocess dataset with filtering and sorting capabilities'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <AsyncBoundary errorFallbackName="Process Data Grid" fallback={<GridSkeleton />}>
-            <BioprocessGridWithData />
-          </AsyncBoundary>
-        </CardContent>
-      </Card>
+      <AnalyticsSummary />
     </div>
   );
 }
