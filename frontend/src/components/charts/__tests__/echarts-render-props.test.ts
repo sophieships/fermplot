@@ -24,12 +24,13 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  // Five files hold the six chart components. Pinned rather than bounded so that
-  // deleting a chart trips this and the number gets re-examined.
+  // Four files hold the five chart components, down one since #469 deleted the demo
+  // bioprocess chart. Pinned rather than bounded so that deleting a chart trips this
+  // and the number gets re-examined.
   it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
-    expect(charts).toHaveLength(5);
+    expect(charts).toHaveLength(4);
   });
 
   // `[=:]` covers both spellings: the JSX prop and the object form that
