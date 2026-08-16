@@ -1,5 +1,7 @@
+import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { markerSymbolFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
   name: string;
@@ -7,6 +9,8 @@ export interface RunTimeSeriesSeries {
   data: [number, number | null][];
   smooth: boolean;
   showSymbol: boolean;
+  symbol: string;
+  yAxisIndex: number;
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
   connectNulls: boolean;
@@ -17,6 +21,7 @@ export interface RunAssayScatterSeries {
   type: 'scatter';
   data: [number, number][];
   symbolSize: number;
+  yAxisIndex: number;
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
 }
@@ -26,6 +31,21 @@ export type RunChartSeries = RunTimeSeriesSeries | RunAssayScatterSeries;
 export interface RunAssayOverlay {
   results: AssayResultRead[];
   samples: SampleRead[];
+}
+
+interface SeriesPlacement {
+  /** Index into `layout.axes`, which is also the ECharts `yAxisIndex`. */
+  axisIndex: number;
+  /** Position among the variables on that axis, which drives the marker cycle. */
+  seriesIndex: number;
+}
+
+/** A variable the layout does not mention falls back to the first axis rather than vanishing. */
+function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement {
+  const axisIndex = layout.axes.findIndex((axis) => axis.variables.includes(variableName));
+  if (axisIndex === -1) return { axisIndex: 0, seriesIndex: 0 };
+
+  return { axisIndex, seriesIndex: layout.axes[axisIndex].variables.indexOf(variableName) };
 }
 
 export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
@@ -40,6 +60,7 @@ export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
 export function buildRunAssayScatterSeries(
   data: RunDataResponse,
   colors: string[],
+  layout: PlotLayout,
   overlay: RunAssayOverlay
 ): RunAssayScatterSeries[] {
   const sampleTimeById = new Map<string, number>();
@@ -49,8 +70,10 @@ export function buildRunAssayScatterSeries(
     }
   }
 
+  const hidden = new Set(layout.hidden);
   const series: RunAssayScatterSeries[] = [];
   data.variables.forEach((variable, i) => {
+    if (hidden.has(variable.variable_name)) return;
     const points: [number, number][] = [];
     for (const result of overlay.results) {
       if (result.metric_code !== variable.variable_name) continue;
@@ -66,6 +89,8 @@ export function buildRunAssayScatterSeries(
       type: 'scatter',
       data: points,
       symbolSize: 10,
+      // The overlay only means anything read against its own variable's scale.
+      yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
       itemStyle: { color: colors[i % colors.length] },
       emphasis: { focus: 'series' },
     });
@@ -77,21 +102,38 @@ export function buildRunAssayScatterSeries(
 export function buildRunTimeSeriesSeries(
   data: RunDataResponse,
   colors: string[],
+  layout: PlotLayout,
   overlay?: RunAssayOverlay
 ): RunChartSeries[] {
-  const lineSeries: RunTimeSeriesSeries[] = data.variables.map((variable, i) => ({
-    name: variable.unit
-      ? `${variable.variable_display_name} (${variable.unit})`
-      : variable.variable_display_name,
-    type: 'line' as const,
-    data: variable.times.map((time, idx) => [time, variable.values[idx]]),
-    smooth: true,
-    showSymbol: false,
-    itemStyle: { color: colors[i % colors.length] },
-    emphasis: { focus: 'series' as const },
-    connectNulls: false,
-  }));
+  const hidden = new Set(layout.hidden);
+  const lineSeries: RunTimeSeriesSeries[] = [];
+
+  data.variables.forEach((variable, i) => {
+    if (hidden.has(variable.variable_name)) return;
+    const { axisIndex, seriesIndex } = placementOf(layout, variable.variable_name);
+    const nonNullCount = variable.values.reduce<number>(
+      (count, value) => (value == null ? count : count + 1),
+      0
+    );
+
+    lineSeries.push({
+      name: variable.unit
+        ? `${variable.variable_display_name} (${variable.unit})`
+        : variable.variable_display_name,
+      type: 'line' as const,
+      data: variable.times.map((time, idx) => [time, variable.values[idx]]),
+      smooth: true,
+      // Legacy `add_trace_with_mode`: dense series drop their markers so the
+      // line stays legible.
+      showSymbol: showMarkers(nonNullCount),
+      symbol: markerSymbolFor(axisIndex, seriesIndex),
+      yAxisIndex: axisIndex,
+      itemStyle: { color: colors[i % colors.length] },
+      emphasis: { focus: 'series' as const },
+      connectNulls: false,
+    });
+  });
 
   if (!overlay) return lineSeries;
-  return [...lineSeries, ...buildRunAssayScatterSeries(data, colors, overlay)];
+  return [...lineSeries, ...buildRunAssayScatterSeries(data, colors, layout, overlay)];
 }

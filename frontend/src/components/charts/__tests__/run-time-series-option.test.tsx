@@ -1,0 +1,180 @@
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// The chart component is imported below only for the echarts.use() call it makes
+// at module load, which is what these options are checked against. Standing in
+// for the React wrapper keeps that import off happy-dom's unpaintable canvas.
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="run-time-series-chart" />,
+}));
+
+import '../run-time-series-chart';
+import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { buildRunTimeSeriesOption, type RunTimeSeriesOption } from '../run-time-series-option';
+import type { RunTimeSeriesSeries } from '../run-time-series-options';
+import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
+
+// SVG rather than canvas because happy-dom cannot paint a 2d context. As in
+// usage-chart.test.tsx, this only proves anything while vitest gives the file
+// its own module registry -- echarts.use() is process-wide.
+echarts.use([SVGRenderer]);
+
+const charts: echarts.ECharts[] = [];
+const containers: HTMLElement[] = [];
+
+afterEach(() => {
+  for (const chart of charts.splice(0)) chart.dispose();
+  for (const container of containers.splice(0)) container.remove();
+  vi.restoreAllMocks();
+});
+
+function optionFor(
+  data: (typeof syntheticRuns)[number],
+  overrides: { isDark?: boolean; width?: number | null } = {}
+): RunTimeSeriesOption {
+  return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
+    isDark: overrides.isDark ?? false,
+    width: overrides.width ?? null,
+  });
+}
+
+function yAxes(option: RunTimeSeriesOption): Array<Record<string, unknown>> {
+  return option.yAxis as Array<Record<string, unknown>>;
+}
+
+function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
+  return option.series as RunTimeSeriesSeries[];
+}
+
+/**
+ * ECharts reports each missing module once per process and never resets, so the
+ * first setOption in this file is the only one that can observe the diagnostic.
+ * Every render here must go through this helper or that first one goes unchecked.
+ */
+function renderExpectingNoMissingModules(option: RunTimeSeriesOption): HTMLElement {
+  const errors: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+    errors.push(args.join(' '));
+  });
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  containers.push(container);
+
+  try {
+    const chart = echarts.init(container, undefined, {
+      renderer: 'svg',
+      width: 1200,
+      height: 450,
+    });
+    charts.push(chart);
+    chart.setOption({ ...option, animation: false });
+  } finally {
+    spy.mockRestore();
+  }
+
+  expect(errors).toEqual([]);
+  return container;
+}
+
+describe('buildRunTimeSeriesOption axes', () => {
+  it.each([
+    ['four distinct units', fourUnitRun, 4],
+    ['a single unit', singleUnitRun, 1],
+    ['six units capped at four axes', sixUnitRun, 4],
+  ])('renders one axis per unit for %s', (_name, data, expected) => {
+    expect(yAxes(optionFor(data))).toHaveLength(expected);
+  });
+
+  it('names each axis after the unit it carries', () => {
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.name)).toEqual([
+      'Dissolved Oxygen (%)',
+      'pH (pH)',
+      'OD600 (AU)',
+      'Temperature (°C)',
+    ]);
+  });
+
+  it('falls back to variable names on the axis that absorbed the overflow', () => {
+    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe('Temperature, Glucose, Agitation');
+  });
+
+  it('points every series at the axis holding its unit', () => {
+    expect(lineSeries(optionFor(fourUnitRun)).map((entry) => entry.yAxisIndex)).toEqual([
+      0, 1, 2, 3,
+    ]);
+    expect(lineSeries(optionFor(sixUnitRun)).map((entry) => entry.yAxisIndex)).toEqual([
+      0, 1, 2, 3, 3, 3,
+    ]);
+  });
+
+  it('places the extra axes on the right at the ported offsets', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+    const expected = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right', 'right']);
+    expect(yAxes(option).map((axis) => axis.offset)).toEqual([
+      0,
+      0,
+      expected.positions[3].offset,
+      expected.positions[4].offset,
+    ]);
+  });
+
+  it('rules the plot from the first axis only', () => {
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.splitLine)).toMatchObject([
+      { show: true },
+      { show: false },
+      { show: false },
+      { show: false },
+    ]);
+  });
+});
+
+describe('buildRunTimeSeriesOption grid', () => {
+  // The single-unit run is the "renders exactly as before" case, so its margins
+  // must stay the percentages the chart shipped with.
+  it('keeps the original percentage margins for a single axis', () => {
+    expect(optionFor(singleUnitRun, { width: 1200 }).grid).toMatchObject({
+      left: '3%',
+      right: '4%',
+    });
+  });
+
+  it('reserves the ported gutter once a second axis needs room', () => {
+    const expected = axisLayout(1200, [1, 2, 3, 4]);
+
+    expect(optionFor(fourUnitRun, { width: 1200 }).grid).toMatchObject({
+      left: expected.gridLeft,
+      right: expected.gridRight,
+    });
+  });
+
+  it('uses the no-width fallback until the container is measured', () => {
+    const expected = axisLayout(null, [1, 2, 3, 4]);
+
+    expect(optionFor(fourUnitRun).grid).toMatchObject({ right: expected.gridRight });
+  });
+});
+
+describe('buildRunTimeSeriesOption rendering', () => {
+  it.each(
+    syntheticRuns.map((run) => [run.run_name, run] as const)
+  )('sets the option ECharts is given for %s', (_name, data) => {
+    const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
+
+    expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the dark theme axis colours', () => {
+    const dark = optionFor(fourUnitRun, { isDark: true });
+
+    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject([
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+      { color: '#e5e7eb' },
+    ]);
+  });
+});
