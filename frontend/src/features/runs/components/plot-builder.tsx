@@ -27,9 +27,9 @@ interface PlotBuilderProps {
 }
 
 /**
- * The axes a variable can be moved to: the drawn ones plus the next one while
- * there is room. Offering all four regardless would let a user pick an axis
- * that is neither drawn nor the one about to be opened.
+ * The axes a variable can be moved to: the ones the layout holds plus the next
+ * one while there is room. Offering all four regardless would let a user pick
+ * an axis that neither exists nor is the one about to be opened.
  */
 function axisOptions(axisCount: number): AxisId[] {
   const count = Math.min(axisCount + 1, MAX_AXES);
@@ -55,8 +55,9 @@ export function PlotBuilder({
   );
   const options = axisOptions(layout.axes.length);
 
-  // The axis line takes the colour of the first variable still drawn on it, so
-  // the swatch has to read the same list the chart does.
+  // With more than one axis drawn the chart takes each axis line's colour from
+  // the first variable still drawn on it, so the swatch reads the same list;
+  // with one the line stays neutral and the swatch is only a series key.
   const swatchFor = (axis: PlotLayoutAxis) =>
     colors.get(axis.variables.find((name) => !hidden.has(name)) ?? axis.variables[0]);
 
@@ -81,6 +82,7 @@ export function PlotBuilder({
             <div className="mb-1 flex items-center gap-2">
               <span
                 aria-hidden="true"
+                data-testid={`plot-axis-swatch-${axis.id}`}
                 className="size-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: swatchFor(axis) }}
               />

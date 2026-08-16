@@ -60,7 +60,7 @@ describe('PlotBuilder', () => {
     expect(screen.getByTestId('plot-axis-2')).toHaveTextContent('Y2pH');
     // The chart colours by position in `variables`, and the axis line takes the
     // colour of the first variable on it.
-    expect(screen.getByTestId('plot-axis-1').querySelector('span')).toHaveStyle({
+    expect(screen.getByTestId('plot-axis-swatch-1')).toHaveStyle({
       backgroundColor: SERIES_COLORS[0],
     });
   });
@@ -93,6 +93,30 @@ describe('PlotBuilder', () => {
       'Y1',
       'Y2',
       'Y3',
+    ]);
+  });
+
+  // Four is the engine's cap, so there is no fifth to offer.
+  it('offers no axis past the fourth', async () => {
+    renderBuilder({
+      layout: {
+        axes: [1, 2, 3, 4].map((id) => ({
+          id: id as 1 | 2 | 3 | 4,
+          unit: '%',
+          variables: [`V${id}`],
+        })),
+        hidden: [],
+      },
+      variables: [1, 2, 3, 4].map((id) => variable(`V${id}`, '%')),
+    });
+
+    await userEvent.click(screen.getByLabelText('Axis for V1 display'));
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Y1',
+      'Y2',
+      'Y3',
+      'Y4',
     ]);
   });
 

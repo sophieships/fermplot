@@ -15,7 +15,11 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
     assayResults: Array<{ metric_display_name: string }>;
     samples: Array<{ sample_code: string }>;
   }) => (
-    <div data-testid="chart" data-hidden={layout.hidden.join(',')}>
+    <div
+      data-testid="chart"
+      data-hidden={layout.hidden.join(',')}
+      data-axes={layout.axes.map((axis) => axis.variables.join('|')).join(';')}
+    >
       {`${data.run_id};${assayResults.map((result) => result.metric_display_name).join(',')};`}
       {samples.map((sample) => sample.sample_code).join(',')}
     </div>
@@ -70,7 +74,15 @@ beforeAll(() => {
 describe('DataTab assay overlay', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runsAPI.getData).mockResolvedValue({ run_id: 'run-1', variables } as never);
+    vi.mocked(runsAPI.getData).mockImplementation(
+      () =>
+        // A fresh array per load, so "the layout survived" cannot pass on the
+        // memo seeing the same identity twice.
+        Promise.resolve({
+          run_id: 'run-1',
+          variables: variables.map((entry) => ({ ...entry })),
+        }) as never
+    );
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: [sample],
       total: 501,
@@ -139,6 +151,19 @@ describe('DataTab assay overlay', () => {
     await userEvent.click(screen.getByLabelText('pH'));
 
     expect(screen.getByTestId('chart')).toHaveAttribute('data-hidden', 'pH');
+  });
+
+  // The two callbacks take different arguments but the same first one, so a
+  // swap would typecheck; only driving the select end to end catches it.
+  it('hands the chart a variable the builder moved to another axis', async () => {
+    render(<DataTab runId="run-1" refreshKey={0} />);
+    expect(await screen.findByTestId('chart')).toHaveAttribute('data-axes', 'DO;pH');
+
+    await userEvent.click(screen.getByLabelText('Axis for Dissolved oxygen'));
+    await userEvent.click(screen.getByRole('option', { name: 'Y2' }));
+
+    expect(screen.getByTestId('chart')).toHaveAttribute('data-axes', 'pH|DO');
+    expect(screen.getByTestId('chart')).toHaveAttribute('data-hidden', '');
   });
 
   // The Assays and Quality tabs reload the run's points by bumping `refreshKey`;
