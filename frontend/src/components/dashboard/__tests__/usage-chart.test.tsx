@@ -1,8 +1,9 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { LineSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bucketActivityByDay,
   buildUsageChartOption,
@@ -35,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     runTimestamps: [] as string[],
     isLoading: false,
     isError: false,
+    error: null as unknown,
     refetch: vi.fn(),
   },
   renderedOptions: [] as UsageChartOption[],
@@ -67,6 +69,18 @@ echarts.use([SVGRenderer]);
 const charts: echarts.ECharts[] = [];
 const containers: HTMLElement[] = [];
 
+beforeEach(() => {
+  mocks.usage = {
+    days: DAYS,
+    ingestionTimestamps: INGESTION_TIMESTAMPS,
+    runTimestamps: RUN_TIMESTAMPS,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
+});
+
 afterEach(() => {
   for (const chart of charts.splice(0)) chart.dispose();
   for (const container of containers.splice(0)) container.remove();
@@ -82,6 +96,7 @@ function renderUsageChart(theme: string, resolvedTheme?: string): UsageChartOpti
     runTimestamps: RUN_TIMESTAMPS,
     isLoading: false,
     isError: false,
+    error: null,
     refetch: vi.fn(),
   };
   render(<UsageChart />);
@@ -143,6 +158,40 @@ describe('bucketActivityByDay', () => {
       { day: '2026-08-14', ingestions: 0, runs: 0 },
       { day: '2026-08-15', ingestions: 0, runs: 0 },
     ]);
+  });
+});
+
+describe('UsageChart states', () => {
+  it('titles the card with the window it plots', () => {
+    renderUsageChart('light', 'light');
+
+    expect(screen.getByText('Activity, last 14 days')).toBeInTheDocument();
+  });
+
+  it('renders a skeleton instead of an empty chart while the sources load', () => {
+    mocks.usage = { ...mocks.usage, days: DAYS, isLoading: true };
+    const { container } = render(<UsageChart />);
+
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
+    expect(screen.queryByTestId('usage-chart')).toBeNull();
+  });
+
+  it('offers a retry instead of a chart of zeros when the sources fail', async () => {
+    const refetch = vi.fn();
+    mocks.usage = {
+      ...mocks.usage,
+      days: DAYS,
+      isError: true,
+      error: new Error('Usage unreachable'),
+      refetch,
+    };
+    render(<UsageChart />);
+
+    expect(screen.getByText('Usage unreachable')).toBeInTheDocument();
+    expect(screen.queryByTestId('usage-chart')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
 

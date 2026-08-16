@@ -127,16 +127,40 @@ describe('RecentActivity', () => {
     expect(screen.getByText('Fed-batch B')).toBeInTheDocument();
   });
 
-  it('caps the merged feed at ten items', () => {
+  it('keeps the ten newest across sources rather than the first ten it merged', () => {
+    // Runs are the first source merged, so slicing before sorting would keep exactly these.
     mocks.activity.runs = Array.from({ length: 10 }, (_, index) =>
-      run(`r${index}`, `Run ${index}`, `2026-08-0${index % 9}T00:00:00Z`)
+      run(`r${index}`, `Run ${index}`, `2026-08-${String(index + 1).padStart(2, '0')}T00:00:00Z`)
     );
     mocks.activity.ingestions = Array.from({ length: 10 }, (_, index) =>
-      ingestion(`i${index}`, `2026-08-1${index % 9}T00:00:00Z`)
+      ingestion(`i${index}`, `2026-08-${String(index + 11).padStart(2, '0')}T00:00:00Z`)
     );
     render(<RecentActivity />);
 
-    expect(screen.getAllByRole('listitem')).toHaveLength(10);
+    const timestamps = screen
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('time')?.getAttribute('datetime') ?? '');
+
+    expect(timestamps).toHaveLength(10);
+    expect(timestamps).toEqual([...timestamps].sort().reverse());
+    // The ingestions are the ten newest, so no run may have survived the cap.
+    expect(timestamps.every((timestamp) => timestamp >= '2026-08-11')).toBe(true);
+  });
+
+  it('renders an analysis run with no run to link to as plain text', () => {
+    mocks.activity.analysisRuns = [analysisRun('a1', '2026-08-13T08:00:00Z', { run_id: null })];
+    render(<RecentActivity />);
+
+    expect(screen.getByRole('listitem')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('renders skeletons rather than an empty state while the sources load', () => {
+    mocks.activity = { ...mocks.activity, isLoading: true };
+    const { container } = render(<RecentActivity />);
+
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No activity yet — upload a CSV to get started')).toBeNull();
   });
 
   it('invites a first upload when the workspace has no activity', () => {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StatsCards } from '../stats-cards';
@@ -39,13 +39,13 @@ beforeEach(() => {
 });
 
 describe('StatsCards', () => {
-  it('shows exactly the three workspace KPIs with their fetched values', () => {
+  it('shows exactly the three workspace KPIs, each card carrying its own value', () => {
     render(<StatsCards />);
 
     expect(screen.getAllByRole('link')).toHaveLength(3);
-    expect(screen.getByText('42')).toBeInTheDocument();
-    expect(screen.getByText('17')).toBeInTheDocument();
-    expect(screen.getByText('5')).toBeInTheDocument();
+    expect(within(linkFor('Runs in workspace')).getByText('42')).toBeInTheDocument();
+    expect(within(linkFor('Completed runs')).getByText('17')).toBeInTheDocument();
+    expect(within(linkFor('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
   });
 
   it('links each KPI to the view that reports the same number', () => {
