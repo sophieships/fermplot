@@ -1,21 +1,29 @@
 import { act, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 
 vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: ({
     data,
+    layout,
     assayResults,
     samples,
   }: {
     data: { run_id: string };
+    layout: PlotLayout;
     assayResults: Array<{ metric_display_name: string }>;
     samples: Array<{ sample_code: string }>;
   }) => (
-    <div data-testid="chart">
+    <div data-testid="chart" data-hidden={layout.hidden.join(',')}>
       {`${data.run_id};${assayResults.map((result) => result.metric_display_name).join(',')};`}
       {samples.map((sample) => sample.sample_code).join(',')}
     </div>
   ),
+}));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ principal: { active_workspace: { id: 'ws-1' } } }),
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -33,11 +41,36 @@ import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
 const sample = { id: 'sample-501', sample_code: 'S-501' };
 const assayResult = { id: 'result-501', metric_display_name: 'Later-page glucose' };
+const variables = [
+  {
+    variable_name: 'DO',
+    variable_display_name: 'Dissolved oxygen',
+    unit: '%',
+    times: [0, 1],
+    values: [90, 80],
+  },
+  {
+    variable_name: 'pH',
+    variable_display_name: 'pH',
+    unit: 'pH',
+    times: [0, 1],
+    values: [7, 6.9],
+  },
+];
+
+// Radix's Select drives its trigger with the pointer-capture APIs happy-dom
+// does not implement.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 describe('DataTab assay overlay', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runsAPI.getData).mockResolvedValue({ run_id: 'run-1' } as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue({ run_id: 'run-1', variables } as never);
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: [sample],
       total: 501,
@@ -89,6 +122,37 @@ describe('DataTab assay overlay', () => {
     consoleError.mockRestore();
   });
 
+  it('mounts the plot builder above the chart', async () => {
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    const builder = await screen.findByRole('region', { name: 'Plot builder' });
+    expect(builder).toHaveTextContent('Dissolved oxygen');
+    expect(builder.compareDocumentPosition(screen.getByTestId('chart'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+  });
+
+  it('hands the chart the layout the builder edits', async () => {
+    render(<DataTab runId="run-1" refreshKey={0} />);
+    expect(await screen.findByTestId('chart')).toHaveAttribute('data-hidden', '');
+
+    await userEvent.click(screen.getByLabelText('pH'));
+
+    expect(screen.getByTestId('chart')).toHaveAttribute('data-hidden', 'pH');
+  });
+
+  // The Assays and Quality tabs reload the run's points by bumping `refreshKey`;
+  // the layout is keyed by the run, so the reload must not undo the edit.
+  it('keeps the layout across a refreshKey reload', async () => {
+    const { rerender } = render(<DataTab runId="run-1" refreshKey={0} />);
+    await screen.findByTestId('chart');
+    await userEvent.click(screen.getByLabelText('pH'));
+
+    rerender(<DataTab runId="run-1" refreshKey={1} />);
+
+    expect(await screen.findByTestId('chart')).toHaveAttribute('data-hidden', 'pH');
+  });
+
   it('ignores a superseded multi-page load', async () => {
     let resolveOldData: (value: unknown) => void = () => undefined;
     let resolveOldSamples: (value: unknown) => void = () => undefined;
@@ -104,7 +168,7 @@ describe('DataTab assay overlay', () => {
     });
     vi.mocked(runsAPI.getData)
       .mockReturnValueOnce(oldData as never)
-      .mockResolvedValueOnce({ run_id: 'new-run' } as never);
+      .mockResolvedValueOnce({ run_id: 'new-run', variables } as never);
     vi.mocked(samplesAPI.listAllRun)
       .mockReturnValueOnce(oldSamples as never)
       .mockResolvedValueOnce({
@@ -125,7 +189,7 @@ describe('DataTab assay overlay', () => {
     expect(await screen.findByTestId('chart')).toHaveTextContent('new-run;New analyte;NEW-SAMPLE');
 
     await act(async () => {
-      resolveOldData({ run_id: 'old-run' });
+      resolveOldData({ run_id: 'old-run', variables });
       resolveOldSamples({
         items: [{ id: 'old-sample', sample_code: 'STALE-SAMPLE' }],
         total: 1,
