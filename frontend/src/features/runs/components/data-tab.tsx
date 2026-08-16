@@ -40,8 +40,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [assayResultsUnavailable, setAssayResultsUnavailable] = useState(false);
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
   const loadGeneration = useRef(0);
-  // Keyed by the run, not by the loaded data, so an Assays or Quality edit that
-  // bumps `refreshKey` reloads the points without resetting the user's layout.
+  // `runId`, not `data`: a refresh keeps the layout.
   const { layout, setAxis, toggleVariable, resetToAuto, isCustom } = usePlotLayout(
     runId,
     data?.variables ?? NO_VARIABLES

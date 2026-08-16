@@ -40,8 +40,8 @@ export type RunTimeSeriesOption = ComposeOption<
  * Being a constant, it also stops clearing its neighbour once the axes are
  * closer together than the gap plus the rotated name's half glyph height:
  * measured, a four-axis run crowds below ~440px and a three-axis one below
- * ~335px, where the spacing is still ~51px. That is a narrow-viewport problem for the
- * picker in #465 to answer by showing fewer axes, not by shrinking this.
+ * ~335px, where the spacing is still ~51px. That is a narrow-viewport problem the
+ * plot builder answers by drawing fewer axes, not one to shrink this for.
  */
 const Y_AXIS_NAME_GAP = 45;
 

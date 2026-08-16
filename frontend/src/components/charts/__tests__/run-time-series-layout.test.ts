@@ -336,7 +336,8 @@ describe('axisTitle', () => {
 });
 
 // The positive case is covered above via defaultAxisAssignment; these are the
-// constraints the schema exists to enforce once #465 parses a stored layout.
+// constraints the schema exists to enforce where `usePlotLayout` parses a
+// stored layout.
 describe('PlotLayoutSchema', () => {
   const axis = { id: 1, unit: '%', variables: ['DO'] };
 
