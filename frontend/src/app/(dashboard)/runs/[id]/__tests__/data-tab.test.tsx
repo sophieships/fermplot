@@ -267,4 +267,45 @@ describe('DataTab chart export', () => {
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
+
+  // The export module is fetched on click, so a deploy under a long-lived tab
+  // fails here first -- and next/dynamic memoizes it, so retrying cannot work.
+  it('sends the user to reload when the export module cannot be fetched', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(exportRunChart).mockImplementation(() => {
+      const chunkError = new Error('Loading chunk 2295 failed');
+      chunkError.name = 'ChunkLoadError';
+      throw chunkError;
+    });
+    const user = await openExportMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
+
+    expect(
+      await screen.findByText(
+        'The export tools could not be loaded. Reload the page and try again.'
+      )
+    ).toBeVisible();
+    consoleError.mockRestore();
+  });
+
+  it('drops a stale export failure when the run data reloads', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(exportRunChart).mockImplementationOnce(() => {
+      throw new Error('renderer unavailable');
+    });
+    const user = userEvent.setup();
+    const { rerender } = render(<DataTab runId="run-1" refreshKey={0} />);
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
+    await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
+    expect(await screen.findByText('The chart could not be exported. Try again.')).toBeVisible();
+
+    rerender(<DataTab runId="run-1" refreshKey={1} />);
+
+    expect(await screen.findByRole('button', { name: 'Export' })).toBeVisible();
+    expect(
+      screen.queryByText('The chart could not be exported. Try again.')
+    ).not.toBeInTheDocument();
+    consoleError.mockRestore();
+  });
 });

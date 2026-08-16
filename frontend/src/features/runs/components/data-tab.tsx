@@ -16,7 +16,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
-import { logError } from '@/lib/error-utils';
+import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
@@ -52,6 +52,9 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
       try {
         setLoading(true);
         setError(null);
+        // A failure from the run this reload replaces would otherwise sit over
+        // the new one's healthy chart.
+        setExportError(null);
         const [response, overlayResults, overlaySamples] = await Promise.all([
           runsAPI.getData(runId),
           assayResultsAPI
@@ -133,7 +136,13 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         });
       } catch (err) {
         logError(err, { runId, format, operation: 'exportChart' });
-        setExportError('The chart could not be exported. Try again.');
+        // next/dynamic memoizes a failed chunk fetch, so "try again" is advice
+        // that cannot work; only a reload picks up the new build.
+        setExportError(
+          isChunkLoadError(err)
+            ? 'The export tools could not be loaded. Reload the page and try again.'
+            : 'The chart could not be exported. Try again.'
+        );
       }
     },
     [runId, assayResults, samples]
