@@ -9,7 +9,13 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import { axisLayout, axisTitle } from './run-time-series-layout';
+import {
+  axisLayout,
+  axisTitle,
+  drawnAxes,
+  SERIES_COLORS,
+  SERIES_COLORS_DARK,
+} from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
@@ -23,32 +29,6 @@ export type RunTimeSeriesOption = ComposeOption<
   | TooltipComponentOption
 >;
 
-const SERIES_COLORS = [
-  '#2563eb',
-  '#22c55e',
-  '#f59e42',
-  '#a855f7',
-  '#ec4899',
-  '#14b8a6',
-  '#f43f5e',
-  '#8b5cf6',
-  '#06b6d4',
-  '#84cc16',
-];
-
-const SERIES_COLORS_DARK = [
-  '#60a5fa',
-  '#34d399',
-  '#fbbf24',
-  '#c084fc',
-  '#f472b6',
-  '#2dd4bf',
-  '#fb7185',
-  '#a78bfa',
-  '#22d3ee',
-  '#a3e635',
-];
-
 /**
  * Distance from the axis line to its name, in px. It has to clear the tick
  * labels, so it tracks the widest label a value axis is likely to draw, and
@@ -60,8 +40,8 @@ const SERIES_COLORS_DARK = [
  * Being a constant, it also stops clearing its neighbour once the axes are
  * closer together than the gap plus the rotated name's half glyph height:
  * measured, a four-axis run crowds below ~440px and a three-axis one below
- * ~335px, where the spacing is still ~51px. That is a narrow-viewport problem for the
- * picker in #465 to answer by showing fewer axes, not by shrinking this.
+ * ~335px, where the spacing is still ~51px. That is a narrow-viewport problem the
+ * plot builder answers by drawing fewer axes, not one to shrink this for.
  */
 const Y_AXIS_NAME_GAP = 45;
 
@@ -88,25 +68,11 @@ export function buildRunTimeSeriesOption(
   const axisColor = isDark ? '#e5e7eb' : '#333';
   const gridColor = isDark ? '#27272a' : '#e5e7eb';
 
-  // Resolve `hidden` once, here. An axis whose variables are all hidden would
-  // otherwise still be titled, coloured and paid for in gutter while drawing
-  // nothing. The invariant to keep is that the list `yAxis` is mapped from and
-  // the list `placementOf` searches are the same one -- filtering only the
-  // former is what would slide every series onto the wrong axis.
-  const hiddenVariables = new Set(layout.hidden);
-  const drawn = layout.axes
-    .map((axis) => ({
-      ...axis,
-      variables: axis.variables.filter((name) => !hiddenVariables.has(name)),
-    }))
-    .filter((axis) => axis.variables.length > 0);
-  // Hiding every variable would leave `yAxis: []`, which ECharts throws on.
-  // An empty plot that still has its scales beats a crash, and only #465's
-  // picker can get here anyway.
-  const visible: PlotLayout = {
-    axes: drawn.length > 0 ? drawn : layout.axes,
-    hidden: layout.hidden,
-  };
+  // Resolve `hidden` once, here. The invariant to keep is that the list `yAxis`
+  // is mapped from and the list `placementOf` searches are the same one --
+  // filtering only the former is what would slide every series onto the wrong
+  // axis.
+  const visible: PlotLayout = { axes: drawnAxes(layout), hidden: layout.hidden };
 
   // Placement follows the order the axes are *drawn* in, not the ids they were
   // stored under: id 1 is the left-hand axis, so a layout that has lost its

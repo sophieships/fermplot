@@ -43,10 +43,11 @@ interface SeriesPlacement {
 /**
  * A variable no axis mentions falls back to the first axis.
  *
- * Unreachable today -- the only producer, `defaultAxisAssignment`, is built
- * from the same variables this walks. It goes live with the stored layouts of
- * #465, where the alternative to a possibly-wrong scale is not plotting the
- * variable at all; that trade is that issue's to make.
+ * Still unreachable with the stored layouts of #465: `reconcile`
+ * (`features/runs/hooks/use-plot-layout.ts`) puts every variable the run
+ * delivers on an axis, and hidden ones are filtered out before this is called.
+ * It goes live only for a producer that can drop a visible variable from every
+ * axis, where the alternative to a possibly-wrong scale is not plotting it.
  */
 function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement {
   const axisIndex = layout.axes.findIndex((axis) => axis.variables.includes(variableName));

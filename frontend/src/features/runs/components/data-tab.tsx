@@ -3,7 +3,6 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RunChartExportFormat } from '@/components/charts/export-run-chart';
-import { defaultAxisAssignment } from '@/components/charts/run-time-series-layout';
 import { hasRunTimeSeriesPoints } from '@/components/charts/run-time-series-options';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
@@ -14,10 +13,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PlotBuilder } from '@/features/runs/components/plot-builder';
+import { usePlotLayout } from '@/features/runs/hooks/use-plot-layout';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 // ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
@@ -25,6 +26,9 @@ const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
   { ssr: false, loading: () => <Skeleton className="h-[450px] w-full" /> }
 );
+
+/** Stable identity, so the layout hook does not re-fold on every render before the data lands. */
+const NO_VARIABLES: RunDataVariable[] = [];
 
 interface DataTabProps {
   runId: string;
@@ -45,6 +49,11 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
   const [samplesUnavailable, setSamplesUnavailable] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const loadGeneration = useRef(0);
+  // `runId`, not `data`: a refresh keeps the layout.
+  const { layout, setAxis, toggleVariable, resetToAuto, isCustom } = usePlotLayout(
+    runId,
+    data?.variables ?? NO_VARIABLES
+  );
 
   const load = useCallback(
     async (refreshRequestKey: number) => {
@@ -127,9 +136,10 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         const { exportRunChart } = await import('@/components/charts/export-run-chart');
         exportRunChart({
           data: runData,
-          // The same assignment the chart makes for itself, duplicated
-          // deliberately until #465 gives the layout an owner.
-          layout: defaultAxisAssignment(runData.variables),
+          // The layout the user is looking at, not a fresh auto assignment:
+          // #465 made it owned state, and an export that ignored it would
+          // publish a different figure from the one on screen.
+          layout,
           format,
           runName: runData.run_name,
           // Shaped as the chart shapes it: an export missing the assay points
@@ -148,7 +158,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         );
       }
     },
-    [runId, assayResults, samples]
+    [runId, assayResults, samples, layout]
   );
 
   useEffect(() => {
@@ -194,6 +204,14 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
             remaining records are not plotted.
           </output>
         )}
+        <PlotBuilder
+          variables={data.variables}
+          layout={layout}
+          onToggleVariable={toggleVariable}
+          onSetAxis={setAxis}
+          onReset={resetToAuto}
+          isCustom={isCustom}
+        />
         {/* No points means the chart below renders its empty state, and an export
             would either throw on an axis-less option or write a blank figure. */}
         {hasRunTimeSeriesPoints(data) && (
@@ -216,7 +234,12 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
             </DropdownMenu>
           </div>
         )}
-        <RunTimeSeriesChart data={data} assayResults={assayResults} samples={samples} />
+        <RunTimeSeriesChart
+          data={data}
+          layout={layout}
+          assayResults={assayResults}
+          samples={samples}
+        />
       </div>
     </FeatureErrorBoundary>
   );
