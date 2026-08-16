@@ -163,7 +163,8 @@ export function UsageChart(): React.ReactElement {
   let body: React.ReactNode;
   if (isError) {
     body = (
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="space-y-3">
+        <p className="text-sm font-medium">The activity chart could not load.</p>
         <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again

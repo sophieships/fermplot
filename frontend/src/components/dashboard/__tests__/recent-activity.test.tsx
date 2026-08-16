@@ -118,17 +118,17 @@ describe('RecentActivity', () => {
     ]);
   });
 
-  it.each([[null], ['']])(
-    'falls back to the run name when the job has no filename (%p)',
-    (filename) => {
-      mocks.activity.ingestions = [
-        ingestion('i2', '2026-08-15T12:00:00Z', { filename, run_name: 'Fed-batch B' }),
-      ];
-      render(<RecentActivity />);
+  it.each([
+    [null],
+    [''],
+  ])('falls back to the run name when the job has no filename (%p)', (filename) => {
+    mocks.activity.ingestions = [
+      ingestion('i2', '2026-08-15T12:00:00Z', { filename, run_name: 'Fed-batch B' }),
+    ];
+    render(<RecentActivity />);
 
-      expect(screen.getByText('Fed-batch B')).toBeInTheDocument();
-    }
-  );
+    expect(screen.getByText('Fed-batch B')).toBeInTheDocument();
+  });
 
   it('keeps the ten newest across sources rather than the first ten it merged', () => {
     // Runs are the first source merged, so slicing before sorting would keep exactly these.
