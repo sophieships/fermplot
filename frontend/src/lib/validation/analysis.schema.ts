@@ -12,7 +12,7 @@ export const AnalysisRunListItemSchema = z.object({
   analysis_type: z.string().min(1),
   status: z.string().min(1),
   created_at: z.string(),
-  // Unconstrained: display-only, and the column is NOT NULL without a non-empty CHECK.
+  // Unconstrained: display-only, and no CHECK keeps the column from holding an empty string.
   created_by: z.string().nullable().optional(),
 });
 

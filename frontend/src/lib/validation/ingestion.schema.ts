@@ -4,8 +4,8 @@ export const IngestionJobListItemSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
   status: z.string().min(1),
-  // Display-only strings are left unconstrained: the columns behind them are NOT NULL but
-  // never CHECKed for emptiness, and one empty value would reject the whole page.
+  // Display-only strings are left unconstrained: no column behind them is CHECKed for
+  // emptiness, and one empty value would reject the whole page rather than one row.
   current_step: z.string().nullable().optional(),
   created_at: z.string(),
   completed_at: z.string().nullable().optional(),

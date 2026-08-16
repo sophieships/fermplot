@@ -154,6 +154,13 @@ describe('bucketActivityByDay', () => {
     ]);
   });
 
+  it('drops a timestamp it cannot parse instead of throwing', () => {
+    expect(bucketActivityByDay(DAYS, ['not a date'], RUN_TIMESTAMPS)).toEqual([
+      { day: '2026-08-14', ingestions: 0, runs: 1 },
+      { day: '2026-08-15', ingestions: 0, runs: 0 },
+    ]);
+  });
+
   it('keeps a bucket per requested day even with nothing to count', () => {
     expect(bucketActivityByDay(DAYS, [], [])).toEqual([
       { day: '2026-08-14', ingestions: 0, runs: 0 },
