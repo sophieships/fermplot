@@ -103,7 +103,7 @@ def list_ingestions(
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List the workspace's ingestion jobs, newest first (via DataSource join)."""
+    """List the workspace's ingestion jobs by creation time, newest first (via DataSource join)."""
     query = scope_workspace_query(
         db.query(IngestionJob, DataSource.run_id, Run.name, UploadedFile.filename)
         .join(DataSource, IngestionJob.data_source_id == DataSource.id)

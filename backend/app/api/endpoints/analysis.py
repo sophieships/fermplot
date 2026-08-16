@@ -239,7 +239,7 @@ async def list_analysis_runs(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List persisted analysis runs, optionally filtered by file or run."""
+    """List persisted analysis runs, optionally filtered by file and/or run."""
     query = scope_workspace_query(
         db.query(AnalysisRun),
         AnalysisRun.workspace_id,

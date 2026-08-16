@@ -55,7 +55,7 @@ class IngestionJobDetail(BaseModel):
 
 
 class IngestionJobListItem(IngestionJobSummary):
-    """Ingestion job with its run identity; filename is null for non-upload sources."""
+    """Ingestion job with its run identity; filename is null when no uploaded file remains."""
 
     run_id: str
     run_name: str
@@ -63,7 +63,7 @@ class IngestionJobListItem(IngestionJobSummary):
 
 
 class IngestionJobListResponse(BaseModel):
-    """Paginated workspace-wide ingestion job list, newest first."""
+    """Paginated list of ingestion jobs."""
 
     jobs: list[IngestionJobListItem]
     total: int = Field(..., ge=0)
