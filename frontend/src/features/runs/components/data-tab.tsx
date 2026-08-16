@@ -138,8 +138,9 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         });
       } catch (err) {
         logError(err, { runId, format, operation: 'exportChart' });
-        // next/dynamic memoizes a failed chunk fetch, so "try again" is advice
-        // that cannot work; only a reload picks up the new build.
+        // The chunk is fetched from a hashed URL a deploy has already replaced,
+        // so "try again" is advice that cannot work: a second click asks for the
+        // same missing file, and only a reload picks up the new build.
         setExportError(
           isChunkLoadError(err)
             ? 'The export tools could not be loaded. Reload the page and try again.'

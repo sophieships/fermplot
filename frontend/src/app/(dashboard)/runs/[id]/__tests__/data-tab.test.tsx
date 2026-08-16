@@ -273,8 +273,8 @@ describe('DataTab chart export', () => {
   });
 
   // A deploy under a long-lived tab fails the on-click chunk fetch first, and
-  // next/dynamic memoizes the rejection, so retrying cannot work. The module is
-  // mocked here, so the error's shape stands in for the rejected import.
+  // retrying asks for the same replaced URL. The module is mocked here, so the
+  // error's shape stands in for the rejected import.
   it('sends the user to reload when the export module cannot be fetched', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(exportRunChart).mockImplementation(() => {
