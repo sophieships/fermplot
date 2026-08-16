@@ -11,6 +11,7 @@ import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
+import type { RunAssayOverlay } from './run-time-series-options';
 
 // The same set `run-time-series-chart.tsx` installs, plus the SVG renderer this
 // module alone needs. echarts.use() is process-wide and idempotent, so the two
@@ -60,6 +61,8 @@ export interface ExportRunChartInput {
   format: RunChartExportFormat;
   /** Names the downloaded file; slugged, so any run name is safe to pass. */
   runName: string;
+  /** The assay scatter the mounted chart draws. Omitted, the export loses it. */
+  overlay?: RunAssayOverlay;
 }
 
 /** Lowercase ASCII-and-dashes, so the filename survives every OS the app runs on. */
@@ -96,7 +99,13 @@ function triggerDownload(href: string, filename: string): void {
  * That the figure is rebuilt from `data` also means it is exported at full range
  * -- an on-screen dataZoom is a reading aid, not part of the layout.
  */
-export function exportRunChart({ data, layout, format, runName }: ExportRunChartInput): void {
+export function exportRunChart({
+  data,
+  layout,
+  format,
+  runName,
+  overlay,
+}: ExportRunChartInput): void {
   const container = document.createElement('div');
   const chart = echarts.init(container, undefined, {
     renderer: format === 'svg' ? 'svg' : 'canvas',
@@ -109,6 +118,7 @@ export function exportRunChart({ data, layout, format, runName }: ExportRunChart
       ...buildRunTimeSeriesOption(data, layout, {
         isDark: false,
         width: EXPORT_WIDTH_PX,
+        overlay,
       }),
       // Both are read the instant setOption returns, so an animating chart would
       // be captured mid-transition.

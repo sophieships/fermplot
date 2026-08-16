@@ -126,13 +126,16 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           layout: defaultAxisAssignment(runData.variables),
           format,
           runName: runData.run_name,
+          // Shaped as the chart shapes it: an export missing the assay points
+          // the user is looking at is a different figure, not a smaller one.
+          overlay: assayResults.length > 0 ? { results: assayResults, samples } : undefined,
         });
       } catch (err) {
         logError(err, { runId, format, operation: 'exportChart' });
         setExportError('The chart could not be exported. Try again.');
       }
     },
-    [runId]
+    [runId, assayResults, samples]
   );
 
   useEffect(() => {

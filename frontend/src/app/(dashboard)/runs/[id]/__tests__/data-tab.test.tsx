@@ -217,6 +217,30 @@ describe('DataTab chart export', () => {
     });
   });
 
+  // The mounted chart draws assay results over the run series; an export that
+  // quietly leaves them out is a different figure, not a smaller one.
+  it('exports the assay overlay the chart is drawing', async () => {
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [sample],
+      total: 1,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [assayResult],
+      total: 1,
+      truncated: false,
+    } as never);
+    const user = await openExportMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'SVG (1200×400)' }));
+
+    expect(exportRunChart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        overlay: { results: [assayResult], samples: [sample] },
+      })
+    );
+  });
+
   it('reports a failed export instead of dropping it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.mocked(exportRunChart).mockImplementation(() => {
