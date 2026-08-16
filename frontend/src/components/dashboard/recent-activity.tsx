@@ -49,7 +49,7 @@ function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): Act
       kind: 'ingestion' as const,
       timestamp: job.created_at,
       title: `Ingestion ${job.status}`,
-      // The uploaded file can be gone while the job remains, so fall back to the run.
+      // No filename when the source is not a CSV upload, or when its file was cleared.
       subtitle: job.filename ?? job.run_name,
       href: `/runs/${job.run_id}`,
     })),

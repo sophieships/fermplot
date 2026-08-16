@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LAYOUT } from '@/components/dashboard/widget-registry';
 import { useDashboardLayout } from '../use-dashboard-layout';
 
-// The shared setup file installs a fully mocked localStorage.
+// features/runs/__tests__/setup.ts (wired in vitest.config.ts) mocks localStorage globally.
 const storage = {
   getItem: vi.mocked(localStorage.getItem),
   setItem: vi.mocked(localStorage.setItem),

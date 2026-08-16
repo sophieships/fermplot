@@ -6,7 +6,10 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/** Rows pulled from each source before the activity feed merges them. */
+// Every query key below embeds scopeKey (`${principal.id}:${active_workspace.id}`) so a
+// workspace switch cannot serve the previous workspace's cached runs or ingestions.
+
+/** Rows pulled from each source before the feed merges and re-caps them (MAX_ITEMS). */
 export const ACTIVITY_SOURCE_LIMIT = 10;
 
 /** Window the "ingestions, last N days" KPI counts over. */
@@ -15,7 +18,9 @@ export const STATS_WINDOW_DAYS = 7;
 /** Window the usage chart plots. */
 export const USAGE_WINDOW_DAYS = 14;
 
-/** Rows the usage chart samples per source; also the API's maximum page size. */
+// 200 is the page-size ceiling both /ingestions and /runs declare today. Nothing enforces
+// the match: raising it backend-side silently under-samples, lowering it returns 422.
+/** Rows the usage chart samples per source. */
 export const USAGE_SAMPLE_CAP = 200;
 
 /** The `days` UTC calendar days ending on `now`, oldest first, as `YYYY-MM-DD`. */
@@ -27,8 +32,8 @@ export function utcDayKeys(now: Date, days: number): string[] {
 }
 
 /**
- * Start of the window `utcDayKeys` describes. Aligning to midnight UTC keeps the
- * value — and therefore the react-query key — stable across renders within a day.
+ * Midnight UTC on the oldest of `dayKeys`. Because `utcDayKeys` aligns to whole UTC days,
+ * this string — and therefore the react-query key holding it — changes only once a day.
  */
 export function windowStart(dayKeys: string[]): string {
   return `${dayKeys[0]}T00:00:00Z`;

@@ -116,7 +116,8 @@ function newContainer(): HTMLElement {
 /**
  * ECharts reports each missing module once per process and never resets, so the
  * first render in this file is the only one that can observe the diagnostic.
- * Every render here must go through this helper or that first one goes unchecked.
+ * Every render that reaches ECharts must go through this helper or that first one goes
+ * unchecked. The component renders above are exempt only because the chart is mocked.
  */
 function renderExpectingNoMissingModules(isDark: boolean): HTMLElement {
   const errors: string[] = [];
