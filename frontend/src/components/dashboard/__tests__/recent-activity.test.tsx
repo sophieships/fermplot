@@ -1,13 +1,38 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RunStatus } from '@/features/runs/types';
+import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
+import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+import type { RunSummary } from '@/lib/validation/runs.schema';
 import { RecentActivity } from '../recent-activity';
 
-function run(id: string, name: string, createdAt: string) {
-  return { id, name, status: 'completed', created_at: createdAt };
+// Typed against the schemas so a contract change breaks these fixtures rather than the widget.
+function run(id: string, name: string, createdAt: string): RunSummary {
+  return {
+    id,
+    name,
+    status: RunStatus.COMPLETED,
+    created_at: createdAt,
+    program: null,
+    site: null,
+    scale_l: null,
+    organism: null,
+    product: null,
+    model_key: null,
+    operation_mode: null,
+    anomaly_profile: null,
+    campaign: null,
+    seed: null,
+    tags: null,
+  };
 }
 
-function ingestion(id: string, createdAt: string, overrides: Record<string, unknown> = {}) {
+function ingestion(
+  id: string,
+  createdAt: string,
+  overrides: Partial<IngestionJobListItem> = {}
+): IngestionJobListItem {
   return {
     id,
     data_source_id: `ds-${id}`,
@@ -20,7 +45,11 @@ function ingestion(id: string, createdAt: string, overrides: Record<string, unkn
   };
 }
 
-function analysisRun(id: string, createdAt: string, overrides: Record<string, unknown> = {}) {
+function analysisRun(
+  id: string,
+  createdAt: string,
+  overrides: Partial<AnalysisRunListItem> = {}
+): AnalysisRunListItem {
   return {
     id,
     run_id: `run-${id}`,
@@ -34,9 +63,9 @@ function analysisRun(id: string, createdAt: string, overrides: Record<string, un
 
 const mocks = vi.hoisted(() => ({
   activity: {
-    runs: [] as ReturnType<typeof run>[],
-    ingestions: [] as ReturnType<typeof ingestion>[],
-    analysisRuns: [] as ReturnType<typeof analysisRun>[],
+    runs: [] as RunSummary[],
+    ingestions: [] as IngestionJobListItem[],
+    analysisRuns: [] as AnalysisRunListItem[],
     isLoading: false,
     isError: false,
     error: null as unknown,

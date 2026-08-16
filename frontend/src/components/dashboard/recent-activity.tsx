@@ -7,6 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDashboardActivity } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
+import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+import type { RunSummary } from '@/lib/validation/runs.schema';
 
 const MAX_ITEMS = 10;
 
@@ -25,10 +28,11 @@ interface ActivityItem {
   href: string | null;
 }
 
-type ActivitySources = Pick<
-  ReturnType<typeof useDashboardActivity>,
-  'runs' | 'ingestions' | 'analysisRuns'
->;
+interface ActivitySources {
+  runs: RunSummary[];
+  ingestions: IngestionJobListItem[];
+  analysisRuns: AnalysisRunListItem[];
+}
 
 function mergeActivity({ runs, ingestions, analysisRuns }: ActivitySources): ActivityItem[] {
   const items: ActivityItem[] = [
