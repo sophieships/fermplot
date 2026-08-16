@@ -12,7 +12,14 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  USAGE_SAMPLE_CAP,
+  USAGE_WINDOW_DAYS,
+  useDashboardUsage,
+} from '@/features/dashboard/hooks/use-dashboard-data';
 
 // A module missing here is reported only when NODE_ENV !== 'production'.
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
@@ -22,16 +29,69 @@ export type UsageChartOption = echarts.ComposeOption<
   GridComponentOption | LineSeriesOption | TooltipComponentOption
 >;
 
-const CHART_DATA = {
-  days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-  runs: [3, 5, 2, 8, 6, 4, 7],
-  uploads: [5, 8, 6, 12, 9, 7, 10],
-};
+/** One UTC calendar day (`YYYY-MM-DD`) of the chart with the counts plotted on it. */
+export interface UsageBucket {
+  day: string;
+  ingestions: number;
+  runs: number;
+}
+
+// The runs list has no `since` filter, so its series only sees the newest page of runs.
+const CAP_NOTE = `Runs counted from the ${USAGE_SAMPLE_CAP} most recent runs`;
 
 const SERIES_COLORS = {
   runs: '#3b82f6',
-  uploads: '#10b981',
+  ingestions: '#10b981',
 };
+
+const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: '2-digit',
+  timeZone: 'UTC',
+});
+
+/** Counts each timestamp into its UTC calendar day; anything outside `days` is dropped. */
+export function bucketActivityByDay(
+  days: string[],
+  ingestionTimestamps: string[],
+  runTimestamps: string[]
+): UsageBucket[] {
+  const buckets = new Map<string, UsageBucket>(
+    days.map((day) => [day, { day, ingestions: 0, runs: 0 }])
+  );
+
+  for (const timestamp of ingestionTimestamps) {
+    const bucket = buckets.get(timestamp.slice(0, 10));
+    if (bucket) bucket.ingestions += 1;
+  }
+  for (const timestamp of runTimestamps) {
+    const bucket = buckets.get(timestamp.slice(0, 10));
+    if (bucket) bucket.runs += 1;
+  }
+
+  return days.map((day) => buckets.get(day) ?? { day, ingestions: 0, runs: 0 });
+}
+
+/** The fields this tooltip reads; ECharts hands over a superset of them. */
+export interface UsageTooltipEntry {
+  name?: string;
+  // A string in the default HTML render mode, a rich-text descriptor otherwise.
+  marker?: unknown;
+  seriesName?: string;
+  value?: unknown;
+}
+
+/** Axis tooltip: one row per series, then the note about what the runs series can see. */
+export function formatUsageTooltip(params: UsageTooltipEntry | UsageTooltipEntry[]): string {
+  const entries = Array.isArray(params) ? params : [params];
+  // On a category axis every entry carries the axis label as `name`.
+  const header = entries[0]?.name ?? '';
+  const rows = entries.map((entry) => {
+    const marker = typeof entry.marker === 'string' ? entry.marker : '';
+    return `${marker}${entry.seriesName}: ${String(entry.value)}`;
+  });
+  return [header, ...rows, `<span style="opacity:0.6">${CAP_NOTE}</span>`].join('<br/>');
+}
 
 function createLineSeries(name: string, data: number[], color: string): LineSeriesOption {
   return {
@@ -45,12 +105,12 @@ function createLineSeries(name: string, data: number[], color: string): LineSeri
   };
 }
 
-export function buildUsageChartOption(isDark: boolean): UsageChartOption {
+export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): UsageChartOption {
   const axisColor = isDark ? '#ccc' : '#333';
   const splitColor = isDark ? '#333' : '#eee';
 
   return {
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', formatter: formatUsageTooltip },
     grid: {
       left: '3%',
       right: '4%',
@@ -60,7 +120,7 @@ export function buildUsageChartOption(isDark: boolean): UsageChartOption {
     xAxis: {
       type: 'category',
       boundaryGap: false,
-      data: CHART_DATA.days,
+      data: buckets.map((bucket) => DAY_LABEL.format(new Date(`${bucket.day}T00:00:00Z`))),
       axisLine: { lineStyle: { color: axisColor } },
     },
     yAxis: {
@@ -69,31 +129,59 @@ export function buildUsageChartOption(isDark: boolean): UsageChartOption {
       splitLine: { lineStyle: { color: splitColor } },
     },
     series: [
-      createLineSeries('Runs', CHART_DATA.runs, SERIES_COLORS.runs),
-      createLineSeries('Uploads', CHART_DATA.uploads, SERIES_COLORS.uploads),
+      createLineSeries(
+        'Runs',
+        buckets.map((bucket) => bucket.runs),
+        SERIES_COLORS.runs
+      ),
+      createLineSeries(
+        'Ingestions',
+        buckets.map((bucket) => bucket.ingestions),
+        SERIES_COLORS.ingestions
+      ),
     ],
   };
 }
 
 export function UsageChart(): React.ReactElement {
   const { resolvedTheme } = useTheme();
-  const option = buildUsageChartOption(resolvedTheme === 'dark');
+  const { days, ingestionTimestamps, runTimestamps, isLoading, isError, refetch } =
+    useDashboardUsage();
+
+  let body: React.ReactNode;
+  if (isError) {
+    body = (
+      <div className="flex flex-wrap items-center gap-4">
+        <p className="text-sm text-muted-foreground">
+          fermPlot could not read the activity for this workspace.
+        </p>
+        <Button variant="outline" size="sm" onClick={refetch}>
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (isLoading) {
+    body = <Skeleton className="h-[350px] w-full" />;
+  } else {
+    body = (
+      <ReactEChartsCore
+        echarts={echarts}
+        option={buildUsageChartOption(
+          resolvedTheme === 'dark',
+          bucketActivityByDay(days, ingestionTimestamps, runTimestamps)
+        )}
+        style={{ height: '350px', width: '100%' }}
+      />
+    );
+  }
 
   return (
     <Card className="col-span-full lg:col-span-4">
       <CardHeader>
-        <CardTitle>Sample Usage</CardTitle>
-        <CardDescription>
-          Illustrative weekly runs and uploads until dashboard metrics are promoted
-        </CardDescription>
+        <CardTitle>Activity, last {USAGE_WINDOW_DAYS} days</CardTitle>
+        <CardDescription>Ingestion jobs and runs created per day, in UTC</CardDescription>
       </CardHeader>
-      <CardContent>
-        <ReactEChartsCore
-          echarts={echarts}
-          option={option}
-          style={{ height: '350px', width: '100%' }}
-        />
-      </CardContent>
+      <CardContent>{body}</CardContent>
     </Card>
   );
 }
