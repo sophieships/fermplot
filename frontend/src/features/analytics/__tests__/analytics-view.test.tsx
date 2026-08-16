@@ -289,8 +289,8 @@ describe('analytics summary', () => {
     expect(listAnalyses).toHaveBeenCalled();
   });
 
-  it('falls back to run ids and says so when the run list fails', async () => {
-    listRuns.mockRejectedValue(new Error('Runs unreachable'));
+  it('falls back to run ids and says so when the run list fails, then recovers on retry', async () => {
+    listRuns.mockRejectedValueOnce(new Error('Runs unreachable'));
     renderSummary();
 
     expect(await screen.findByRole('link', { name: 'run-1' })).toHaveAttribute(
@@ -299,6 +299,10 @@ describe('analytics summary', () => {
     );
     expect(screen.getByText(/Run names could not load/)).toBeInTheDocument();
     expect(screen.queryByText('Recent analyses could not load.')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Fermentation 12')).toBeInTheDocument();
+    expect(screen.queryByText(/Run names could not load/)).not.toBeInTheDocument();
   });
 
   it('offers a retry rather than an empty breakdown when facets fail', async () => {
@@ -307,6 +311,14 @@ describe('analytics summary', () => {
 
     expect(await screen.findByText('Run breakdown could not load.')).toBeInTheDocument();
     expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
+
+    getFacets.mockClear();
+    await userEvent.click(
+      within(
+        screen.getByText('Run breakdown could not load.').closest('div') as HTMLElement
+      ).getByRole('button', { name: 'Try again' })
+    );
+    expect(getFacets).toHaveBeenCalled();
   });
 
   it('shows placeholders, not an empty workspace, while queries are paused offline', async () => {

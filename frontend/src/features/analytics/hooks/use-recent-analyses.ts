@@ -53,7 +53,8 @@ export function useRecentAnalyses() {
     error: analyses.error,
     // ...but the degradation is reported: without this, a rejected /runs page (a 5xx, or a
     // schema break that /runs itself would shout about) shows a table of bare ids with no
-    // hint that anything failed.
+    // hint that anything failed. Only rejections; a run list still in flight or paused
+    // offline resolves itself, and the ids it shows meanwhile are correct and still link.
     runNamesError: runs.isError ? runs.error : null,
     refetch: () => {
       void Promise.all([analyses.refetch(), runs.refetch()]);
