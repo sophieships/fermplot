@@ -28,7 +28,7 @@ describe('useDashboardLayout', () => {
     expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
   });
 
-  it('ignores v1 layouts so a stale widget set cannot survive the rewrite', async () => {
+  it('reads the v2 key and never consults the v1 one', async () => {
     storage.getItem.mockImplementation((key: string) =>
       key === 'dashboard-layout-v1' ? JSON.stringify(['quick_actions', 'stats']) : null
     );
@@ -48,6 +48,23 @@ describe('useDashboardLayout', () => {
       'stats',
       ...DEFAULT_LAYOUT.filter((id) => id !== 'quick_actions' && id !== 'stats'),
     ]);
+  });
+
+  it('rejects inherited object keys that are not registered widgets', async () => {
+    storage.getItem.mockReturnValue(JSON.stringify(['toString', 'stats']));
+    const result = await loadLayout();
+
+    expect(result.current.layout).toEqual([
+      'stats',
+      ...DEFAULT_LAYOUT.filter((id) => id !== 'stats'),
+    ]);
+  });
+
+  it('falls back to the default layout when the stored value is not an array', async () => {
+    storage.getItem.mockReturnValue(JSON.stringify({ stats: true }));
+    const result = await loadLayout();
+
+    expect(result.current.layout).toEqual(DEFAULT_LAYOUT);
   });
 
   it('persists updates under the v2 key', async () => {
