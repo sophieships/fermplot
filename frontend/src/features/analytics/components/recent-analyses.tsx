@@ -21,7 +21,8 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 
 /** The newest analysis runs in the active workspace, one row each. */
 export function RecentAnalyses(): React.ReactElement {
-  const { analyses, runNames, isLoading, isError, error, refetch } = useRecentAnalyses();
+  const { analyses, runNames, runNamesError, isLoading, isError, error, refetch } =
+    useRecentAnalyses();
 
   let body: React.ReactNode;
   if (isError) {
@@ -56,6 +57,14 @@ export function RecentAnalyses(): React.ReactElement {
   } else {
     body = (
       <div className="overflow-x-auto">
+        {runNamesError && (
+          <p className="mb-3 text-sm text-muted-foreground">
+            Run names could not load, so rows show run ids. {getApiErrorMessage(runNamesError)}{' '}
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={refetch}>
+              Try again
+            </Button>
+          </p>
+        )}
         <Table>
           <TableHeader>
             <TableRow>
