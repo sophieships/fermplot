@@ -207,7 +207,7 @@ describe('UsageChart option', () => {
     }
   });
 
-  it('triggers the tooltip on the axis and footnotes the runs sampling cap', () => {
+  it('triggers the tooltip on the axis and footnotes the sampling cap on both series', () => {
     expect(buildUsageChartOption(false, BUCKETS).tooltip).toEqual({
       trigger: 'axis',
       formatter: formatUsageTooltip,
@@ -220,7 +220,8 @@ describe('UsageChart option', () => {
 
     expect(tooltip).toContain('Runs: 1');
     expect(tooltip).toContain('Ingestions: 0');
-    expect(tooltip).toContain('Runs counted from the 200 most recent runs');
+    expect(tooltip).toContain('Aug 14');
+    expect(tooltip).toContain('Counted from the 200 most recent runs and ingestion jobs');
   });
 
   it('inverts axis and split colours between themes', () => {

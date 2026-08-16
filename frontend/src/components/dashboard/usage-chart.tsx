@@ -37,8 +37,9 @@ export interface UsageBucket {
   runs: number;
 }
 
-// The runs list has no `since` filter, so its series only sees the newest page of runs.
-const CAP_NOTE = `Runs counted from the ${USAGE_SAMPLE_CAP} most recent runs`;
+// Both series are capped at one page and both lists come back newest first, so a workspace
+// with more rows than the cap inside the window under-counts its oldest days.
+const CAP_NOTE = `Counted from the ${USAGE_SAMPLE_CAP} most recent runs and ingestion jobs`;
 
 const SERIES_COLORS = {
   runs: '#3b82f6',
