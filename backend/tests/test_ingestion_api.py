@@ -148,7 +148,12 @@ def _matches(row: dict, criterion) -> bool:
 
 
 class _FakeIngestionQuery:
-    """Chainable query double that applies the endpoint's criteria in memory."""
+    """Chainable query double that evaluates filter criteria against in-memory rows.
+
+    Joins are no-ops and the row shape comes from the fixture, so this proves
+    nothing about the endpoint's joins; ordering is applied newest-first and the
+    order_by terms are recorded so tests can assert them.
+    """
 
     def __init__(self, rows):
         self.rows = list(rows)
@@ -194,6 +199,8 @@ class _FakeIngestionQuery:
 
 
 class _FakeIngestionListDB:
+    """Session double handing every query the same in-memory row set."""
+
     def __init__(self, rows):
         self.query_object = _FakeIngestionQuery(rows)
 
@@ -319,36 +326,45 @@ def test_list_ingestions_paginates_newest_first(workspace_enforcement):
 
 def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
     workspace_id = uuid4()
+    since = BASE_TIME - timedelta(hours=1)
     recent_failure = _row(workspace_id, status="failed")
     recent_success = _row(workspace_id, status="completed")
+    # `since` is the dashboard's polling cursor, so the boundary job must be
+    # returned rather than skipped on the next poll.
+    boundary_failure = _row(workspace_id, status="failed", created_at=since)
     old_failure = _row(
         workspace_id,
         status="failed",
         created_at=BASE_TIME - timedelta(days=2),
     )
-    rows = [recent_failure, recent_success, old_failure]
+    rows = [recent_failure, recent_success, boundary_failure, old_failure]
     principal = _viewer(workspace_id)
 
     since_only = _list_ingestions(
         _FakeIngestionListDB(rows),
         principal,
-        since=BASE_TIME - timedelta(hours=1),
+        since=since,
     )
     status_only = _list_ingestions(_FakeIngestionListDB(rows), principal, status="failed")
     both = _list_ingestions(
         _FakeIngestionListDB(rows),
         principal,
-        since=BASE_TIME - timedelta(hours=1),
+        since=since,
         status="failed",
     )
 
     assert {job.id for job in since_only.jobs} == {
         str(recent_failure["job"].id),
         str(recent_success["job"].id),
+        str(boundary_failure["job"].id),
     }
     assert {job.id for job in status_only.jobs} == {
         str(recent_failure["job"].id),
+        str(boundary_failure["job"].id),
         str(old_failure["job"].id),
     }
-    assert [job.id for job in both.jobs] == [str(recent_failure["job"].id)]
-    assert both.total == 1
+    assert [job.id for job in both.jobs] == [
+        str(recent_failure["job"].id),
+        str(boundary_failure["job"].id),
+    ]
+    assert both.total == 2

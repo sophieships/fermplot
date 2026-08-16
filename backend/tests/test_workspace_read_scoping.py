@@ -390,6 +390,12 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
                 len(value) if isinstance(value, (dict, list)) else value
             ) == expected_size, (path, response.text)
 
+        workspace_jobs = client.get("/api/ingestions").json()["jobs"]
+        assert [
+            (job["run_id"], job["run_name"], job["filename"])
+            for job in workspace_jobs
+        ] == [(ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")]
+
         scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
         scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
         scoped_comparison = client.post(
