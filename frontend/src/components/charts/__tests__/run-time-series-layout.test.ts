@@ -9,6 +9,8 @@ import {
   drawnAxes,
   groupVariablesByUnit,
   markerSymbolFor,
+  SERIES_COLORS,
+  seriesColorFor,
   showMarkers,
   UNMEASURED_WIDTH_PX,
 } from '../run-time-series-layout';
@@ -261,6 +263,19 @@ describe('drawnAxes', () => {
     const hidden = fourUnitRun.variables.map((variable) => variable.variable_name);
 
     expect(drawnAxes({ ...layout, hidden })).toEqual(layout.axes);
+  });
+});
+
+describe('seriesColorFor', () => {
+  // The option builder indexes the same palette off `data.variables`, so a
+  // swatch drawn from this helper matches the curve only while they agree.
+  it('cycles the palette past its last colour', () => {
+    expect(seriesColorFor(0, false)).toBe(SERIES_COLORS[0]);
+    expect(seriesColorFor(SERIES_COLORS.length, false)).toBe(SERIES_COLORS[0]);
+  });
+
+  it('serves the dark palette in dark mode', () => {
+    expect(seriesColorFor(0, true)).not.toBe(seriesColorFor(0, false));
   });
 });
 

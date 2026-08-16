@@ -9,7 +9,13 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
+import {
+  axisLayout,
+  axisTitle,
+  drawnAxes,
+  SERIES_COLORS,
+  SERIES_COLORS_DARK,
+} from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
@@ -22,32 +28,6 @@ export type RunTimeSeriesOption = ComposeOption<
   | ToolboxComponentOption
   | TooltipComponentOption
 >;
-
-const SERIES_COLORS = [
-  '#2563eb',
-  '#22c55e',
-  '#f59e42',
-  '#a855f7',
-  '#ec4899',
-  '#14b8a6',
-  '#f43f5e',
-  '#8b5cf6',
-  '#06b6d4',
-  '#84cc16',
-];
-
-const SERIES_COLORS_DARK = [
-  '#60a5fa',
-  '#34d399',
-  '#fbbf24',
-  '#c084fc',
-  '#f472b6',
-  '#2dd4bf',
-  '#fb7185',
-  '#a78bfa',
-  '#22d3ee',
-  '#a3e635',
-];
 
 /**
  * Distance from the axis line to its name, in px. It has to clear the tick
