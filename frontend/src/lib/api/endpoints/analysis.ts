@@ -24,6 +24,14 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
+// The client retries a failed request up to `times` attempts by default, including on
+// timeout — and it does so regardless of method (`client.ts:234-246`). Both writes below append
+// rows on every attempt (an analysis run, its results, derived metric versions, an audit
+// event), and a recompute re-runs the whole analysis stack over the run, so exceeding the 30 s
+// default timeout is realistic on a large run. One attempt only: a duplicated recompute is
+// worse than a reported timeout.
+const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
+
 export interface AnalysisRunsListParams {
   file_id?: string;
   run_id?: string;
@@ -32,13 +40,14 @@ export interface AnalysisRunsListParams {
 }
 
 export interface DerivedMetricsParams {
-  /** Comma-separated quality values, as the endpoint's `quality` vocabulary spells them. */
+  /** Comma-separated quality values; build it with `qualityParam`. */
   quality?: string;
 }
 
 export const analysisAPI = {
   create: (data: AnalysisRunCreate, config: RequestConfig = {}) =>
     apiClient.post<AnalysisRunRead>('/analysis-runs', parseRequest(AnalysisRunCreateSchema, data), {
+      retry: SINGLE_ATTEMPT,
       ...config,
       schema: AnalysisRunReadSchema,
     }),
@@ -71,6 +80,6 @@ export const analysisAPI = {
     apiClient.post<DerivedMetricRecomputeResponse>(
       `/runs/${encodeURIComponent(runId)}/derived-metrics/recompute`,
       parseRequest(DerivedMetricRecomputeRequestSchema, data),
-      { ...config, schema: DerivedMetricRecomputeResponseSchema }
+      { retry: SINGLE_ATTEMPT, ...config, schema: DerivedMetricRecomputeResponseSchema }
     ),
 };
