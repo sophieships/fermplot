@@ -28,9 +28,10 @@ RunComparisonWarningCode = Literal[
     "non_numeric_skipped",
 ]
 ARCHIVED_RUN_STATUS = "archived"
-# Run statuses are draft, running, completed, and archived. Archiving is the
-# admin-gated DELETE path, so a scientist PATCH may move a run anywhere except
-# into the archive; restoring an archived run is an ordinary PATCH.
+# `runs.status` carries no CHECK constraint; the vocabulary is documented on the
+# model (`app/models/domain.py`, `Run.status`) and must be kept in sync here. No
+# PATCH, at any role, may set `archived` — archiving is only the admin-gated
+# DELETE. Restoring an archived run is an ordinary PATCH.
 RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
@@ -94,8 +95,9 @@ class RunUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def _normalize_name(cls, value: Optional[str]) -> str:
-        # Reached only when the caller supplied the key, so an explicit null or a
-        # whitespace-only rename is a client error rather than a NOT NULL failure.
+        # Runs only when the caller sent the key, so an explicit null becomes a 422
+        # instead of a NOT NULL failure, and a whitespace-only rename is rejected
+        # as meaningless rather than stored.
         if value is None or not value.strip():
             raise ValueError("name must be a non-blank string")
         return value.strip()

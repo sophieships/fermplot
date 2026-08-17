@@ -97,10 +97,10 @@ rule above before the baseline is bumped.
 ## Run rename and archive amendment (2026-08-17)
 
 The `app/api/endpoints/runs.py` row above also covers two writers added in
-GitHub issue #473: `PATCH /api/runs/{run_id}` (workspace scientist) renames a
-run, edits its description, and restores it from the archive, and
-`DELETE /api/runs/{run_id}` (workspace admin) archives it by setting
-`status = 'archived'`.
+GitHub issue #473: `PATCH /api/runs/{run_id}` (workspace scientist) renames a run,
+edits its description, and sets any status except `archived` — which is also how an
+archived run is restored — and `DELETE /api/runs/{run_id}` (workspace admin)
+archives it by setting `status = 'archived'`.
 
 Both satisfy the "Required Writer Rules" that stay in force. Ownership comes
 only from the resolved request context: each writer loads the run through
@@ -111,9 +111,13 @@ recorded through `app/services/audit.py` under `TargetType.RUN` with the owning
 in `backend/tests/test_workspace_write_scoping.py`.
 
 Archiving is deliberately a soft delete recorded in the audit chain rather than a
-hard delete or a curation-ledger action. A hard delete would cascade into
-measurements, samples, and phases and would break the unique `corpus_run_key`
-provenance index; `CurationAction.action_type` is CHECK-constrained to
-measurement and mapping actions, so a run-level ledger entry would need a
-migration and would add nothing the hash-chained audit rows do not already
-provide.
+hard delete or a curation-ledger action. A hard delete is refused outright by
+`measurements.run_id` (`ON DELETE RESTRICT`) and would otherwise cascade away run
+events, phases, samples, and assay results while nulling `analysis_runs.run_id`. It
+would also release that run's `corpus_run_key`, letting the corpus bootstrap
+silently re-create it as a new row and losing the provenance identity that
+`uq_runs_workspace_corpus_run_key` exists to hold. The curation ledger is the wrong
+home for the same reason: `chk_curation_actions_action_type` constrains
+`CurationAction.action_type` to seven measurement, mapping, and reversal actions,
+none of them run-level, so a run entry would need a schema change and would add
+nothing the hash-chained audit rows already provide.

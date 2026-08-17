@@ -1216,7 +1216,10 @@ async def update_run(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Rename a run, edit its description, or restore it from the archive."""
+    """Rename a run, edit its description, or change its status.
+
+    Archiving stays on the admin-gated DELETE, so no status here can archive.
+    """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     before = _run_audit_payload(run)
 
