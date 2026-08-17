@@ -34,13 +34,11 @@ import {
 } from '@/components/ui/sidebar';
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
-import { HelpModal } from './modals/help-modal';
 import { SettingsModal } from './modals/settings-modal';
 
 interface NavSecondaryItem {
   title: string;
   icon: Icon;
-  url?: string;
   modalContent?: React.ReactNode;
   useKeyboardShortcutsModal?: ModalId;
 }
@@ -74,17 +72,6 @@ function NavSecondaryItemButton({
       >
         <item.icon />
         <span>{item.title}</span>
-      </SidebarMenuButton>
-    );
-  }
-
-  if (item.url) {
-    return (
-      <SidebarMenuButton asChild tooltip={item.title}>
-        <Link href={item.url}>
-          <item.icon />
-          <span>{item.title}</span>
-        </Link>
       </SidebarMenuButton>
     );
   }
@@ -149,15 +136,13 @@ const data = {
   navSecondary: [
     {
       title: 'Settings',
-      url: '/settings',
       icon: IconSettings,
       modalContent: <SettingsModal />,
     },
     {
       title: 'Get Help',
-      url: '/help',
       icon: IconHelp,
-      modalContent: <HelpModal />,
+      useKeyboardShortcutsModal: 'help',
     },
     {
       title: 'Search',

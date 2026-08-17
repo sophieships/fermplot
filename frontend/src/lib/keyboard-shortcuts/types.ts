@@ -6,7 +6,7 @@
 export type ShortcutCategory = 'navigation' | 'actions' | 'modals';
 
 /** Identifiers for modals that can be controlled via keyboard. */
-export type ModalId = 'search' | 'keyboardShortcuts';
+export type ModalId = 'search' | 'keyboardShortcuts' | 'help';
 
 /** Action types that a shortcut can trigger. */
 export type ShortcutAction =

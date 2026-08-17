@@ -1,8 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '@/lib/api';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { type FileKind, FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
@@ -42,6 +43,16 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [fileKind, setFileKind] = useState<FileKind>('timeseries');
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The success panel offers a "View run" link, so the user can leave inside the
+  // redirect delay. A surviving timer would then yank them back off wherever they went.
+  useEffect(
+    () => () => {
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+    },
+    []
+  );
 
   // Fetch default timezone from server settings
   useEffect(() => {
@@ -95,6 +106,12 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     setUploadProgress(0);
     setUploadMessage(null);
     setBackendResponse(null);
+    // A redirect armed by an earlier upload would fire mid-flight and navigate away
+    // from this one's outcome — its error message included.
+    if (redirectTimer.current) {
+      clearTimeout(redirectTimer.current);
+      redirectTimer.current = null;
+    }
 
     try {
       const data = await apiClient.upload<FileUploadResponse>('/upload', formData, {
@@ -107,8 +124,8 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       setSelectedFiles([]);
       onUploadComplete?.(true, data.filename);
 
-      setTimeout(() => {
-        router.push(`/analytics?file=${data.file_id}`);
+      redirectTimer.current = setTimeout(() => {
+        router.push(`/runs/${data.run_id}`);
       }, 2000);
     } catch (error: unknown) {
       logError(error, { operation: 'uploadFile', fileName: file.name });
@@ -310,7 +327,13 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
             </div>
           </div>
           <div className="mt-3 text-xs text-green-600 dark:text-green-400">
-            Redirecting to analytics in a moment...
+            <Link
+              href={`/runs/${backendResponse.run_id}`}
+              className="font-medium text-green-700 underline dark:text-green-300"
+            >
+              View run
+            </Link>{' '}
+            &mdash; opening it automatically in a moment...
           </div>
           {backendResponse.resolution_status && (
             <ResolutionStatusDisplay status={backendResponse.resolution_status} />
