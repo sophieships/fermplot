@@ -4,6 +4,7 @@ import type { RunDataResponse } from '@/lib/validation/runs.schema';
 
 const mocks = vi.hoisted(() => ({
   options: [] as Array<{ grid: { right: number | string } }>,
+  styles: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
@@ -11,8 +12,15 @@ vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 // Standing in for the chart keeps this off happy-dom's unpaintable canvas and
 // exposes the option the component actually hands ECharts.
 vi.mock('echarts-for-react/lib/core', () => ({
-  default: ({ option }: { option: { grid: { right: number | string } } }) => {
+  default: ({
+    option,
+    style,
+  }: {
+    option: { grid: { right: number | string } };
+    style: Record<string, unknown>;
+  }) => {
     mocks.options.push(option);
+    mocks.styles.push(style);
     return <div data-testid="chart" />;
   },
 }));
@@ -55,12 +63,19 @@ beforeEach(() => {
   callbacks.length = 0;
   observed.length = 0;
   mocks.options.length = 0;
+  mocks.styles.length = 0;
   disconnects = 0;
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+function lastHeight(): unknown {
+  const style = mocks.styles.at(-1);
+  if (!style) throw new Error('the chart never handed a style to ECharts');
+  return style.height;
+}
 
 function lastGridRight(): number | string {
   const option = mocks.options.at(-1);
@@ -140,6 +155,24 @@ describe('RunTimeSeriesChart', () => {
     );
 
     expect(callbacks).toHaveLength(0);
+  });
+
+  // #478: 450px is over half of a 390x844 phone. The height is a style prop
+  // rather than a Tailwind class because ECharts sizes its canvas from the
+  // element, and a style change is the one update `echarts-for-react` answers
+  // with resize() instead of a zoom-resetting setOption.
+  it('shortens the canvas on a phone-width viewport', () => {
+    vi.stubGlobal('innerWidth', 390);
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
+
+    expect(lastHeight()).toBe(300);
+  });
+
+  it('keeps the full canvas height above the mobile breakpoint', () => {
+    vi.stubGlobal('innerWidth', 1024);
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
+
+    expect(lastHeight()).toBe(450);
   });
 
   it('disconnects the observer on unmount', () => {

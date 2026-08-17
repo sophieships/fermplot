@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development, seed_metrics
@@ -34,7 +34,6 @@ from app.models.domain import (
     Sample,
     UploadedFile,
 )
-from app.services.curation_errors import CurationValidationError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 
@@ -486,7 +485,7 @@ def test_run_rename_and_archive_stay_workspace_local(
 
 
 @pytest.mark.integration
-def test_worker_rejects_workspace_snapshot_drift_on_retry(
+def test_database_rejects_workspace_snapshot_drift_before_worker_retry(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -525,26 +524,10 @@ def test_worker_rejects_workspace_snapshot_drift_on_retry(
                     }
                 },
             )
-            db.add(job)
-            db.flush()
-
-            worker = IngestionWorker(db)
-            with pytest.raises(
-                CurationValidationError,
-                match="workspace snapshot does not match",
-            ):
-                worker.run_job(job)
-            assert job.status == "failed"
-            assert job.job_attempt == 1
-
-            with pytest.raises(
-                CurationValidationError,
-                match="workspace snapshot does not match",
-            ):
-                worker.run_job(job)
-            assert job.status == "failed"
-            assert job.job_attempt == 2
-            assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
+            with pytest.raises(DBAPIError) as exc_info:
+                db.add(job)
+                db.flush()
+            assert exc_info.value.orig.sqlstate == "P0001"
     finally:
         engine.dispose()
 

@@ -80,12 +80,10 @@ Key Design Principles
 **Scalable Indexing**
   Strategic indexes on time, file, and type columns for fast queries
 
-Migration History
------------------
+Schema Baseline
+---------------
 
-The current schema represents a migration from a legacy bioprocess-specific schema to this flexible, minimal design:
-
-- **v0001**: Initial PostgreSQL setup with extensions
-- **v0002**: Core minimal schema implementation
-
-See ``backend/alembic/versions/`` for detailed migration history.
+The current pre-user schema is built by one mutable rolling Alembic baseline.
+Models own ordinary relational objects and ``app/db/current_schema/`` owns the
+narrow PostgreSQL-specific surface. Stale local databases are rebuilt rather than
+upgraded or downgraded until the onboarding freeze.

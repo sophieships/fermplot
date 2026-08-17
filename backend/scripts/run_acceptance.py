@@ -154,11 +154,24 @@ def _acceptance_profile_errors(
 
 
 def _migrate(config: TestDatabaseConfig, environment: dict[str, str]) -> None:
+    child_environment = config.child_environment(environment)
     _run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=BACKEND_ROOT,
-        environment=config.child_environment(environment),
+        environment=child_environment,
         phase="Migrate disposable test database",
+    )
+    _run(
+        [sys.executable, "-m", "app.db.app_role"],
+        cwd=BACKEND_ROOT,
+        environment=child_environment,
+        phase="Repair disposable application role",
+    )
+    _run(
+        [sys.executable, "-m", "app.db.seeds.runner", "metrics"],
+        cwd=BACKEND_ROOT,
+        environment=child_environment,
+        phase="Seed disposable metric catalog",
     )
 
 
