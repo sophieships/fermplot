@@ -1222,8 +1222,15 @@ async def update_run(
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     before = _run_audit_payload(run)
 
-    for field_name, value in run_update.model_dump(exclude_unset=True).items():
+    updates = run_update.model_dump(exclude_unset=True)
+    for field_name, value in updates.items():
         setattr(run, field_name, value)
+    after = _run_audit_payload(run)
+    if after == before:
+        # Same rule the archive follows: with no state change there is nothing to
+        # audit, and a row whose before equals its after would claim a mutation
+        # that never ran.
+        return _run_detail(run)
     db.flush()
 
     ctx = AuditContext.from_request(request, actor)
@@ -1234,7 +1241,7 @@ async def update_run(
         target_type=TargetType.RUN,
         target_id=str(run.id),
         before=before,
-        after=_run_audit_payload(run),
+        after=after,
         workspace_id=run.workspace_id,
     )
     db.commit()

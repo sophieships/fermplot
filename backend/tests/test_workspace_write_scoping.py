@@ -458,6 +458,13 @@ def test_run_rename_and_archive_stay_workspace_local(
             assert detail.status_code == 200, detail.text
             assert detail.json()["status"] == "archived"
 
+            noop = client.patch(
+                f"/api/runs/{run_id}",
+                headers=COMPANY_HEADERS,
+                json={"name": detail.json()["name"]},
+            )
+            assert noop.status_code == 200, noop.text
+
             restored = client.patch(
                 f"/api/runs/{run_id}",
                 headers=COMPANY_HEADERS,
@@ -482,8 +489,9 @@ def test_run_rename_and_archive_stay_workspace_local(
                 .order_by(AuditLog.id)
                 .all()
             )
-            # Rename, archive, restore. The refused archive and the idempotent
-            # repeat changed nothing and must not have written rows.
+            # Rename, archive, restore. The refused archive, the malformed ids, the
+            # idempotent repeat, and the no-op rename changed nothing and must not
+            # have written rows.
             assert [row.action for row in audit_rows] == ["update", "delete", "update"]
             assert {row.workspace_id for row in audit_rows} == {COMPANY_HISTORY_ID}
             assert audit_rows[0].before_json["name"] == "Company rename target"

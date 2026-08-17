@@ -1898,6 +1898,25 @@ class TestRunRenameAndArchive:
         assert db.committed is False
         assert db.query_object.filter_calls == 2
 
+    async def test_a_rename_that_changes_nothing_is_not_audited(
+        self,
+        workspace_enforcement,
+    ):
+        """A same-value patch must not fabricate a mutation in the audit chain."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        detail = await _patch_run(
+            db,
+            _workspace_actor(run.workspace_id, "scientist"),
+            run.id,
+            RunUpdate(name=run.name),
+        )
+
+        assert detail.name == run.name
+        assert db.audit_rows == []
+        assert db.committed is False
+
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     async def test_run_mutations_lock_the_row_they_are_about_to_change(
         self,
