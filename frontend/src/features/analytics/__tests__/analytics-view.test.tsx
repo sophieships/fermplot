@@ -13,8 +13,8 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 
-// The sections AnalyticsView renders below its `?file=` branch. That branch is deliberately
-// uncovered: #472 retires it.
+// The sections AnalyticsView renders. Its `?file=` branch is gone since #472: analysis lives
+// on the run page, and /analytics only shows the notice that says so.
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
