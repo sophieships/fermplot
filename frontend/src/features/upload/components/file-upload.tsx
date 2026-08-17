@@ -106,6 +106,12 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     setUploadProgress(0);
     setUploadMessage(null);
     setBackendResponse(null);
+    // A redirect armed by an earlier upload would fire mid-flight and navigate away
+    // from this one's outcome — its error message included.
+    if (redirectTimer.current) {
+      clearTimeout(redirectTimer.current);
+      redirectTimer.current = null;
+    }
 
     try {
       const data = await apiClient.upload<FileUploadResponse>('/upload', formData, {

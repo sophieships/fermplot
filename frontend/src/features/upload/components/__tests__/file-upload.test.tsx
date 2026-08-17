@@ -96,4 +96,17 @@ describe('FileUpload success routing', () => {
     );
     expect(navigationMocks.push).not.toHaveBeenCalledWith(expect.stringContaining('/analytics'));
   }, 10000);
+
+  it('drops a pending redirect when the upload form unmounts', async () => {
+    const { unmount } = render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await screen.findByRole('link', { name: 'View run' });
+    unmount();
+
+    // Outlast the component's own redirect delay: the point is that nothing fires.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(navigationMocks.push).not.toHaveBeenCalled();
+  }, 10000);
 });
