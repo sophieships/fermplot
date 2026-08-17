@@ -24,6 +24,25 @@ logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 10 * 1024
 
+# One ordering for every audit export surface (CSV columns, JSONL keys).
+AUDIT_EXPORT_FIELDS = (
+    "id",
+    "event_time",
+    "actor",
+    "action",
+    "target_type",
+    "target_id",
+    "before_json",
+    "after_json",
+    "request_id",
+    "ip_address",
+    "user_agent",
+    "workspace_id",
+    "hash_version",
+    "row_hash",
+    "prev_hash",
+)
+
 _is_strict = is_audit_strict
 
 
@@ -64,6 +83,27 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
         truncated["preview"] = best_preview
 
     return truncated
+
+
+def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
+    """Return one audit row as JSON-native values keyed by AUDIT_EXPORT_FIELDS."""
+    return {
+        "id": log.id,
+        "event_time": log.event_time.isoformat(),
+        "actor": log.actor,
+        "action": log.action,
+        "target_type": log.target_type,
+        "target_id": log.target_id,
+        "before_json": log.before_json,
+        "after_json": log.after_json,
+        "request_id": log.request_id,
+        "ip_address": log.ip_address,
+        "user_agent": log.user_agent,
+        "workspace_id": str(log.workspace_id) if log.workspace_id else None,
+        "hash_version": log.hash_version,
+        "row_hash": log.row_hash,
+        "prev_hash": log.prev_hash,
+    }
 
 
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
