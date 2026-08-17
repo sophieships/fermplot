@@ -25,10 +25,14 @@ import { AssayEntryForm } from './assay-entry-form';
 const TABLE_PAGE_SIZE = 100;
 
 /**
- * The columns that come off below `md`, which is the width `useIsMobile` and the
- * rest of this run's mobile pass treat as a phone. Applied to the head and every
- * body cell of a column -- a `TableHead` alone leaves the column's cells behind
- * and shifts every row one column left.
+ * The columns that come off below `md`, the width this run's mobile pass treats
+ * as a phone for anything structural (`hooks/use-mobile.ts` switches on the same
+ * 768px; the toolbars degrade earlier, at `sm`, because a row of buttons stops
+ * fitting before a table does).
+ *
+ * Applied to the heads *and* every body cell of each column: hiding the heads
+ * alone would leave six header cells over nine of data, so from Method rightwards
+ * every header label would sit over a column it does not name.
  */
 const SECONDARY_COLUMN = 'hidden md:table-cell';
 
@@ -259,8 +263,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                     <TableHead>Unit</TableHead>
                     {/* Nine columns need ~900px. Below `md` the three a bench
                         scientist reads last come off, leaving the identity of
-                        the result and its value in the 390px the phone has;
-                        the wrapper's horizontal scroll reaches the rest. */}
+                        the result and its value in the 390px the phone has, and
+                        the wrapper's horizontal scroll to reach the six that
+                        stay. `display: none` is not a scroll away: Method,
+                        Dilution and Created are unavailable until the viewport
+                        is wide enough, which is the trade #478 chose. */}
                     <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
                     <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                     {sortableHeader('quality', 'Quality')}

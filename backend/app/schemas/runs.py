@@ -28,8 +28,14 @@ RunComparisonWarningCode = Literal[
     "non_numeric_skipped",
 ]
 # The status a soft-deleted run carries. Archiving is a delete as far as discovery is
-# concerned, so both the run list and anything that counts runs have to skip it (#473).
+# concerned, so both the run list and anything that counts runs have to skip it
+# (#473 for discovery, #475 for the experiment run counts).
 ARCHIVED_RUN_STATUS = "archived"
+# `runs.status` carries no CHECK constraint; the vocabulary is documented on the
+# model (`app/models/domain.py`, `Run.status`) and must be kept in sync here. No
+# PATCH, at any role, may set `archived` — archiving is only the admin-gated
+# DELETE. Restoring an archived run is an ordinary PATCH.
+RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
@@ -75,6 +81,42 @@ class RunDetail(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
+
+
+class RunUpdate(BaseModel):
+    """Request body for the run PATCH route, gated at workspace scientist or above."""
+
+    # These values are set straight onto the ORM row, so an unknown key must be a
+    # 422 rather than a silently dropped field the caller believes was applied.
+    # Forbidding extras is also what keeps a body-supplied owner out of the write.
+    model_config = {"extra": "forbid"}
+
+    name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
+    description: Optional[str] = None
+    status: Optional[RunPatchStatus] = None
+
+    @field_validator("name")
+    @classmethod
+    def _normalize_name(cls, value: Optional[str]) -> str:
+        # Runs only when the caller sent the key, so an explicit null becomes a 422
+        # instead of a NOT NULL failure, and a whitespace-only rename is rejected
+        # as meaningless rather than stored.
+        if value is None or not value.strip():
+            raise ValueError("name must be a non-blank string")
+        return value.strip()
+
+    @field_validator("status")
+    @classmethod
+    def _reject_null_status(cls, value: Optional[str]) -> str:
+        if value is None:
+            raise ValueError("status must not be null")
+        return value
+
+    @model_validator(mode="after")
+    def _require_one_field(self) -> "RunUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one run field must be provided")
+        return self
 
 
 class RunListResponse(BaseModel):

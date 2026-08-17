@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RunChartExportFormat } from '@/components/charts/export-run-chart';
+import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { hasRunTimeSeriesPoints } from '@/components/charts/run-time-series-options';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Button } from '@/components/ui/button';
@@ -21,13 +22,15 @@ import { isChunkLoadError, logError } from '@/lib/error-utils';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
-// ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
-// The skeleton heights here and below mirror the chart's own two heights, and
-// `md` is the breakpoint `useIsMobile` switches them on -- a skeleton taller
-// than the chart it stands in for makes the tab jump when the chunk lands.
+// ECharts was 219 kB of the /runs/[id] first load until this went dynamic. The
+// skeleton below stands in for the chart for as long as that chunk takes, so it
+// is sized from the chart's own height class rather than a copy of it -- a
+// skeleton of a different height makes the tab jump when the chunk lands.
+const CHART_SKELETON_CLASS = `${RUN_CHART_HEIGHT_CLASS} w-full`;
+
 const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
-  { ssr: false, loading: () => <Skeleton className="h-[300px] w-full md:h-[450px]" /> }
+  { ssr: false, loading: () => <Skeleton className={CHART_SKELETON_CLASS} /> }
 );
 
 /** Stable identity, so the layout hook does not re-fold on every render before the data lands. */
@@ -171,7 +174,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
     };
   }, [load, refreshKey]);
 
-  if (loading) return <Skeleton className="h-[300px] w-full md:h-[450px]" />;
+  if (loading) return <Skeleton className={CHART_SKELETON_CLASS} />;
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">

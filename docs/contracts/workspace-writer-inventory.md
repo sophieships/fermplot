@@ -93,3 +93,33 @@ duties are installed by rolling baseline `pre_user_20260817_01`. Alembic remains
 owner-role construction path; there is no quarantine inference, repair, backfill, or
 downgrade path in the current pre-user baseline. New writers must still satisfy every
 rule above before the baseline is bumped.
+
+## Run rename and archive amendment (2026-08-17)
+
+The `app/api/endpoints/runs.py` row above also covers two writers added in
+GitHub issue #473: `PATCH /api/runs/{run_id}` (workspace scientist) renames a run,
+edits its description, and sets any status except `archived` — which is also how an
+archived run is restored — and `DELETE /api/runs/{run_id}` (workspace admin)
+archives it by setting `status = 'archived'`.
+
+Both satisfy the "Required Writer Rules" that stay in force. Ownership comes
+only from the resolved request context: each writer loads the run through
+`_get_scoped_run_or_404`, so a request body can never choose an owner and a run
+in another workspace is a generic 404 taken before any write. Each mutation is
+recorded through `app/services/audit.py` under `TargetType.RUN` with the owning
+`workspace_id`, and the pair has positive plus cross-workspace negative coverage
+in `backend/tests/test_workspace_write_scoping.py`.
+
+Archiving is deliberately a soft delete recorded in the audit chain rather than a
+hard delete or a curation-ledger action. `measurements.run_id` is
+`ON DELETE RESTRICT`, so any run that carries measurements — every ingested run —
+refuses the delete outright. A measurement-free run would delete, and would cascade
+away its run events, phases, samples, assay results, data sources, derived metrics,
+and `run_metrics` while nulling `analysis_runs.run_id` and `corpus_load_items.run_id`.
+That last one is the provenance hazard: the delete releases the run's
+`corpus_run_key`, so the corpus bootstrap silently re-creates the run as a new row and
+the identity `uq_runs_workspace_corpus_run_key` exists to hold is lost. The curation ledger is the wrong
+home for the same reason: `chk_curation_actions_action_type` constrains
+`CurationAction.action_type` to seven measurement, mapping, and reversal actions,
+none of them run-level, so a run entry would need a schema change and would add
+nothing the hash-chained audit rows already provide.

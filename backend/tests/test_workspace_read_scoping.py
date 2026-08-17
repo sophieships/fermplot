@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
 from uuid import uuid4
 
 import pytest
@@ -362,6 +364,17 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         )
         assert duplicate_comparison.status_code == 422
 
+        visible_export = client.get(
+            f"/api/runs/{ids['sandbox_run']}/export?include=timeseries"
+        )
+        assert visible_export.status_code == 200
+        exported = zipfile.ZipFile(io.BytesIO(visible_export.content))
+        assert exported.testzip() is None
+        assert set(exported.namelist()) == {"manifest.json", "timeseries.csv"}
+        exported_rows = exported.read("timeseries.csv").decode().splitlines()
+        assert exported_rows[0].startswith("time_hours,variable_code")
+        assert len(exported_rows) > 1
+
         visible_requests = {
             f"/api/runs/{ids['sandbox_run']}/data": ("variables", 1),
             f"/api/runs/{ids['sandbox_run']}/events": ("total", 1),
@@ -453,6 +466,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/runs/{ids['company_run']}/data",
             f"/api/runs/{ids['company_run']}/events",
             f"/api/runs/{ids['company_run']}/phases",
+            f"/api/runs/{ids['company_run']}/export",
         }
         for path in hidden_requests:
             response = client.get(path)

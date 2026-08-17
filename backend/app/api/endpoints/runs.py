@@ -3,10 +3,12 @@
 import logging
 import math
 from dataclasses import dataclass
+from itertools import chain
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import (
     BigInteger,
     Float,
@@ -28,6 +30,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
+    require_workspace_admin,
+    require_workspace_scientist,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -53,6 +57,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import (
+    ARCHIVED_RUN_STATUS,
     MAX_SEED,
     MIN_SEED,
     RunComparisonAlignment,
@@ -74,6 +79,7 @@ from app.schemas.runs import (
     RunEventSummary,
     RunListResponse,
     RunSummary,
+    RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseRead,
@@ -84,9 +90,16 @@ from app.services.audit_snapshots import (
     JsonValue,
     analysis_warning_snapshot,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
+from app.services.run_export import (
+    BUNDLE_COMPONENTS,
+    DEFAULT_COMPONENTS,
+    bundle_filename,
+    iter_run_bundle,
+    parse_bundle_components,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -267,6 +280,10 @@ def _metadata_tags():
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.status is not None:
         query = query.filter(Run.status == filters.status)
+    else:
+        # An archive has to read like a delete in the list and the facets, so it is
+        # excluded unless a caller asks for that status by name.
+        query = query.filter(Run.status != ARCHIVED_RUN_STATUS)
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.search is not None:
@@ -611,14 +628,55 @@ def _validate_phase_interval(
         )
 
 
+def _run_detail(run: Run) -> RunDetail:
+    return RunDetail(
+        id=str(run.id),
+        name=run.name,
+        description=run.description,
+        status=run.status,
+        timezone=run.timezone,
+        run_start_ts_utc=run.run_start_ts_utc,
+        run_end_ts_utc=run.run_end_ts_utc,
+        metadata=run.run_metadata,
+        experiment_id=str(run.experiment_id) if run.experiment_id else None,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+
+
+def _run_audit_payload(run: Run) -> dict:
+    # Derived from the patch schema so a newly patchable field cannot quietly
+    # fall out of the audited before/after snapshot.
+    return {field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields}
+
+
 def _get_scoped_run_or_404(
     db: Session,
     run_id: str | UUID,
     actor: Principal,
+    *,
+    for_update: bool = False,
 ) -> Run:
-    """Load a run only within the active workspace."""
-    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-    run = query.filter(Run.id == run_id).first()
+    """Load a run only within the active workspace.
+
+    Mutation paths pass ``for_update`` to hold a row lock for the rest of the
+    transaction. Without it a concurrent writer can change the run between this
+    load and the caller's flush, and because a flush only writes the attributes
+    the caller touched, the audit row's ``after`` would describe a state the run
+    was never in.
+    """
+    try:
+        scoped_id = run_id if isinstance(run_id, UUID) else UUID(str(run_id))
+    except ValueError as exc:
+        # A malformed id has to be indistinguishable from a hidden one; left
+        # unparsed it reaches Postgres as an invalid uuid literal and 500s.
+        raise workspace_not_found("Run not found") from exc
+    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
+        Run.id == scoped_id
+    )
+    if for_update:
+        query = query.with_for_update()
+    run = query.first()
     if run is None:
         raise workspace_not_found("Run not found")
     return run
@@ -1151,19 +1209,109 @@ async def get_run(
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    return RunDetail(
-        id=str(run.id),
-        name=run.name,
-        description=run.description,
-        status=run.status,
-        timezone=run.timezone,
-        run_start_ts_utc=run.run_start_ts_utc,
-        run_end_ts_utc=run.run_end_ts_utc,
-        metadata=run.run_metadata,
-        experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
+    return _run_detail(run)
+
+
+@router.patch(
+    "/runs/{run_id}",
+    response_model=RunDetail,
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+async def update_run(
+    request: Request,
+    run_id: str,
+    run_update: RunUpdate,
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Rename a run, edit its description, or change its status.
+
+    Archiving stays on the admin-gated DELETE, so no status here can archive.
+    """
+    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
+    before = _run_audit_payload(run)
+
+    updates = run_update.model_dump(exclude_unset=True)
+    for field_name, value in updates.items():
+        setattr(run, field_name, value)
+    after = _run_audit_payload(run)
+    if after == before:
+        # Same rule the archive follows: with no state change there is nothing to
+        # audit, and a row whose before equals its after would claim a mutation
+        # that never ran.
+        return _run_detail(run)
+    db.flush()
+
+    ctx = AuditContext.from_request(request, actor)
+    audited = log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after=after,
+        workspace_id=run.workspace_id,
     )
+    warn_if_audit_not_staged(
+        audited,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        operation="update_run",
+        details={"workspace_id": str(run.workspace_id), "fields": sorted(updates)},
+    )
+    db.commit()
+    db.refresh(run)
+
+    return _run_detail(run)
+
+
+@router.delete(
+    "/runs/{run_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_workspace_admin)],
+)
+@limiter.limit(WRITE_LIMIT)
+async def archive_run(
+    request: Request,
+    run_id: str,
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+):
+    """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
+    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
+    if run.status == ARCHIVED_RUN_STATUS:
+        # Idempotent: with no state change there is nothing to audit, and a row
+        # whose before equals its after would claim a mutation that never ran.
+        return None
+
+    before = _run_audit_payload(run)
+    run.status = ARCHIVED_RUN_STATUS
+    db.flush()
+
+    ctx = AuditContext.from_request(request, actor)
+    audited = log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after=_run_audit_payload(run),
+        workspace_id=run.workspace_id,
+    )
+    warn_if_audit_not_staged(
+        audited,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        operation="archive_run",
+        details={"workspace_id": str(run.workspace_id)},
+    )
+    db.commit()
+    return None
 
 
 @router.get(
@@ -1277,6 +1425,48 @@ async def get_run_data(
         unified_time=unified_time,
         variables=variables,
         metadata=run.run_metadata,
+    )
+
+
+@router.get(
+    "/runs/{run_id}/export",
+    response_class=StreamingResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def export_run_bundle(
+    request: Request,
+    run_id: str,
+    include: str = Query(
+        DEFAULT_COMPONENTS,
+        description=f"Comma-separated bundle components: {', '.join(BUNDLE_COMPONENTS)}.",
+    ),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """Stream a ZIP bundle of one run's data, provenance, and source files.
+
+    `audit.jsonl` travels only for a workspace admin; every other caller gets the
+    bundle without it and the manifest records why.
+    """
+    try:
+        components = parse_bundle_components(include)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    run = _get_scoped_run_or_404(db, run_id, actor)
+
+    # Pull the first chunk here: the status line is committed once streaming
+    # starts, so a failure while opening the archive would otherwise reach the
+    # client as an empty but successful download.
+    bundle = iter_run_bundle(db, actor, run, components)
+    head = next(bundle, b"")
+
+    return StreamingResponse(
+        chain([head], bundle),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{bundle_filename(run)}"',
+        },
     )
 
 

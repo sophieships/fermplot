@@ -45,6 +45,7 @@ vi.mock('@/lib/api/endpoints/samples', () => ({
 }));
 
 import { exportRunChart } from '@/components/charts/export-run-chart';
+import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { defaultAxisAssignment } from '@/components/charts/run-time-series-layout';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -141,14 +142,14 @@ describe('DataTab assay overlay', () => {
     consoleError.mockRestore();
   });
 
-  // #478: the chart is 300px tall below `md` and 450 above it, so a skeleton
-  // pinned at 450 would leave the tab collapsing by 150px on a phone the moment
-  // the data lands.
+  // #478: the chart is 300px tall below `md` and 450 above it, so a skeleton pinned
+  // at 450 would leave the tab collapsing by 150px on a phone the moment the data
+  // lands. Read from the chart's own constant, which is the point of it.
   it("reserves the chart's two heights while the data loads", async () => {
     const { container } = render(<DataTab runId="run-1" refreshKey={0} />);
 
     const skeleton = container.querySelector('[data-slot="skeleton"]');
-    expect(skeleton).toHaveClass('h-[300px]', 'md:h-[450px]');
+    expect(skeleton).toHaveClass(...RUN_CHART_HEIGHT_CLASS.split(' '));
     // Let the load settle, so its state updates land inside this test.
     await screen.findByTestId('chart');
   });

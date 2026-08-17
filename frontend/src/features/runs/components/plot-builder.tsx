@@ -78,8 +78,11 @@ export function PlotBuilder({
 
   if (variables.length === 0) return null;
 
-  // What the chart draws, counted the way the chart counts it: `drawnAxes`
-  // resolves `hidden` away and drops an axis left empty.
+  // The axis count is the chart's own: `drawnAxes` resolves `hidden` away and
+  // drops an axis left empty -- except when nothing is left at all, where it
+  // keeps the stored axes rather than hand ECharts none, so hiding every
+  // variable reads as "0 shown" against the axes still drawn. The shown count is
+  // counted off the variables, which is the list the checkboxes act on.
   const shownCount = variables.filter((variable) => !hidden.has(variable.variable_name)).length;
   const axisCount = drawnAxes(layout).length;
   const summary = `${shownCount} shown · ${axisCount} ${axisCount === 1 ? 'axis' : 'axes'}`;
@@ -179,12 +182,16 @@ export function PlotBuilder({
               Variables &amp; axes
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto">
+          <SheetContent side="bottom" className="max-h-[85svh]">
             <SheetHeader>
               <SheetTitle>Variables &amp; axes</SheetTitle>
               <SheetDescription>{summary}</SheetDescription>
             </SheetHeader>
-            <div className="space-y-3 px-4 pb-6">
+            {/* The scroll is the list's, not the sheet's: `SheetContent` holds its
+                close button `absolute top-4 right-4` inside itself, so scrolling
+                the whole sheet takes the title and the way out with it, and a
+                run with four axes of chips scrolls plenty. */}
+            <div className="space-y-3 overflow-y-auto px-4 pb-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">Plotted variables</h3>
                 {resetButton}
