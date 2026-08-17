@@ -12,9 +12,11 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import experiments as experiments_endpoints
+from app.api.endpoints.experiments import _run_count_column
 from app.core.auth import require_auth
 from app.core.authorization import require_workspace_viewer
 from app.db.database import get_db
@@ -217,6 +219,26 @@ def test_experiment_reads_scope_their_query_to_the_workspace_column(
     assert [column is Experiment.workspace_id for column in scoped] == [True, True]
 
 
+def test_run_count_excludes_archived_runs():
+    """The count must not include runs the list it links to will not show.
+
+    Asserted on the compiled SQL because the predicate is the whole point: an archived run
+    is a deleted run as far as discovery is concerned (#473), so a count that includes it
+    would put a number next to a link to `/runs?experiment_id=` that the linked page
+    contradicts.
+    """
+    sql = str(
+        _run_count_column().compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "runs.status != 'archived'" in sql
+    assert "runs.experiment_id = experiments.id" in sql
+    assert "runs.workspace_id = experiments.workspace_id" in sql
+
+
 def test_get_experiment_returns_the_detail_record():
     """Detail carries the same fields as a list item, including the run count."""
     experiment = _experiment()
@@ -336,6 +358,13 @@ def _seed_experiment_rows(database_url: str) -> dict[str, str]:
                     ),
                     Run(
                         id=uuid4(),
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        experiment_id=sandbox_archived.id,
+                        name="Sandbox Archived Run",
+                        status="archived",
+                    ),
+                    Run(
+                        id=uuid4(),
                         workspace_id=COMPANY_HISTORY_ID,
                         experiment_id=company.id,
                         name="Company Run",
@@ -376,6 +405,7 @@ def test_experiment_reads_are_workspace_local(
         # Only the two assigned runs count: the unassigned sandbox run and the company
         # run under a same-named experiment are both outside this experiment's group.
         assert by_id[ids["sandbox"]]["run_count"] == 2
+        # Zero despite holding one archived run, which discovery treats as deleted (#473).
         assert by_id[ids["sandbox_archived"]]["run_count"] == 0
 
         active = client.get("/api/experiments?status=active")

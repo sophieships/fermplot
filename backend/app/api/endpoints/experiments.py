@@ -20,6 +20,7 @@ from app.schemas.experiments import (
     ExperimentRead,
     ExperimentStatusFilter,
 )
+from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 router = APIRouter()
 
@@ -31,12 +32,18 @@ def _run_count_column():
     stays workspace-local by the same rule the database enforces on the link itself —
     a count of every row pointing at the id would be a cross-workspace read while the
     workspace gate is dormant.
+
+    Archived runs are left out for the same reason run discovery leaves them out
+    (`_apply_run_discovery_filters`, #473): this count is rendered next to a link to
+    ``/runs?experiment_id=``, so counting a row that list will not show would put a number
+    on screen that disagrees with the page it leads to.
     """
     return (
         select(func.count(Run.id))
         .where(
             Run.experiment_id == Experiment.id,
             Run.workspace_id == Experiment.workspace_id,
+            Run.status != ARCHIVED_RUN_STATUS,
         )
         .correlate(Experiment)
         .scalar_subquery()

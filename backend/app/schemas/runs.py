@@ -27,6 +27,9 @@ RunComparisonWarningCode = Literal[
     "missing_relative_time",
     "non_numeric_skipped",
 ]
+# The status a soft-deleted run carries. Archiving is a delete as far as discovery is
+# concerned, so both the run list and anything that counts runs have to skip it (#473).
+ARCHIVED_RUN_STATUS = "archived"
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
