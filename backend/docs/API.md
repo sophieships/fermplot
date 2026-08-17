@@ -512,6 +512,7 @@ Run-centric views of ingested data and the events timeline.
 | `POST` | `/api/runs/compare` | Sparse multi-run comparison payload |
 | `GET` | `/api/runs/{run_id}` | Run detail record |
 | `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
+| `GET` | `/api/runs/{run_id}/export` | Streamed ZIP bundle of everything held for the run |
 | `GET` | `/api/runs/{run_id}/events` | Persisted run events |
 | `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
 | `GET` | `/api/runs/{run_id}/phases` | Explicit process phase intervals |
@@ -526,6 +527,16 @@ Its response includes a run-level `unified_time` array plus sparse per-variable
 `times` and `values` arrays. Pair `times[index]` with `values[index]`; do not assume
 every variable has a value for every `unified_time` entry. The source-backed details
 are locked in [`docs/contracts/run-data.md`](../../docs/contracts/run-data.md).
+
+`GET /api/runs/{run_id}/export` streams a ZIP (`RATE_LIMIT_DATA`, no downsampling)
+containing `manifest.json`, `run.json`, `curation_actions.json`, `timeseries.csv`,
+`assays.csv`, `events.csv`, `phases.csv`, `sources/*`, and — for a workspace admin
+only — `audit.jsonl`. `include=` selects components from
+`timeseries,assays,metadata,events,phases,sources,audit`; an unknown or empty
+component is `422`. Anything a component cannot supply (a purged source file, the
+admin-gated audit rows) is recorded in `manifest.json` with a reason. Every CSV cell
+is rendered through `app/services/csv_safety.py`, which prefixes a cell a spreadsheet
+would read as a formula with an apostrophe.
 
 `POST /api/runs/compare` accepts a JSON body with `run_ids`, optional `metrics`,
 `alignment` (`relative` or `absolute`), `max_points_per_series` (`10` to `10000`,
