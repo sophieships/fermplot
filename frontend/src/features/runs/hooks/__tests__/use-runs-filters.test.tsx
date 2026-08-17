@@ -86,6 +86,20 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.hasActiveFilters).toBe(true);
   });
 
+  // An armed debounced write closes over pre-navigation filters; letting it land after
+  // an external navigation would silently undo that navigation.
+  it('drops a pending URL write when the URL changes from outside', async () => {
+    const { result, rerender } = renderHook(() => useRunsFilters());
+
+    act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
+    mocks.searchParams = new URLSearchParams('program=Upstream');
+    rerender();
+
+    expect(result.current.filters).toMatchObject({ program: 'Upstream', searchQuery: '' });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
   it('does not clobber typed filters with the URL it just wrote itself', async () => {
     const { result } = renderHook(() => useRunsFilters());
 

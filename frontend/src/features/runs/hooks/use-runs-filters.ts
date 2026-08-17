@@ -50,13 +50,14 @@ export function useRunsFilters() {
 
   const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
-  // The query string this hook last wrote. Anything else arriving on the URL came from
-  // outside — a command-palette filter jump, a pasted link, back/forward — and wins.
-  const lastWrittenQueryRef = useRef<string | null>(null);
+  // The query string the filter state currently reflects: what this hook last wrote, or
+  // what it was mounted with. Anything else arriving on the URL came from outside — a
+  // command-palette filter jump, a pasted link, back/forward — and wins.
+  const syncedQueryRef = useRef(searchParams.toString());
 
   const writeUrl = useCallback(
     (queryString: string) => {
-      lastWrittenQueryRef.current = queryString;
+      syncedQueryRef.current = queryString;
       router.replace(queryString ? `${pathname}?${queryString}` : pathname);
     },
     [pathname, router]
@@ -72,10 +73,14 @@ export function useRunsFilters() {
   // component and the lazy `useState` initializer never runs again (#470).
   const queryString = searchParams.toString();
   useEffect(() => {
-    if (queryString === lastWrittenQueryRef.current) return;
-    lastWrittenQueryRef.current = queryString;
+    if (queryString === syncedQueryRef.current) return;
+    // A URL from outside supersedes any write still waiting out its debounce; letting
+    // that write land would rewrite the URL from pre-navigation state and strand the
+    // filter bar showing something the URL no longer says.
+    updateUrl.cancel();
+    syncedQueryRef.current = queryString;
     setFilters(initialFilters(new URLSearchParams(queryString)));
-  }, [queryString]);
+  }, [queryString, updateUrl]);
 
   const updateFilters = useCallback(
     (partialFilters: Partial<RunsFilterState>) => {
@@ -100,8 +105,9 @@ export function useRunsFilters() {
       campaign: '',
     };
     setFilters(clearedFilters);
+    updateUrl.cancel();
     writeUrl('');
-  }, [writeUrl]);
+  }, [updateUrl, writeUrl]);
 
   const hasActiveFilters = useMemo(
     () =>
