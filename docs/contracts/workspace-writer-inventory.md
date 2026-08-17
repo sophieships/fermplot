@@ -111,12 +111,14 @@ recorded through `app/services/audit.py` under `TargetType.RUN` with the owning
 in `backend/tests/test_workspace_write_scoping.py`.
 
 Archiving is deliberately a soft delete recorded in the audit chain rather than a
-hard delete or a curation-ledger action. A hard delete is refused outright by
-`measurements.run_id` (`ON DELETE RESTRICT`) and would otherwise cascade away run
-events, phases, samples, and assay results while nulling `analysis_runs.run_id`. It
-would also release that run's `corpus_run_key`, letting the corpus bootstrap
-silently re-create it as a new row and losing the provenance identity that
-`uq_runs_workspace_corpus_run_key` exists to hold. The curation ledger is the wrong
+hard delete or a curation-ledger action. `measurements.run_id` is
+`ON DELETE RESTRICT`, so any run that carries measurements — every ingested run —
+refuses the delete outright. A measurement-free run would delete, and would cascade
+away its run events, phases, samples, assay results, data sources, derived metrics,
+and `run_metrics` while nulling `analysis_runs.run_id` and `corpus_load_items.run_id`.
+That last one is the provenance hazard: the delete releases the run's
+`corpus_run_key`, so the corpus bootstrap silently re-creates the run as a new row and
+the identity `uq_runs_workspace_corpus_run_key` exists to hold is lost. The curation ledger is the wrong
 home for the same reason: `chk_curation_actions_action_type` constrains
 `CurationAction.action_type` to seven measurement, mapping, and reversal actions,
 none of them run-level, so a run entry would need a schema change and would add
