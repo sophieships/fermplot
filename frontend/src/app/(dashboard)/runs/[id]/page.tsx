@@ -163,10 +163,9 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
 /**
  * The experiment this run belongs to, as the way into its sibling runs.
  *
- * The label is the experiment's name once it arrives. Until then — and when the read
- * fails, which for a run pointing at an experiment the active workspace cannot see is a
- * generic 404 — it falls back to a prefix of the id, because the link is still the right
- * destination even when the name is unavailable.
+ * The label is the experiment's name once it arrives. Until then — and if the read fails,
+ * which a stale id does as a generic 404 — it falls back to a prefix of the id, because the
+ * link is still the right destination even when the name is unavailable.
  */
 function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);

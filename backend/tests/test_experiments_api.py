@@ -254,7 +254,11 @@ def test_get_experiment_returns_the_detail_record():
 def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A hidden experiment is indistinguishable from one that never existed."""
+    """A miss is one generic 404 with no detail beyond the code.
+
+    That this is the *same* response a hidden experiment gets is the integration test's
+    assertion; a fake session cannot hide a row it was never given.
+    """
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     principal = _principal(workspace=True)
     db = FakeExperimentDB([])
@@ -402,8 +406,8 @@ def test_experiment_reads_are_workspace_local(
         assert ids["company"] not in listing.text
         by_id = {item["id"]: item for item in body["experiments"]}
         assert set(by_id) == {ids["sandbox"], ids["sandbox_archived"]}
-        # Only the two assigned runs count: the unassigned sandbox run and the company
-        # run under a same-named experiment are both outside this experiment's group.
+        # Only the two assigned runs count: the unassigned sandbox run and the company run,
+        # which belongs to another workspace's experiment, are both outside this group.
         assert by_id[ids["sandbox"]]["run_count"] == 2
         # Zero despite holding one archived run, which discovery treats as deleted (#473).
         assert by_id[ids["sandbox_archived"]]["run_count"] == 0

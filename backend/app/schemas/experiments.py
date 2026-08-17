@@ -18,9 +18,9 @@ class ExperimentRead(BaseModel):
     id: UUID
     name: str
     description: Optional[str] = None
-    # Read as a bare string, not the filter Literal: `experiments.status` is a plain
-    # varchar with a server default, so a row written outside this API can hold a value
-    # this release has not heard of, and serializing it must not 500.
+    # Read as a bare string, not the filter Literal: `experiments.status` is a
+    # `varchar(20)` with no CHECK constraint, so a row written outside this API can hold a
+    # value this release has not heard of, and serializing it must not 500.
     status: str
     run_count: int = Field(ge=0)
     created_at: datetime

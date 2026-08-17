@@ -68,12 +68,12 @@ function buildGroupedRows(
 /** The group key for runs that belong to no experiment; not an experiment id. */
 const NO_EXPERIMENT_KEY = 'no-experiment';
 
-const NO_EXPERIMENT_NAMES: ReadonlyMap<string, string> = new Map();
+const EMPTY_EXPERIMENT_NAMES: ReadonlyMap<string, string> = new Map();
 
 export function groupByExperiment(
   runs: RunView[],
   expandedGroups: Set<string>,
-  experimentNames: ReadonlyMap<string, string> = NO_EXPERIMENT_NAMES
+  experimentNames: ReadonlyMap<string, string> = EMPTY_EXPERIMENT_NAMES
 ): GroupedRow[] {
   return buildGroupedRows(runs, expandedGroups, {
     keyPrefix: 'experiment',

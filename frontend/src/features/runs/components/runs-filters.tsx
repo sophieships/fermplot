@@ -230,8 +230,8 @@ export function RunsFilters({
             )}
             {filters.experimentId && (
               <Badge variant="outline" className="pl-2 pr-1">
-                {/* Not part of the generic chip list below: every other chip shows the
-                    filter value itself, and this one shows a name for a UUID. */}
+                {/* Not part of the generic chip list below: those chips print the filter
+                    value itself, and this one prints a name for a UUID. */}
                 <span>Experiment: {experimentName ?? experimentIdLabel(filters.experimentId)}</span>
                 <button
                   type="button"

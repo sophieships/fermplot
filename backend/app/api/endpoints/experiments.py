@@ -28,10 +28,10 @@ router = APIRouter()
 def _run_count_column():
     """Count each experiment's runs as one correlated subquery.
 
-    Both halves of the composite FK are matched (`runs_experiment_id_fkey`), so the count
-    stays workspace-local by the same rule the database enforces on the link itself —
-    a count of every row pointing at the id would be a cross-workspace read while the
-    workspace gate is dormant.
+    Matched on both halves of the composite FK (`runs_experiment_id_fkey`) even though the
+    id half alone is sufficient today: `experiments.id` is the primary key, so the FK
+    already pins a run's workspace to its experiment's. Writing the constraint's full shape
+    keeps the count workspace-local if that FK is ever narrowed to one column.
 
     Archived runs are left out for the same reason run discovery leaves them out
     (`_apply_run_discovery_filters`, #473): this count is rendered next to a link to
@@ -84,8 +84,8 @@ async def list_experiments(
         query = query.filter(Experiment.status == status)
     if search is not None:
         # Same escaping and same two searched columns as run discovery
-        # (`_apply_run_discovery_filters`): a literal `%` or `_` in a name is a character,
-        # not a wildcard.
+        # (`_apply_run_discovery_filters` in `app/api/endpoints/runs.py`): a literal `%` or
+        # `_` in a name is a character, not a wildcard.
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         query = query.filter(
@@ -95,8 +95,8 @@ async def list_experiments(
             )
         )
 
-    # Counted before the run-count column is added: `total` is a count of experiments,
-    # and counting a query that already carries the subquery would compute it per row.
+    # Taken before the per-experiment subquery column is added, so the COUNT never has to
+    # carry it. The two queries stay separate for that reason.
     total = query.count()
     rows = (
         query.add_columns(_run_count_column())

@@ -120,8 +120,8 @@ describe('run detail experiment link', () => {
   });
 
   it('keeps the link when the experiment cannot be read', async () => {
-    // What a run pointing at an experiment outside the active workspace gets: the run is
-    // visible, the experiment is hidden behind a generic 404.
+    // What a stale id gets: the experiment was deleted between reading the run and reading
+    // it, and a miss is one generic 404.
     state.getExperiment.mockRejectedValue(new APIError(404, 'Not Found'));
 
     renderPage();

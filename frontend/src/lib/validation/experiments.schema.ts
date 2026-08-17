@@ -5,10 +5,10 @@ import { UuidSchema } from './common.schema';
  * An experiment as the read API serves it, list item and detail alike: both routes
  * return the same record (`backend/app/schemas/experiments.py`).
  *
- * `status` stays an open string rather than an enum of the two documented values.
- * `experiments.status` is a plain varchar, so a row written outside this API can carry
- * a third value — and a Zod enum would turn that row into a failed read of the whole
- * page instead of a name this UI can still display.
+ * `status` stays an open string rather than an enum of the two documented values: the
+ * column carries no CHECK constraint (see `backend/app/schemas/experiments.py`), so a row
+ * written outside this API can hold a third value — and a Zod enum would turn that row
+ * into a failed read of the whole page instead of a name this UI can still display.
  *
  * `name` is unconstrained past being a string for the same reason: the column is
  * `String(255)` NOT NULL with no non-empty check, so one seeded or hand-inserted blank
