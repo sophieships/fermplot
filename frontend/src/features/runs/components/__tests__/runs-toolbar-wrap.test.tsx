@@ -56,11 +56,15 @@ describe('SelectionToolbar at phone width', () => {
     'Export CSV',
     'Export JSON',
     'Delete',
-  ])('keeps %s named while its label is shortened below sm', (name) => {
+  ])('keeps %s named while its label goes quiet below sm', (name) => {
     renderToolbar();
 
     const button = screen.getByRole('button', { name });
     expect(button).toHaveAttribute('aria-label', name);
+    // The label a wide viewport shows and the name a screen reader always hears
+    // are the same string. happy-dom applies no CSS, so `textContent` is the wide
+    // label -- which is exactly what has to equal the `aria-label`.
+    expect(button.textContent?.trim()).toBe(name);
     expect(button.querySelector('span')).toHaveClass('hidden', 'sm:inline');
   });
 
@@ -72,11 +76,12 @@ describe('SelectionToolbar at phone width', () => {
   ])('leaves %s showing its format below sm', (name, format) => {
     renderToolbar();
 
-    const alwaysVisible = [...screen.getByRole('button', { name }).childNodes]
-      .filter((node) => node.nodeType === Node.TEXT_NODE)
-      .map((node) => node.textContent)
-      .join('');
-    expect(alwaysVisible).toContain(format);
+    // The format has to be somewhere that is not inside the half that hides, so
+    // this asks where the text sits rather than which node holds it.
+    const button = screen.getByRole('button', { name });
+    const hidden = [...button.querySelectorAll('.hidden')].map((node) => node.textContent).join('');
+    expect(button.textContent).toContain(format);
+    expect(hidden).not.toContain(format);
   });
 });
 
@@ -128,6 +133,11 @@ describe('RunsFilters at phone width', () => {
   it('wraps the active-filter badges and their clear-all button', () => {
     renderFilters({ status: RunStatus.RUNNING });
 
-    expect(toolbarRow(screen.getByRole('button', { name: /Clear all/ }))).toHaveClass('flex-wrap');
+    const row = toolbarRow(screen.getByRole('button', { name: /Clear all/ }));
+    expect(row).toHaveClass('flex-wrap');
+    // And the badge list inside it, which is the part that grows: eight filters
+    // can be active at once, and it is the only row on this bar that can.
+    const badge = screen.getByText('Status: running');
+    expect(badge.closest('.flex-wrap')).not.toBe(row);
   });
 });

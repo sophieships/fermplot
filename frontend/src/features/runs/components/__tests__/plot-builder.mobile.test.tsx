@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
@@ -79,6 +80,15 @@ describe('PlotBuilder on a phone', () => {
     expect(screen.getByTestId('plot-builder-summary')).toHaveTextContent('1 shown · 1 axis');
   });
 
+  // `drawnAxes` keeps the stored axes rather than hand ECharts none, so the two
+  // halves of the summary disagree here on purpose -- the plot really is empty
+  // with both its scales still drawn.
+  it('reads nothing shown against the axes still drawn', () => {
+    renderBuilder({ layout: { ...LAYOUT, hidden: ['DO', 'pH'] } });
+
+    expect(screen.getByTestId('plot-builder-summary')).toHaveTextContent('0 shown · 2 axes');
+  });
+
   it('opens the same controls in a sheet', async () => {
     renderBuilder();
 
@@ -130,6 +140,48 @@ describe('PlotBuilder on a phone', () => {
     await userEvent.click(await screen.findByLabelText('DO display'));
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  // The close button is `absolute top-4 right-4` inside `SheetContent`, so if the
+  // sheet itself were the scroll container a long list would carry the title and
+  // the only visible way out off screen.
+  it('scrolls the list rather than the sheet', async () => {
+    renderBuilder();
+    await userEvent.click(screen.getByTestId('plot-builder-sheet-trigger'));
+
+    const sheet = await screen.findByRole('dialog');
+    expect(sheet).not.toHaveClass('overflow-y-auto');
+    const list = screen.getByTestId('plot-axis-1').parentElement?.parentElement;
+    expect(list).toHaveClass('overflow-y-auto');
+  });
+
+  // The tests above hand the builder frozen props, so they only prove the sheet
+  // survives the click. This one lets the layout actually change underneath it,
+  // which is the re-render a real edit causes.
+  it('survives the layout changing under it', async () => {
+    function Stateful() {
+      const [layout, setLayout] = useState<PlotLayout>(LAYOUT);
+      return (
+        <PlotBuilder
+          variables={VARIABLES}
+          layout={layout}
+          onToggleVariable={(name) =>
+            setLayout((current) => ({ ...current, hidden: [...current.hidden, name] }))
+          }
+          onSetAxis={vi.fn()}
+          onReset={vi.fn()}
+          isCustom={true}
+        />
+      );
+    }
+    render(<Stateful />);
+    await userEvent.click(screen.getByTestId('plot-builder-sheet-trigger'));
+
+    await userEvent.click(await screen.findByLabelText('DO display'));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // And the sheet is showing the new layout, not the one it opened on.
+    expect(screen.getByRole('dialog')).toHaveTextContent('1 shown · 1 axis');
   });
 
   it('resets a custom layout from the sheet', async () => {

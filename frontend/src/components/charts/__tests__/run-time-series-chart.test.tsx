@@ -31,6 +31,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
   },
 }));
 
+import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { RunTimeSeriesChart } from '../run-time-series-chart';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
@@ -164,26 +165,31 @@ describe('RunTimeSeriesChart', () => {
     expect(callbacks).toHaveLength(0);
   });
 
-  // #478: 450px is over half of a 390x844 phone. The height is a class on a
-  // wrapper and the chart fills it, so the first painted frame is already the
-  // right size -- a `useIsMobile` swap reported only after that frame, which
-  // painted 450 and then dropped to 300 -- and so a rotation across the
-  // breakpoint reaches ECharts as a resize() rather than a rebuilt option.
-  // The class sits on a wrapper and the chart fills it, because
-  // `echarts-for-react` spreads its own `{ height: 300 }` into the inline style
-  // and an inline height beats a class.
-  it('sizes the canvas by class and lets the chart fill it', () => {
+  // #478: 450px is over half of a 390x844 phone. A class pair means the first
+  // painted frame is already the right size, where the `useIsMobile` swap it
+  // replaced reported only after that frame -- painting 450 and then dropping to
+  // 300. The height itself now reaches ECharts as a resize(); a rotation still
+  // rebuilds a multi-axis option, because it changes the measured width too.
+  // Where the height comes from, not how tall it renders -- happy-dom lays nothing
+  // out, so the pixels are `run-time-series-option.test.tsx`'s geometry block. The
+  // class goes on a wrapper because `echarts-for-react` spreads its own
+  // `{ height: 300 }` into the inline style and an inline height beats a class.
+  it('takes its height from the shared class and lets the chart fill it', () => {
     vi.stubGlobal('innerWidth', 390);
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
-    expect(screen.getByTestId('chart').parentElement).toHaveClass('h-[300px]', 'md:h-[450px]');
+    expect(screen.getByTestId('chart').parentElement).toHaveClass(
+      ...RUN_CHART_HEIGHT_CLASS.split(' ')
+    );
     expect(lastHeight()).toBe('100%');
   });
 
-  // The height a `useIsMobile` swap produced arrived after the first paint, which
-  // meant a second render and a second option; the user's zoom survived only on
-  // `echarts-for-react` deep-comparing the two. One option is the guarantee.
-  it('builds one option for a phone mount', () => {
+  // A render count, deliberately: the `useIsMobile` swap this replaced reported
+  // after the first paint, so a phone mount rendered twice and built a second
+  // option, and the zoom survived only on `echarts-for-react` deep-comparing the
+  // two. A legitimate second render would fail this -- and should be looked at,
+  // because on a phone that is what the flash looked like.
+  it('renders a phone mount once, so it builds one option', () => {
     vi.stubGlobal('innerWidth', 390);
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
@@ -198,7 +204,9 @@ describe('RunTimeSeriesChart', () => {
   it('replaces the option rather than merging it, without deferring the render', () => {
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
-    expect(mocks.renderProps).toEqual([{ notMerge: true, lazyUpdate: undefined }]);
+    // The last render's props, not the whole list: the render count is the test
+    // above's business, and this one should fail only for its own reason.
+    expect(mocks.renderProps.at(-1)).toEqual({ notMerge: true, lazyUpdate: undefined });
   });
 
   it('disconnects the observer on unmount', () => {
