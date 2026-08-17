@@ -271,6 +271,10 @@ def _metadata_tags():
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.status is not None:
         query = query.filter(Run.status == filters.status)
+    else:
+        # An archive has to read like a delete in the list and the facets, so it is
+        # excluded unless a caller asks for that status by name.
+        query = query.filter(Run.status != ARCHIVED_RUN_STATUS)
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.search is not None:

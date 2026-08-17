@@ -11,11 +11,13 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints.runs import (
     RunDiscoveryFilters,
+    _apply_run_discovery_filters,
     _run_discovery_filters,
     _run_summary_from_model,
     list_run_facets,
@@ -68,6 +70,38 @@ def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:
         workspaces=[access],
         active_workspace=access,
     )
+
+
+def _compiled_discovery_sql(**overrides) -> str:
+    """Compile the discovery predicate so status handling is checkable without a DB."""
+    statement = _apply_run_discovery_filters(select(Run.id), _filters(**overrides))
+    return str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+
+def test_discovery_hides_archived_runs_by_default():
+    """An unfiltered list must not surface archived runs."""
+    assert "runs.status != 'archived'" in _compiled_discovery_sql()
+
+
+def test_discovery_returns_archived_runs_when_asked_by_name():
+    """status=archived is the one way to see archived runs."""
+    sql = _compiled_discovery_sql(status="archived")
+
+    assert "runs.status = 'archived'" in sql
+    assert "!=" not in sql
+
+
+def test_discovery_status_filters_stay_exclusive():
+    """A concrete status filter should not gain a redundant archive predicate."""
+    sql = _compiled_discovery_sql(status="completed")
+
+    assert "runs.status = 'completed'" in sql
+    assert "archived" not in sql
 
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
