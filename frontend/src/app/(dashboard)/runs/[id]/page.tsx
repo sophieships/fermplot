@@ -25,11 +25,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnalysisTab } from '@/features/runs/components/analysis-tab';
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
+import { useExperiment } from '@/features/runs/hooks/use-experiments';
 import {
   ANALYSIS_READ_DENIED,
   analysisErrorMessage,
@@ -57,6 +59,14 @@ const RUN_TABS = [
 type RunTab = (typeof RUN_TABS)[number];
 
 const DEFAULT_RUN_TAB: RunTab = 'overview';
+
+/**
+ * How much of an experiment's UUID stands in for its name.
+ *
+ * Long enough to tell two experiments apart in one list, short enough that it does not
+ * read as the identifier being the answer.
+ */
+const EXPERIMENT_ID_LABEL_LENGTH = 8;
 
 function parseRunTab(value: string | null): RunTab {
   // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
@@ -157,6 +167,43 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
   );
 }
 
+/**
+ * The experiment this run belongs to, as the way into its sibling runs.
+ *
+ * The label is the experiment's name once it arrives. Until then — and when the read
+ * fails, which for a run pointing at an experiment the active workspace cannot see is a
+ * generic 404 — it falls back to a prefix of the id, because the link is still the right
+ * destination even when the name is unavailable.
+ */
+function ExperimentLink({ experimentId }: { experimentId: string }) {
+  const { data: experiment } = useExperiment(experimentId);
+  const link = (
+    <Link
+      href={`/runs?experiment_id=${encodeURIComponent(experimentId)}`}
+      className="text-primary underline underline-offset-4 hover:text-primary/80"
+      data-testid="run-detail-experiment-link"
+    >
+      {experiment?.name ?? experimentId.slice(0, EXPERIMENT_ID_LABEL_LENGTH)}
+    </Link>
+  );
+
+  // No tooltip while the name is still the id prefix: it would have nothing to say that
+  // the link does not already show.
+  if (!experiment) return link;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent data-testid="run-detail-experiment-tooltip">
+        {experiment.description && <span className="block max-w-xs">{experiment.description}</span>}
+        <span className="block">
+          {experiment.run_count} {experiment.run_count === 1 ? 'run' : 'runs'}
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
   const hasMetadata = metadata && Object.keys(metadata).length > 0;
@@ -215,7 +262,9 @@ function OverviewTab({ run }: { run: RunDetail }) {
             {run.experiment_id && (
               <div className={detailItemClassName}>
                 <dt className={detailLabelClassName}>Experiment</dt>
-                <dd className={detailValueClassName}>{run.experiment_id}</dd>
+                <dd className={detailValueClassName}>
+                  <ExperimentLink experimentId={run.experiment_id} />
+                </dd>
               </div>
             )}
             <LatestAnalysisSummary runId={run.id} />
@@ -500,7 +549,7 @@ function RunDetailContent() {
             className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]"
             data-testid="run-detail-experiment-summary"
           >
-            Experiment: {run.experiment_id}
+            Experiment: <ExperimentLink experimentId={run.experiment_id} />
           </span>
         )}
       </div>
