@@ -145,6 +145,33 @@ describe('RunsView with an experiment_id in the URL', () => {
     expect(experimentsAPI.list).not.toHaveBeenCalled();
   });
 
+  it('keeps the chip and the list when the names read fails', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}`);
+    vi.mocked(experimentsAPI.list).mockRejectedValue(new Error('names unavailable'));
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+
+  it('drops the experiment filter with Clear all', async () => {
+    mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}&status=completed`);
+
+    renderWithProviders(<RunsView />);
+    await screen.findByText('Experiment: Glucose feed screen');
+
+    await userEvent.click(screen.getByRole('button', { name: /Clear all/ }));
+
+    await waitFor(() => expect(screen.queryByText(/^Experiment:/)).toBeNull());
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ experiment_id: expect.anything() }),
+        expect.anything()
+      )
+    );
+  });
+
   it('reads no experiment names for an unfiltered list', async () => {
     mocks.searchParams = new URLSearchParams();
 

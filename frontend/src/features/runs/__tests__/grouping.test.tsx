@@ -64,6 +64,33 @@ describe('Grouping Functionality', () => {
       expect(dataRows.length).toBe(0);
     });
 
+    // The grouped table is the only consumer of `experimentNames`, so this renders through
+    // it: asserting on `groupByExperiment` alone would still pass if the table stopped
+    // forwarding the map at all.
+    it('renders resolved experiment names in the group headers', async () => {
+      const named = 'ffffffff-1111-4222-8333-444444444444';
+      const unnamed = 'aaaaaaaa-2222-4333-8444-555555555555';
+      const runs = generateTestRuns(2);
+      runs[0].experimentId = named;
+      runs[1].experimentId = unnamed;
+
+      renderWithProviders(
+        <RunsTable
+          runs={runs}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="experiment"
+          experimentNames={new Map([[named, 'Glucose feed screen']])}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
+      });
+      expect(screen.getByText('Glucose feed screen')).toBeInTheDocument();
+      expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
+      expect(screen.queryByText(named)).toBeNull();
+    });
+
     // The header used to print the group key, which is a UUID. It now prints the name when
     // the caller resolved one, and never the whole id.
     it('labels experiment headers with names and falls back to an id prefix', () => {

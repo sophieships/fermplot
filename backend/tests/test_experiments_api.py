@@ -186,6 +186,29 @@ def test_list_experiments_pages_within_the_bounded_limit():
     assert unbounded.status_code == 422
 
 
+def test_list_experiments_escapes_wildcards_in_the_search_term():
+    """A literal `%` or `_` in a search term is a character, not a wildcard.
+
+    Unescaped, `search=50%` matches every experiment, so the user reads a whole workspace
+    as the result of a specific search. The fake session cannot execute SQL, so the
+    criterion the endpoint built is compiled and inspected instead.
+    """
+    db = FakeExperimentDB([])
+
+    assert _get("/api/experiments?search=50%25_a", db, _principal()).status_code == 200
+
+    compiled = [
+        str(criterion.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+        for criterion in db.query_object.criteria
+    ]
+    # `%` and `\` arrive doubled in the compiled text (paramstyle escaping); what matters
+    # is that both wildcards reached SQL behind the escape character.
+    assert any(r"50\\%%\\_a" in text for text in compiled), compiled
+    assert any("ESCAPE" in text for text in compiled), compiled
+    # Both columns stay searchable, as they are in run discovery.
+    assert any("experiments.description ILIKE" in text for text in compiled), compiled
+
+
 def test_list_experiments_rejects_a_status_outside_the_vocabulary():
     """Only the two documented statuses are filterable; anything else is a 422."""
     db = FakeExperimentDB([])
@@ -324,12 +347,14 @@ def _seed_experiment_rows(database_url: str) -> dict[str, str]:
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Sandbox Screen",
                 description="Visible experiment",
+                created_at=datetime(2026, 8, 2, tzinfo=timezone.utc),
             )
             sandbox_archived = Experiment(
                 id=uuid4(),
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Sandbox Retired",
                 status="archived",
+                created_at=datetime(2026, 8, 1, tzinfo=timezone.utc),
             )
             company = Experiment(
                 id=uuid4(),
@@ -406,6 +431,15 @@ def test_experiment_reads_are_workspace_local(
         assert ids["company"] not in listing.text
         by_id = {item["id"]: item for item in body["experiments"]}
         assert set(by_id) == {ids["sandbox"], ids["sandbox_archived"]}
+        # Newest first, which is what makes the bounded name page the useful 200.
+        assert [item["id"] for item in body["experiments"]] == [
+            ids["sandbox"],
+            ids["sandbox_archived"],
+        ]
+        second_page = client.get("/api/experiments?limit=1&offset=1")
+        assert [item["id"] for item in second_page.json()["experiments"]] == [
+            ids["sandbox_archived"]
+        ]
         # Only the two assigned runs count: the unassigned sandbox run and the company run,
         # which belongs to another workspace's experiment, are both outside this group.
         assert by_id[ids["sandbox"]]["run_count"] == 2
