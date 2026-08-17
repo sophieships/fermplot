@@ -67,6 +67,15 @@ const results = [
   },
 ];
 
+/**
+ * A cell that comes off below `md`. Read through `classList` rather than matched
+ * in the merged class string, which would pin the order the two classes happen to
+ * be written in.
+ */
+function isSecondaryColumn(cell: Element): boolean {
+  return cell.classList.contains('hidden') && cell.classList.contains('md:table-cell');
+}
+
 function dataRowTexts(): string[] {
   return screen
     .getAllByRole('row')
@@ -171,25 +180,28 @@ describe('AssaysTab', () => {
 
     const rows = screen.getAllByRole('row');
     const headers = Array.from(rows[0].querySelectorAll('th'));
-    const hiddenHeaders = headers.filter((cell) => cell.className.includes('hidden md:table-cell'));
+    const hiddenHeaders = headers.filter(isSecondaryColumn);
     expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
       'Method',
       'Dilution',
       'Created',
     ]);
-    // Sample, Time, Analyte, Value, Unit and Quality are what a 390px column keeps.
+    // Nine on a desktop; the six that stay below `md` are Sample, Time, Analyte,
+    // Value, Unit and Quality.
     expect(headers).toHaveLength(9);
 
     // Method, Dilution and Created sit at 5, 6 and 8; Quality at 7 stays.
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('td'));
       const hiddenCells = cells
-        .map((cell, index) => (cell.className.includes('hidden md:table-cell') ? index : -1))
+        .map((cell, index) => (isSecondaryColumn(cell) ? index : -1))
         .filter((index) => index >= 0);
       expect(hiddenCells).toEqual([5, 6, 8]);
     }
   });
 
+  // Only the inner Previous/Page/Next group: the row around it is already
+  // `flex-col` until `sm`, so it cannot overflow a phone by construction.
   it('keeps the pagination controls on as many lines as they need', async () => {
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 

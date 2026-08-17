@@ -46,17 +46,50 @@ export type RunTimeSeriesOption = ComposeOption<
 const Y_AXIS_NAME_GAP = 45;
 
 /**
- * Canvas width, in px, up to which the legend labels are truncated.
+ * Room, in px, below the plot for the x-axis tick labels and the axis name.
  *
- * Same split the comparison chart uses
- * (`features/comparison/lib/comparison-chart-options.ts:286-334`), so the two
- * charts stop naming their series in full at the same width. A phone's 390px
- * canvas fits roughly two legend items; past that the scroll arrows are what
- * reach the rest, and an untruncated label pushes them off the canvas.
+ * With `containLabel` the name is drawn *inside* this band, its lowest pixel
+ * `band - 16` above the canvas bottom -- measured through the SVG renderer at
+ * every canvas size -- so 26 leaves the name 10px of margin whatever the height.
+ */
+export const X_AXIS_BAND_PX = 26;
+
+/**
+ * Extra room, in px, a *drawn* zoom slider needs below that.
+ *
+ * ECharts pins a horizontal slider a fixed distance above the canvas bottom --
+ * 30px of filler, a 7px edge gap and the 7px move handle it draws while
+ * `brushSelect` is on, which is its default
+ * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,135-151`) -- so it is
+ * an absolute band, not a share of the height. This band shipped as `'15%'`,
+ * which is why it worked at 450px tall (67.5px, 7.5px of clearance) and drew the
+ * axis name 15px *inside* the slider at the 300px a phone gets.
+ */
+const ZOOM_SLIDER_BAND_PX = 44;
+
+/** The band for a chart that draws the slider, which is every on-screen one. */
+export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
+
+/**
+ * Canvas width, in px, up to which the legend labels are elided.
+ *
+ * Same threshold the comparison chart splits on
+ * (`features/comparison/lib/comparison-chart-options.ts:286-325`), so the two
+ * charts stop naming their series in full at the same width -- though only this
+ * one restores whole names above it, where the comparison chart keeps eliding at
+ * a wider 260px.
+ *
+ * A phone's chart is narrower than its 390px viewport once the page and card
+ * padding are taken off, and at that width the legend fits about two items.
+ * Eliding is what leaves room for the scroll arrows that reach the rest; the
+ * narrow branch shrinks those arrows and the colour swatches too.
+ *
+ * Not the same number as `useIsMobile`'s 768: this one is about the canvas the
+ * legend is drawn on, so 600-767px gets the short canvas with whole labels.
  */
 const NARROW_LEGEND_MAX_WIDTH_PX = 600;
 
-/** Label width, in px, the narrow branch truncates to. */
+/** Width, in px, of the label text box the narrow branch truncates within. */
 const NARROW_LEGEND_LABEL_WIDTH_PX = 120;
 
 export interface RunTimeSeriesOptionInput {
@@ -64,6 +97,13 @@ export interface RunTimeSeriesOptionInput {
   /** Measured container width in px, or null before the ResizeObserver reports. */
   width: number | null;
   overlay?: RunAssayOverlay;
+  /**
+   * Whether this figure gets the zoom slider. Off for the publication export,
+   * which is a figure rather than a control: it costs the slider its `dataZoom`
+   * entry *and* the band reserved to clear it, so the two cannot disagree and
+   * leave a 44px gap under an export with nothing in it.
+   */
+  drawsZoomSlider?: boolean;
 }
 
 /**
@@ -76,7 +116,7 @@ export interface RunTimeSeriesOptionInput {
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { isDark, width, overlay }: RunTimeSeriesOptionInput
+  { isDark, width, overlay, drawsZoomSlider = true }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
   const axisColor = isDark ? '#e5e7eb' : '#333';
@@ -158,19 +198,22 @@ export function buildRunTimeSeriesOption(
     grid: {
       left: placement.gridLeft,
       right: placement.gridRight,
-      bottom: '15%',
+      bottom: drawsZoomSlider ? BOTTOM_BAND_PX : X_AXIS_BAND_PX,
       top: 50,
       containLabel: true,
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
-      { type: 'slider', start: 0, end: 100 },
+      ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
     ],
-    // Both branches set every key the other one does. ECharts *merges* a media
-    // unit's option into the current option and never unmerges it when the
-    // query stops matching (`echarts/lib/model/Global.js:205-212`), so a
-    // truncation declared only on the narrow branch would outlive the rotation
-    // back to a wide canvas.
+    // The second unit has no query, which makes it the media *default*: ECharts
+    // merges a matching unit's option into the current one and never unmerges it
+    // (`echarts/lib/model/Global.js:205-212`), and a default unit is the
+    // mechanism it offers for getting back -- it is applied whenever no query
+    // matches (`echarts/lib/model/OptionManager.js:174-186`, whose own FIXME
+    // notes that without one "the change by media query can not be recorvered").
+    // So the default has to restate every key the narrow unit sets, or that key
+    // outlives the width that earned it. A test pins the two key sets.
     media: [
       {
         query: { maxWidth: NARROW_LEGEND_MAX_WIDTH_PX },
@@ -191,24 +234,23 @@ export function buildRunTimeSeriesOption(
         },
       },
       {
-        query: { minWidth: NARROW_LEGEND_MAX_WIDTH_PX + 1 },
         option: {
           legend: {
-            // ECharts' own defaults, restated: this branch's job is to undo the
-            // narrow one. `width: undefined` is the honest reversal of a width
-            // -- zrender's merge assigns own keys whatever their value.
+            // Neutral values, restated: this unit's job is to undo the narrow
+            // one. The two sizes are ECharts' own defaults; `width: undefined` is
+            // the honest reversal of a width, and zrender's merge assigns own
+            // keys whatever their value.
             itemWidth: 25,
             pageIconSize: 15,
             textStyle: {
               color: axisColor,
               width: undefined,
               overflow: 'none',
-              // Inert while nothing is elided, and declared anyway: the key sets
-              // matching on both branches is the property that keeps a narrow
-              // override from outliving its query.
+              // Not ECharts' default ('...'), and inert anyway while nothing is
+              // elided -- restated only so the key sets match.
               ellipsis: '…',
             },
-            tooltip: { show: false },
+            tooltip: { show: false, confine: false },
           },
         },
       },

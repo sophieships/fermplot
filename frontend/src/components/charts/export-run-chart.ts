@@ -136,14 +136,18 @@ export function exportRunChart({
         isDark: false,
         width: EXPORT_WIDTH_PX,
         overlay,
+        // No slider on a published figure, and so no band reserved to clear one:
+        // asking for it here is what keeps those two together.
+        drawsZoomSlider: false,
       }),
       // `renderToSVGString` and `getDataURL` both read the instant setOption
       // returns, so an animating chart would be captured mid-transition.
       animation: false,
       backgroundColor: EXPORT_BACKGROUND,
-      // Interaction chrome, not figure: a save icon and a zoom slider baked into
-      // a published plot are noise. Overridden off rather than omitted -- the
-      // option is spread from the shared builder, which always declares both.
+      // Interaction chrome, not figure: a save icon and a wheel-zoom binding baked
+      // into a published plot are noise. Overridden off rather than omitted -- the
+      // option is spread from the shared builder, which always declares both. The
+      // slider is gone a step earlier, with the space it would have needed.
       toolbox: { show: false },
       dataZoom: [],
     });

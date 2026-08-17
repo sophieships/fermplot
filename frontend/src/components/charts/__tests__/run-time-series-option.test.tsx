@@ -12,8 +12,14 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 import '../run-time-series-chart';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
-import { buildRunTimeSeriesOption, type RunTimeSeriesOption } from '../run-time-series-option';
+import {
+  BOTTOM_BAND_PX,
+  buildRunTimeSeriesOption,
+  type RunTimeSeriesOption,
+  X_AXIS_BAND_PX,
+} from '../run-time-series-option';
 import type { RunTimeSeriesSeries } from '../run-time-series-options';
 import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
 
@@ -25,6 +31,24 @@ echarts.use([SVGRenderer]);
 
 /** Default width for the SVG renders here, so name positions can be compared to it. */
 const RENDER_WIDTH = 1200;
+
+/**
+ * The two canvas heights the chart is actually given, read out of the class pair
+ * it is sized by rather than copied from it -- the point of that shared constant
+ * is that nothing keeps a stale copy, and the geometry below is only worth
+ * anything at the heights the chart really uses.
+ */
+function heightFromClass(pattern: RegExp): number {
+  const match = pattern.exec(RUN_CHART_HEIGHT_CLASS);
+  if (!match) throw new Error(`no height matching ${pattern} in ${RUN_CHART_HEIGHT_CLASS}`);
+  return Number(match[1]);
+}
+
+/** The height above `md`, and the default for the SVG renders here. */
+const RENDER_HEIGHT = heightFromClass(/(?:^|\s)h-\[(\d+)px\]/);
+
+/** The height below `md`. */
+const PHONE_HEIGHT = heightFromClass(/(?:^|\s)md:h-\[(\d+)px\]/);
 
 const charts: echarts.ECharts[] = [];
 const containers: HTMLElement[] = [];
@@ -60,7 +84,8 @@ function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
  */
 function renderExpectingNoMissingModules(
   option: RunTimeSeriesOption,
-  width = RENDER_WIDTH
+  width = RENDER_WIDTH,
+  height = RENDER_HEIGHT
 ): HTMLElement {
   const errors: string[] = [];
   const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -75,7 +100,7 @@ function renderExpectingNoMissingModules(
     const chart = echarts.init(container, undefined, {
       renderer: 'svg',
       width,
-      height: 450,
+      height,
     });
     charts.push(chart);
     chart.setOption({ ...option, animation: false });
@@ -185,53 +210,172 @@ function axisNameXs(container: HTMLElement): number[] {
     .map((match) => Number(match[1]));
 }
 
-// The ported domains are figure fractions and neither Plotly nor ECharts
-// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
-// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
-// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
-// that; only the rendered geometry does.
 interface MediaUnit {
   query?: { maxWidth?: number; minWidth?: number };
-  option: { legend: Record<string, unknown> & { textStyle: Record<string, unknown> } };
+  option: Record<string, unknown> & { legend: Record<string, unknown> };
 }
 
+/** The narrow unit and the query-less default that has to undo it. */
 function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
   const media = option.media as MediaUnit[];
   expect(media).toHaveLength(2);
   return [media[0], media[1]];
 }
 
+/** Every key path in an option fragment, e.g. `legend.textStyle.width`. */
+function keyPaths(value: unknown, prefix = ''): string[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return [prefix];
+  const entries = Object.entries(value);
+  // An empty object is a leaf here, not nothing: flat-mapping it away would let
+  // one unit declare `legend: { tooltip: {} }` against the other's nothing and
+  // still compare equal.
+  if (entries.length === 0) return [prefix];
+  return entries.flatMap(([key, nested]) => keyPaths(nested, prefix ? `${prefix}.${key}` : key));
+}
+
+/** The legend as ECharts holds it after every media unit has been merged in. */
+function legendOf(chart: echarts.ECharts): Record<string, unknown> {
+  const legend = (chart.getOption() as { legend: Record<string, unknown>[] }).legend[0];
+  // Which series the user has clicked off is state, not layout, and the two
+  // charts compared here have not been clicked.
+  const { selected, ...rest } = legend;
+  void selected;
+  return rest;
+}
+
+/** Vertical centre of the x-axis name, in px from the canvas top. */
+function xAxisNameCenterY(container: HTMLElement): number {
+  const node = [...container.querySelectorAll('text')].find(
+    (text) => text.textContent === 'Time (h)'
+  );
+  if (!node) throw new Error('the x axis drew no name');
+  const transform = node.getAttribute('transform') ?? '';
+  const match = /translate\([-\d.]+ ([-\d.]+)\)/.exec(transform);
+  if (!match) throw new Error(`the x axis name is not translated: ${transform}`);
+  return Number(match[1]);
+}
+
+/**
+ * Distance from the canvas bottom to the top of a horizontal zoom slider: 30px
+ * of filler, a 7px edge gap and a 7px brush handle
+ * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,145-151`).
+ */
+const SLIDER_TOP_FROM_BOTTOM_PX = 44;
+
+/** Half the x-axis name's glyph box, so the assertion is about its lowest pixel. */
+const NAME_HALF_HEIGHT_PX = 6;
+
+// The band below the plot holds the x-axis labels, the axis name and the zoom
+// slider, and the slider is pinned to the canvas bottom while the name is pushed
+// down by the band. A percentage band shrank with the canvas: at the 300px this
+// chart uses on a phone, `'15%'` drew "Time (h)" 15px inside the slider's frame,
+// illegible on top of the zoom control. Only the rendered geometry shows it --
+// the option looks the same at both heights.
+describe('buildRunTimeSeriesOption bottom band', () => {
+  // Both rows render at 390px wide: the clearance is width-invariant -- both the
+  // slider and the name are anchored to the canvas bottom -- so the height is the
+  // only variable worth crossing.
+  it.each([
+    ['a phone-height canvas', PHONE_HEIGHT],
+    ['a desktop-height canvas', RENDER_HEIGHT],
+  ])('keeps the x-axis name clear of the zoom slider on %s', (_name, height) => {
+    const container = renderExpectingNoMissingModules(
+      optionFor(fourUnitRun, { width: 390 }),
+      390,
+      height
+    );
+
+    expect(xAxisNameCenterY(container) + NAME_HALF_HEIGHT_PX).toBeLessThan(
+      height - SLIDER_TOP_FROM_BOTTOM_PX
+    );
+  });
+
+  // Bounded from above as well, because clearing the slider is trivially
+  // satisfiable by reserving the whole canvas: a band of 200 passes the row above
+  // on a phone and leaves a 50px plot.
+  it('leaves the plot most of the phone canvas', () => {
+    const { bottom, top } = optionFor(fourUnitRun, { width: 390 }).grid as {
+      bottom: number;
+      top: number;
+    };
+
+    expect(PHONE_HEIGHT - bottom - top).toBeGreaterThan(PHONE_HEIGHT / 2);
+  });
+
+  // The export is a figure, not a control: it draws no slider, so it does not pay
+  // for one. `export-run-chart.test.ts` pins the rendered consequence.
+  it('drops the slider band when the slider is not drawn', () => {
+    const grid = buildRunTimeSeriesOption(
+      fourUnitRun,
+      defaultAxisAssignment(fourUnitRun.variables),
+      { isDark: false, width: RENDER_WIDTH, drawsZoomSlider: false }
+    ).grid as { bottom: number };
+
+    expect(grid.bottom).toBe(X_AXIS_BAND_PX);
+    expect(X_AXIS_BAND_PX).toBeLessThan(BOTTOM_BAND_PX);
+  });
+});
+
 describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   it('elides the labels below the cutoff and leaves them whole above it', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
 
     expect(narrow.query).toEqual({ maxWidth: 600 });
-    expect(narrow.option.legend.textStyle).toMatchObject({ width: 120, overflow: 'truncate' });
-    expect(narrow.option.legend.tooltip).toMatchObject({ show: true });
-    expect(wide.query).toEqual({ minWidth: 601 });
-    expect(wide.option.legend.textStyle).toMatchObject({ width: undefined, overflow: 'none' });
-    expect(wide.option.legend.tooltip).toMatchObject({ show: false });
+    expect(narrow.option.legend).toMatchObject({
+      textStyle: { width: 120, overflow: 'truncate' },
+      tooltip: { show: true },
+    });
+    // No query: this one is the media default, applied whenever the narrow
+    // query does not match, which is what puts the whole labels back.
+    expect(wide.query).toBeUndefined();
+    expect(wide.option.legend).toMatchObject({
+      textStyle: { width: undefined, overflow: 'none' },
+      tooltip: { show: false },
+    });
   });
 
   // ECharts merges a matching media unit into the current option and never
-  // unmerges it, so a key only the narrow branch sets stays set after a rotation
-  // to a wide canvas. Matching key sets is what makes each branch reversible.
-  it('gives both branches the same keys to set', () => {
+  // unmerges it, so a key only the narrow unit sets stays set after the canvas
+  // widens. Compared over the whole unit and to any depth, not over `legend` and
+  // one level: `tooltip.confine` was set narrow-only and survived a comparison
+  // that stopped a level short, and the next such key may not be in `legend` at
+  // all.
+  it('gives the default every key path the narrow unit sets', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
 
-    expect(Object.keys(narrow.option.legend).sort()).toEqual(
-      Object.keys(wide.option.legend).sort()
-    );
-    expect(Object.keys(narrow.option.legend.textStyle).sort()).toEqual(
-      Object.keys(wide.option.legend.textStyle).sort()
-    );
+    expect(keyPaths(narrow.option).sort()).toEqual(keyPaths(wide.option).sort());
   });
 
-  it('renders the narrow legend without a missing module', () => {
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390);
+  // The key-path comparison above is a proxy; this is the thing itself. ECharts
+  // applies the units, so only a real chart can show a narrow override surviving
+  // a widen.
+  //
+  // `NARROW_LEGEND_MAX_WIDTH_PX + 0.5` is the row that earns the query-less
+  // default. A second unit queried `minWidth: cutoff + 1` reverses a widen to
+  // 1200 just as well, and matches nothing at 600.5 -- where ECharts finds no
+  // default, applies nothing, and the truncation from the narrow unit simply
+  // stays. Fractional canvas widths are ordinary: browser zoom, a fractional
+  // `devicePixelRatio`, a dragged split.
+  it.each([
+    ['a wide canvas', 1200],
+    ['a canvas half a pixel past the cutoff', 600.5],
+  ])('leaves a chart widened to %s with the legend it would have been built with', (_name, width) => {
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
+    const resized = charts[charts.length - 1];
+    resized.resize({ width, height: RENDER_HEIGHT });
+
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width }), width);
+    const born = charts[charts.length - 1];
+
+    expect(legendOf(resized)).toEqual(legendOf(born));
   });
 });
 
+// The ported domains are figure fractions and neither Plotly nor ECharts
+// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
+// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
+// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
+// that; only the rendered geometry does.
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
