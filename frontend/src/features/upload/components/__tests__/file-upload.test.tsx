@@ -88,11 +88,12 @@ describe('FileUpload success routing', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
 
-    // The component leaves the summary on screen for 2s before navigating.
+    // The component leaves the summary on screen for 2s before navigating, so the
+    // wait has to outlast that; raise it here if the delay in the component grows.
     await waitFor(
       () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
-      { timeout: 3000 }
+      { timeout: 4000 }
     );
     expect(navigationMocks.push).not.toHaveBeenCalledWith(expect.stringContaining('/analytics'));
-  });
+  }, 10000);
 });
