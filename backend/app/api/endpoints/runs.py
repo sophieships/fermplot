@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import (
     BigInteger,
     Float,
@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import (
+    require_workspace_admin,
+    require_workspace_scientist,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
@@ -53,6 +55,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import (
+    ARCHIVED_RUN_STATUS,
     MAX_SEED,
     MIN_SEED,
     RunComparisonAlignment,
@@ -74,6 +77,7 @@ from app.schemas.runs import (
     RunEventSummary,
     RunListResponse,
     RunSummary,
+    RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseRead,
@@ -609,6 +613,30 @@ def _validate_phase_interval(
             status_code=422,
             detail="end_time_hours must be greater than or equal to start_time_hours",
         )
+
+
+def _run_detail(run: Run) -> RunDetail:
+    return RunDetail(
+        id=str(run.id),
+        name=run.name,
+        description=run.description,
+        status=run.status,
+        timezone=run.timezone,
+        run_start_ts_utc=run.run_start_ts_utc,
+        run_end_ts_utc=run.run_end_ts_utc,
+        metadata=run.run_metadata,
+        experiment_id=str(run.experiment_id) if run.experiment_id else None,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+
+
+def _run_audit_payload(run: Run) -> dict:
+    return {
+        "name": run.name,
+        "description": run.description,
+        "status": run.status,
+    }
 
 
 def _get_scoped_run_or_404(
@@ -1151,19 +1179,83 @@ async def get_run(
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    return RunDetail(
-        id=str(run.id),
-        name=run.name,
-        description=run.description,
-        status=run.status,
-        timezone=run.timezone,
-        run_start_ts_utc=run.run_start_ts_utc,
-        run_end_ts_utc=run.run_end_ts_utc,
-        metadata=run.run_metadata,
-        experiment_id=str(run.experiment_id) if run.experiment_id else None,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
+    return _run_detail(run)
+
+
+@router.patch(
+    "/runs/{run_id}",
+    response_model=RunDetail,
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+async def update_run(
+    request: Request,
+    run_id: str,
+    run_update: RunUpdate,
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Rename a run, edit its description, or restore it from the archive."""
+    run = _get_scoped_run_or_404(db, run_id, actor)
+    before = _run_audit_payload(run)
+
+    for field_name, value in run_update.model_dump(exclude_unset=True).items():
+        setattr(run, field_name, value)
+    db.flush()
+
+    ctx = AuditContext.from_request(request, actor)
+    log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after=_run_audit_payload(run),
+        workspace_id=run.workspace_id,
     )
+    db.commit()
+    db.refresh(run)
+
+    return _run_detail(run)
+
+
+@router.delete(
+    "/runs/{run_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_workspace_admin)],
+)
+@limiter.limit(WRITE_LIMIT)
+async def archive_run(
+    request: Request,
+    run_id: str,
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+):
+    """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
+    run = _get_scoped_run_or_404(db, run_id, actor)
+    if run.status == ARCHIVED_RUN_STATUS:
+        # Idempotent: with no state change there is nothing to audit, and a row
+        # whose before equals its after would claim a mutation that never ran.
+        return None
+
+    before = _run_audit_payload(run)
+    run.status = ARCHIVED_RUN_STATUS
+    db.flush()
+
+    ctx = AuditContext.from_request(request, actor)
+    log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after=_run_audit_payload(run),
+        workspace_id=run.workspace_id,
+    )
+    db.commit()
+    return None
 
 
 @router.get(

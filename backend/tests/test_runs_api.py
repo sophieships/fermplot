@@ -1,14 +1,18 @@
 """Tests for run-centric API endpoints and authentication."""
 
+import inspect
 import os
 import hashlib
 import pytest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
 from app.core.auth import (
@@ -19,7 +23,8 @@ from app.core.auth import (
 )
 from app.db.database import get_db
 from app.main import app
-from app.schemas.auth import Principal
+from app.models.domain import AuditAction, Run
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import (
     RunComparisonAlignment,
     RunComparisonRequest,
@@ -31,6 +36,7 @@ from app.schemas.runs import (
     RunSummary,
     RunUpdate,
 )
+from app.api.endpoints.runs import archive_run, update_run
 
 
 RUN_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -1605,3 +1611,300 @@ class TestRunEndpointsWithMocks:
         assert result.run_id == str(mock_run.id)
         assert result.total == 2
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
+
+
+RUN_MUTATION_PATH = "/api/runs/{run_id}"
+
+
+class FakeRunMutationQuery:
+    """Chainable query double that resolves one workspace-scoped run."""
+
+    def __init__(self, run):
+        self.run = run
+        self.filter_calls = 0
+
+    def filter(self, *args, **kwargs):
+        self.filter_calls += 1
+        return self
+
+    def first(self):
+        return self.run
+
+
+class FakeRunMutationDB:
+    """DB double recording staged audit rows, flushes, commits, and refreshes."""
+
+    def __init__(self, run=None):
+        self.run = run
+        self.query_object = None
+        self.audit_rows = []
+        self.flushes = 0
+        self.committed = False
+        self.refreshed = []
+
+    def query(self, model):
+        assert model is Run
+        self.query_object = FakeRunMutationQuery(self.run)
+        return self.query_object
+
+    def execute(self, statement):
+        self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
+
+    def flush(self):
+        self.flushes += 1
+
+    def commit(self):
+        self.committed = True
+
+    def refresh(self, instance):
+        self.refreshed.append(instance)
+
+
+def _stored_run(**overrides):
+    """Build a persisted-run stand-in carrying every RunDetail field."""
+    now = datetime.now(timezone.utc)
+    values = {
+        "id": uuid4(),
+        "workspace_id": uuid4(),
+        "experiment_id": None,
+        "name": "Fed-batch 12",
+        "description": "Original description",
+        "status": "completed",
+        "timezone": "UTC",
+        "run_start_ts_utc": now,
+        "run_end_ts_utc": None,
+        "run_metadata": {"program": "alpha"},
+        "created_at": now,
+        "updated_at": now,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _workspace_actor(workspace_id, role):
+    return Principal(
+        id=uuid4(),
+        display_name="Run Curator",
+        principal_type="user",
+        roles=[],
+        active_workspace=WorkspaceAccess(
+            id=workspace_id,
+            slug="curation-workspace",
+            name="Curation Workspace",
+            role=role,
+        ),
+    )
+
+
+def _route_role_dependency(method):
+    """Return the workspace-role dependency actually wired to a run mutation."""
+    route = next(
+        route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and route.path_format == RUN_MUTATION_PATH
+        and method in route.methods
+    )
+    return next(
+        dependency.call
+        for dependency in route.dependant.dependencies
+        if getattr(dependency.call, "__name__", "").startswith("require_workspace_")
+    )
+
+
+async def _patch_run(db, actor, run_id, run_update):
+    handler = inspect.unwrap(update_run)
+    return await handler(
+        request=SimpleNamespace(),
+        run_id=str(run_id),
+        run_update=run_update,
+        actor=actor,
+        db=db,
+    )
+
+
+async def _delete_run(db, actor, run_id):
+    handler = inspect.unwrap(archive_run)
+    return await handler(
+        request=SimpleNamespace(),
+        run_id=str(run_id),
+        actor=actor,
+        db=db,
+    )
+
+
+@pytest.fixture
+def workspace_enforcement(monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+
+class TestRunRenameAndArchive:
+    """Tests for the run rename and archive writers added for #473."""
+
+    async def test_rename_applies_fields_and_writes_an_update_audit_row(
+        self,
+        workspace_enforcement,
+    ):
+        """Renaming should persist the new fields and leave an audit trail."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        detail = await _patch_run(
+            db,
+            _workspace_actor(run.workspace_id, "scientist"),
+            run.id,
+            RunUpdate.model_validate(
+                {"name": "  Fed-batch 12 (corrected)  ", "description": None}
+            ),
+        )
+
+        assert run.name == "Fed-batch 12 (corrected)"
+        assert run.description is None
+        assert run.status == "completed"
+        assert detail.name == "Fed-batch 12 (corrected)"
+        assert detail.id == str(run.id)
+        assert db.committed is True
+        assert db.refreshed == [run]
+
+        (audit,) = db.audit_rows
+        assert audit["action"] == AuditAction.UPDATE
+        assert audit["target_type"] == "run"
+        assert audit["target_id"] == str(run.id)
+        assert audit["workspace_id"] == run.workspace_id
+        assert audit["before_json"] == {
+            "name": "Fed-batch 12",
+            "description": "Original description",
+            "status": "completed",
+        }
+        assert audit["after_json"] == {
+            "name": "Fed-batch 12 (corrected)",
+            "description": None,
+            "status": "completed",
+        }
+
+    async def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):
+        """A name-only patch should not blank the description."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        await _patch_run(
+            db,
+            _workspace_actor(run.workspace_id, "scientist"),
+            run.id,
+            RunUpdate(name="Renamed"),
+        )
+
+        assert run.description == "Original description"
+
+    async def test_patch_restores_an_archived_run(self, workspace_enforcement):
+        """A status patch should bring an archived run back into the default list."""
+        run = _stored_run(status="archived")
+        db = FakeRunMutationDB(run)
+
+        detail = await _patch_run(
+            db,
+            _workspace_actor(run.workspace_id, "scientist"),
+            run.id,
+            RunUpdate(status="completed"),
+        )
+
+        assert run.status == "completed"
+        assert detail.status == "completed"
+        (audit,) = db.audit_rows
+        assert audit["before_json"]["status"] == "archived"
+        assert audit["after_json"]["status"] == "completed"
+
+    async def test_archive_soft_deletes_and_writes_a_delete_audit_row(
+        self,
+        workspace_enforcement,
+    ):
+        """Archiving should move status only, never remove the run."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        result = await _delete_run(
+            db,
+            _workspace_actor(run.workspace_id, "admin"),
+            run.id,
+        )
+
+        assert result is None
+        assert run.status == "archived"
+        assert run.name == "Fed-batch 12"
+        assert db.committed is True
+
+        (audit,) = db.audit_rows
+        assert audit["action"] == AuditAction.DELETE
+        assert audit["target_type"] == "run"
+        assert audit["target_id"] == str(run.id)
+        assert audit["workspace_id"] == run.workspace_id
+        assert audit["before_json"]["status"] == "completed"
+        assert audit["after_json"]["status"] == "archived"
+
+    async def test_archive_is_idempotent_without_a_second_audit_row(
+        self,
+        workspace_enforcement,
+    ):
+        """Re-archiving should succeed without claiming a mutation that never ran."""
+        run = _stored_run(status="archived")
+        db = FakeRunMutationDB(run)
+
+        result = await _delete_run(
+            db,
+            _workspace_actor(run.workspace_id, "admin"),
+            run.id,
+        )
+
+        assert result is None
+        assert run.status == "archived"
+        assert db.audit_rows == []
+        assert db.committed is False
+
+    @pytest.mark.parametrize("mutate", ["patch", "delete"])
+    async def test_a_run_outside_the_workspace_is_a_generic_404_with_no_write(
+        self,
+        workspace_enforcement,
+        mutate,
+    ):
+        """Both writers should hide foreign runs and stage nothing."""
+        db = FakeRunMutationDB(None)
+        actor = _workspace_actor(uuid4(), "admin")
+
+        with pytest.raises(HTTPException) as exc_info:
+            if mutate == "patch":
+                await _patch_run(db, actor, uuid4(), RunUpdate(name="Probe"))
+            else:
+                await _delete_run(db, actor, uuid4())
+
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.detail == {"code": "not_found"}
+        assert db.audit_rows == []
+        assert db.committed is False
+        assert db.query_object.filter_calls == 2
+
+    @pytest.mark.parametrize(
+        ("method", "denied_role", "allowed_role"),
+        [
+            ("PATCH", "viewer", "scientist"),
+            ("PATCH", "technician", "scientist"),
+            ("DELETE", "scientist", "admin"),
+        ],
+    )
+    async def test_run_mutations_enforce_their_permission_gate(
+        self,
+        workspace_enforcement,
+        method,
+        denied_role,
+        allowed_role,
+    ):
+        """Rename should need scientist and archive should need admin."""
+        dependency = _route_role_dependency(method)
+
+        with pytest.raises(HTTPException) as exc_info:
+            await dependency(principal=_workspace_actor(uuid4(), denied_role))
+
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.detail == {"code": "workspace_permission_denied"}
+
+        allowed = _workspace_actor(uuid4(), allowed_role)
+        assert await dependency(principal=allowed) is allowed
