@@ -53,6 +53,13 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 - Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
   lane at a product database.
 
+## Pre-user database mode
+
+**PRE-USER DATABASE MODE:** development databases are disposable. Do not add
+compatibility backfills or preserve local schema states. Update the rolling current
+schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
+Stop and change this policy before external users or irreplaceable data exist.
+
 ## Contracts are locked
 
 `docs/contracts/` holds locked decisions. Read the relevant one before any metric,

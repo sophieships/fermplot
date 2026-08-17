@@ -20,6 +20,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Local integration CI | repo root | `make ci-integration` | Migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
 | Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
 | Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
+| Development DB rebuild | repo root | `make dev-db-rebuild` | Validate, recreate, migrate, seed, and profile-load only the explicit local development target |
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
 | Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
@@ -58,9 +59,11 @@ make ci-integration
 The target database name must begin with `test` or `fermplot_test` and contain
 only safe lowercase alphanumeric suffixes. Pytest derives worker-private names
 such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
-`make test-db-reset` drops and recreates that validated target. No Make target
-resets the development database; inspect and back it up first, then use a
-separately reviewed operator procedure for any destructive development reset.
+`make test-db-reset` drops and recreates that validated target.
+`make dev-db-rebuild` is the destructive intent for a local pre-user development
+database. It fails before connecting unless `ENV=development`, workspace
+enforcement, matching application/owner URLs, a known local host, and a known
+development database name are explicit.
 `make db-backup` defaults to the project's `fermplot-db` container so the
 `pg_dump` client matches the PostgreSQL server. Set
 `FERMPLOT_DB_CONTAINER=` to use a compatible host-installed client instead.

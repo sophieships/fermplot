@@ -171,6 +171,11 @@ uploaded_files (1) ←--→ (∞) measurements
 
 ## Development Workflow
 
+> **PRE-USER DATABASE MODE:** Development databases are disposable. Do not add
+> compatibility backfills or preserve local schema states. Update the rolling current
+> schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
+> Stop and change this policy before external users or irreplaceable data exist.
+
 ### v0.1 Migration Baseline
 
 The pre-v0.1 squash allowance has been used. New installs build the committed
@@ -218,8 +223,8 @@ cd backend/docs/sphinx && make html
 # Run migrations
 cd backend && uv run alembic upgrade head
 
-# Reset a disposable development database
-cd backend && uv run alembic downgrade base && uv run alembic upgrade head
+# Rebuild the guarded disposable development database from the repository root
+make dev-db-rebuild
 
 # Check current schema
 psql $DATABASE_URL -c "\dt"
