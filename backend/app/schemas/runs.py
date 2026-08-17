@@ -80,7 +80,12 @@ class RunDetail(BaseModel):
 
 
 class RunUpdate(BaseModel):
-    """Fields a scientist may change on an existing run."""
+    """Request body for the run PATCH route, gated at workspace scientist or above."""
+
+    # These values are set straight onto the ORM row, so an unknown key must be a
+    # 422 rather than a silently dropped field the caller believes was applied.
+    # Forbidding extras is also what keeps a body-supplied owner out of the write.
+    model_config = {"extra": "forbid"}
 
     name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
     description: Optional[str] = None

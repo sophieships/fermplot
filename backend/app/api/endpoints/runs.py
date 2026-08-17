@@ -88,7 +88,7 @@ from app.services.audit_snapshots import (
     JsonValue,
     analysis_warning_snapshot,
 )
-from app.services.audit import log_event
+from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 
@@ -636,11 +636,9 @@ def _run_detail(run: Run) -> RunDetail:
 
 
 def _run_audit_payload(run: Run) -> dict:
-    return {
-        "name": run.name,
-        "description": run.description,
-        "status": run.status,
-    }
+    # Derived from the patch schema so a newly patchable field cannot quietly
+    # fall out of the audited before/after snapshot.
+    return {field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields}
 
 
 def _get_scoped_run_or_404(
@@ -1234,7 +1232,7 @@ async def update_run(
     db.flush()
 
     ctx = AuditContext.from_request(request, actor)
-    log_event(
+    audited = log_event(
         db,
         ctx=ctx,
         action=AuditAction.UPDATE,
@@ -1243,6 +1241,14 @@ async def update_run(
         before=before,
         after=after,
         workspace_id=run.workspace_id,
+    )
+    warn_if_audit_not_staged(
+        audited,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        operation="update_run",
+        details={"workspace_id": str(run.workspace_id), "fields": sorted(updates)},
     )
     db.commit()
     db.refresh(run)
@@ -1274,7 +1280,7 @@ async def archive_run(
     db.flush()
 
     ctx = AuditContext.from_request(request, actor)
-    log_event(
+    audited = log_event(
         db,
         ctx=ctx,
         action=AuditAction.DELETE,
@@ -1283,6 +1289,14 @@ async def archive_run(
         before=before,
         after=_run_audit_payload(run),
         workspace_id=run.workspace_id,
+    )
+    warn_if_audit_not_staged(
+        audited,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        operation="archive_run",
+        details={"workspace_id": str(run.workspace_id)},
     )
     db.commit()
     return None

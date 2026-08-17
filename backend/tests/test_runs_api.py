@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
@@ -203,6 +204,26 @@ class TestRunSchemas:
         """Should reject names that would violate the NOT NULL run name."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"name": name})
+
+    def test_run_update_accepts_a_name_at_the_column_width(self):
+        """255 characters is the widest name runs.name can hold."""
+        assert len(RunUpdate(name="x" * 255).name) == 255
+
+    def test_run_update_rejects_an_unknown_field(self):
+        """An unknown key must be a 422, not a silently dropped field."""
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            RunUpdate.model_validate({"name": "Renamed", "statuss": "completed"})
+
+    def test_run_update_rejects_a_body_supplied_owner(self):
+        """The request body can never choose a run's workspace."""
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            RunUpdate.model_validate({"name": "Renamed", "workspace_id": str(uuid4())})
+
+    def test_run_update_fields_all_map_to_run_columns(self):
+        """update_run setattrs these names, so each must be a mapped Run attribute."""
+        mapped = set(sqlalchemy_inspect(Run).attrs.keys())
+
+        assert set(RunUpdate.model_fields) <= mapped
 
     def test_run_update_rejects_a_name_over_the_column_width(self):
         """Should reject a rename wider than the runs.name column."""
