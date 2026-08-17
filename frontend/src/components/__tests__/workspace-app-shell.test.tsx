@@ -21,6 +21,10 @@ vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   KeyboardShortcutsProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+vi.mock('@/components/modals/help-modal', () => ({
+  HelpModal: () => null,
+}));
+
 vi.mock('@/components/modals/keyboard-shortcuts-modal', () => ({
   KeyboardShortcutsModal: () => null,
 }));

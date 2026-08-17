@@ -3,6 +3,7 @@
 import { AppSidebar } from '@/components/app-sidebar';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
+import { HelpModal } from '@/components/modals/help-modal';
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
 import { SearchModal } from '@/components/modals/search-modal';
 import { SiteHeader } from '@/components/site-header';
@@ -82,6 +83,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
         </SidebarInset>
         <KeyboardShortcutsModal />
         <SearchModal />
+        <HelpModal />
       </KeyboardShortcutsProvider>
     </SidebarProvider>
   );
