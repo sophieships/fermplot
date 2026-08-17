@@ -10,10 +10,13 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from psycopg import sql
 
 from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
+    clone_test_database,
     create_test_database,
+    derive_worker_database_configs,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -156,6 +159,107 @@ def test_child_environment_removes_libpq_routing_aliases():
     child = config.child_environment(ambient)
 
     assert not set(ambient).intersection(child)
+
+
+@pytest.mark.parametrize(
+    ("worker_id", "working_name", "template_name"),
+    [
+        (None, "fermplot_test", "fermplot_test_template"),
+        ("master", "fermplot_test", "fermplot_test_template"),
+        ("gw0", "fermplot_test_gw0", "fermplot_test_gw0_template"),
+        ("gw19", "fermplot_test_gw19", "fermplot_test_gw19_template"),
+    ],
+)
+def test_derives_worker_private_database_pair(
+    worker_id, working_name, template_name
+):
+    config = validate_test_database_environment(
+        _environment(
+            TEST_DATABASE_URL=f"{APP_URL}?sslmode=disable",
+            TEST_MIGRATION_DATABASE_URL=f"{OWNER_URL}?sslmode=disable",
+        )
+    )
+
+    working, template = derive_worker_database_configs(config, worker_id)
+
+    assert working.target.database == working_name
+    assert template.target.database == template_name
+    assert "sslmode=disable" in working.database_url
+    assert "sslmode=disable" in template.migration_database_url
+
+
+@pytest.mark.parametrize(
+    "worker_id",
+    ["gw", "gw-1", "GW0", "worker0", "gw0_template", "../gw0", ""],
+)
+def test_rejects_malformed_worker_ids(worker_id):
+    config = validate_test_database_environment(_environment())
+
+    with pytest.raises(DatabaseSafetyError, match="PYTEST_XDIST_WORKER"):
+        derive_worker_database_configs(config, worker_id)
+
+
+def test_rejects_derived_names_past_postgres_identifier_limit():
+    suffix = "a" * 48
+    config = validate_test_database_environment(
+        _environment(
+            TEST_DATABASE_URL=APP_URL.replace("fermplot_test", f"fermplot_test_{suffix}"),
+            TEST_MIGRATION_DATABASE_URL=OWNER_URL.replace(
+                "fermplot_test", f"fermplot_test_{suffix}"
+            ),
+        )
+    )
+
+    with pytest.raises(DatabaseSafetyError, match="PostgreSQL-safe"):
+        derive_worker_database_configs(config, "gw0")
+
+
+def test_clone_terminates_working_and_template_and_quotes_identifiers(monkeypatch):
+    config = validate_test_database_environment(_environment())
+    working, template = derive_worker_database_configs(config, "gw0")
+    executions = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, statement, parameters=None):
+            executions.append((statement, parameters))
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    monkeypatch.setattr("psycopg.connect", lambda *args, **kwargs: Connection())
+
+    clone_test_database(working, template)
+
+    assert executions[0][1] == (working.target.database,)
+    assert executions[1][1] == (template.target.database,)
+    assert all(isinstance(statement, sql.Composed) for statement, _ in executions[2:])
+    assert all(not isinstance(statement, str) for statement, _ in executions[2:])
+
+
+def test_clone_rejects_mismatched_template_without_connecting(monkeypatch):
+    config = validate_test_database_environment(_environment())
+    working, _ = derive_worker_database_configs(config, "gw0")
+    wrong_template = config.for_sibling_database("fermplot_test_gw1_template")
+    monkeypatch.setattr(
+        "psycopg.connect",
+        lambda *args, **kwargs: pytest.fail("unsafe clone opened a socket"),
+    )
+
+    with pytest.raises(DatabaseSafetyError, match="must match"):
+        clone_test_database(working, wrong_template)
 
 
 def test_direct_lifecycle_scrubs_and_restores_libpq_routing(monkeypatch):

@@ -130,6 +130,7 @@ class Unit(Base):
     """
 
     __tablename__ = "units"
+    __table_args__ = (Index("idx_units_type", "unit_type"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     symbol = Column(String(20), nullable=False, unique=True)
@@ -140,10 +141,16 @@ class Unit(Base):
     base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     base_unit = relationship("Unit", remote_side=[id], back_populates="derived_units")
     derived_units = relationship("Unit", back_populates="base_unit")
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=True,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
-        nullable=False,
+        TIMESTAMP(timezone=True),
+        nullable=True,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
@@ -209,6 +216,20 @@ class MeasurementType(Base):
     """
 
     __tablename__ = "measurement_types"
+    __table_args__ = (
+        CheckConstraint(
+            "data_type IN ('numeric','text','binary','json')",
+            name="chk_measurement_types_data_type",
+        ),
+        Index("idx_measurement_types_code", "code"),
+        Index(
+            "idx_measurement_types_alt_names",
+            "alternative_names",
+            postgresql_using="gin",
+        ),
+        Index("idx_measurement_types_active_reviewed", "is_active", "is_reviewed"),
+        Index("idx_measurement_types_analysis_role", "analysis_role"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     code = Column(String(50), nullable=False, unique=True)
@@ -232,10 +253,16 @@ class MeasurementType(Base):
     is_reviewed = Column(Boolean, nullable=False, server_default="true")
     analysis_role = Column(String(20), nullable=True)  # 'biomass', 'product', 'substrate', 'peak'
     current_version = Column(Integer, nullable=False, default=1, server_default="1")
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=True,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
-        nullable=False,
+        TIMESTAMP(timezone=True),
+        nullable=True,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
@@ -379,6 +406,7 @@ class UserRole(Base):
     """
 
     __tablename__ = "user_roles"
+    __table_args__ = (Index("idx_user_roles_role_id", "role_id"),)
 
     user_id = Column(
         UUID(as_uuid=True),
@@ -439,6 +467,7 @@ class ServicePrincipalRole(Base):
     """
 
     __tablename__ = "service_principal_roles"
+    __table_args__ = (Index("idx_service_principal_roles_role_id", "role_id"),)
 
     service_principal_id = Column(
         UUID(as_uuid=True),
@@ -547,6 +576,13 @@ class MetricHierarchy(Base):
     """
 
     __tablename__ = "metric_hierarchies"
+    __table_args__ = (
+        CheckConstraint(
+            "parent_metric_id <> child_metric_id",
+            name="ck_metric_hierarchies_no_self_ref",
+        ),
+        Index("idx_metric_hierarchies_child", "child_metric_id"),
+    )
 
     parent_metric_id = Column(
         UUID(as_uuid=True),
@@ -558,7 +594,7 @@ class MetricHierarchy(Base):
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    priority = Column(Integer, nullable=False, default=0)
+    priority = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class UploadedFile(Base):
@@ -613,6 +649,10 @@ class UploadedFile(Base):
 
     __tablename__ = "uploaded_files"
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('processing','completed','failed')",
+            name="chk_uploaded_files_status",
+        ),
         UniqueConstraint("id", "workspace_id", name="uq_uploaded_files_id_workspace"),
         Index("idx_uploaded_files_workspace_created", "workspace_id", "created_at"),
     )
@@ -628,7 +668,12 @@ class UploadedFile(Base):
     file_size = Column(Integer, nullable=False)
     status = Column(String(20), nullable=False, server_default="completed")
     upload_metadata = Column(JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=True,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class Measurement(Base):
@@ -719,6 +764,13 @@ class Measurement(Base):
     __tablename__ = "measurements"
     __table_args__ = (
         CheckConstraint(
+            "((value_numeric IS NOT NULL)::integer + "
+            "(value_text IS NOT NULL)::integer + "
+            "(value_json IS NOT NULL)::integer + "
+            "(binary_data IS NOT NULL)::integer) = 1",
+            name="chk_measurements_one_value",
+        ),
+        CheckConstraint(
             "quality IN ('good','suspect','bad')",
             name="chk_measurements_quality",
         ),
@@ -741,6 +793,14 @@ class Measurement(Base):
             text("time_hours DESC"),
         ),
         Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
+        Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
+        Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
+        Index("idx_measurements_ts_utc", "ts_utc"),
+        Index(
+            "idx_measurements_type_time",
+            "measurement_type_id",
+            text("time_hours DESC"),
+        ),
         UniqueConstraint("id", "workspace_id", name="uq_measurements_id_workspace"),
         Index("idx_measurements_workspace_time", "workspace_id", text("time_hours DESC")),
         ForeignKeyConstraint(
@@ -931,6 +991,10 @@ class RunMetric(Base):
     """
 
     __tablename__ = "run_metrics"
+    __table_args__ = (
+        Index("idx_run_metrics_run", "run_id"),
+        Index("idx_run_metrics_type", "measurement_type_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     run_id = Column(
@@ -947,7 +1011,12 @@ class RunMetric(Base):
     value_text = Column(Text, nullable=True)
     value_json = Column(JSONB, nullable=True)
     run_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=True,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class AnalysisRun(Base):
@@ -1247,9 +1316,15 @@ class Experiment(Base):
     objective = Column(Text, nullable=True)
     status = Column(String(20), nullable=False, server_default="active")
     experiment_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1287,6 +1362,29 @@ class Run(Base):
             text("id DESC"),
         ),
         Index(
+            "idx_runs_workspace_status_created",
+            "workspace_id",
+            "status",
+            text("created_at DESC"),
+            text("id DESC"),
+        ),
+        Index(
+            "idx_runs_workspace_seed",
+            "workspace_id",
+            text(
+                "(CASE WHEN jsonb_typeof(metadata -> 'seed') = 'number' "
+                "AND (metadata ->> 'seed') ~ '^-?[0-9]+$' "
+                "AND (metadata ->> 'seed')::numeric >= -9223372036854775808 "
+                "AND (metadata ->> 'seed')::numeric <= 9223372036854775807 "
+                "THEN (metadata ->> 'seed')::bigint ELSE NULL END)"
+            ),
+        ),
+        Index(
+            "idx_runs_metadata_tags_gin",
+            text("(metadata -> 'tags') jsonb_path_ops"),
+            postgresql_using="gin",
+        ),
+        Index(
             "uq_runs_workspace_corpus_run_key",
             "workspace_id",
             text("(metadata ->> 'corpus_run_key')"),
@@ -1296,6 +1394,8 @@ class Run(Base):
             ),
         ),
         Index("idx_runs_workspace_name", "workspace_id", "name"),
+        Index("idx_runs_experiment_id", "experiment_id"),
+        Index("idx_runs_status", "status"),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
@@ -1322,9 +1422,15 @@ class Run(Base):
     run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1349,6 +1455,10 @@ class RunEvent(Base):
     """
 
     __tablename__ = "run_events"
+    __table_args__ = (
+        Index("idx_run_events_event_ts", "event_ts_utc"),
+        Index("idx_run_events_run_id", "run_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
@@ -1359,7 +1469,12 @@ class RunEvent(Base):
     timezone = Column(String(64), nullable=True)
     description = Column(Text, nullable=True)
     event_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     created_by = Column(String(255), nullable=True)
 
 
@@ -1418,9 +1533,15 @@ class ProcessPhase(Base):
     end_time_hours = Column(Float, nullable=True)
     description = Column(Text, nullable=True)
     phase_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=False),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1454,6 +1575,7 @@ class DataSource(Base):
         ),
         UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
         Index("idx_data_sources_workspace_created", "workspace_id", "created_at"),
+        Index("idx_data_sources_run_id", "run_id"),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
@@ -1485,7 +1607,12 @@ class DataSource(Base):
     checksum = Column(String(64), nullable=True)
     ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)
     source_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class IngestionJob(Base):
@@ -1511,15 +1638,19 @@ class IngestionJob(Base):
     """
 
     __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        Index("idx_ingestion_jobs_claim", "status", "created_at"),
+        Index("idx_ingestion_jobs_ds", "data_source_id"),
+        Index("idx_ingestion_jobs_status", "status"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     data_source_id = Column(
         UUID(as_uuid=True),
         ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    status = Column(String(20), nullable=False, server_default="pending", index=True)
+    status = Column(String(20), nullable=False, server_default="pending")
     current_step = Column(String(20), nullable=True)
     step_details = Column(JSONB, nullable=True)
     error_message = Column(Text, nullable=True)
@@ -1531,9 +1662,15 @@ class IngestionJob(Base):
     started_at = Column(TIMESTAMP(timezone=True), nullable=True)
     completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
     actor = Column(String(255), nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1580,9 +1717,15 @@ class MetricMapping(Base):
     confidence = Column(Float, nullable=False, server_default="0")
     candidates_json = Column(JSONB, nullable=True)
     is_confirmed = Column(Boolean, nullable=False, server_default="false")
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1636,7 +1779,12 @@ class MeasurementRaw(Base):
     value_numeric = Column(Float, nullable=True)
     unit_raw = Column(String(50), nullable=True)
     raw_metadata = Column(JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class MeasurementNormalized(Base):
@@ -1720,14 +1868,23 @@ class MeasurementNormalized(Base):
     time_source = Column(String(20), nullable=False, server_default="export")
     timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    original_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    original_unit_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("units.id", name="fk_measurements_normalized_original_unit_id_units"),
+        nullable=True,
+    )
     value_numeric = Column(Float, nullable=True)
     original_value = Column(Float, nullable=True)
     value_text = Column(Text, nullable=True)
     quality = Column(String(20), nullable=False, server_default="good")
     validation_flags = Column(JSONB, nullable=True)
     norm_metadata = Column(JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
     @validates("quality")
     def _validate_quality(self, key, value):
@@ -1790,9 +1947,15 @@ class Sample(Base):
     )
     phase_label = Column(String(100), nullable=True)
     sample_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=False),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
@@ -1869,9 +2032,15 @@ class AssayResult(Base):
     quality = Column(String(20), nullable=False, server_default="good")
     validation_flags = Column(JSONB, nullable=True)
     result_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column("created_at", nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=False),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),

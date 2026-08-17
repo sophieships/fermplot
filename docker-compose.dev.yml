@@ -22,14 +22,14 @@ services:
       - ENV=development
       - AUTH_MODE=disabled
       - WORKSPACE_ENFORCEMENT_ENABLED=true
-      - BOOTSTRAP_DEMO_DATA=true
+      - DEV_DATA_PROFILE=minimal
       - REPAIR_APP_DB_ROLE=1
       - SYNC_DEV_VENV=1
       - UV_PROJECT_ENVIRONMENT=/opt/fermplot-venv
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
       - MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     healthcheck:
-      # The first checked-in corpus ingestion can take several minutes.
+      # The eight-run sandbox ingestion can take several minutes on a cold start.
       start_period: 5m
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     # Development services should recover after Docker Desktop reclaims a

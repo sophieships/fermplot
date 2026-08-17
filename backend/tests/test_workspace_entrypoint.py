@@ -89,7 +89,7 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
     assert "Starting app" not in completed.stdout
 
 
-def test_entrypoint_seeds_personas_after_runtime_readiness(tmp_path: Path):
+def test_entrypoint_seeds_personas_and_metrics_after_runtime_readiness(tmp_path: Path):
     executable = _failing_python(tmp_path)
     executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
     call_log = tmp_path / "python-calls.log"
@@ -117,9 +117,47 @@ def test_entrypoint_seeds_personas_after_runtime_readiness(tmp_path: Path):
     assert calls.index("-m app.db.workspace_readiness") < calls.index(
         "-m app.db.seeds.runner development"
     )
+    assert calls.index("-m app.db.seeds.runner development") < calls.index(
+        "-m app.db.seeds.runner metrics"
+    )
 
 
-def test_entrypoint_bootstraps_checked_in_demo_profiles(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("profile", "corpus_calls"),
+    [
+        ("none", []),
+        (
+            "minimal",
+            [
+                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                "--workspace development-sandbox --actor local-docker-startup"
+            ],
+        ),
+        (
+            "demo",
+            [
+                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                "--workspace development-sandbox --actor local-docker-startup",
+                "-m scripts.synth_data.demo_data bootstrap --profile company-preview "
+                "--workspace fictional-company-history --actor local-docker-startup",
+            ],
+        ),
+        (
+            "scale",
+            [
+                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                "--workspace development-sandbox --actor local-docker-startup",
+                "-m scripts.synth_data.demo_data bootstrap --profile company-full "
+                "--workspace fictional-company-history --actor local-docker-startup",
+            ],
+        ),
+    ],
+)
+def test_entrypoint_runs_exact_development_data_profile(
+    tmp_path: Path,
+    profile: str,
+    corpus_calls: list[str],
+):
     executable = _failing_python(tmp_path)
     executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
     call_log = tmp_path / "python-calls.log"
@@ -129,7 +167,7 @@ def test_entrypoint_bootstraps_checked_in_demo_profiles(tmp_path: Path):
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
         "WORKSPACE_ENFORCEMENT_ENABLED": "true",
-        "BOOTSTRAP_DEMO_DATA": "true",
+        "DEV_DATA_PROFILE": profile,
         "ENV": "development",
         "PYTHON_CALL_LOG": str(call_log),
     }
@@ -145,27 +183,27 @@ def test_entrypoint_bootstraps_checked_in_demo_profiles(tmp_path: Path):
 
     assert completed.returncode == 0
     calls = call_log.read_text().splitlines()
-    assert "-m app.db.seeds.runner metrics" in calls
-    assert (
-        "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
-        "--workspace development-sandbox --actor local-docker-startup"
-    ) in calls
-    assert (
-        "-m scripts.synth_data.demo_data bootstrap --profile company-preview "
-        "--workspace fictional-company-history --actor local-docker-startup"
-    ) in calls
-    assert calls.index("-m app.db.seeds.runner development") < calls.index(
-        "-m app.db.seeds.runner metrics"
-    )
+    assert calls == [
+        "-",
+        "-m alembic upgrade head",
+        "-m app.db.workspace_readiness",
+        "-m app.db.seeds.runner development",
+        "-m app.db.seeds.runner metrics",
+        *corpus_calls,
+    ]
 
 
-def test_entrypoint_rejects_demo_bootstrap_outside_development(tmp_path: Path):
+@pytest.mark.parametrize("profile", ["minimal", "demo", "scale"])
+def test_entrypoint_rejects_data_profiles_outside_development(
+    tmp_path: Path,
+    profile: str,
+):
     _failing_python(tmp_path)
     environment = {
         **os.environ,
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "WORKSPACE_ENFORCEMENT_ENABLED": "true",
-        "BOOTSTRAP_DEMO_DATA": "true",
+        "DEV_DATA_PROFILE": profile,
         "ENV": "production",
     }
 
@@ -179,4 +217,91 @@ def test_entrypoint_rejects_demo_bootstrap_outside_development(tmp_path: Path):
     )
 
     assert completed.returncode == 1
-    assert "requires development workspace enforcement" in completed.stderr
+    assert f"DEV_DATA_PROFILE={profile} requires development workspace enforcement" in (
+        completed.stderr
+    )
+
+
+@pytest.mark.parametrize("profile", ["minimal", "demo", "scale"])
+def test_entrypoint_requires_owner_dsn_for_data_profiles(tmp_path: Path, profile: str):
+    _failing_python(tmp_path)
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "DATABASE_URL": "postgresql://owner@database/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "DEV_DATA_PROFILE": profile,
+        "ENV": "development",
+    }
+    environment.pop("MIGRATION_DATABASE_URL", None)
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    assert f"DEV_DATA_PROFILE={profile} requires MIGRATION_DATABASE_URL" in (
+        completed.stderr
+    )
+
+
+@pytest.mark.parametrize("legacy_value", ["true", "false", ""])
+def test_entrypoint_rejects_retired_bootstrap_demo_data_flag(
+    tmp_path: Path,
+    legacy_value: str,
+):
+    _failing_python(tmp_path)
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "BOOTSTRAP_DEMO_DATA": legacy_value,
+        "DEV_DATA_PROFILE": "minimal",
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    assert "BOOTSTRAP_DEMO_DATA was replaced by DEV_DATA_PROFILE" in completed.stderr
+    assert not call_log.exists()
+
+
+@pytest.mark.parametrize("profile", ["", "sandbox", "TRUE", "full", "Demo"])
+def test_entrypoint_rejects_unknown_data_profile_before_startup(
+    tmp_path: Path,
+    profile: str,
+):
+    _failing_python(tmp_path)
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "DEV_DATA_PROFILE": profile,
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    assert "must be one of: none, minimal, demo, scale" in completed.stderr
+    assert not call_log.exists()

@@ -11,8 +11,19 @@ from sqlalchemy import Connection, text
 
 from app.db.database import engine
 
-REQUIRED_REVISION = "0010_enforce_workspace_ownership"
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _current_schema_revision() -> str:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if head is None:
+        raise RuntimeError("Alembic has no current schema head")
+    return head
+
+
+REQUIRED_REVISION = _current_schema_revision()
 DIRECT_OWNER_TABLES = frozenset(
     {
         "analysis_runs",
@@ -77,13 +88,7 @@ class WorkspaceReadinessError(RuntimeError):
 
 
 def _revision_contains_workspace_boundary(current_revision: str) -> bool:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    revisions = ScriptDirectory.from_config(config).iterate_revisions(
-        current_revision,
-        "base",
-    )
-    return REQUIRED_REVISION in {revision.revision for revision in revisions}
+    return current_revision == REQUIRED_REVISION
 
 
 def assert_workspace_schema_ready(connection: Connection) -> None:
@@ -91,9 +96,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
     revisions = set(
         connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
     )
-    if not revisions or not all(
-        _revision_contains_workspace_boundary(revision) for revision in revisions
-    ):
+    if revisions != {REQUIRED_REVISION}:
         raise WorkspaceReadinessError(
             f"Application database does not include {REQUIRED_REVISION}: "
             f"{sorted(revisions) or ['unversioned']}"

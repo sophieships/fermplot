@@ -19,7 +19,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
     apply_test_database_environment,
-    reset_test_database,
+    clone_test_database,
+    derive_worker_database_configs,
+    rebuild_template_database,
     validate_test_upload_storage_path,
 )
 
@@ -33,12 +35,18 @@ else:
     _UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
     _UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name)
 _INTEGRATION_CONFIG: DatabaseConfig | None = None
+_INTEGRATION_TEMPLATE_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_RAN = False
 
 # Unit-test collection must not inherit either runtime credential. Integration
 # execution installs only the pair that passed the explicit safety guard.
 if os.getenv("TEST_DATABASE_URL") or os.getenv("TEST_MIGRATION_DATABASE_URL"):
-    _INTEGRATION_CONFIG = apply_test_database_environment()
+    _BASE_INTEGRATION_CONFIG = apply_test_database_environment()
+    _INTEGRATION_CONFIG, _INTEGRATION_TEMPLATE_CONFIG = derive_worker_database_configs(
+        _BASE_INTEGRATION_CONFIG,
+        os.getenv("PYTEST_XDIST_WORKER"),
+    )
+    os.environ.update(_INTEGRATION_CONFIG.child_environment())
 else:
     os.environ["DATABASE_URL"] = _DUMMY_DATABASE_URL
     os.environ.pop("MIGRATION_DATABASE_URL", None)
@@ -50,18 +58,46 @@ os.environ.pop("UPLOAD_DIR", None)
 
 
 @pytest.fixture(scope="session")
-def requires_postgres():
+def migrated_database_template():
     if _INTEGRATION_CONFIG is None:
         pytest.skip(
             "Explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL are "
             "required for integration tests"
         )
+    assert _INTEGRATION_TEMPLATE_CONFIG is not None
+    rebuild_template_database(_INTEGRATION_TEMPLATE_CONFIG)
+    for label, command in (
+        ("migrate", [sys.executable, "-m", "alembic", "upgrade", "head"]),
+        ("repair app role", [sys.executable, "-m", "app.db.app_role"]),
+        (
+            "seed metric catalog",
+            [sys.executable, "-m", "app.db.seeds.runner", "metrics"],
+        ),
+    ):
+        completed = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            env=_INTEGRATION_TEMPLATE_CONFIG.child_environment(),
+            check=False,
+        )
+        if completed.returncode != 0:
+            pytest.fail(
+                f"Failed to {label} disposable test template "
+                f"(exit {completed.returncode})"
+            )
+    engine = create_engine(_INTEGRATION_TEMPLATE_CONFIG.database_url)
     try:
-        engine = create_engine(_INTEGRATION_CONFIG.database_url)
         with engine.connect():
             pass
     except OperationalError as exc:
         pytest.fail(f"Configured test database is not available: {exc}")
+    finally:
+        engine.dispose()
+    return _INTEGRATION_TEMPLATE_CONFIG
+
+
+@pytest.fixture(scope="session")
+def requires_postgres(migrated_database_template):
     return True
 
 
@@ -99,6 +135,7 @@ def disposable_integration_state(request):
         yield
         return
 
+    request.getfixturevalue("migrated_database_template")
     _INTEGRATION_RAN = True
     _reset_database_and_uploads()
     yield
@@ -142,17 +179,9 @@ def _reset_database_and_uploads() -> None:
     from app.db.database import engine
 
     engine.dispose()
-    reset_test_database(_INTEGRATION_CONFIG)
-    completed = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=PROJECT_ROOT,
-        env=_INTEGRATION_CONFIG.child_environment(),
-        check=False,
-    )
-    if completed.returncode != 0:
-        pytest.fail(
-            f"Failed to migrate disposable test database (exit {completed.returncode})"
-        )
+    assert _INTEGRATION_CONFIG is not None
+    assert _INTEGRATION_TEMPLATE_CONFIG is not None
+    clone_test_database(_INTEGRATION_CONFIG, _INTEGRATION_TEMPLATE_CONFIG)
     _clear_uploads()
 
 

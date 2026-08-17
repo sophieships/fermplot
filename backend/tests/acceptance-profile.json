@@ -67,7 +67,7 @@
     {
       "requirement": "audit hash and workspace export isolation",
       "node_ids": [
-        "tests/test_workspace_audit_hashes.py::test_mixed_audit_hash_versions_verify_without_rewriting",
+        "tests/test_audit.py::test_verify_detects_tampered_payload",
         "tests/test_workspace_audit_hashes.py::test_workspace_audit_list_and_export_exclude_other_scopes"
       ]
     },

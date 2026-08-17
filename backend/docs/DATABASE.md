@@ -171,34 +171,29 @@ uploaded_files (1) ←--→ (∞) measurements
 
 ## Development Workflow
 
-### v0.1 Migration Baseline
+> **PRE-USER DATABASE MODE:** Development databases are disposable. Do not add
+> compatibility backfills or preserve local schema states. Update the rolling current
+> schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
+> Stop and change this policy before external users or irreplaceable data exist.
 
-The pre-v0.1 squash allowance has been used. New installs build the committed
-v0.1 schema from one Alembic baseline:
+### Rolling Pre-user Migration Baseline
 
-- `backend/alembic/versions/0001_v0_1_schema_baseline.py`
-- Revision id: `0001_v0_1`
+New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`,
+revision `pre_user_20260817_01`. Models own ordinary relational schema;
+`app/db/current_schema/` owns partitioning, functions, triggers, specialized
+foreign keys, and structural rows that SQLAlchemy cannot accurately emit.
 
-This baseline includes the core schema, curation ledger, metric identity and
-revision tables, samples/assay results, process phases, analysis run/results,
-ingestion worker retry metadata, performance indexes, audit hash-chain support,
-and reference rows for units, initial metric types, default timezone, roles, and
-the audit chain head.
-
-The historical Wave 1-4 migration files were intentionally removed before the
-v0.1 tag. Existing pre-v0.1 local databases should be treated as disposable:
-reset to base, upgrade to head, reseed, and reingest source files as needed.
-After v0.1, use append-only migrations with explicit backfills and compatibility
-review for every schema change. See
-`docs/pre-v0-1-migration-policy.md` for the policy record.
+While the project remains pre-user, every schema change updates this one baseline
+and bumps its revision ID. A stale database is deliberately incompatible: run
+`make dev-db-rebuild` to recreate, seed, and reload it. Downgrade is unsupported.
+See `docs/pre-v0-1-migration-policy.md` for the freeze trigger.
 
 ### Adding New Models
 
 1. **Create model** with comprehensive docstring
-2. **Create an append-only migration** for every schema change after v0.1
-3. **Generate migration when needed**:
-   `alembic revision --autogenerate -m "description"`
-4. **Apply migration**: `alembic upgrade head`
+2. **Update the rolling baseline** and bump its revision ID
+3. **Verify modeled drift**: `alembic check`
+4. **Rebuild development state**: `make dev-db-rebuild`
 5. **Rebuild docs**: `make html` (or let CI/CD handle it)
 
 ### Documentation Best Practices
@@ -218,8 +213,8 @@ cd backend/docs/sphinx && make html
 # Run migrations
 cd backend && uv run alembic upgrade head
 
-# Reset a disposable development database
-cd backend && uv run alembic downgrade base && uv run alembic upgrade head
+# Rebuild the guarded disposable development database from the repository root
+make dev-db-rebuild
 
 # Check current schema
 psql $DATABASE_URL -c "\dt"
