@@ -42,9 +42,10 @@ export default function RootLayout({
           <QueryProvider>
             <AuthProvider>
               <WorkspaceAppShell>{children}</WorkspaceAppShell>
-              {/* The host every toast() renders into. Nothing mounted it before, so the
-                  toasts in use-metric-mutations and the run Analysis tab — including the 403
-                  explanation #472 requires — went nowhere. */}
+              {/* The host every toast() renders into. Nothing mounted it before, so the toasts
+                  in use-metric-mutations and use-run-analysis — including the 403 explanation
+                  #472 requires — went nowhere. A sibling of the shell, not a descendant, so the
+                  shell's early-return states cannot unmount it. */}
               <Toaster />
             </AuthProvider>
           </QueryProvider>

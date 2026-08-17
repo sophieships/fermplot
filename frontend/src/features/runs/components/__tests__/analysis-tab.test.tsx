@@ -410,7 +410,7 @@ describe('AnalysisTab', () => {
     renderTab();
 
     const empty = await screen.findByTestId('analysis-metrics-empty');
-    expect(empty).toHaveTextContent('Checking this run');
+    expect(empty).toHaveTextContent('The analysis history has not loaded yet');
     expect(empty).not.toHaveTextContent('No analysis yet for this run.');
 
     resolveHistory(runsResponse([]));

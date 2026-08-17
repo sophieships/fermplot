@@ -17,6 +17,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  ANALYSIS_READ_DENIED,
+  ANALYSIS_WRITE_DENIED,
   analysisErrorMessage,
   DEFAULT_ANALYSIS_QUALITY,
   useRunAnalysis,
@@ -30,11 +32,7 @@ const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
   { value: 'bad', label: 'Bad' },
 ];
 
-const SCIENTIST_ONLY = 'Running analysis needs the scientist role in this workspace.';
-
 const STALE_EXPLANATION = 'curation changed since this was computed';
-
-const READ_DENIED = "You no longer have access to this run's analysis in this workspace.";
 
 function formatTimestamp(value: string | null | undefined): string {
   if (!value) return '--';
@@ -115,7 +113,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   } = useRunAnalysis(runId, quality);
 
   const isWriting = runAnalysis.isPending || recompute.isPending;
-  const writeBlockedReason = canRunAnalysis ? undefined : SCIENTIST_ONLY;
+  const writeBlockedReason = canRunAnalysis ? undefined : ANALYSIS_WRITE_DENIED;
   // The server's own echo once it has answered, so the note describes the rows on screen
   // rather than a selection the request has not reached yet.
   const requested = requestedQualityFilter ?? quality;
@@ -141,9 +139,10 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
       return `No derived metrics for quality ${filterLabel(requested)}. The analysis history could not load, so a version computed under another filter may exist.`;
     }
     // Before the history answers nothing is established, and a paused query (offline) never
-    // answers at all — so this must not fall through to "no analysis yet".
+    // answers at all — so this must not fall through to "no analysis yet", and the copy must not
+    // promise a check that may never finish.
     if (isHistoryLoading) {
-      return `No derived metrics for quality ${filterLabel(requested)}. Checking this run's analysis history…`;
+      return `No derived metrics for quality ${filterLabel(requested)}. The analysis history has not loaded yet, so this run may have analysis under another filter.`;
     }
     if (analysisRuns.length === 0) return 'No analysis yet for this run.';
     if (otherFilters.length > 0) {
@@ -160,7 +159,9 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     return (
       <div className="space-y-3">
         <p className="text-sm font-medium">{what} could not load.</p>
-        <p className="text-sm text-muted-foreground">{analysisErrorMessage(error, READ_DENIED)}</p>
+        <p className="text-sm text-muted-foreground">
+          {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
+        </p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again
         </Button>
@@ -351,10 +352,12 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
               </span>
             </div>
           </div>
-          {!canRunAnalysis && <p className="text-sm text-muted-foreground">{SCIENTIST_ONLY}</p>}
+          {!canRunAnalysis && (
+            <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
+          )}
           {/* Recompute is the write that fills this table: `materialize_analysis_run` has one
-              caller, `recompute_run` (`backend/app/services/derived_metrics.py:180`), while
-              POST /analysis-runs records analysis results alone. */}
+              production caller, `recompute_run` (`backend/app/services/derived_metrics.py:180`),
+              while POST /analysis-runs records analysis results alone. */}
           <p className="text-sm text-muted-foreground">
             Requested quality: {filterLabel(requested)}. Recompute materializes a new version of
             every metric for this filter.

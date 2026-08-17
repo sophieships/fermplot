@@ -151,6 +151,14 @@ describe('analysis API client', () => {
     mockFetch.mockClear();
     await expect(analysisAPI.create({ run_id: runId })).rejects.toThrow();
     expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    // And a caller cannot widen it: the guard is applied after the caller's config, the way
+    // `schema` already was.
+    mockFetch.mockClear();
+    await expect(
+      analysisAPI.recompute(runId, { quality: 'good' }, { retry: { times: 3, delay: 1 } })
+    ).rejects.toThrow();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it('posts a recompute with its quality filter', async () => {

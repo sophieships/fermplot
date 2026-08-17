@@ -44,7 +44,7 @@ function roleLevel(role: string | undefined): number | undefined {
  * Whether the server is actually enforcing workspace roles.
  *
  * `require_workspace_role` returns the principal unchecked while enforcement is dormant
- * (`backend/app/core/authorization.py:66-68`), but `/auth/me` resolves workspace context either
+ * (`backend/app/core/authorization.py:68-69`), but `/auth/me` resolves workspace context either
  * way (`get_principal_context`, `backend/app/core/auth.py:478-484`), so a role arrives even when
  * it means nothing. Gating on the role alone would disable the writes — and explain the block
  * with a rule the server is not applying — for a technician the API would accept.
@@ -62,18 +62,22 @@ export function qualityParam(qualities: readonly Quality[]): string {
   return qualities.join(',');
 }
 
-/** The permission sentence a rejected write gets; reads pass their own. */
+/** The permission sentence a rejected write gets. */
 export const ANALYSIS_WRITE_DENIED = 'Running analysis needs the scientist role in this workspace.';
+
+/** The permission sentence a rejected *read* gets, wherever a run's analysis is displayed. */
+export const ANALYSIS_READ_DENIED =
+  "You no longer have access to this run's analysis in this workspace.";
 
 /**
  * The most actionable sentence for an analysis failure.
  *
  * The status alone discriminates the 403: these five endpoints have one source of it,
- * `require_workspace_role` (`backend/app/core/authorization.py:70-76`), whose body is
- * `{"code": "workspace_permission_denied"}` — an object no generic extractor can turn into a
- * sentence. Everything else (a 422's plain-string analysis diagnostic, a pydantic array
- * detail, a Zod issue) the shared helper already handles, so this does not reimplement a
- * weaker version of it.
+ * `require_workspace_role` (`backend/app/core/authorization.py:70-76`), whose `detail` is
+ * `{"code": "workspace_permission_denied"}` — so the wire body is that dict under a `detail`
+ * key, an object no generic extractor can turn into a sentence. Everything else (a 422's
+ * plain-string analysis diagnostic, a pydantic array detail, a Zod issue) the shared helper
+ * already handles, so this does not reimplement a weaker version of it.
  */
 export function analysisErrorMessage(error: unknown, permissionDenied: string): string {
   if (isAPIError(error) && error.status === 403) return permissionDenied;
@@ -86,8 +90,8 @@ export function analysisErrorMessage(error: unknown, permissionDenied: string): 
  * Both writes commit before they serialize a response (`analysis_results.py:365` for a run,
  * `derived_metrics.py:203` for a recompute), so a timeout, a dropped connection, or a rejected
  * *response* body all leave the server changed while the client reports failure. A rejected
- * *request* body never reached the server, and `parseRequest` is the only thing that raises
- * that (`endpoints/analysis.ts`), which its message is what distinguishes.
+ * *request* body never reached the server; `parseRequest` (`endpoints/analysis.ts`) is the only
+ * source of that on these paths, and its distinct message is what separates the two.
  */
 function writeOutcomeUnknown(error: unknown): boolean {
   if (isTimeoutError(error) || isNetworkError(error)) return true;
@@ -116,8 +120,10 @@ export function useRunAnalysisRuns(runId: string, limit: number = ANALYSIS_RUN_H
       } catch (error) {
         // Logged here rather than in the consumer: a 5xx or a response-schema break on this
         // endpoint is invisible to operators otherwise, since the UI only shows a sentence.
-        // react-query's default `retry: 1` calls this twice for one visible failure, so expect
-        // a pair of records per outage rather than one.
+        // This app's query client sets `retry: 1` (`lib/query-client.ts`), so react-query calls
+        // this twice for one visible failure — expect a pair of records per outage, over up to
+        // six requests, since the API client retries underneath.
+        // (react-query's own default is 3; changing ours changes the arithmetic here.)
         logError(error, { runId, limit, operation: 'fetchRunAnalysisRuns' });
         throw error;
       }
@@ -244,8 +250,8 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     refetch: () => {
       void Promise.all([derivedMetrics.refetch(), analysisRuns.refetch()]);
     },
-    // An unresolved role — auth still loading, no active workspace because enforcement is
-    // dormant, or a workspace selection still pending — and a role this map has not heard of
+    // An unresolved role — auth still loading, an unregistered principal, or a workspace
+    // selection still pending across several memberships — and a role this map has not heard of
     // both permit the attempt: the server decides, and a 403 lands in the error toast. The
     // unknown-role case is about drift from `authorization.py:19-24`, where a role added
     // backend-side would otherwise lock out a principal the backend allows.

@@ -30,11 +30,15 @@ import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
-import { useRunAnalysisRuns } from '@/features/runs/hooks/use-run-analysis';
+import {
+  ANALYSIS_READ_DENIED,
+  analysisErrorMessage,
+  useRunAnalysisRuns,
+} from '@/features/runs/hooks/use-run-analysis';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 
@@ -119,7 +123,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
     // path — the tab has a real error card with a Try again button.
     summary = (
       <span className="min-w-0 break-words text-muted-foreground">
-        Could not load — {getApiErrorMessage(error)}
+        Could not load — {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
       </span>
     );
   } else if (!latest) {

@@ -27,10 +27,11 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 // The client retries a failed request up to three attempts by default — on a 5xx, a 429, a
 // network error or a timeout — regardless of method (`client.ts:234-246`). Every attempt at
 // these two writes appends rows: `create` an analysis run and its results, `recompute` those
-// plus a derived metric version per result and an audit event. A recompute also re-runs the
-// whole analysis stack over the run, so passing the 30 s default timeout is realistic on a
-// large one. One attempt only, and applied after the caller's config so it cannot be widened
-// by accident: a duplicated recompute is worse than a reported timeout.
+// plus a derived metric version per result and an audit event. Both run the whole analysis
+// stack over the run, so passing the 30 s default timeout is realistic on a large one, and a
+// recompute materializes on top of that. One attempt only, and applied after the caller's
+// config so it cannot be widened by accident: a duplicated recompute is worse than a reported
+// timeout.
 const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
 
 export interface AnalysisRunsListParams {
