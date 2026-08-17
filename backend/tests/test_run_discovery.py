@@ -105,6 +105,7 @@ def test_discovery_status_filters_stay_exclusive():
 
     assert "runs.status = 'completed'" in sql
     assert "runs.status !=" not in sql
+    assert "archived" not in sql
 
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])

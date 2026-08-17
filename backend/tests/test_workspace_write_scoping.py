@@ -420,12 +420,18 @@ def test_run_rename_and_archive_stay_workspace_local(
                 headers=COMPANY_HEADERS,
                 json={"name": "Probe"},
             )
-            # Hidden, unknown, and malformed ids must be one indistinguishable 404.
+            # A hidden id and a malformed id must be one indistinguishable 404.
             for response in (hidden_archive, malformed_archive, malformed_patch):
                 assert response.status_code == 404, response.text
                 assert response.json() == {"detail": {"code": "not_found"}}
 
-            for body in ({}, {"status": "bogus"}, {"status": "archived"}, {"name": "  "}):
+            for body in (
+                {},
+                {"status": "bogus"},
+                {"status": "archived"},
+                {"name": "  "},
+                {"name": "Renamed", "statuss": "completed"},
+            ):
                 rejected = client.patch(
                     f"/api/runs/{run_id}",
                     headers=COMPANY_HEADERS,

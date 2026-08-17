@@ -1961,6 +1961,9 @@ class TestRunRenameAndArchive:
         assert detail.name == run.name
         assert db.audit_rows == []
         assert db.committed is False
+        # Skipping only the audit row while still flushing would be the regression
+        # this guards; a no-op must not reach the database at all.
+        assert db.flushes == 0
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     async def test_run_mutations_scope_the_lookup_to_the_active_workspace(
