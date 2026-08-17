@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
@@ -8,14 +8,20 @@ import RunDetailPage from '../page';
 
 const state = vi.hoisted(() => ({
   runId: 'run-a',
+  search: '',
   push: vi.fn(),
+  replace: vi.fn(),
   get: vi.fn(),
   getEvents: vi.fn(),
+  listAnalysisRuns: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: state.runId }),
-  useRouter: () => ({ push: state.push }),
+  useRouter: () => ({ push: state.push, replace: state.replace }),
+  // The active tab lives in the URL, so a test that wants a tab open sets `state.search`
+  // instead of clicking: router.replace is mocked, so a click cannot move the real one.
+  useSearchParams: () => new URLSearchParams(state.search),
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -24,6 +30,24 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     getEvents: state.getEvents,
   },
 }));
+
+// The overview's latest-analysis line reads this; the request ownership under test belongs to
+// the run and event loads.
+vi.mock('@/lib/api/endpoints/analysis', () => ({
+  analysisAPI: { list: state.listAnalysisRuns },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+}));
+
+function renderPage(): RenderResult {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<RunDetailPage />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -47,6 +71,7 @@ function run(id: string, name: string): RunDetail {
 describe('RunDetailPage request ownership', () => {
   beforeEach(() => {
     state.runId = 'run-a';
+    state.search = '';
     state.get.mockReset();
     state.getEvents.mockReset();
     state.getEvents.mockResolvedValue({
@@ -55,6 +80,15 @@ describe('RunDetailPage request ownership', () => {
       total: 0,
     });
     state.push.mockReset();
+    state.replace.mockReset();
+    state.listAnalysisRuns.mockReset();
+    state.listAnalysisRuns.mockResolvedValue({
+      analysis_runs: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    });
   });
 
   it('aborts and ignores a prior run response after navigation', async () => {
@@ -69,7 +103,7 @@ describe('RunDetailPage request ownership', () => {
       return second.promise;
     });
 
-    const view = render(<RunDetailPage />);
+    const view = renderPage();
     await waitFor(() => expect(state.get).toHaveBeenCalledWith('run-a', expect.anything()));
 
     state.runId = 'run-b';
@@ -85,7 +119,7 @@ describe('RunDetailPage request ownership', () => {
   });
 
   it('aborts and ignores prior event responses after navigation', async () => {
-    const user = userEvent.setup();
+    state.search = 'tab=events';
     const first = deferred<RunEventsResponse>();
     const second = deferred<RunEventsResponse>();
     let firstSignal: AbortSignal | undefined;
@@ -100,16 +134,14 @@ describe('RunDetailPage request ownership', () => {
       return second.promise;
     });
 
-    const view = render(<RunDetailPage />);
+    const view = renderPage();
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
-    await user.click(screen.getByRole('tab', { name: 'Events' }));
     await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-a', expect.anything()));
 
     state.runId = 'run-b';
     view.rerender(<RunDetailPage />);
     await waitFor(() => expect(firstSignal?.aborted).toBe(true));
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run B');
-    await user.click(screen.getByRole('tab', { name: 'Events' }));
     await waitFor(() => expect(state.getEvents).toHaveBeenCalledWith('run-b', expect.anything()));
 
     second.resolve({
@@ -149,7 +181,7 @@ describe('RunDetailPage request ownership', () => {
   });
 
   it('hides prior detail and event state in the route-change render', async () => {
-    const user = userEvent.setup();
+    state.search = 'tab=events';
     const secondRun = deferred<RunDetail>();
     state.get.mockImplementation((runId: string) =>
       runId === 'run-a' ? Promise.resolve(run('run-a', 'Run A')) : secondRun.promise
@@ -170,9 +202,8 @@ describe('RunDetailPage request ownership', () => {
       total: 1,
     });
 
-    const view = render(<RunDetailPage />);
+    const view = renderPage();
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
-    await user.click(screen.getByRole('tab', { name: 'Events' }));
     expect(await screen.findByText('Run A event')).toBeInTheDocument();
 
     state.runId = 'run-b';
@@ -188,7 +219,7 @@ describe('RunDetailPage request ownership', () => {
       runId === 'run-a' ? Promise.reject(new APIError(404, 'Not Found')) : secondRun.promise
     );
 
-    const view = render(<RunDetailPage />);
+    const view = renderPage();
     expect(await screen.findByText('Run not found')).toBeInTheDocument();
 
     state.runId = 'run-b';
@@ -203,7 +234,7 @@ describe('RunDetailPage request ownership', () => {
       runId === 'run-a' ? Promise.reject(new Error('Run A failed')) : secondRun.promise
     );
 
-    const view = render(<RunDetailPage />);
+    const view = renderPage();
     expect(await screen.findByText('Run A failed')).toBeInTheDocument();
 
     state.runId = 'run-b';

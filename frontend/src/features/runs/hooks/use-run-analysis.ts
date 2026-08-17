@@ -52,12 +52,25 @@ function analysisErrorMessage(error: unknown): string {
 }
 
 /**
+ * A run's analysis-run history, on the key the Analysis tab reads, so the overview summary
+ * and the tab share one cache entry instead of requesting the history twice.
+ *
+ * `isPending` rather than `isLoading` at the call sites: a query with no cached data that
+ * react-query has paused (offline) reports `isLoading` false, and a consumer would then claim
+ * the run has no analysis.
+ */
+export function useRunAnalysisRuns(runId: string) {
+  const { scopeKey } = useCurrentUser();
+
+  return useQuery({
+    queryKey: ['analysis', scopeKey, runId, 'runs'],
+    queryFn: () => analysisAPI.list({ run_id: runId, limit: ANALYSIS_RUN_HISTORY_LIMIT }),
+  });
+}
+
+/**
  * Derived metrics and analysis-run history for one run, plus the two writes that produce
  * them.
- *
- * `isPending` rather than `isLoading`: a query with no cached data that react-query has
- * paused (offline) reports `isLoading` false, and the tab would claim the run has no
- * analysis.
  */
 export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
   const { principal, scopeKey } = useCurrentUser();
@@ -69,10 +82,7 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
   });
 
-  const analysisRuns = useQuery({
-    queryKey: ['analysis', scopeKey, runId, 'runs'],
-    queryFn: () => analysisAPI.list({ run_id: runId, limit: ANALYSIS_RUN_HISTORY_LIMIT }),
-  });
+  const analysisRuns = useRunAnalysisRuns(runId);
 
   // The whole run prefix, not the two visible keys: a write appends rows for the quality
   // filter it ran under, which may be any of the cached selections, and it always appends to
