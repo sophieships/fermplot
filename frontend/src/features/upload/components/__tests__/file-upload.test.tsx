@@ -109,4 +109,24 @@ describe('FileUpload success routing', () => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(navigationMocks.push).not.toHaveBeenCalled();
   }, 10000);
+
+  it("keeps a failed second upload's error on screen instead of redirecting to the first run", async () => {
+    vi.mocked(apiClient.upload)
+      .mockResolvedValueOnce(uploadResponse)
+      .mockRejectedValueOnce(new Error('backend exploded'));
+
+    render(<FileUpload />);
+    selectFile();
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await screen.findByRole('link', { name: 'View run' });
+
+    // Start the second upload inside the first one's redirect delay.
+    selectFile();
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+    await screen.findByText(/Failed to upload data.csv/);
+
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(navigationMocks.push).not.toHaveBeenCalled();
+    expect(screen.getByText(/Failed to upload data.csv/)).toBeInTheDocument();
+  }, 10000);
 });
