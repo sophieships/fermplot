@@ -19,6 +19,9 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
     modelKey: searchParams.get('model') || '',
     anomalyProfile: searchParams.get('anomaly') || '',
     tag: searchParams.get('tag') || '',
+    organism: searchParams.get('organism') || '',
+    product: searchParams.get('product') || '',
+    campaign: searchParams.get('campaign') || '',
   };
 }
 
@@ -40,6 +43,9 @@ export function useRunsFilters() {
     if (newFilters.modelKey) params.set('model', newFilters.modelKey);
     if (newFilters.anomalyProfile) params.set('anomaly', newFilters.anomalyProfile);
     if (newFilters.tag) params.set('tag', newFilters.tag);
+    if (newFilters.organism) params.set('organism', newFilters.organism);
+    if (newFilters.product) params.set('product', newFilters.product);
+    if (newFilters.campaign) params.set('campaign', newFilters.campaign);
 
     const queryString = params.toString();
     const url = queryString ? `${pathname}?${queryString}` : pathname;
@@ -65,6 +71,9 @@ export function useRunsFilters() {
       modelKey: '',
       anomalyProfile: '',
       tag: '',
+      organism: '',
+      product: '',
+      campaign: '',
     };
     setFilters(clearedFilters);
     router.replace(pathname);
@@ -78,7 +87,10 @@ export function useRunsFilters() {
       filters.site.length > 0 ||
       filters.modelKey.length > 0 ||
       filters.anomalyProfile.length > 0 ||
-      filters.tag.length > 0,
+      filters.tag.length > 0 ||
+      Boolean(filters.organism) ||
+      Boolean(filters.product) ||
+      Boolean(filters.campaign),
     [filters]
   );
 

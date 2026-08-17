@@ -54,6 +54,9 @@ export function RunsFilters({
       modelKey: '',
       anomalyProfile: '',
       tag: '',
+      organism: '',
+      product: '',
+      campaign: '',
     });
   };
 
@@ -64,7 +67,10 @@ export function RunsFilters({
     filters.site.length > 0 ||
     filters.modelKey.length > 0 ||
     filters.anomalyProfile.length > 0 ||
-    filters.tag.length > 0;
+    filters.tag.length > 0 ||
+    Boolean(filters.organism) ||
+    Boolean(filters.product) ||
+    Boolean(filters.campaign);
 
   const facetOptions = (field: 'program' | 'site' | 'model_key' | 'anomaly_profile') =>
     (facets?.[field].buckets ?? [])
@@ -221,6 +227,9 @@ export function RunsFilters({
                 ['modelKey', 'Model'],
                 ['anomalyProfile', 'Anomaly'],
                 ['tag', 'Tag'],
+                ['organism', 'Organism'],
+                ['product', 'Product'],
+                ['campaign', 'Campaign'],
               ] as const
             ).map(
               ([key, label]) =>

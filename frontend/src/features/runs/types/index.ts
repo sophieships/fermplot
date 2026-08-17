@@ -36,6 +36,11 @@ export interface RunsFilterState {
   modelKey: string;
   anomalyProfile: string;
   tag: string;
+  // Discovery facets the command palette deep-links into (`/runs?organism=…`). Optional
+  // because they only ever arrive from a URL, never from a control on the filter bar.
+  organism?: string;
+  product?: string;
+  campaign?: string;
 }
 
 export type GroupingOption = 'experiment' | 'status' | 'none';
