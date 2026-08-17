@@ -134,6 +134,25 @@ describe('analysis API client', () => {
     expect(metrics.metrics[0].version).toBe(1);
   });
 
+  it('attempts each write exactly once', async () => {
+    // The client retries 5xx up to three attempts by default, regardless of method. Every
+    // attempt at these two writes appends rows, so one click must mean one request.
+    mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'boom' }), {
+        status: 500,
+        statusText: 'Server Error',
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await expect(analysisAPI.recompute(runId, { quality: 'good' })).rejects.toThrow();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockClear();
+    await expect(analysisAPI.create({ run_id: runId })).rejects.toThrow();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('posts a recompute with its quality filter', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({

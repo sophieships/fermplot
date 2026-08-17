@@ -24,16 +24,18 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
-// The client retries a failed request up to `times` attempts by default, including on
-// timeout — and it does so regardless of method (`client.ts:234-246`). Both writes below append
-// rows on every attempt (an analysis run, its results, derived metric versions, an audit
-// event), and a recompute re-runs the whole analysis stack over the run, so exceeding the 30 s
-// default timeout is realistic on a large run. One attempt only: a duplicated recompute is
-// worse than a reported timeout.
+// The client retries a failed request up to three attempts by default — on a 5xx, a 429, a
+// network error or a timeout — regardless of method (`client.ts:234-246`). Every attempt at
+// these two writes appends rows: `create` an analysis run and its results, `recompute` those
+// plus a derived metric version per result and an audit event. A recompute also re-runs the
+// whole analysis stack over the run, so passing the 30 s default timeout is realistic on a
+// large one. One attempt only, and applied after the caller's config so it cannot be widened
+// by accident: a duplicated recompute is worse than a reported timeout.
 const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
 
 export interface AnalysisRunsListParams {
-  file_id?: string;
+  // No `file_id`: the endpoint still filters by it, but #472 retired file-scoped analysis in
+  // the UI, so nothing here builds that request.
   run_id?: string;
   limit?: number;
   offset?: number;
@@ -47,8 +49,8 @@ export interface DerivedMetricsParams {
 export const analysisAPI = {
   create: (data: AnalysisRunCreate, config: RequestConfig = {}) =>
     apiClient.post<AnalysisRunRead>('/analysis-runs', parseRequest(AnalysisRunCreateSchema, data), {
-      retry: SINGLE_ATTEMPT,
       ...config,
+      retry: SINGLE_ATTEMPT,
       schema: AnalysisRunReadSchema,
     }),
 
@@ -80,6 +82,6 @@ export const analysisAPI = {
     apiClient.post<DerivedMetricRecomputeResponse>(
       `/runs/${encodeURIComponent(runId)}/derived-metrics/recompute`,
       parseRequest(DerivedMetricRecomputeRequestSchema, data),
-      { retry: SINGLE_ATTEMPT, ...config, schema: DerivedMetricRecomputeResponseSchema }
+      { ...config, retry: SINGLE_ATTEMPT, schema: DerivedMetricRecomputeResponseSchema }
     ),
 };

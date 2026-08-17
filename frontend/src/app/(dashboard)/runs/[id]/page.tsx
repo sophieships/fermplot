@@ -114,9 +114,12 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
     summary = <Skeleton className="mt-0.5 h-4 w-48" />;
   } else if (isError) {
     // Named rather than hidden: an empty line here would read as "this run has no analysis".
+    // The reason is rendered, not hidden in a `title`: a title never appears on touch or
+    // keyboard focus, and cannot be copied into a bug report. "Open Analysis" is the retry
+    // path — the tab has a real error card with a Try again button.
     summary = (
-      <span className="text-muted-foreground" title={getApiErrorMessage(error)}>
-        Could not load
+      <span className="min-w-0 break-words text-muted-foreground">
+        Could not load — {getApiErrorMessage(error)}
       </span>
     );
   } else if (!latest) {
