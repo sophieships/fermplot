@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import csv
-import json
 from datetime import datetime
 from io import StringIO
 
@@ -29,6 +27,8 @@ from app.schemas.audit import (
     AuditLogVerifyResponse,
 )
 from app.schemas.auth import Principal
+from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
+from app.services.csv_safety import SafeCsvWriter
 
 router = APIRouter()
 
@@ -83,53 +83,13 @@ def _apply_filters(
 
 
 def _serialize_csv(logs: list[AuditLog]) -> str:
-    """Serialize audit rows to CSV."""
+    """Serialize audit rows to CSV with formula-safe cells."""
     buffer = StringIO()
-    writer = csv.DictWriter(
-        buffer,
-        fieldnames=[
-            "id",
-            "event_time",
-            "actor",
-            "action",
-            "target_type",
-            "target_id",
-            "before_json",
-            "after_json",
-            "request_id",
-            "ip_address",
-            "user_agent",
-            "workspace_id",
-            "hash_version",
-            "row_hash",
-            "prev_hash",
-        ],
-    )
-    writer.writeheader()
+    writer = SafeCsvWriter(buffer)
+    writer.writerow(AUDIT_EXPORT_FIELDS)
     for log in logs:
-        writer.writerow(
-            {
-                "id": log.id,
-                "event_time": log.event_time.isoformat(),
-                "actor": log.actor,
-                "action": log.action,
-                "target_type": log.target_type,
-                "target_id": log.target_id or "",
-                "before_json": json.dumps(log.before_json, sort_keys=True)
-                if log.before_json is not None
-                else "",
-                "after_json": json.dumps(log.after_json, sort_keys=True)
-                if log.after_json is not None
-                else "",
-                "request_id": log.request_id or "",
-                "ip_address": log.ip_address or "",
-                "user_agent": log.user_agent or "",
-                "workspace_id": str(log.workspace_id) if log.workspace_id else "",
-                "hash_version": log.hash_version,
-                "row_hash": log.row_hash,
-                "prev_hash": log.prev_hash or "",
-            }
-        )
+        payload = audit_log_export_payload(log)
+        writer.writerow(payload[field] for field in AUDIT_EXPORT_FIELDS)
     return buffer.getvalue()
 
 
