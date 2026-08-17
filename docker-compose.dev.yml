@@ -58,6 +58,9 @@ services:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
       - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
+      # Empty falls back to the in-app default; NEXT_PUBLIC_* is read when the
+      # frontend is compiled, so this only takes effect from a dev-server start.
+      - NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL:-}
       # Required alongside mem_limit, not merely defensive. Left unset, Next
       # sizes the heap itself at os.totalmem()/2, and os.totalmem() reports the
       # whole VM inside a container: 3919 MB here, so Next would pick a 1959 MB
