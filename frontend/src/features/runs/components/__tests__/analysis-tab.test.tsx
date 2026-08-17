@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
+import { APIError, TimeoutError } from '@/lib/api/errors';
 import type {
   AnalysisRunListItem,
   DerivedMetricListResponse,
@@ -115,6 +115,8 @@ beforeAll(() => {
 describe('AnalysisTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The gate only applies when the server is enforcing roles; the dormant case is its own test.
+    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     state.workspaceRole = 'scientist';
     listDerived.mockResolvedValue(derivedResponse([]));
     listRuns.mockResolvedValue(runsResponse([]));
@@ -269,9 +271,13 @@ describe('AnalysisTab', () => {
   });
 
   it('reports a rejected write as a permission toast', async () => {
-    // Enforcement dormant, so the controls stay live and the server has the last word.
+    // No workspace role resolved, so the controls stay live and the server has the last word.
     state.workspaceRole = null;
-    recompute.mockRejectedValue(new APIError(403, 'Forbidden', { code: 'permission_denied' }));
+    recompute.mockRejectedValue(
+      // The workspace layer's real 403 body (authorization.py:73-76): an object, which is why
+      // the status is what the message mapping keys on.
+      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
+    );
     renderTab();
 
     const recomputeButton = await screen.findByRole('button', { name: 'Recompute' });
@@ -369,6 +375,72 @@ describe('AnalysisTab', () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Analysis requires at least one measurement')
+    );
+  });
+
+  it('keeps the writes live when the server is not enforcing roles', async () => {
+    // require_workspace_role passes everything through while enforcement is dormant, so a
+    // disabled button here would deny what the API accepts.
+    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
+    state.workspaceRole = 'technician';
+    renderTab();
+
+    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+    expect(
+      screen.queryByText('Running analysis needs the scientist role in this workspace.')
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the writes live for a role the ladder has not heard of', async () => {
+    // A role added backend-side must not read as "below scientist" and lock out a principal the
+    // backend allows.
+    state.workspaceRole = 'auditor';
+    renderTab();
+
+    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+  });
+
+  it('waits for the history before claiming the run has no analysis', async () => {
+    let resolveHistory: (value: ReturnType<typeof runsResponse>) => void = () => {};
+    listRuns.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      }) as ReturnType<typeof listRuns>
+    );
+    renderTab();
+
+    const empty = await screen.findByTestId('analysis-metrics-empty');
+    expect(empty).toHaveTextContent('Checking this run');
+    expect(empty).not.toHaveTextContent('No analysis yet for this run.');
+
+    resolveHistory(runsResponse([]));
+    await waitFor(() =>
+      expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
+        'No analysis yet for this run.'
+      )
+    );
+  });
+
+  it('says a timed-out write may still have been applied', async () => {
+    recompute.mockRejectedValue(new TimeoutError('Request timed out after 30000ms', 30000));
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('may still have been analysed')
+      )
+    );
+  });
+
+  it('admits the history window is not the whole record', async () => {
+    listRuns.mockResolvedValue({ ...runsResponse([analysisRun()]), total: 42, has_more: true });
+    renderTab();
+
+    expect(await screen.findByText('Showing the 20 most recent of 42.')).toBeInTheDocument();
+    expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'Only the 20 most recent runs were checked.'
     );
   });
 

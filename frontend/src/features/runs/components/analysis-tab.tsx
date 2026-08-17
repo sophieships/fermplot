@@ -16,8 +16,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { DEFAULT_ANALYSIS_QUALITY, useRunAnalysis } from '@/features/runs/hooks/use-run-analysis';
-import { getApiErrorMessage } from '@/lib/error-utils';
+import {
+  analysisErrorMessage,
+  DEFAULT_ANALYSIS_QUALITY,
+  useRunAnalysis,
+} from '@/features/runs/hooks/use-run-analysis';
 import type { DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 
@@ -30,6 +33,8 @@ const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
 const SCIENTIST_ONLY = 'Running analysis needs the scientist role in this workspace.';
 
 const STALE_EXPLANATION = 'curation changed since this was computed';
+
+const READ_DENIED = "You no longer have access to this run's analysis in this workspace.";
 
 function formatTimestamp(value: string | null | undefined): string {
   if (!value) return '--';
@@ -66,7 +71,7 @@ function metricValue(metric: DerivedMetricRead): string {
  * Analysis-run quality filters that differ from the requested one.
  *
  * `latest_for_run` drops every metric whose computed filter differs from the request
- * (`backend/app/services/derived_metrics.py:130-132`), so an empty table is not proof that a
+ * (`backend/app/services/derived_metrics.py:132-134`), so an empty table is not proof that a
  * run has no analysis — for a dropped row the run history is the only surviving record of the
  * filter it was computed under.
  */
@@ -96,6 +101,9 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     metrics,
     requestedQualityFilter,
     analysisRuns,
+    historyHasMore,
+    historyTotal,
+    historyLimit,
     isMetricsLoading,
     metricsError,
     isHistoryLoading,
@@ -127,25 +135,32 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     });
   }
 
-  /** Why the table is empty — never "no analysis" unless the history agrees. */
+  /** Why the table is empty — never "no analysis" unless the history establishes it. */
   function emptyMetricsMessage(): string {
     if (historyError) {
       return `No derived metrics for quality ${filterLabel(requested)}. The analysis history could not load, so a version computed under another filter may exist.`;
+    }
+    // Before the history answers nothing is established, and a paused query (offline) never
+    // answers at all — so this must not fall through to "no analysis yet".
+    if (isHistoryLoading) {
+      return `No derived metrics for quality ${filterLabel(requested)}. Checking this run's analysis history…`;
     }
     if (analysisRuns.length === 0) return 'No analysis yet for this run.';
     if (otherFilters.length > 0) {
       return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
     }
-    // Filters agree and the run has been analysed, so the missing piece is materialization:
-    // POST /analysis-runs records results without writing derived metric versions.
-    return `This run has been analysed for quality ${filterLabel(requested)} but has no materialized metrics. Recompute writes them.`;
+    // The run has analysis runs and none of them names a different filter, so the missing piece
+    // is materialization: POST /analysis-runs records results without writing metric versions.
+    // Hedged when older runs sit outside the window, since one of those may name another filter.
+    const window = historyHasMore ? ` Only the ${historyLimit} most recent runs were checked.` : '';
+    return `This run has analysis runs but no materialized metrics for quality ${filterLabel(requested)}. Recompute writes them.${window}`;
   }
 
   function errorBody(what: string, error: unknown): React.ReactElement {
     return (
       <div className="space-y-3">
         <p className="text-sm font-medium">{what} could not load.</p>
-        <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
+        <p className="text-sm text-muted-foreground">{analysisErrorMessage(error, READ_DENIED)}</p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again
         </Button>
@@ -223,6 +238,11 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   } else {
     historyBody = (
       <ul className="divide-y" data-testid="analysis-run-history">
+        {historyHasMore && (
+          <li className="pb-3 text-sm text-muted-foreground">
+            Showing the {historyLimit} most recent of {historyTotal}.
+          </li>
+        )}
         {analysisRuns.map((analysisRun) => {
           const warnings = analysisRun.warnings ?? [];
           return (
@@ -249,7 +269,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                       {warnings.map((warning, index) => (
                         // Index key: warnings carry no id, and code+message does not identify
                         // one either — YieldMethod and ProductivityMethod both report on the
-                        // `product` role, so a run with no product measurement type holds two
+                        // `product` role, so a run with no product-role variable holds two
                         // byte-identical missing_role warnings. The list is an immutable server
                         // snapshot that is never reordered or filtered here, so the index is
                         // stable for as long as the row exists.
