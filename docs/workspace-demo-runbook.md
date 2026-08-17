@@ -76,10 +76,12 @@ Preserve the printed backup path in the operator notes.
 ## Seed Identities and the Metric Catalog
 
 The development Docker entrypoint migrates the schema, reconciles the stable
-workspaces/personas, seeds the metric catalog, and idempotently bootstraps the
-checked-in sandbox and company-preview profiles when `BOOTSTRAP_DEMO_DATA=true`.
-The development Compose configuration enables that flag by default. To run the
-seed steps explicitly from `backend/`:
+workspaces/personas, seeds the metric catalog, and then loads `DEV_DATA_PROFILE`.
+The development Compose default is `minimal` (the checked-in eight-run sandbox).
+Use `demo` for sandbox plus company preview, `scale` for sandbox plus the generated
+1,000-run company history, or `none` for identities/catalog only. All corpus
+profiles require development workspace enforcement and an owner migration DSN.
+To run the seed steps explicitly from `backend/`:
 
 ```bash
 uv run alembic upgrade head
