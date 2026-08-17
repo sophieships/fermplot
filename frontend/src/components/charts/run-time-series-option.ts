@@ -46,21 +46,29 @@ export type RunTimeSeriesOption = ComposeOption<
 const Y_AXIS_NAME_GAP = 45;
 
 /**
- * Height, in px, reserved below the plot for the x-axis labels, its name and the
- * zoom slider.
+ * Room, in px, below the plot for the x-axis tick labels and the axis name.
  *
- * Absolute rather than the `'15%'` this shipped with, because the two things it
- * has to keep apart are anchored to opposite edges. ECharts pins a horizontal
- * slider a fixed distance above the canvas bottom -- 30px of filler, a 7px edge
- * gap and a 7px brush handle, so its top is `height - 44`
- * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,145-151`) -- while a
- * percentage band shrinks with the canvas. Measured through the SVG renderer:
- * 15% cleared the x-axis name by 7.5px at 450px tall and *overlapped the slider
- * by 15px* at the 300px this chart uses on a phone, painting "Time (h)" inside
- * the zoom control. 70px clears it by 10px at every height, and at 450 it moves
- * the name 2.5px from where it has always been.
+ * With `containLabel` the name is drawn *inside* this band, its lowest pixel
+ * `band - 16` above the canvas bottom -- measured through the SVG renderer at
+ * every canvas size -- so 26 leaves the name 10px of margin whatever the height.
  */
-const BOTTOM_BAND_PX = 70;
+export const X_AXIS_BAND_PX = 26;
+
+/**
+ * Extra room, in px, a *drawn* zoom slider needs below that.
+ *
+ * ECharts pins a horizontal slider a fixed distance above the canvas bottom --
+ * 30px of filler, a 7px edge gap and the 7px move handle it draws while
+ * `brushSelect` is on, which is its default
+ * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,135-151`) -- so it is
+ * an absolute band, not a share of the height. This band shipped as `'15%'`,
+ * which is why it worked at 450px tall (67.5px, 7.5px of clearance) and drew the
+ * axis name 15px *inside* the slider at the 300px a phone gets.
+ */
+const ZOOM_SLIDER_BAND_PX = 44;
+
+/** The band for a chart that draws the slider, which is every on-screen one. */
+export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
 
 /**
  * Canvas width, in px, up to which the legend labels are elided.
@@ -89,6 +97,13 @@ export interface RunTimeSeriesOptionInput {
   /** Measured container width in px, or null before the ResizeObserver reports. */
   width: number | null;
   overlay?: RunAssayOverlay;
+  /**
+   * Whether this figure gets the zoom slider. Off for the publication export,
+   * which is a figure rather than a control: it costs the slider its `dataZoom`
+   * entry *and* the band reserved to clear it, so the two cannot disagree and
+   * leave a 44px gap under an export with nothing in it.
+   */
+  drawsZoomSlider?: boolean;
 }
 
 /**
@@ -101,7 +116,7 @@ export interface RunTimeSeriesOptionInput {
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { isDark, width, overlay }: RunTimeSeriesOptionInput
+  { isDark, width, overlay, drawsZoomSlider = true }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
   const axisColor = isDark ? '#e5e7eb' : '#333';
@@ -183,13 +198,13 @@ export function buildRunTimeSeriesOption(
     grid: {
       left: placement.gridLeft,
       right: placement.gridRight,
-      bottom: BOTTOM_BAND_PX,
+      bottom: drawsZoomSlider ? BOTTOM_BAND_PX : X_AXIS_BAND_PX,
       top: 50,
       containLabel: true,
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
-      { type: 'slider', start: 0, end: 100 },
+      ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
     ],
     // The second unit has no query, which makes it the media *default*: ECharts
     // merges a matching unit's option into the current one and never unmerges it

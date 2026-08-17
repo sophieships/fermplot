@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
 interface InitCall {
@@ -55,6 +56,9 @@ import {
   EXPORT_WIDTH_PX,
   exportRunChart,
 } from '../export-run-chart';
+
+/** Half the axis name's glyph box, so the assertion is about its lowest pixel. */
+const X_AXIS_NAME_HALF_HEIGHT_PX = 6;
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
 const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
@@ -191,6 +195,25 @@ describe('exportRunChart SVG', () => {
       left: expected.gridLeft,
       right: expected.gridRight,
     });
+  });
+
+  // #478 made the on-screen bottom band absolute so a 300px canvas could clear the
+  // zoom slider. This figure draws no slider, so reserving that 44px would cost the
+  // published plot 44px of height for nothing -- and on a 400px canvas that is 11%
+  // of it. The band asked for here is the labels-and-name one.
+  it('reserves no room for the zoom slider it does not draw', async () => {
+    const svg = await exportedSVG();
+
+    expect(mocks.setOptions.at(-1)?.grid).toMatchObject({ bottom: X_AXIS_BAND_PX });
+    // Rendered, not just asked for: the axis name still has to land on the canvas
+    // once `containLabel` has had its say.
+    const nameCenter = Number(
+      /<text[^>]*transform="translate\([-\d.]+ ([-\d.]+)\)"[^>]*>Time \(h\)/.exec(svg)?.[1]
+    );
+    expect(nameCenter).toBeGreaterThan(0);
+    expect(nameCenter + X_AXIS_NAME_HALF_HEIGHT_PX).toBeLessThan(EXPORT_HEIGHT_PX);
+    // And the plot is taller than it would have been carrying the slider's band.
+    expect(nameCenter).toBeGreaterThan(EXPORT_HEIGHT_PX - BOTTOM_BAND_PX);
   });
 
   // Interaction chrome would otherwise be baked into the published figure, and an
