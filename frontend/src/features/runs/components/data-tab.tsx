@@ -22,9 +22,12 @@ import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.sch
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 // ECharts was 219 kB of the /runs/[id] first load until this went dynamic.
+// The skeleton heights here and below mirror the chart's own two heights, and
+// `md` is the breakpoint `useIsMobile` switches them on -- a skeleton taller
+// than the chart it stands in for makes the tab jump when the chunk lands.
 const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
-  { ssr: false, loading: () => <Skeleton className="h-[450px] w-full" /> }
+  { ssr: false, loading: () => <Skeleton className="h-[300px] w-full md:h-[450px]" /> }
 );
 
 /** Stable identity, so the layout hook does not re-fold on every render before the data lands. */
@@ -168,7 +171,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
     };
   }, [load, refreshKey]);
 
-  if (loading) return <Skeleton className="h-[450px] w-full" />;
+  if (loading) return <Skeleton className="h-[300px] w-full md:h-[450px]" />;
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">

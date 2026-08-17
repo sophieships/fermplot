@@ -20,10 +20,12 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 # Backend API: http://localhost:8100
 ```
 
-The development backend migrates the database and idempotently prepares the
-checked-in demo profiles before it becomes healthy. Developer receives the
-eight-run Development Sandbox; Company Scientist receives the 12-run Fictional
-Company History preview. Existing matching loads are preserved and skipped.
+The development backend migrates the database, reconciles identities and the
+metric catalog, and defaults to `DEV_DATA_PROFILE=minimal`: the eight-run
+Development Sandbox only. Set `DEV_DATA_PROFILE=demo` to add the 12-run
+Fictional Company History preview, `scale` to generate/load the 1,000-run
+history, or `none` to load no corpus. Existing matching loads are preserved and
+skipped.
 
 ### Production-like Mode
 
@@ -178,6 +180,10 @@ Key environment variables for deployment:
 ```bash
 # Database
 DATABASE_URL=postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot
+MIGRATION_DATABASE_URL=postgresql+psycopg://${DB_OWNER}:${DB_OWNER_PASSWORD}@db:5432/fermplot
+
+# Development corpus: none | minimal | demo | scale
+DEV_DATA_PROFILE=minimal
 
 # File uploads
 UPLOAD_STORAGE_DIR=./storage/uploads

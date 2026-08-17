@@ -1,40 +1,24 @@
-"""Tests for identity models, migration, and principal schema."""
+"""Tests for identity models, baseline construction, and principal schema."""
 
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
 from app.models.domain import ServicePrincipal, User
 from app.schemas.auth import Principal
-
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _alembic_config(db_url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", db_url)
-    return config
-
 
 @pytest.mark.integration
 def test_identity_baseline_runs_cleanly(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should apply the v0.1 baseline with identity tables."""
+    """Should apply the rolling baseline with identity tables."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.downgrade(_alembic_config(db_url), "base")
-        command.upgrade(_alembic_config(db_url), "head")
-
         inspector = inspect(engine)
         assert {
             "users",
@@ -53,15 +37,12 @@ def test_identity_roles_seeded_by_baseline(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should seed the locked identity roles during the v0.1 baseline."""
+    """Should seed the locked identity roles during the rolling baseline."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        command.downgrade(_alembic_config(db_url), "base")
-        command.upgrade(_alembic_config(db_url), "head")
-
         with engine.connect() as conn:
             roles = conn.execute(text("SELECT name FROM roles ORDER BY name")).scalars().all()
 

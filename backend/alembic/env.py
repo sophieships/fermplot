@@ -8,7 +8,8 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from alembic.script import ScriptDirectory
+from sqlalchemy import engine_from_config, inspect, pool, text
 
 # Ensure project root is on sys.path so `import app...` works even when
 # Alembic runs from the alembic/ directory.
@@ -37,6 +38,44 @@ if db_url:
 # add your model's MetaData object here for 'autogenerate' support
 target_metadata = Base.metadata
 
+_POSTGRES_ONLY_TABLES = frozenset(
+    {
+        "audit_chain_head",
+        "corpus_metric_activation_changes",
+        "ingestion_workspace_snapshot_repairs",
+    }
+)
+_POSTGRES_ONLY_INDEXES = frozenset({"idx_runs_workspace_seed"})
+
+
+def _include_modeled_object(object_, name, type_, reflected, compare_to):
+    """Exclude objects intentionally owned by the canonical PostgreSQL SQL assets."""
+    table_name = getattr(getattr(object_, "table", None), "name", None)
+    return not (
+        (type_ == "table" and (name in _POSTGRES_ONLY_TABLES or name.startswith("audit_logs")))
+        or (table_name is not None and table_name.startswith("audit_logs"))
+        or (type_ == "index" and name in _POSTGRES_ONLY_INDEXES)
+    )
+
+
+def _reject_stale_pre_user_revision(connection) -> None:
+    """Give stale disposable databases an actionable failure before Alembic resolves."""
+    if not inspect(connection).has_table("alembic_version"):
+        return
+    installed = set(
+        connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
+    )
+    known = {
+        revision.revision
+        for revision in ScriptDirectory.from_config(config).walk_revisions()
+    }
+    unknown = installed - known
+    if unknown:
+        raise RuntimeError(
+            "Database contains a stale pre-user schema revision "
+            f"{sorted(unknown)}; run `make dev-db-rebuild` from the repository root."
+        )
+
 
 def run_migrations_offline() -> None:
     """Run migrations in offline mode without creating an Engine."""
@@ -46,6 +85,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=_include_modeled_object,
     )
 
     with context.begin_transaction():
@@ -61,7 +101,13 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        _reject_stale_pre_user_revision(connection)
+        connection.commit()
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            include_object=_include_modeled_object,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

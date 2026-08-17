@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate db-inventory db-backup
+.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup
 
 help:
 	@echo "Local CI targets:"
@@ -16,6 +16,7 @@ help:
 	@echo "  make test-db-create        Create the validated test database"
 	@echo "  make test-db-reset         Recreate only the validated test database"
 	@echo "  make test-db-migrate       Migrate only the validated test database"
+	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 
@@ -59,8 +60,6 @@ ci-docs:
 
 ci-integration:
 	cd backend && uv sync --locked --no-dev --group test
-	$(MAKE) test-db-reset
-	$(MAKE) test-db-migrate
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
 test-db-check:
@@ -74,6 +73,9 @@ test-db-reset:
 
 test-db-migrate:
 	cd backend && uv run python -m app.db.test_database run -- uv run alembic upgrade head
+
+dev-db-rebuild:
+	cd backend && uv run python -m app.db.development_database rebuild
 
 db-inventory:
 	cd backend && uv run python -m app.db.operator_database inventory

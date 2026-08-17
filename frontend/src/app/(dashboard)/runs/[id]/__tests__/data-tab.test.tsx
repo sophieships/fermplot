@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 
 vi.mock('@/components/charts/run-time-series-chart', () => ({
@@ -139,6 +139,18 @@ describe('DataTab assay overlay', () => {
     );
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  // #478: the chart is 300px tall below `md` and 450 above it, so a skeleton
+  // pinned at 450 would leave the tab collapsing by 150px on a phone the moment
+  // the data lands.
+  it("reserves the chart's two heights while the data loads", async () => {
+    const { container } = render(<DataTab runId="run-1" refreshKey={0} />);
+
+    const skeleton = container.querySelector('[data-slot="skeleton"]');
+    expect(skeleton).toHaveClass('h-[300px]', 'md:h-[450px]');
+    // Let the load settle, so its state updates land inside this test.
+    await screen.findByTestId('chart');
   });
 
   it('mounts the plot builder above the chart', async () => {
@@ -406,5 +418,39 @@ describe('DataTab chart export', () => {
       )
     ).not.toBeInTheDocument();
     consoleError.mockRestore();
+  });
+});
+
+// #478: the phone case. The tab's own containment landed in #397; what is new is
+// that the plot builder no longer puts a chip-and-select row per variable in a
+// 390px column.
+describe('DataTab at phone width', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('innerWidth', 390);
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData as never);
+    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
+      items: [],
+      total: 0,
+      truncated: false,
+    } as never);
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [],
+      total: 0,
+      truncated: false,
+    } as never);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('collapses the plot builder into its sheet', async () => {
+    render(<DataTab runId="run-1" refreshKey={0} />);
+    await screen.findByTestId('chart');
+
+    expect(screen.getByTestId('plot-builder-sheet-trigger')).toBeInTheDocument();
+    expect(screen.getByTestId('plot-builder-summary')).toHaveTextContent('2 shown · 2 axes');
+    expect(screen.queryByTestId('plot-variable-DO')).not.toBeInTheDocument();
   });
 });

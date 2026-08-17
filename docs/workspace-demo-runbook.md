@@ -76,10 +76,12 @@ Preserve the printed backup path in the operator notes.
 ## Seed Identities and the Metric Catalog
 
 The development Docker entrypoint migrates the schema, reconciles the stable
-workspaces/personas, seeds the metric catalog, and idempotently bootstraps the
-checked-in sandbox and company-preview profiles when `BOOTSTRAP_DEMO_DATA=true`.
-The development Compose configuration enables that flag by default. To run the
-seed steps explicitly from `backend/`:
+workspaces/personas, seeds the metric catalog, and then loads `DEV_DATA_PROFILE`.
+The development Compose default is `minimal` (the checked-in eight-run sandbox).
+Use `demo` for sandbox plus company preview, `scale` for sandbox plus the generated
+1,000-run company history, or `none` for identities/catalog only. All corpus
+profiles require development workspace enforcement and an owner migration DSN.
+To run the seed steps explicitly from `backend/`:
 
 ```bash
 uv run alembic upgrade head
@@ -242,22 +244,12 @@ directory name. If reset reports a cleanup error:
 Do not recursively delete the whole upload root; other workspaces may own
 adjacent directories.
 
-## Downgrade Refusal and Destructive Mode
+## Baseline Rebuild, Not Downgrade
 
-Workspace ownership downgrade is refused whenever any non-quarantine workspace
-exists, even if it is empty. That is the expected safe result. For a disposable
-pre-release database only, after inventory and backup, an operator may explicitly
-acknowledge ownership loss:
-
-```bash
-FERMPLOT_ALLOW_WORKSPACE_OWNERSHIP_LOSS=1 \
-FERMPLOT_WORKSPACE_DOWNGRADE_CONFIRM="DROP WORKSPACE OWNERSHIP" \
-uv run alembic downgrade 0005_audit_target_type_assay
-```
-
-This removes the workspace ownership model and is not a demo reset. Never use it
-to preserve or transform shared demo data. Prefer restoring a backup or creating
-a fresh disposable database.
+The rolling pre-user baseline cannot be downgraded. A stale local schema fails with
+an instruction to run `make dev-db-rebuild`. Inventory or back up any state worth
+keeping, then use that guarded command to recreate and reload the explicit local
+development target. Never use it against a shared or irreplaceable database.
 
 ## Full-Corpus Manual Gate
 

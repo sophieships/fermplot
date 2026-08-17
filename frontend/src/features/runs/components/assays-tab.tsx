@@ -24,6 +24,14 @@ import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
 
+/**
+ * The columns that come off below `md`, which is the width `useIsMobile` and the
+ * rest of this run's mobile pass treat as a phone. Applied to the head and every
+ * body cell of a column -- a `TableHead` alone leaves the column's cells behind
+ * and shifts every row one column left.
+ */
+const SECONDARY_COLUMN = 'hidden md:table-cell';
+
 interface AssaysTabProps {
   runId: string;
   onAssaysChanged: () => void;
@@ -189,10 +197,10 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const firstDisplayedResult = (tablePage - 1) * TABLE_PAGE_SIZE + 1;
   const lastDisplayedResult = Math.min(tablePage * TABLE_PAGE_SIZE, rows.length);
 
-  function sortableHeader(key: SortKey, label: string) {
+  function sortableHeader(key: SortKey, label: string, className?: string) {
     const active = key === sortKey;
     return (
-      <TableHead>
+      <TableHead className={className}>
         <button
           type="button"
           onClick={() => toggleSort(key)}
@@ -249,10 +257,14 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                     {sortableHeader('analyte', 'Analyte')}
                     {sortableHeader('value', 'Value')}
                     <TableHead>Unit</TableHead>
-                    <TableHead>Method</TableHead>
-                    <TableHead>Dilution</TableHead>
+                    {/* Nine columns need ~900px. Below `md` the three a bench
+                        scientist reads last come off, leaving the identity of
+                        the result and its value in the 390px the phone has;
+                        the wrapper's horizontal scroll reaches the rest. */}
+                    <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
+                    <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                     {sortableHeader('quality', 'Quality')}
-                    {sortableHeader('created', 'Created')}
+                    {sortableHeader('created', 'Created', SECONDARY_COLUMN)}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -263,10 +275,12 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableCell>{row.analyte}</TableCell>
                       <TableCell>{displayValue(row)}</TableCell>
                       <TableCell>{row.unit ?? '--'}</TableCell>
-                      <TableCell>{row.method ?? '--'}</TableCell>
-                      <TableCell>{row.dilution ?? '--'}</TableCell>
+                      <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
+                      <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
                       <TableCell>{row.quality}</TableCell>
-                      <TableCell>{formatTimestamp(row.createdAt)}</TableCell>
+                      <TableCell className={SECONDARY_COLUMN}>
+                        {formatTimestamp(row.createdAt)}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -277,7 +291,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                   Showing {firstDisplayedResult}&ndash;{lastDisplayedResult} of {rows.length} loaded
                   results ({resultTotal} total)
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
