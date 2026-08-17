@@ -166,7 +166,12 @@ describe('analytics summary', () => {
   it('lists each analysis run with its run link, method version and warning count', async () => {
     listAnalyses.mockResolvedValue({
       analysis_runs: [
-        analysis({ warnings: [{ code: 'unit_mismatch' }, { code: 'missing_phase' }] }),
+        analysis({
+          warnings: [
+            { code: 'unit_mismatch', message: 'Units differ.' },
+            { code: 'missing_phase', message: 'No phase context.' },
+          ],
+        }),
         analysis({ id: 'analysis-2', run_id: 'run-unlisted', analysis_type: 'yield' }),
       ],
       total: 2,
