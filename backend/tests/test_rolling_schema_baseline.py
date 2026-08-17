@@ -74,3 +74,27 @@ def test_stale_pre_user_revision_points_to_rebuild(guarded_database):
         assert "make dev-db-rebuild" in completed.stderr
     finally:
         engine.dispose()
+
+
+def test_schema_fingerprint_is_pinned_to_the_current_revision():
+    """A schema change without a revision bump must fail before it reaches a database.
+
+    Rebuild the pin with ``python -m app.db.current_schema.fingerprint --write``
+    only after bumping the baseline revision ID.
+    """
+    from app.db.current_schema import fingerprint
+
+    pinned_revision, pinned_fingerprint = fingerprint.read_pin()
+    current_revision = fingerprint.current_head_revision()
+    current_fingerprint = fingerprint.compute_schema_fingerprint()
+
+    assert pinned_revision == REQUIRED_REVISION == current_revision, (
+        "The FINGERPRINT pin names a different revision than the Alembic head; "
+        "run `python -m app.db.current_schema.fingerprint --write` after bumping."
+    )
+    assert pinned_fingerprint == current_fingerprint, (
+        "The models or current_schema SQL changed without a baseline revision bump. "
+        "Bump the revision ID in backend/alembic/versions/0001_pre_user_baseline.py, "
+        "then run `python -m app.db.current_schema.fingerprint --write` and "
+        "`make dev-db-rebuild`."
+    )

@@ -10,6 +10,10 @@ maintaining compatibility code for disposable local states.
 - SQLAlchemy models own ordinary tables, columns, constraints, and indexes.
 - `backend/app/db/current_schema/` owns the narrow PostgreSQL-specific surface.
 - Every schema change updates the baseline and bumps its revision ID.
+- `backend/app/db/current_schema/FINGERPRINT` pins the rendered baseline (model DDL
+  plus SQL assets) to that revision ID; a unit test fails when either changes
+  without the other. Regenerate it with
+  `python -m app.db.current_schema.fingerprint --write` after bumping.
 - A stale revision is an intentional hard failure that directs the developer to
   `make dev-db-rebuild`.
 - Downgrade is unsupported. Mutable metric catalogs and development/demo data remain

@@ -57,7 +57,9 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 **PRE-USER DATABASE MODE:** development databases are disposable. Do not add
 compatibility backfills or preserve local schema states. Update the rolling current
 schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
-Keep exactly one revision file and bump its revision ID for every schema change.
+Keep exactly one revision file and bump its revision ID for every schema change, then
+run `python -m app.db.current_schema.fingerprint --write` from `backend/` to re-pin
+the schema fingerprint (a unit test fails otherwise).
 Stop and change this policy before external users or irreplaceable data exist.
 
 ## Contracts are locked
