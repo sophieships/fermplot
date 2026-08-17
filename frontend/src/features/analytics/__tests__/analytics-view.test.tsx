@@ -13,8 +13,9 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 
-// The sections AnalyticsView renders. Its `?file=` branch is gone since #472: analysis lives
-// on the run page, and /analytics only shows the notice that says so.
+// The sections AnalyticsView renders. Since #472 it is only ever the workspace summary: the
+// `?file=` analysis branch is gone, and a legacy `?file=` link additionally gets a notice from
+// the page pointing at the run it belongs to.
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));

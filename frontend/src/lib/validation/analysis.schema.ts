@@ -3,9 +3,12 @@ import { QualitySchema } from './common.schema';
 
 /**
  * One structured analysis diagnostic. Every warning the backend writes goes through
- * `analysis_warning_snapshot` (`backend/app/services/audit_snapshots.py:446`), so `code`
- * and `message` are always present; `detail` is free-form per code. Unknown keys are
- * stripped rather than rejected, so a warning gaining a field cannot fail a whole page.
+ * `analysis_warning_snapshot` (`backend/app/services/audit_snapshots.py:446-457`), which always
+ * fills `code`, `message` and a `detail` object — empty when the code carries no parameters —
+ * so requiring the first two is safe against every current writer. `detail` stays nullable and
+ * optional as the one concession to rows older than that helper. Unknown keys are stripped
+ * rather than rejected, so a warning gaining a field cannot fail a whole page; a *renamed*
+ * `code` or `message` would, which is deliberate — the tab renders both.
  */
 export const AnalysisWarningSchema = z.object({
   code: z.string().min(1),
@@ -14,9 +17,9 @@ export const AnalysisWarningSchema = z.object({
 });
 
 /**
- * The subset of `AnalysisRunRead` list consumers use, so `AnalysisRunRead` need not be
- * retyped here. Note the endpoint still serializes and sends the nested `results` tree;
- * Zod only drops it on arrival.
+ * The subset of `AnalysisRunRead` the UI reads, shared by the list, single-run and mutation
+ * responses (see `AnalysisRunReadSchema` below). Note the endpoints still serialize and send
+ * the nested `results` tree; Zod only drops it on arrival.
  */
 export const AnalysisRunListItemSchema = z.object({
   id: z.string().min(1),
@@ -28,8 +31,8 @@ export const AnalysisRunListItemSchema = z.object({
   method_version: z.string().min(1),
   // The quality values this run was computed over. Needed to explain an empty derived-metric
   // list: `latest_for_run` drops rows whose filter differs from the requested one
-  // (`backend/app/services/derived_metrics.py:105-141`), so the run history is the only
-  // place the computed filter survives.
+  // (`backend/app/services/derived_metrics.py:130-132`), so for a dropped row the run history
+  // is the only surviving record of the filter it was computed under.
   quality_filter: z.array(QualitySchema).nullable().optional(),
   warnings: z.array(AnalysisWarningSchema).nullable().optional(),
   status: z.string().min(1),
@@ -60,7 +63,6 @@ export const AnalysisRunReadSchema = AnalysisRunListItemSchema;
  */
 export const AnalysisRunCreateSchema = z.object({
   run_id: z.string().uuid(),
-  // Comma-separated quality values, as the endpoint's `quality` query vocabulary spells them.
   quality: z.string().min(1).optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
 });
@@ -72,10 +74,13 @@ export const DerivedMetricRecomputeRequestSchema = z.object({
 });
 
 /**
- * One materialized derived metric. `stale` and `computed_quality_filter` are computed
- * per-row by the backend, so the raw lineage hashes it also sends are left unmodelled.
- * `value_numeric` is null for series-only result types (`peaks`), whose payload lives in
- * `value_json`.
+ * One materialized derived metric. `stale` is computed per-row by the backend, so the raw
+ * lineage hashes it also sends are left unmodelled. `computed_quality_filter` always equals the
+ * requested one for a row that survives `latest_for_run`; it is kept because it is the row's own
+ * record of that fact, while the mismatch the tab explains has to come from the run history.
+ * `value_numeric` is null both for series-only result types (`peaks`), whose payload lives in
+ * `value_json`, and for a scalar the calculation could not produce; `metricValue` in
+ * `analysis-tab.tsx` is what tells the two apart.
  */
 export const DerivedMetricReadSchema = z.object({
   id: z.string().min(1),
@@ -100,8 +105,9 @@ export const DerivedMetricListResponseSchema = z.object({
 });
 
 /**
- * A recompute's own outputs. The requested filter it echoes back is not modelled: the tab
- * re-reads the derived-metric list afterwards, which carries the authoritative filter.
+ * A recompute's own outputs. The `requested_quality_filter` and `current_lineage_hash` it also
+ * sends are not modelled: the tab re-reads the derived-metric list afterwards, which carries
+ * the authoritative filter and the per-row freshness.
  */
 export const DerivedMetricRecomputeResponseSchema = z.object({
   analysis_run: AnalysisRunReadSchema,
