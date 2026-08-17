@@ -74,11 +74,13 @@ export function SelectionToolbar({
           </span>
         )}
 
-        {/* Below `sm` these three keep their icon and lose their label, which is
+        {/* Below `sm` these three shed the long half of their label, which is
             what leaves room for the selection count and Compare on one or two
-            lines of a 390px phone. The `aria-label` is the accessible name at
-            every width, so the label going quiet cannot make the button
-            nameless. */}
+            lines of a 390px phone. The two exports keep a visible CSV/JSON:
+            they draw the same download glyph, so icon-only would leave a
+            sighted user two identical buttons and no way to tell which format
+            they were about to get. The `aria-label` is the accessible name at
+            every width, so the shorter label cannot make a button nameless. */}
         <Button
           variant="outline"
           size="sm"
@@ -86,8 +88,8 @@ export function SelectionToolbar({
           aria-label="Export CSV"
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
-          <IconDownload className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Export CSV</span>
+          <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
+          <span className="hidden sm:inline">Export&nbsp;</span>CSV
         </Button>
 
         <Button
@@ -97,8 +99,8 @@ export function SelectionToolbar({
           aria-label="Export JSON"
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
-          <IconDownload className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Export JSON</span>
+          <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
+          <span className="hidden sm:inline">Export&nbsp;</span>JSON
         </Button>
 
         {onDelete && (

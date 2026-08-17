@@ -179,12 +179,16 @@ export function PlotBuilder({
               Variables &amp; axes
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto">
+          <SheetContent side="bottom" className="max-h-[85svh]">
             <SheetHeader>
               <SheetTitle>Variables &amp; axes</SheetTitle>
               <SheetDescription>{summary}</SheetDescription>
             </SheetHeader>
-            <div className="space-y-3 px-4 pb-6">
+            {/* The scroll is the list's, not the sheet's: `SheetContent` holds its
+                close button `absolute top-4 right-4` inside itself, so scrolling
+                the whole sheet takes the title and the way out with it, and a
+                run with four axes of chips scrolls plenty. */}
+            <div className="space-y-3 overflow-y-auto px-4 pb-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">Plotted variables</h3>
                 {resetButton}
