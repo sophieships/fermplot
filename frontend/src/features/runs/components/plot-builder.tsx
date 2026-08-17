@@ -1,7 +1,12 @@
 'use client';
 
 import { useTheme } from 'next-themes';
-import { MAX_AXES, NO_UNIT_KEY, seriesColorFor } from '@/components/charts/run-time-series-layout';
+import {
+  drawnAxes,
+  MAX_AXES,
+  NO_UNIT_KEY,
+  seriesColorFor,
+} from '@/components/charts/run-time-series-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -13,6 +18,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import { useIsMobile } from '@/hooks/use-mobile';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
@@ -45,6 +59,7 @@ export function PlotBuilder({
   isCustom,
 }: PlotBuilderProps) {
   const { resolvedTheme } = useTheme();
+  const isMobile = useIsMobile();
   const isDark = resolvedTheme === 'dark';
   const hidden = new Set(layout.hidden);
   const displayNames = new Map(
@@ -63,6 +78,128 @@ export function PlotBuilder({
 
   if (variables.length === 0) return null;
 
+  // What the chart draws, counted the way the chart counts it: `drawnAxes`
+  // resolves `hidden` away and drops an axis left empty.
+  const shownCount = variables.filter((variable) => !hidden.has(variable.variable_name)).length;
+  const axisCount = drawnAxes(layout).length;
+  const summary = `${shownCount} shown · ${axisCount} ${axisCount === 1 ? 'axis' : 'axes'}`;
+
+  const resetButton = (
+    <Button variant="outline" size="sm" onClick={onReset} disabled={!isCustom}>
+      Reset to auto
+    </Button>
+  );
+
+  const axisList = (
+    <div className="space-y-3">
+      {layout.axes.map((axis) => (
+        <div key={axis.id} data-testid={`plot-axis-${axis.id}`}>
+          <div className="mb-1 flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              data-testid={`plot-axis-swatch-${axis.id}`}
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: swatchFor(axis) }}
+            />
+            <span className="text-xs font-medium">
+              {`Y${axis.id}`}
+              <span className="ml-1 text-muted-foreground">{axis.unit ?? NO_UNIT_KEY}</span>
+            </span>
+            {axis.mixed && (
+              <Badge variant="outline" className="text-amber-700 dark:text-amber-300">
+                mixed units
+              </Badge>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {axis.variables.map((name) => {
+              const label = displayNames.get(name) ?? name;
+              const isVisible = !hidden.has(name);
+              return (
+                <div
+                  key={name}
+                  className="flex items-center gap-2 rounded-md border px-2 py-1"
+                  data-testid={`plot-variable-${name}`}
+                >
+                  <Checkbox
+                    id={`plot-variable-checkbox-${name}`}
+                    checked={isVisible}
+                    onCheckedChange={() => onToggleVariable(name)}
+                  />
+                  <Label
+                    htmlFor={`plot-variable-checkbox-${name}`}
+                    className="cursor-pointer text-sm font-normal"
+                  >
+                    {label}
+                  </Label>
+                  {/* A hidden variable is not on the plot, so there is no axis
+                      to move it to until it is shown again. */}
+                  {isVisible && (
+                    <Select
+                      value={String(axis.id)}
+                      onValueChange={(value) => onSetAxis(name, Number(value) as AxisId)}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={`Axis for ${label}`}
+                        className="h-7 px-2"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {options.map((id) => (
+                          <SelectItem key={id} value={String(id)}>
+                            {`Y${id}`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  // A chip per variable plus its axis select needs more than a 390px column has,
+  // and the chart underneath is what the column is for. The same controls move
+  // into a sheet, leaving a button and the one line that says what is plotted.
+  if (isMobile) {
+    return (
+      <section
+        aria-label="Plot builder"
+        className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border p-3"
+      >
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button variant="outline" size="sm" data-testid="plot-builder-sheet-trigger">
+              Variables &amp; axes
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>Variables &amp; axes</SheetTitle>
+              <SheetDescription>{summary}</SheetDescription>
+            </SheetHeader>
+            <div className="space-y-3 px-4 pb-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-medium">Plotted variables</h3>
+                {resetButton}
+              </div>
+              {axisList}
+            </div>
+          </SheetContent>
+        </Sheet>
+        <span className="text-xs text-muted-foreground" data-testid="plot-builder-summary">
+          {summary}
+        </span>
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Plot builder" className="rounded-md border p-3">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -71,82 +208,10 @@ export function PlotBuilder({
           {layout.hidden.length > 0 && (
             <span className="text-xs text-muted-foreground">{layout.hidden.length} hidden</span>
           )}
-          <Button variant="outline" size="sm" onClick={onReset} disabled={!isCustom}>
-            Reset to auto
-          </Button>
+          {resetButton}
         </div>
       </div>
-      <div className="space-y-3">
-        {layout.axes.map((axis) => (
-          <div key={axis.id} data-testid={`plot-axis-${axis.id}`}>
-            <div className="mb-1 flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                data-testid={`plot-axis-swatch-${axis.id}`}
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: swatchFor(axis) }}
-              />
-              <span className="text-xs font-medium">
-                {`Y${axis.id}`}
-                <span className="ml-1 text-muted-foreground">{axis.unit ?? NO_UNIT_KEY}</span>
-              </span>
-              {axis.mixed && (
-                <Badge variant="outline" className="text-amber-700 dark:text-amber-300">
-                  mixed units
-                </Badge>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {axis.variables.map((name) => {
-                const label = displayNames.get(name) ?? name;
-                const isVisible = !hidden.has(name);
-                return (
-                  <div
-                    key={name}
-                    className="flex items-center gap-2 rounded-md border px-2 py-1"
-                    data-testid={`plot-variable-${name}`}
-                  >
-                    <Checkbox
-                      id={`plot-variable-checkbox-${name}`}
-                      checked={isVisible}
-                      onCheckedChange={() => onToggleVariable(name)}
-                    />
-                    <Label
-                      htmlFor={`plot-variable-checkbox-${name}`}
-                      className="cursor-pointer text-sm font-normal"
-                    >
-                      {label}
-                    </Label>
-                    {/* A hidden variable is not on the plot, so there is no axis
-                        to move it to until it is shown again. */}
-                    {isVisible && (
-                      <Select
-                        value={String(axis.id)}
-                        onValueChange={(value) => onSetAxis(name, Number(value) as AxisId)}
-                      >
-                        <SelectTrigger
-                          size="sm"
-                          aria-label={`Axis for ${label}`}
-                          className="h-7 px-2"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map((id) => (
-                            <SelectItem key={id} value={String(id)}>
-                              {`Y${id}`}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
+      {axisList}
     </section>
   );
 }

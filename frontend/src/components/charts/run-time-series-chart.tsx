@@ -13,6 +13,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
+import { useIsMobile } from '@/hooks/use-mobile';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -42,6 +43,23 @@ echarts.use([
  */
 const WIDTH_STEP_PX = 50;
 
+/**
+ * Canvas height, in px.
+ *
+ * 450 is what this shipped with and what a desktop column has room for. On a
+ * 390x844 phone it costs more than half the viewport, leaving the tab strip and
+ * the plot builder above it fighting for the rest; 300 keeps the plot legible
+ * and the rest of the tab in reach.
+ *
+ * Swapped in JS rather than by a Tailwind height, because ECharts sizes its
+ * canvas from the element it was handed and only re-reads it on resize. The
+ * swap costs no zoom: `echarts-for-react` compares `style` separately from
+ * `option` and answers a style change with `resize()`, not a notMerge
+ * `setOption` (`lib/core.js:51-56`).
+ */
+const CHART_HEIGHT_PX = 450;
+const CHART_HEIGHT_MOBILE_PX = 300;
+
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
   /** Which variables go on which axis; owned by the caller so it can be remembered. */
@@ -57,6 +75,7 @@ export function RunTimeSeriesChart({
   samples,
 }: RunTimeSeriesChartProps) {
   const { resolvedTheme } = useTheme();
+  const isMobile = useIsMobile();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
@@ -113,7 +132,7 @@ export function RunTimeSeriesChart({
           echarts={echarts}
           option={option}
           notMerge={true}
-          style={{ height: 450, width: '100%' }}
+          style={{ height: isMobile ? CHART_HEIGHT_MOBILE_PX : CHART_HEIGHT_PX, width: '100%' }}
         />
       ) : (
         <div className="flex items-center justify-center py-16 text-muted-foreground">

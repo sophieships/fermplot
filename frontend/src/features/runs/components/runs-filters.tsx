@@ -79,8 +79,8 @@ export function RunsFilters({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
-        <div className="flex flex-col sm:flex-row gap-2 flex-1">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 justify-between">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 flex-1">
           <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
             <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
             <Input
@@ -134,16 +134,18 @@ export function RunsFilters({
           </Button>
         </div>
 
-        <div className="flex items-center justify-end gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
           <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
             {filteredTotal === 0
               ? 'No matching runs'
               : `Showing ${rangeStart}–${rangeEnd} of ${filteredTotal}`}
           </p>
           {showExport && (
-            <Button variant="outline" size="sm" onClick={onExport}>
-              <IconDownload className="h-4 w-4 mr-2" />
-              Export CSV
+            // Icon-only below `sm`, as in the selection toolbar: the count beside
+            // it does not wrap, so the label is what pushes the row past a phone.
+            <Button variant="outline" size="sm" onClick={onExport} aria-label="Export CSV">
+              <IconDownload className="h-4 w-4 sm:mr-2" />
+              <span className="hidden sm:inline">Export CSV</span>
             </Button>
           )}
         </div>
@@ -192,7 +194,7 @@ export function RunsFilters({
       )}
 
       {hasActiveFilters && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
             {filters.status !== 'all' && (
               <Badge variant="outline" className="pl-2 pr-1">
