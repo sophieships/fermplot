@@ -1,6 +1,10 @@
+'use client';
+
 import { IconDatabase, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { formatShortcutKey, getIsMac } from '@/lib/keyboard-shortcuts';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 
 interface RunsEmptyStateProps {
@@ -9,6 +13,13 @@ interface RunsEmptyStateProps {
 }
 
 export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmptyStateProps) {
+  // Detected after mount, not from the shortcuts context: this renders inside RunsView,
+  // which is also mounted outside the provider (its own tests do exactly that).
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => {
+    setIsMac(getIsMac());
+  }, []);
+
   if (hasFilters) {
     return (
       <div className="flex flex-col items-center justify-center py-16 px-4 text-center min-h-[50vh]">
@@ -29,7 +40,7 @@ export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmpty
       <IconDatabase className="h-12 w-12 text-muted-foreground mb-4" />
       <h3 className="text-lg font-semibold mb-2">No bioprocess runs yet</h3>
       <p className="text-muted-foreground mb-6 max-w-md">
-        A run appears here as soon as you bring data in. Three steps to your first plot:
+        A run appears here as soon as you bring data in. The path to your first plot:
       </p>
       <ol className="mb-6 max-w-md space-y-3 text-left">
         {ONBOARDING_STEPS.map((step, index) => (
@@ -47,7 +58,7 @@ export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmpty
             <IconUpload className="h-4 w-4" />
             Upload a CSV
             <kbd className="pointer-events-none hidden select-none rounded border border-primary-foreground/30 px-1.5 font-mono text-[10px] font-medium sm:inline-flex">
-              ⌘U
+              {formatShortcutKey('u', isMac)}
             </kbd>
           </Link>
         </Button>

@@ -23,6 +23,13 @@ describe('RunsEmptyState', () => {
       );
     });
 
+    it('labels the shortcut hint with the modifier the current platform uses', async () => {
+      // happy-dom reports a non-mac user agent, so the Ctrl branch is the one under test.
+      render(<RunsEmptyState />);
+
+      expect(await screen.findByText('Ctrl + U')).toBeInTheDocument();
+    });
+
     it('does not offer a clear-filters action', () => {
       render(<RunsEmptyState />);
 
