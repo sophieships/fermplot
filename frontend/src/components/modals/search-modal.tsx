@@ -78,7 +78,9 @@ const FILTER_FIELDS: readonly FilterParam[] = [
  */
 const RecentSelectionSchema = z.object({
   label: z.string().min(1),
-  href: z.string().startsWith('/'),
+  // A leading slash is not enough: `//host` and `/\host` are protocol-relative and
+  // resolve to a foreign origin, so the next character must be part of the path.
+  href: z.string().regex(/^\/(?![/\\])/, 'must be an in-app path'),
 });
 const RecentSelectionsSchema = z.array(RecentSelectionSchema);
 
@@ -134,10 +136,7 @@ function optionDomId(index: number): string {
   return `palette-option-${index}`;
 }
 
-/**
- * Non-selectable row: loading, error, and empty states all render through this. Marked
- * presentational because it lives inside `role="listbox"`, which owns only options.
- */
+/** Non-selectable row: loading, error, and empty states all render through this. */
 function PaletteMessage({
   children,
   tone = 'muted',
@@ -151,7 +150,6 @@ function PaletteMessage({
         'px-4 py-2 text-sm',
         tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
       )}
-      role="presentation"
     >
       {children}
     </p>
@@ -169,17 +167,20 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   // out.
   const [recent] = React.useState(readRecentSelections);
 
+  // staleTime overrides the app-wide 5 minutes (lib/query-client.ts) on both queries
+  // below: a palette opened to find something is answering a question about now, and a
+  // cached hit for a run since renamed or deleted 404s on selection.
   const runsQuery = useQuery({
     queryKey: ['palette', scopeKey, 'runs', debouncedQuery],
     queryFn: ({ signal }) =>
       runsAPI.list({ search: debouncedQuery, limit: RUN_RESULT_LIMIT }, { signal }),
     enabled: debouncedQuery.length > 0,
+    staleTime: 0,
   });
 
   // Unconditional, and keyed without the query text: the whole palette unmounts with the
   // dialog, so this runs once per open and the vocabulary stays fixed while the user
-  // types. staleTime overrides the app-wide 5 minutes (lib/query-client.ts), which would
-  // otherwise serve a cached list to a user who opened the palette to find a new run.
+  // types.
   const facetsQuery = useQuery({
     queryKey: ['palette', scopeKey, 'facets'],
     queryFn: ({ signal }) => runsAPI.facets(undefined, { signal }),
@@ -302,8 +303,14 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   // isPending, not isFetching: react-query pauses a query it cannot run (offline) with
   // isFetching false and no data, and reading that as "settled" would let the palette
   // tell the user their run does not exist — the trap already documented in
-  // features/dashboard/hooks/use-dashboard-data.ts. A pending debounce counts too.
-  const isSearching = needle.length > 0 && (runsAreStale || runsQuery.isPending);
+  // features/dashboard/hooks/use-dashboard-data.ts. Both queries feed results, so both
+  // count, as does a debounce that has not turned over yet.
+  const isSearching =
+    needle.length > 0 && (runsAreStale || runsQuery.isPending || facetsQuery.isPending);
+  // Scoped to the query the message describes: the observer still holds the previous
+  // key while the debounce runs, so an unscoped check would report a failure against
+  // text the user has already replaced or cleared.
+  const showRunsError = needle.length > 0 && !runsAreStale && runsQuery.isError;
 
   return (
     <>
@@ -327,64 +334,67 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         />
       </div>
 
-      <div
-        aria-label="Command palette results"
-        className="max-h-80 overflow-y-auto py-2"
-        id="palette-results"
-        role="listbox"
-      >
+      <div className="max-h-80 overflow-y-auto py-2">
         {facetsQuery.isError && (
           <PaletteMessage tone="error">Filter suggestions are unavailable.</PaletteMessage>
         )}
-        {sections.map((section) => (
-          // A Fragment rather than a wrapper element: `role="listbox"` may only own
-          // `option` children, so anything else in here has to be presentational.
-          <React.Fragment key={section.id}>
-            <p className="text-muted-foreground px-4 py-1 text-xs font-medium" role="presentation">
-              {section.title}
-            </p>
-            {section.items.map((item) => (
-              <button
-                aria-selected={item.index === highlighted}
-                className={cn(
-                  'flex w-full items-center gap-2 px-4 py-2 text-left text-sm',
-                  item.index === highlighted && 'bg-accent text-accent-foreground'
-                )}
-                id={optionDomId(item.index)}
-                key={item.id}
-                onClick={() => select(item)}
-                onMouseMove={() => setActiveIndex(item.index)}
-                role="option"
-                // Focus stays on the input, which is what aria-activedescendant means;
-                // without this every result would also be a Tab stop inside the dialog.
-                tabIndex={-1}
-                type="button"
-              >
-                <item.icon className="text-muted-foreground h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-                {item.hint && (
-                  <span className="text-muted-foreground ml-auto shrink-0 truncate text-xs">
-                    {item.hint}
-                  </span>
-                )}
-              </button>
-            ))}
-          </React.Fragment>
-        ))}
-        {/* One status row at most: an error must not be followed by a "no matches" line
-            claiming the search ran and found nothing. */}
-        {runsQuery.isError ? (
+        {/* Status rows live outside the listbox so it owns nothing but options, and so a
+            screen reader meets them as ordinary content rather than as a stray child of
+            a widget. At most one of them renders: an error must never be followed by a
+            "no matches" line claiming the search ran and found nothing. */}
+        {showRunsError ? (
           <PaletteMessage tone="error">Run search failed. Try again.</PaletteMessage>
         ) : isSearching ? (
           <PaletteMessage>Searching…</PaletteMessage>
         ) : (
-          items.length === 0 && (
+          items.length === 0 &&
+          !facetsQuery.isError && (
             <PaletteMessage>
               {needle ? `No matches for “${query.trim()}”. ` : ''}
               Search matches run names and descriptions.
             </PaletteMessage>
           )
         )}
+        <div aria-label="Command palette results" id="palette-results" role="listbox">
+          {sections.map((section) => (
+            // A Fragment rather than a wrapper element: `role="listbox"` may only own
+            // `option` children, so anything else in here has to be presentational.
+            <React.Fragment key={section.id}>
+              <p
+                className="text-muted-foreground px-4 py-1 text-xs font-medium"
+                role="presentation"
+              >
+                {section.title}
+              </p>
+              {section.items.map((item) => (
+                <button
+                  aria-selected={item.index === highlighted}
+                  className={cn(
+                    'flex w-full items-center gap-2 px-4 py-2 text-left text-sm',
+                    item.index === highlighted && 'bg-accent text-accent-foreground'
+                  )}
+                  id={optionDomId(item.index)}
+                  key={item.id}
+                  onClick={() => select(item)}
+                  onMouseMove={() => setActiveIndex(item.index)}
+                  role="option"
+                  // Focus stays on the input, which is what aria-activedescendant means;
+                  // without this every result would also be a Tab stop inside the dialog.
+                  tabIndex={-1}
+                  type="button"
+                >
+                  <item.icon className="text-muted-foreground h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                  {item.hint && (
+                    <span className="text-muted-foreground ml-auto shrink-0 truncate text-xs">
+                      {item.hint}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </React.Fragment>
+          ))}
+        </div>
       </div>
     </>
   );

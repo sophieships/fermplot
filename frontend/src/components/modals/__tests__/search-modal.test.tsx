@@ -228,6 +228,39 @@ describe('SearchModal command palette', () => {
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
   });
 
+  it('waits for the facet suggestions before declaring that nothing matched', async () => {
+    getFacets.mockReturnValue(new Promise(() => {}));
+    const input = renderPalette();
+
+    type(input, 'ups');
+
+    expect(await screen.findByText('Searching…')).toBeInTheDocument();
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
+  it('does not claim nothing matched when the facet request failed', async () => {
+    getFacets.mockRejectedValue(new Error('facets down'));
+    const input = renderPalette();
+
+    type(input, 'ups');
+
+    expect(await screen.findByText('Filter suggestions are unavailable.')).toBeInTheDocument();
+    await waitFor(() => expect(listRuns).toHaveBeenCalled());
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
+  it('drops the error row as soon as the query it belongs to is replaced', async () => {
+    listRuns.mockRejectedValue(new Error('network down'));
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+    await screen.findByText('Run search failed. Try again.');
+
+    type(input, 'Fermentation');
+    expect(screen.queryByText('Run search failed. Try again.')).not.toBeInTheDocument();
+    expect(screen.getByText('Searching…')).toBeInTheDocument();
+  });
+
   it('degrades to runs only when the facets request fails', async () => {
     getFacets.mockRejectedValue(new Error('facets down'));
     listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
@@ -304,6 +337,8 @@ describe('SearchModal command palette', () => {
     ['unparseable storage', '{not json'],
     ['an entry of the wrong shape', '[{"label":1}]'],
     ['an off-app href', '[{"label":"Elsewhere","href":"https://elsewhere.example"}]'],
+    ['a protocol-relative href', '[{"label":"Elsewhere","href":"//elsewhere.example"}]'],
+    ['a backslash-escaped href', '[{"label":"Elsewhere","href":"/\\\\elsewhere.example"}]'],
   ])('renders with no history when storage holds %s', async (_case, stored) => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(stored);
 
