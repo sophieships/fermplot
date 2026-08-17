@@ -36,7 +36,7 @@ from app.schemas.runs import (
     RunSummary,
     RunUpdate,
 )
-from app.api.endpoints.runs import archive_run, update_run
+from app.api.endpoints.runs import archive_run, get_run, update_run
 
 
 RUN_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -1623,9 +1623,14 @@ class FakeRunMutationQuery:
     def __init__(self, run):
         self.run = run
         self.filter_calls = 0
+        self.locked = False
 
     def filter(self, *args, **kwargs):
         self.filter_calls += 1
+        return self
+
+    def with_for_update(self, *args, **kwargs):
+        self.locked = True
         return self
 
     def first(self):
@@ -1719,6 +1724,16 @@ async def _patch_run(db, actor, run_id, run_update):
         request=SimpleNamespace(),
         run_id=str(run_id),
         run_update=run_update,
+        actor=actor,
+        db=db,
+    )
+
+
+async def _read_run(db, actor, run_id):
+    handler = inspect.unwrap(get_run)
+    return await handler(
+        request=SimpleNamespace(),
+        run_id=str(run_id),
         actor=actor,
         db=db,
     )
@@ -1882,6 +1897,33 @@ class TestRunRenameAndArchive:
         assert db.audit_rows == []
         assert db.committed is False
         assert db.query_object.filter_calls == 2
+
+    @pytest.mark.parametrize("mutate", ["patch", "delete"])
+    async def test_run_mutations_lock_the_row_they_are_about_to_change(
+        self,
+        workspace_enforcement,
+        mutate,
+    ):
+        """Without a row lock a concurrent writer makes the audit `after` a lie."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+        actor = _workspace_actor(run.workspace_id, "admin")
+
+        if mutate == "patch":
+            await _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
+        else:
+            await _delete_run(db, actor, run.id)
+
+        assert db.query_object.locked is True
+
+    async def test_reading_a_run_takes_no_row_lock(self, workspace_enforcement):
+        """Only the writers lock; run detail stays a plain read."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        await _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
+
+        assert db.query_object.locked is False
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
     async def test_a_malformed_run_id_is_the_same_generic_404(

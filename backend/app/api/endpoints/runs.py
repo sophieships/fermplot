@@ -647,16 +647,29 @@ def _get_scoped_run_or_404(
     db: Session,
     run_id: str | UUID,
     actor: Principal,
+    *,
+    for_update: bool = False,
 ) -> Run:
-    """Load a run only within the active workspace."""
+    """Load a run only within the active workspace.
+
+    Mutation paths pass ``for_update`` to hold a row lock for the rest of the
+    transaction. Without it a concurrent writer can change the run between this
+    load and the caller's flush, and because a flush only writes the attributes
+    the caller touched, the audit row's ``after`` would describe a state the run
+    was never in.
+    """
     try:
         scoped_id = run_id if isinstance(run_id, UUID) else UUID(str(run_id))
     except ValueError as exc:
         # A malformed id has to be indistinguishable from a hidden one; left
         # unparsed it reaches Postgres as an invalid uuid literal and 500s.
         raise workspace_not_found("Run not found") from exc
-    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-    run = query.filter(Run.id == scoped_id).first()
+    query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
+        Run.id == scoped_id
+    )
+    if for_update:
+        query = query.with_for_update()
+    run = query.first()
     if run is None:
         raise workspace_not_found("Run not found")
     return run
@@ -1206,7 +1219,7 @@ async def update_run(
     db: Session = Depends(get_db),
 ):
     """Rename a run, edit its description, or restore it from the archive."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
+    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     before = _run_audit_payload(run)
 
     for field_name, value in run_update.model_dump(exclude_unset=True).items():
@@ -1243,7 +1256,7 @@ async def archive_run(
     db: Session = Depends(get_db),
 ):
     """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
+    run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     if run.status == ARCHIVED_RUN_STATUS:
         # Idempotent: with no state change there is nothing to audit, and a row
         # whose before equals its after would claim a mutation that never ran.
