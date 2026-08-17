@@ -115,6 +115,8 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
+    # A Content-Length would prove the archive had been buffered before sending.
+    assert "content-length" not in response.headers
     assert response.headers["content-disposition"] == (
         f'attachment; filename="fed-batch-7-{str(run.id)[:8]}.zip"'
     )
@@ -151,10 +153,44 @@ def test_export_rejects_unknown_include_components(include):
     response = _get(db, f"/api/runs/{run.id}/export?include={include}")
 
     assert response.status_code == 422
+    assert "unknown export components" in response.json()["detail"]
 
 
-def test_export_hides_a_run_outside_the_active_workspace():
-    """A run the caller cannot see must answer 404, not a bundle."""
+def test_export_default_include_carries_the_documented_members():
+    """A bare request must produce the member set the API inventory advertises."""
+    run = _run()
+    db = FakeExportRequestDB(
+        run,
+        measurements=[],
+        metric_versions=[],
+        assays=[],
+        events=[],
+        phases=[],
+        curation_actions=[],
+        audit_logs=[],
+        data_source_uploads=[],
+    )
+
+    response = _get(db, f"/api/runs/{run.id}/export", _principal("admin"))
+
+    assert set(_archive(response).namelist()) == {
+        "manifest.json",
+        "run.json",
+        "curation_actions.json",
+        "timeseries.csv",
+        "assays.csv",
+        "events.csv",
+        "phases.csv",
+        "audit.jsonl",
+    }
+
+
+def test_export_answers_404_when_the_scoped_lookup_finds_nothing():
+    """A run the scoped lookup does not return must answer 404, not a bundle.
+
+    Cross-workspace hiding itself is proven against Postgres in
+    ``test_workspace_read_scoping.py``; this pins the endpoint's own behaviour.
+    """
     db = FakeExportRequestDB(None)
 
     response = _get(db, f"/api/runs/{uuid4()}/export")
@@ -162,8 +198,8 @@ def test_export_hides_a_run_outside_the_active_workspace():
     assert response.status_code == 404
 
 
-def test_export_hides_a_foreign_run_generically_under_enforcement(monkeypatch):
-    """With enforcement live the miss must be the generic workspace 404."""
+def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch):
+    """With enforcement live the miss must not describe what was missing."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     db = FakeExportRequestDB(None)
 

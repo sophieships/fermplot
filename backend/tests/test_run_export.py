@@ -13,8 +13,14 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
     BUNDLE_COMPONENTS,
+    BUNDLE_FORMAT_VERSION,
+    CHUNK_SIZE,
+    COMPONENT_MEMBERS,
     MISSING_SOURCE_FILE,
+    NO_DURABLE_UPLOAD,
+    NO_SOURCE_PATH,
     NOT_REQUESTED,
+    UNSAFE_SOURCE_PATH,
     bundle_filename,
     iter_run_bundle,
     parse_bundle_components,
@@ -24,10 +30,14 @@ NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
 class FakeQuery:
-    """Chainable query double that replays preset rows."""
+    """Chainable query double that replays preset rows.
+
+    Rows are kept unmaterialized so a test can prove the export pulls them
+    lazily rather than reading a whole run before it streams.
+    """
 
     def __init__(self, rows):
-        self._rows = list(rows)
+        self._rows = rows
 
     def _same(self, *args, **kwargs):
         return self
@@ -61,7 +71,7 @@ class FakeExportDB:
         ("ProcessPhase",): "phases",
         ("CurationAction",): "curation_actions",
         ("AuditLog",): "audit_logs",
-        ("UploadedFile",): "uploaded_files",
+        ("DataSource", "UploadedFile"): "data_source_uploads",
     }
 
     def __init__(self, **rows):
@@ -222,7 +232,7 @@ def test_default_bundle_carries_every_component():
                 prev_hash=None,
             )
         ],
-        uploaded_files=[],
+        data_source_uploads=[],
     )
 
     _, archive = _bundle(db, run, set(BUNDLE_COMPONENTS))
@@ -302,69 +312,268 @@ def test_timeseries_neutralises_formula_cells_without_touching_numbers():
     assert rows[1] == "0.5,od600,'@SUM(A1),AU,'-not a number,good"
 
 
-def test_audit_member_requires_workspace_admin():
-    """A non-admin bundle must omit audit rows and say why."""
-    run = _run()
-    db = FakeExportDB(audit_logs=[])
-
-    _, archive = _bundle(db, run, {"audit"}, actor=_principal("scientist"))
-
-    assert archive.namelist() == ["manifest.json"]
-    assert _manifest(archive)["components"]["audit"] == {
-        "included": False,
-        "reason": AUDIT_REQUIRES_ADMIN,
-    }
+def _data_source(source_type="csv_upload"):
+    return SimpleNamespace(id=uuid4(), source_type=source_type, created_at=NOW)
 
 
-def test_sources_carry_stored_files_and_report_missing_ones():
-    """Only uploads still on disk are packed; the rest are named in the manifest."""
+def _upload(filename, file_path):
+    return SimpleNamespace(id=uuid4(), filename=filename, file_path=file_path, created_at=NOW)
+
+
+def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
     from app.api.endpoints.upload import resolve_upload_path
 
-    data_source_id = str(uuid4())
-    stored = resolve_upload_path(f"{data_source_id}/run.csv")
-    stored.parent.mkdir(parents=True, exist_ok=True)
-    stored.write_bytes(b"time,od600\n0,0.1\n")
+    path = resolve_upload_path(relative_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(payload)
+    return path
 
+
+def test_sources_carry_stored_files_and_name_them_in_the_manifest():
+    """A packed upload keeps its original filename beside its archive member."""
+    data_source_id = str(uuid4())
+    stored = _stored(f"{data_source_id}/run.csv")
     run = _run()
     db = FakeExportDB(
-        uploaded_files=[
-            SimpleNamespace(
-                id=uuid4(),
-                filename="run.csv",
-                file_path=f"{data_source_id}/run.csv",
-                file_size=stored.stat().st_size,
-                created_at=NOW,
-            ),
-            SimpleNamespace(
-                id=uuid4(),
-                filename="gone.csv",
-                file_path=f"{data_source_id}/gone.csv",
-                file_size=10,
-                created_at=NOW,
-            ),
+        data_source_uploads=[
+            (_data_source(), _upload("run.csv", f"{data_source_id}/run.csv")),
         ]
     )
 
     _, archive = _bundle(db, run, {"sources"})
 
-    assert archive.read("sources/run.csv") == b"time,od600\n0,0.1\n"
+    assert archive.read("sources/run.csv") == stored.read_bytes()
     assert _manifest(archive)["components"]["sources"] == {
         "included": True,
-        "members": ["sources/run.csv"],
-        "omitted": [{"filename": "gone.csv", "reason": MISSING_SOURCE_FILE}],
+        "members": [{"member": "sources/run.csv", "filename": "run.csv"}],
+        "omitted": [],
     }
 
 
-def test_large_run_streams_in_multiple_chunks():
-    """A large run must reach the client in pieces, not as one buffered archive."""
+@pytest.mark.parametrize(
+    ("upload", "reason"),
+    [
+        (_upload("gone.csv", f"{uuid4()}/gone.csv"), MISSING_SOURCE_FILE),
+        (_upload("nopath.csv", None), NO_SOURCE_PATH),
+        (_upload("escape.csv", "../../etc/passwd"), UNSAFE_SOURCE_PATH),
+        (None, NO_DURABLE_UPLOAD),
+    ],
+)
+def test_sources_report_each_reason_a_file_cannot_travel(upload, reason):
+    """Every source the bundle cannot carry is named with its own reason."""
     run = _run()
-    rows = [_measurement_row(index * 0.001, value_numeric=index * 1.5) for index in range(30000)]
-    db = FakeExportDB(measurements=rows, metric_versions=[("od600", 1)])
+    data_source = _data_source()
+    db = FakeExportDB(data_source_uploads=[(data_source, upload)])
 
-    chunks, archive = _bundle(db, run, {"timeseries"})
+    _, archive = _bundle(db, run, {"sources"})
 
+    entry = _manifest(archive)["components"]["sources"]
+    assert entry["members"] == []
+    assert entry["omitted"] == [
+        {
+            "filename": upload.filename if upload is not None else "",
+            "data_source_id": str(data_source.id),
+            "source_type": "csv_upload",
+            "reason": reason,
+        }
+    ]
+
+
+def test_same_named_uploads_stay_distinct_and_traceable():
+    """Two uploads sharing a basename must not collapse into one member."""
+    first_id, second_id = str(uuid4()), str(uuid4())
+    _stored(f"{first_id}/run.csv", b"first\n")
+    _stored(f"{second_id}/run.csv", b"second\n")
+    run = _run()
+    db = FakeExportDB(
+        data_source_uploads=[
+            (_data_source(), _upload("run.csv", f"{first_id}/run.csv")),
+            (_data_source(), _upload("run.csv", f"{second_id}/run.csv")),
+        ]
+    )
+
+    _, archive = _bundle(db, run, {"sources"})
+
+    assert archive.read("sources/run.csv") == b"first\n"
+    assert archive.read("sources/run-2.csv") == b"second\n"
+    members = _manifest(archive)["components"]["sources"]["members"]
+    assert [entry["filename"] for entry in members] == ["run.csv", "run.csv"]
+
+
+def test_source_member_names_cannot_escape_the_sources_directory():
+    """A hostile stored filename must not become a path for the extractor."""
+    data_source_id = str(uuid4())
+    _stored(f"{data_source_id}/evil.csv")
+    run = _run()
+    db = FakeExportDB(
+        data_source_uploads=[
+            (_data_source(), _upload("..\\..\\evil.csv", f"{data_source_id}/evil.csv")),
+        ]
+    )
+
+    _, archive = _bundle(db, run, {"sources"})
+
+    member = archive.namelist()[-1]
+    assert member == "sources/.._.._evil.csv"
+    tail = member.removeprefix("sources/")
+    assert "/" not in tail and "\\" not in tail
+
+
+def test_large_run_streams_lazily_within_a_bounded_buffer():
+    """The client must get bytes before the run has been read, and never a whole archive.
+
+    Both halves matter: pulling one chunk must not consume every row (laziness),
+    and no chunk may grow far past the drain threshold (bounded buffering).
+    """
+    total_rows = 30000
+    consumed = 0
+
+    def rows():
+        nonlocal consumed
+        for index in range(total_rows):
+            consumed += 1
+            yield _measurement_row(index * 0.001, value_numeric=index * 1.5)
+
+    run = _run()
+    db = FakeExportDB(measurements=rows(), metric_versions=[("od600", 1)])
+
+    stream = iter_run_bundle(db, _principal("admin"), run, {"timeseries"})
+    first = next(stream)
+    rows_before_first_chunk = consumed
+    chunks = [first, *stream]
+
+    assert rows_before_first_chunk < total_rows * 0.75
     assert len(chunks) > 1
-    assert len(archive.read("timeseries.csv").decode().splitlines()) == len(rows) + 1
+    assert max(len(chunk) for chunk in chunks) < CHUNK_SIZE * 2
+    archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+    assert archive.testzip() is None
+    assert len(archive.read("timeseries.csv").decode().splitlines()) == total_rows + 1
+
+
+def test_archive_members_use_data_descriptors():
+    """The streamed archive must stay in the unseekable, descriptor-writing mode."""
+    run = _run()
+    db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
+
+    _, archive = _bundle(db, run, {"timeseries"})
+
+    # 0x08 is set only when zipfile could not seek back to patch the local header.
+    assert archive.getinfo("timeseries.csv").flag_bits & 0x08
+
+
+@pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
+def test_manifest_only_claims_members_the_archive_holds(component):
+    """Per component, the manifest's claim and the archive must agree exactly."""
+    run = _run()
+    db = FakeExportDB(
+        measurements=[_measurement_row(0.0)],
+        metric_versions=[("od600", 1)],
+        assays=[],
+        events=[],
+        phases=[],
+        curation_actions=[],
+        audit_logs=[],
+        data_source_uploads=[],
+    )
+
+    _, archive = _bundle(db, run, {component})
+
+    entry = _manifest(archive)["components"][component]
+    claimed = [
+        member["member"] if isinstance(member, dict) else member for member in entry["members"]
+    ]
+    assert entry["included"] is True
+    assert set(archive.namelist()) == {"manifest.json", *claimed}
+    assert claimed == list(COMPONENT_MEMBERS[component])
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("viewer", False),
+        ("technician", False),
+        ("scientist", False),
+        ("admin", True),
+        (None, False),
+    ],
+)
+def test_audit_member_travels_only_for_a_workspace_admin(role, expected):
+    """Below admin — and with no resolved workspace at all — audit stays behind."""
+    run = _run()
+    db = FakeExportDB(audit_logs=[])
+
+    _, archive = _bundle(db, run, {"audit"}, actor=_principal(role))
+
+    assert ("audit.jsonl" in archive.namelist()) is expected
+    if not expected:
+        assert _manifest(archive)["components"]["audit"] == {
+            "included": False,
+            "reason": AUDIT_REQUIRES_ADMIN,
+        }
+
+
+def test_manifest_states_its_format_and_escaping_rule():
+    """#477 parses this header, so its shape is part of the contract."""
+    run = _run()
+    db = FakeExportDB(measurements=[], metric_versions=[])
+
+    _, archive = _bundle(db, run, {"timeseries"})
+
+    manifest = _manifest(archive)
+    assert manifest["bundle_format_version"] == BUNDLE_FORMAT_VERSION
+    assert manifest["csv_formula_escaping"] == {
+        "prefix": "'",
+        "triggers": ["\t", "\r", "+", "-", "=", "@"],
+        "leading_spaces_ignored": True,
+        "plain_numbers_exempt": True,
+    }
+
+
+def test_legacy_rows_export_without_curated_identity_or_unit():
+    """Legacy shapes this repo still serves must not drop out of the export."""
+    run = _run()
+    legacy = (
+        SimpleNamespace(
+            id=uuid4(),
+            time_hours=1.0,
+            value_numeric=7.0,
+            value_text=None,
+            quality="suspect",
+            measurement_metadata={"variable_name": "legacy_od"},
+        ),
+        None,
+    )
+    db = FakeExportDB(
+        measurements=[legacy],
+        metric_versions=[(None, None)],
+        assays=[
+            (
+                SimpleNamespace(
+                    id=uuid4(),
+                    value_numeric=None,
+                    value_text="trace",
+                    quality="good",
+                    method=None,
+                    dilution_factor=None,
+                ),
+                SimpleNamespace(sample_code="S-001", sample_time_hours=None, sample_ts_utc=None),
+                SimpleNamespace(code="glucose", name="Glucose"),
+                None,
+            )
+        ],
+    )
+
+    _, archive = _bundle(db, run, {"timeseries", "assays"})
+
+    assert archive.read("timeseries.csv").decode().splitlines()[1] == (
+        "1.0,legacy_od,legacy_od,,7.0,suspect"
+    )
+    assert archive.read("assays.csv").decode().splitlines()[1] == (
+        "S-001,,,glucose,Glucose,,trace,good,,"
+    )
+    assert _manifest(archive)["metric_versions"] == [
+        {"metric_code": None, "metric_version": None}
+    ]
 
 
 def test_bundle_filename_slugs_the_run_name():

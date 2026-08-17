@@ -3,6 +3,7 @@
 import logging
 import math
 from dataclasses import dataclass
+from itertools import chain
 from datetime import datetime
 from uuid import UUID
 
@@ -1304,15 +1305,25 @@ async def export_run_bundle(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Stream a ZIP bundle of one run's data, provenance, and source files."""
+    """Stream a ZIP bundle of one run's data, provenance, and source files.
+
+    `audit.jsonl` travels only for a workspace admin; every other caller gets the
+    bundle without it and the manifest records why.
+    """
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = _get_scoped_run_or_404(db, run_id, actor)
 
+    # Pull the first chunk here: the status line is committed once streaming
+    # starts, so a failure while opening the archive would otherwise reach the
+    # client as an empty but successful download.
+    bundle = iter_run_bundle(db, actor, run, components)
+    head = next(bundle, b"")
+
     return StreamingResponse(
-        iter_run_bundle(db, actor, run, components),
+        chain([head], bundle),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{bundle_filename(run)}"',
