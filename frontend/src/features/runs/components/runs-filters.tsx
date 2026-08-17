@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { RunFacets } from '@/lib/validation/runs.schema';
+import { experimentIdLabel } from '../hooks/use-experiments';
 import { type GroupingOption, RunStatus, type RunsFilterState } from '../types';
 
 interface RunsFiltersProps {
@@ -26,6 +27,8 @@ interface RunsFiltersProps {
   filteredTotal: number;
   onExport: () => void;
   showExport: boolean;
+  /** The filtered experiment's name, when it is known; the chip falls back to its id. */
+  experimentName?: string;
 }
 
 export function RunsFilters({
@@ -39,6 +42,7 @@ export function RunsFilters({
   filteredTotal,
   onExport,
   showExport,
+  experimentName,
 }: RunsFiltersProps) {
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const handleSearchChange = (value: string) => {
@@ -57,6 +61,7 @@ export function RunsFilters({
       organism: '',
       product: '',
       campaign: '',
+      experimentId: '',
     });
   };
 
@@ -70,7 +75,8 @@ export function RunsFilters({
     filters.tag.length > 0 ||
     Boolean(filters.organism) ||
     Boolean(filters.product) ||
-    Boolean(filters.campaign);
+    Boolean(filters.campaign) ||
+    Boolean(filters.experimentId);
 
   const facetOptions = (field: 'program' | 'site' | 'model_key' | 'anomaly_profile') =>
     (facets?.[field].buckets ?? [])
@@ -215,6 +221,21 @@ export function RunsFilters({
                   aria-label="Clear search query"
                   className="ml-1 rounded hover:bg-accent/50 p-0.5"
                   onClick={() => onFiltersChange({ searchQuery: '' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+            {filters.experimentId && (
+              <Badge variant="outline" className="pl-2 pr-1">
+                {/* Not part of the generic chip list below: every other chip shows the
+                    filter value itself, and this one shows a name for a UUID. */}
+                <span>Experiment: {experimentName ?? experimentIdLabel(filters.experimentId)}</span>
+                <button
+                  type="button"
+                  aria-label="Clear experiment filter"
+                  className="ml-1 rounded p-0.5 hover:bg-accent/50"
+                  onClick={() => onFiltersChange({ experimentId: '' })}
                 >
                   <IconX className="h-3 w-3" />
                 </button>

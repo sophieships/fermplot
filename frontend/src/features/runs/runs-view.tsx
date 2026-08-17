@@ -12,6 +12,7 @@ import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { SelectionToolbar } from './components/selection-toolbar';
+import { useExperimentNames } from './hooks/use-experiment-names';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
@@ -95,11 +96,13 @@ function RunsViewContent() {
       ...(filters.organism ? { organism: filters.organism } : {}),
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
+      ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
     }),
     [
       debouncedSearch,
       filters.anomalyProfile,
       filters.campaign,
+      filters.experimentId,
       filters.modelKey,
       filters.organism,
       filters.product,
@@ -186,6 +189,10 @@ function RunsViewContent() {
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 
+  // Only fetched where a name would actually be shown, so the common case — an unfiltered,
+  // ungrouped list — costs no extra request.
+  const experimentNames = useExperimentNames(Boolean(filters.experimentId));
+
   if (loading && !hasLoaded) {
     return <RunsSkeleton />;
   }
@@ -214,6 +221,9 @@ function RunsViewContent() {
         filteredTotal={total}
         onExport={() => handleExport('csv')}
         showExport={selectionCount === 0}
+        experimentName={
+          filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
+        }
       />
 
       {selectionCount > 0 && (

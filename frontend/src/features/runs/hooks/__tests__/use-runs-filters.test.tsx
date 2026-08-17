@@ -47,6 +47,7 @@ describe('useRunsFilters facet passthrough', () => {
     'organism',
     'product',
     'campaign',
+    'experiment_id',
   ])('counts a lone %s param as an active filter', (param) => {
     mocks.searchParams = new URLSearchParams(`${param}=Something`);
 
@@ -70,6 +71,27 @@ describe('useRunsFilters facet passthrough', () => {
 
     act(() => result.current.clearFilters());
     expect(result.current.filters).toMatchObject({ organism: '', product: '', campaign: '' });
+    expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
+  });
+
+  // The param name and the state key differ here, so a round trip is the only thing that
+  // proves the two halves of the mapping agree.
+  it('round-trips experiment_id between the URL and the filter state', async () => {
+    const experimentId = 'ffffffff-1111-4222-8333-444444444444';
+    mocks.searchParams = new URLSearchParams(`experiment_id=${experimentId}`);
+
+    const { result } = renderHook(() => useRunsFilters());
+    expect(result.current.filters.experimentId).toBe(experimentId);
+
+    act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    expect(Object.fromEntries(lastReplacedParams())).toEqual({
+      experiment_id: experimentId,
+      search: 'ferm',
+    });
+
+    act(() => result.current.clearFilters());
+    expect(result.current.filters.experimentId).toBe('');
     expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
   });
 

@@ -20,6 +20,7 @@ function filtersToQueryString(filters: RunsFilterState): string {
   if (filters.organism) params.set('organism', filters.organism);
   if (filters.product) params.set('product', filters.product);
   if (filters.campaign) params.set('campaign', filters.campaign);
+  if (filters.experimentId) params.set('experiment_id', filters.experimentId);
 
   return params.toString();
 }
@@ -40,6 +41,7 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
     organism: searchParams.get('organism') || '',
     product: searchParams.get('product') || '',
     campaign: searchParams.get('campaign') || '',
+    experimentId: searchParams.get('experiment_id') || '',
   };
 }
 
@@ -103,6 +105,7 @@ export function useRunsFilters() {
       organism: '',
       product: '',
       campaign: '',
+      experimentId: '',
     };
     setFilters(clearedFilters);
     updateUrl.cancel();
@@ -120,7 +123,8 @@ export function useRunsFilters() {
       filters.tag.length > 0 ||
       Boolean(filters.organism) ||
       Boolean(filters.product) ||
-      Boolean(filters.campaign),
+      Boolean(filters.campaign) ||
+      Boolean(filters.experimentId),
     [filters]
   );
 

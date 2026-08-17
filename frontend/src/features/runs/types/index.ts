@@ -43,6 +43,16 @@ export interface RunsFilterState {
   organism?: string;
   product?: string;
   campaign?: string;
+  /**
+   * The experiment whose runs the list is restricted to, deep-linked from run detail as
+   * `/runs?experiment_id=<uuid>`.
+   *
+   * The property name is deliberately not the param name here: `experiment_id` is what the
+   * backend filter and `RunsListParams` already call it, so the state key stays camelCase
+   * and the mapping is explicit — the same split `modelKey`/`model` and
+   * `anomalyProfile`/`anomaly` already have.
+   */
+  experimentId?: string;
 }
 
 export type GroupingOption = 'experiment' | 'status' | 'none';

@@ -31,7 +31,7 @@ import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
-import { useExperiment } from '@/features/runs/hooks/use-experiments';
+import { experimentIdLabel, useExperiment } from '@/features/runs/hooks/use-experiments';
 import {
   ANALYSIS_READ_DENIED,
   analysisErrorMessage,
@@ -59,14 +59,6 @@ const RUN_TABS = [
 type RunTab = (typeof RUN_TABS)[number];
 
 const DEFAULT_RUN_TAB: RunTab = 'overview';
-
-/**
- * How much of an experiment's UUID stands in for its name.
- *
- * Long enough to tell two experiments apart in one list, short enough that it does not
- * read as the identifier being the answer.
- */
-const EXPERIMENT_ID_LABEL_LENGTH = 8;
 
 function parseRunTab(value: string | null): RunTab {
   // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
@@ -183,7 +175,7 @@ function ExperimentLink({ experimentId }: { experimentId: string }) {
       className="text-primary underline underline-offset-4 hover:text-primary/80"
       data-testid="run-detail-experiment-link"
     >
-      {experiment?.name ?? experimentId.slice(0, EXPERIMENT_ID_LABEL_LENGTH)}
+      {experiment?.name ?? experimentIdLabel(experimentId)}
     </Link>
   );
 
