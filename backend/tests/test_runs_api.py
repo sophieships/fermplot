@@ -29,6 +29,7 @@ from app.schemas.runs import (
     RunDetail,
     RunEventCreate,
     RunSummary,
+    RunUpdate,
 )
 
 
@@ -171,6 +172,51 @@ class TestRunSchemas:
         assert detail.experiment_id == str(exp_id)
         assert detail.description == "A test run"
         assert detail.run_metadata["key"] == "value"
+
+    def test_run_update_trims_name_and_keeps_unset_fields_unset(self):
+        """Should normalize a rename and report only the supplied fields."""
+        update = RunUpdate(name="  Renamed Run  ")
+
+        assert update.name == "Renamed Run"
+        assert update.model_fields_set == {"name"}
+
+    def test_run_update_accepts_an_explicit_null_description(self):
+        """Should treat a null description as an intentional clear."""
+        update = RunUpdate.model_validate({"description": None})
+
+        assert update.description is None
+        assert update.model_fields_set == {"description"}
+
+    def test_run_update_rejects_an_empty_body(self):
+        """Should require at least one field so a no-op cannot be audited."""
+        with pytest.raises(ValidationError, match="at least one run field"):
+            RunUpdate.model_validate({})
+
+    @pytest.mark.parametrize("name", ["", "   ", None])
+    def test_run_update_rejects_a_blank_or_null_name(self, name):
+        """Should reject names that would violate the NOT NULL run name."""
+        with pytest.raises(ValidationError):
+            RunUpdate.model_validate({"name": name})
+
+    def test_run_update_rejects_a_name_over_the_column_width(self):
+        """Should reject a rename wider than the runs.name column."""
+        with pytest.raises(ValidationError):
+            RunUpdate.model_validate({"name": "x" * 256})
+
+    @pytest.mark.parametrize("status", ["not-a-status", None])
+    def test_run_update_rejects_an_unknown_or_null_status(self, status):
+        """Should reject statuses outside the patchable vocabulary."""
+        with pytest.raises(ValidationError):
+            RunUpdate.model_validate({"status": status})
+
+    def test_run_update_rejects_archiving_through_patch(self):
+        """Should keep archiving on the admin-gated DELETE path."""
+        with pytest.raises(ValidationError):
+            RunUpdate.model_validate({"status": "archived"})
+
+    def test_run_update_accepts_a_restore_status(self):
+        """Should let a scientist restore an archived run."""
+        assert RunUpdate(status="completed").status == "completed"
 
     def test_run_event_create_validation(self):
         """Should validate RunEventCreate fields."""

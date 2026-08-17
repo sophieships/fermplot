@@ -27,6 +27,11 @@ RunComparisonWarningCode = Literal[
     "missing_relative_time",
     "non_numeric_skipped",
 ]
+ARCHIVED_RUN_STATUS = "archived"
+# Run statuses are draft, running, completed, and archived. Archiving is the
+# admin-gated DELETE path, so a scientist PATCH may move a run anywhere except
+# into the archive; restoring an archived run is an ordinary PATCH.
+RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
@@ -72,6 +77,36 @@ class RunDetail(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
+
+
+class RunUpdate(BaseModel):
+    """Fields a scientist may change on an existing run."""
+
+    name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
+    description: Optional[str] = None
+    status: Optional[RunPatchStatus] = None
+
+    @field_validator("name")
+    @classmethod
+    def _normalize_name(cls, value: Optional[str]) -> str:
+        # Reached only when the caller supplied the key, so an explicit null or a
+        # whitespace-only rename is a client error rather than a NOT NULL failure.
+        if value is None or not value.strip():
+            raise ValueError("name must be a non-blank string")
+        return value.strip()
+
+    @field_validator("status")
+    @classmethod
+    def _reject_null_status(cls, value: Optional[str]) -> str:
+        if value is None:
+            raise ValueError("status must not be null")
+        return value
+
+    @model_validator(mode="after")
+    def _require_one_field(self) -> "RunUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one run field must be provided")
+        return self
 
 
 class RunListResponse(BaseModel):
