@@ -5,6 +5,7 @@ import type { RunDataResponse } from '@/lib/validation/runs.schema';
 const mocks = vi.hoisted(() => ({
   options: [] as Array<{ grid: { right: number | string } }>,
   styles: [] as Array<Record<string, unknown>>,
+  renderProps: [] as Array<{ notMerge?: boolean; lazyUpdate?: boolean }>,
 }));
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
@@ -15,12 +16,17 @@ vi.mock('echarts-for-react/lib/core', () => ({
   default: ({
     option,
     style,
+    notMerge,
+    lazyUpdate,
   }: {
     option: { grid: { right: number | string } };
     style: Record<string, unknown>;
+    notMerge?: boolean;
+    lazyUpdate?: boolean;
   }) => {
     mocks.options.push(option);
     mocks.styles.push(style);
+    mocks.renderProps.push({ notMerge, lazyUpdate });
     return <div data-testid="chart" />;
   },
 }));
@@ -64,6 +70,7 @@ beforeEach(() => {
   observed.length = 0;
   mocks.options.length = 0;
   mocks.styles.length = 0;
+  mocks.renderProps.length = 0;
   disconnects = 0;
 });
 
@@ -181,6 +188,17 @@ describe('RunTimeSeriesChart', () => {
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
     expect(mocks.options).toHaveLength(1);
+  });
+
+  // Merging instead of replacing leaves the axes of a layout the user has just
+  // changed behind, and `lazyUpdate` parks the render pass until a frame that may
+  // never come (#449). The repo-wide source scan in `echarts-render-props.test.ts`
+  // catches a new `lazyUpdate` call site; this catches this chart losing its
+  // `notMerge`.
+  it('replaces the option rather than merging it, without deferring the render', () => {
+    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
+
+    expect(mocks.renderProps).toEqual([{ notMerge: true, lazyUpdate: undefined }]);
   });
 
   it('disconnects the observer on unmount', () => {

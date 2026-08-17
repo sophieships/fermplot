@@ -56,8 +56,8 @@ function renderBuilder(overrides: Partial<React.ComponentProps<typeof PlotBuilde
     isCustom: false,
     ...overrides,
   };
-  render(<PlotBuilder {...props} />);
-  return props;
+  const { container } = render(<PlotBuilder {...props} />);
+  return { ...props, container };
 }
 
 describe('PlotBuilder on a phone', () => {
@@ -108,6 +108,29 @@ describe('PlotBuilder on a phone', () => {
     expect(props.onSetAxis).toHaveBeenCalledWith('DO', 2);
   });
 
+  // Radix portals `SelectContent` outside the sheet's subtree, so every click on
+  // an axis option is a candidate `onPointerDownOutside` for the dialog. A sheet
+  // that closed on the first edit would still pass the callback assertions above.
+  it('stays open through an axis change', async () => {
+    renderBuilder();
+    await userEvent.click(screen.getByTestId('plot-builder-sheet-trigger'));
+
+    await userEvent.click(await screen.findByLabelText('Axis for DO display'));
+    await userEvent.click(screen.getByRole('option', { name: 'Y2' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('plot-axis-1')).toBeInTheDocument();
+  });
+
+  it('stays open through a visibility toggle', async () => {
+    renderBuilder();
+    await userEvent.click(screen.getByTestId('plot-builder-sheet-trigger'));
+
+    await userEvent.click(await screen.findByLabelText('DO display'));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('resets a custom layout from the sheet', async () => {
     const props = renderBuilder({ isCustom: true });
     await userEvent.click(screen.getByTestId('plot-builder-sheet-trigger'));
@@ -117,9 +140,11 @@ describe('PlotBuilder on a phone', () => {
     expect(props.onReset).toHaveBeenCalledTimes(1);
   });
 
+  // Not even the border and the summary line: a run with no variables has nothing
+  // to say about its plot on a phone either.
   it('renders nothing for a run with no variables', () => {
-    renderBuilder({ variables: [], layout: { axes: [], hidden: [] } });
+    const { container } = renderBuilder({ variables: [], layout: { axes: [], hidden: [] } });
 
-    expect(screen.queryByTestId('plot-builder-sheet-trigger')).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 });
