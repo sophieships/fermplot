@@ -223,6 +223,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 company_measurement = company["measurements"][0]
                 company_mapping = company["mappings"][0]
                 company_run_id = str(company["run"].id)
+                company_run_name = company["run"].name
+                company_run_status = company["run"].status
                 company_source_id = str(company["source"].id)
                 counts_before = {
                     "files": db.query(UploadedFile).count(),
@@ -359,6 +361,11 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 assert db.query(AssayResult).count() == counts_before["assays"] + 1
                 assert db.get(Measurement, sandbox_measurement.id).quality == "good"
                 assert db.query(CurationAction).count() == counts_before["actions"] + 1
+                # A write-then-404 would satisfy the counts above, so pin the run
+                # fields the hidden PATCH probe tried to change.
+                probed_run = db.get(Run, UUID(company_run_id))
+                assert probed_run.name == company_run_name
+                assert probed_run.status == company_run_status
                 company_action = db.get(CurationAction, UUID(company_action_id))
                 assert company_action.workspace_id == COMPANY_HISTORY_ID
                 assert company_action.reversed_by_action_id is None
@@ -418,6 +425,14 @@ def test_run_rename_and_archive_stay_workspace_local(
                 assert response.status_code == 404, response.text
                 assert response.json() == {"detail": {"code": "not_found"}}
 
+            for body in ({}, {"status": "bogus"}, {"status": "archived"}, {"name": "  "}):
+                rejected = client.patch(
+                    f"/api/runs/{run_id}",
+                    headers=COMPANY_HEADERS,
+                    json=body,
+                )
+                assert rejected.status_code == 422, (body, rejected.text)
+
             renamed = client.patch(
                 f"/api/runs/{run_id}",
                 headers=COMPANY_HEADERS,
@@ -457,6 +472,8 @@ def test_run_rename_and_archive_stay_workspace_local(
             detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
             assert detail.status_code == 200, detail.text
             assert detail.json()["status"] == "archived"
+            archived_data = client.get(f"/api/runs/{run_id}/data", headers=COMPANY_HEADERS)
+            assert archived_data.status_code == 200, archived_data.text
 
             noop = client.patch(
                 f"/api/runs/{run_id}",
@@ -489,11 +506,14 @@ def test_run_rename_and_archive_stay_workspace_local(
                 .order_by(AuditLog.id)
                 .all()
             )
-            # Rename, archive, restore. The refused archive, the malformed ids, the
-            # idempotent repeat, and the no-op rename changed nothing and must not
-            # have written rows.
+            # Rename, archive, restore — in that order. The cross-workspace 404, the
+            # malformed ids, the 403 refusal, the idempotent repeat, and the no-op
+            # rename all changed nothing and must not appear here.
             assert [row.action for row in audit_rows] == ["update", "delete", "update"]
             assert {row.workspace_id for row in audit_rows} == {COMPANY_HISTORY_ID}
+            # prev_hash is null only for the very first row in a fresh chain, so
+            # assert the trigger stamped a row_hash on each new row instead.
+            assert all(row.row_hash for row in audit_rows)
             assert audit_rows[0].before_json["name"] == "Company rename target"
             assert audit_rows[0].after_json["name"] == "Company rename target v2"
             assert audit_rows[1].before_json["status"] == "completed"

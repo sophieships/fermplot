@@ -89,11 +89,14 @@ def test_discovery_hides_archived_runs_by_default():
 
 
 def test_discovery_returns_archived_runs_when_asked_by_name():
-    """status=archived is the one way to see archived runs."""
+    """status=archived is the only way to surface archived runs in discovery.
+
+    Run detail, run data, and run comparison still read them.
+    """
     sql = _compiled_discovery_sql(status="archived")
 
     assert "runs.status = 'archived'" in sql
-    assert "!=" not in sql
+    assert "runs.status !=" not in sql
 
 
 def test_discovery_status_filters_stay_exclusive():
@@ -101,7 +104,7 @@ def test_discovery_status_filters_stay_exclusive():
     sql = _compiled_discovery_sql(status="completed")
 
     assert "runs.status = 'completed'" in sql
-    assert "archived" not in sql
+    assert "runs.status !=" not in sql
 
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])

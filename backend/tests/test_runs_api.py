@@ -201,7 +201,7 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("name", ["", "   ", None])
     def test_run_update_rejects_a_blank_or_null_name(self, name):
-        """Should reject names that would violate the NOT NULL run name."""
+        """Should reject blank and null renames before they reach the NOT NULL column."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"name": name})
 
@@ -232,7 +232,7 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("status", ["not-a-status", None])
     def test_run_update_rejects_an_unknown_or_null_status(self, status):
-        """Should reject statuses outside the patchable vocabulary."""
+        """Should reject both an unknown status and an explicit null."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"status": status})
 
@@ -242,7 +242,7 @@ class TestRunSchemas:
             RunUpdate.model_validate({"status": "archived"})
 
     def test_run_update_accepts_a_restore_status(self):
-        """Should let a scientist restore an archived run."""
+        """Should accept the non-archive status a restore PATCH sends."""
         assert RunUpdate(status="completed").status == "completed"
 
     def test_run_event_create_validation(self):
@@ -1639,15 +1639,21 @@ RUN_MUTATION_PATH = "/api/runs/{run_id}"
 
 
 class FakeRunMutationQuery:
-    """Chainable query double that resolves one workspace-scoped run."""
+    """Chainable query double: records its criteria and returns the run it was given.
+
+    It applies no predicate of its own, so tests that care about scoping must
+    inspect ``criteria`` rather than trusting ``first()``.
+    """
 
     def __init__(self, run):
         self.run = run
         self.filter_calls = 0
+        self.criteria = []
         self.locked = False
 
     def filter(self, *args, **kwargs):
         self.filter_calls += 1
+        self.criteria.extend(args)
         return self
 
     def with_for_update(self, *args, **kwargs):
@@ -1687,6 +1693,19 @@ class FakeRunMutationDB:
         self.refreshed.append(instance)
 
 
+def _compiled_predicates(criteria):
+    """Render captured query criteria as literal SQL so predicates are assertable."""
+    return [
+        str(
+            criterion.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+        for criterion in criteria
+    ]
+
+
 def _stored_run(**overrides):
     """Build a persisted-run stand-in carrying every RunDetail field."""
     now = datetime.now(timezone.utc)
@@ -1723,8 +1742,13 @@ def _workspace_actor(workspace_id, role):
     )
 
 
-def _route_role_dependency(method):
-    """Return the workspace-role dependency actually wired to a run mutation."""
+def _route_role_dependencies(method):
+    """Return every require_workspace_* dependency wired to a run mutation.
+
+    Each route declares its gate twice, route-level and through ``actor``, so the
+    set has to be checked: inspecting only the first would miss the two drifting
+    apart.
+    """
     route = next(
         route
         for route in app.routes
@@ -1732,11 +1756,11 @@ def _route_role_dependency(method):
         and route.path_format == RUN_MUTATION_PATH
         and method in route.methods
     )
-    return next(
+    return {
         dependency.call
         for dependency in route.dependant.dependencies
         if getattr(dependency.call, "__name__", "").startswith("require_workspace_")
-    )
+    }
 
 
 async def _patch_run(db, actor, run_id, run_update):
@@ -1834,7 +1858,7 @@ class TestRunRenameAndArchive:
         assert run.description == "Original description"
 
     async def test_patch_restores_an_archived_run(self, workspace_enforcement):
-        """A status patch should bring an archived run back into the default list."""
+        """A status patch should move an archived run to a live status and audit it."""
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
@@ -1939,6 +1963,26 @@ class TestRunRenameAndArchive:
         assert db.committed is False
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
+    async def test_run_mutations_scope_the_lookup_to_the_active_workspace(
+        self,
+        workspace_enforcement,
+        mutate,
+    ):
+        """The loaded row must be constrained by workspace and id, not just id."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+        actor = _workspace_actor(run.workspace_id, "admin")
+
+        if mutate == "patch":
+            await _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
+        else:
+            await _delete_run(db, actor, run.id)
+
+        predicates = _compiled_predicates(db.query_object.criteria)
+        assert f"runs.workspace_id = '{actor.active_workspace.id}'" in predicates
+        assert f"runs.id = '{run.id}'" in predicates
+
+    @pytest.mark.parametrize("mutate", ["patch", "delete"])
     async def test_run_mutations_lock_the_row_they_are_about_to_change(
         self,
         workspace_enforcement,
@@ -2002,7 +2046,10 @@ class TestRunRenameAndArchive:
         allowed_role,
     ):
         """Rename should need scientist and archive should need admin."""
-        dependency = _route_role_dependency(method)
+        gates = _route_role_dependencies(method)
+        assert len(gates) == 1, gates
+        (dependency,) = gates
+        assert dependency.__name__ == f"require_workspace_{allowed_role}"
 
         with pytest.raises(HTTPException) as exc_info:
             await dependency(principal=_workspace_actor(uuid4(), denied_role))
