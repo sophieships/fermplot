@@ -45,6 +45,20 @@ export type RunTimeSeriesOption = ComposeOption<
  */
 const Y_AXIS_NAME_GAP = 45;
 
+/**
+ * Canvas width, in px, up to which the legend labels are truncated.
+ *
+ * Same split the comparison chart uses
+ * (`features/comparison/lib/comparison-chart-options.ts:286-334`), so the two
+ * charts stop naming their series in full at the same width. A phone's 390px
+ * canvas fits roughly two legend items; past that the scroll arrows are what
+ * reach the rest, and an untruncated label pushes them off the canvas.
+ */
+const NARROW_LEGEND_MAX_WIDTH_PX = 600;
+
+/** Label width, in px, the narrow branch truncates to. */
+const NARROW_LEGEND_LABEL_WIDTH_PX = 120;
+
 export interface RunTimeSeriesOptionInput {
   isDark: boolean;
   /** Measured container width in px, or null before the ResizeObserver reports. */
@@ -151,6 +165,53 @@ export function buildRunTimeSeriesOption(
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
       { type: 'slider', start: 0, end: 100 },
+    ],
+    // Both branches set every key the other one does. ECharts *merges* a media
+    // unit's option into the current option and never unmerges it when the
+    // query stops matching (`echarts/lib/model/Global.js:205-212`), so a
+    // truncation declared only on the narrow branch would outlive the rotation
+    // back to a wide canvas.
+    media: [
+      {
+        query: { maxWidth: NARROW_LEGEND_MAX_WIDTH_PX },
+        option: {
+          legend: {
+            itemWidth: 18,
+            pageIconSize: 10,
+            textStyle: {
+              color: axisColor,
+              width: NARROW_LEGEND_LABEL_WIDTH_PX,
+              overflow: 'truncate',
+              ellipsis: '…',
+            },
+            // The tooltip is what makes an elided name readable again, so it is
+            // only earned where the labels are elided.
+            tooltip: { show: true, confine: true },
+          },
+        },
+      },
+      {
+        query: { minWidth: NARROW_LEGEND_MAX_WIDTH_PX + 1 },
+        option: {
+          legend: {
+            // ECharts' own defaults, restated: this branch's job is to undo the
+            // narrow one. `width: undefined` is the honest reversal of a width
+            // -- zrender's merge assigns own keys whatever their value.
+            itemWidth: 25,
+            pageIconSize: 15,
+            textStyle: {
+              color: axisColor,
+              width: undefined,
+              overflow: 'none',
+              // Inert while nothing is elided, and declared anyway: the key sets
+              // matching on both branches is the property that keeps a narrow
+              // override from outliving its query.
+              ellipsis: '…',
+            },
+            tooltip: { show: false },
+          },
+        },
+      },
     ],
     xAxis: {
       type: 'value',
