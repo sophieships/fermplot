@@ -34,7 +34,7 @@ import { useRunAnalysisRuns } from '@/features/runs/hooks/use-run-analysis';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 
@@ -55,7 +55,9 @@ type RunTab = (typeof RUN_TABS)[number];
 const DEFAULT_RUN_TAB: RunTab = 'overview';
 
 function parseRunTab(value: string | null): RunTab {
-  return RUN_TABS.includes(value as RunTab) ? (value as RunTab) : DEFAULT_RUN_TAB;
+  // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
+  // this function exists to check.
+  return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
 }
 
 function getStatusColor(status: RunStatus): string {
@@ -98,24 +100,25 @@ function RunDetailSkeleton() {
   );
 }
 
-/** One line naming the newest analysis run, and the way into the tab that details it. */
-function LatestAnalysisSummary({
-  runId,
-  onShowAnalysis,
-}: {
-  runId: string;
-  onShowAnalysis: () => void;
-}) {
-  const { data, isPending, isError } = useRunAnalysisRuns(runId);
+/** The newest analysis run's state, and the way into the tab that details it. */
+function LatestAnalysisSummary({ runId }: { runId: string }) {
+  // limit 1: every listed run carries its whole nested `results` tree, and this line reads one
+  // row. The tab asks for a page of them under its own key.
+  const { data, isPending, isError, error } = useRunAnalysisRuns(runId, 1);
   // The endpoint orders analysis runs created_at desc, so the newest is the first row.
   const latest = data?.analysis_runs[0];
+  const warningCount = latest?.warnings?.length ?? 0;
 
   let summary: React.ReactNode;
   if (isPending) {
     summary = <Skeleton className="mt-0.5 h-4 w-48" />;
   } else if (isError) {
     // Named rather than hidden: an empty line here would read as "this run has no analysis".
-    summary = <span className="text-muted-foreground">Could not load</span>;
+    summary = (
+      <span className="text-muted-foreground" title={getApiErrorMessage(error)}>
+        Could not load
+      </span>
+    );
   } else if (!latest) {
     summary = <span className="text-muted-foreground">No analysis yet</span>;
   } else {
@@ -123,6 +126,9 @@ function LatestAnalysisSummary({
       <span>
         {latest.analysis_type} &middot; {latest.status} &middot;{' '}
         {formatTimestamp(latest.created_at)}
+        {/* A run whose measurement types map to no analysis role still completes and produces
+            nothing, so "completed" alone would read as a clean bill of health. */}
+        {warningCount > 0 && ` · ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`}
       </span>
     );
   }
@@ -132,21 +138,19 @@ function LatestAnalysisSummary({
       <dt className="min-w-0 max-w-full break-words text-muted-foreground">Latest analysis</dt>
       <dd className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-2 break-words text-sm font-medium">
         {summary}
-        <Button
-          variant="link"
-          size="sm"
-          className="h-auto p-0"
-          onClick={onShowAnalysis}
-          data-testid="open-analysis-tab"
-        >
-          Open Analysis
+        {/* A link, not a button: the tab has a URL now, so this is navigation — middle-click,
+            copy and open-in-new-tab all work. */}
+        <Button asChild variant="link" size="sm" className="h-auto p-0">
+          <Link href={`/runs/${runId}?tab=analysis`} data-testid="open-analysis-tab">
+            Open Analysis
+          </Link>
         </Button>
       </dd>
     </div>
   );
 }
 
-function OverviewTab({ run, onShowAnalysis }: { run: RunDetail; onShowAnalysis: () => void }) {
+function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
   const hasMetadata = metadata && Object.keys(metadata).length > 0;
   const detailItemClassName = 'min-w-0 max-w-full';
@@ -207,7 +211,7 @@ function OverviewTab({ run, onShowAnalysis }: { run: RunDetail; onShowAnalysis: 
                 <dd className={detailValueClassName}>{run.experiment_id}</dd>
               </div>
             )}
-            <LatestAnalysisSummary runId={run.id} onShowAnalysis={onShowAnalysis} />
+            <LatestAnalysisSummary runId={run.id} />
           </dl>
         </CardContent>
       </Card>
@@ -357,7 +361,7 @@ function RunDetailContent() {
   // replace, not push: switching tabs is not a step the back button should have to walk
   // through, and other run-detail query parameters survive the rewrite.
   const selectTab = useCallback(
-    (value: string) => {
+    (value: RunTab) => {
       const next = new URLSearchParams(searchParams.toString());
       if (value === DEFAULT_RUN_TAB) {
         next.delete('tab');
@@ -494,7 +498,13 @@ function RunDetailContent() {
         )}
       </div>
 
-      <Tabs value={activeTab} onValueChange={selectTab} className="min-w-0">
+      <Tabs
+        value={activeTab}
+        // Radix hands back a bare string; parsing it means `?tab=` can only ever be written
+        // with a member of the union.
+        onValueChange={(value) => selectTab(parseRunTab(value))}
+        className="min-w-0"
+      >
         <div className="w-full overflow-x-auto pb-1" data-testid="run-detail-tabs-scroll">
           <TabsList className="w-max">
             <TabsTrigger value="overview" className="flex-none">
@@ -521,7 +531,7 @@ function RunDetailContent() {
           </TabsList>
         </div>
         <TabsContent value="overview" className="mt-4 min-w-0">
-          <OverviewTab run={run} onShowAnalysis={() => selectTab('analysis')} />
+          <OverviewTab run={run} />
         </TabsContent>
         <TabsContent value="data" className="mt-4 min-w-0">
           <DataTab runId={runId} refreshKey={dataRefreshKey} />

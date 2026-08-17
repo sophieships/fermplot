@@ -3,6 +3,7 @@ import { type RenderResult, render, screen, waitFor } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
+import { APIError } from '@/lib/api/errors';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 
@@ -145,16 +146,73 @@ describe('run detail tab addressing', () => {
     expect(state.replace).toHaveBeenCalledWith(`/runs/${runId}?foo=bar&tab=analysis`);
   });
 
+  it('switches the rendered panel when the URL changes', async () => {
+    // The panel is driven by the URL, so this is the assertion that would fail if the active
+    // tab were frozen at mount: clicking writes `?tab=`, and the next render must follow it.
+    const view = renderPage();
+    expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
+    state.search = 'tab=analysis';
+    view.rerender(<RunDetailPage />);
+
+    expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    state.search = '';
+    view.rerender(<RunDetailPage />);
+
+    expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
+  });
+
   it('summarizes the latest analysis on the overview and links to the tab', async () => {
     renderPage();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     expect(summary).toHaveTextContent('growth_rate');
     expect(summary).toHaveTextContent('completed');
+    // A real href, so the entry point can be opened in a new tab like any other link.
+    expect(screen.getByTestId('open-analysis-tab')).toHaveAttribute(
+      'href',
+      `/runs/${runId}?tab=analysis`
+    );
+  });
 
-    await userEvent.click(screen.getByTestId('open-analysis-tab'));
+  it('reads one analysis run for the overview line, not a page of them', async () => {
+    // Every listed run carries its whole nested results tree, and this line renders one row.
+    renderPage();
 
-    expect(state.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=analysis`);
+    await screen.findByTestId('latest-analysis-summary');
+    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1 });
+  });
+
+  it('names a warning count on the overview line', async () => {
+    state.listAnalysisRuns.mockResolvedValue({
+      analysis_runs: [
+        {
+          ...analysisRun(),
+          warnings: [{ code: 'missing_role', message: 'No product role.', detail: {} }],
+        },
+      ],
+      total: 1,
+      limit: 1,
+      offset: 0,
+      has_more: false,
+    });
+    renderPage();
+
+    expect(await screen.findByTestId('latest-analysis-summary')).toHaveTextContent('1 warning');
+  });
+
+  it('does not report a failed history read as "no analysis"', async () => {
+    state.listAnalysisRuns.mockRejectedValue(new APIError(500, 'Server Error'));
+    renderPage();
+
+    const summary = await screen.findByTestId('latest-analysis-summary');
+    expect(summary).toHaveTextContent('Could not load');
+    expect(summary).not.toHaveTextContent('No analysis yet');
   });
 
   it('says so when the run has no analysis yet', async () => {
