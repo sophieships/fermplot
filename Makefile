@@ -59,8 +59,6 @@ ci-docs:
 
 ci-integration:
 	cd backend && uv sync --locked --no-dev --group test
-	$(MAKE) test-db-reset
-	$(MAKE) test-db-migrate
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
 test-db-check:
