@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError } from '@/lib/api/errors';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -15,7 +17,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
  * The filter the backend applies when a request names none
  * (`DEFAULT_QUALITY_FILTER`, `backend/app/services/analysis_results.py:42`). Sending it
  * explicitly keeps the requested filter — and therefore which materialized rows match —
- * visible in the URL-free UI state rather than implied.
+ * explicit in component state rather than implied by the server's default.
  */
 export const DEFAULT_ANALYSIS_QUALITY: readonly Quality[] = ['good', 'suspect'];
 
@@ -32,45 +34,63 @@ const WORKSPACE_ROLE_LEVEL: Record<string, number> = {
   admin: 3,
 };
 
-/** The comma-separated form the `quality` query parameter and request bodies take. */
+/**
+ * The comma-separated form the `quality` query parameter and request bodies take — the one
+ * place a set of qualities becomes a wire string, and canonical because the selection it
+ * receives is rebuilt in vocabulary order.
+ */
 export function qualityParam(qualities: readonly Quality[]): string {
   return qualities.join(',');
 }
 
 function analysisErrorMessage(error: unknown): string {
-  if (isAPIError(error)) {
-    if (error.status === 403) {
-      return 'Running analysis needs the scientist role in this workspace.';
-    }
-    // 422 carries the analysis diagnostic (a missing role, an unusable quality filter) as a
-    // plain string; a workspace 403/404 carries a `{code}` object, handled above or below.
-    const detail = (error.body as { detail?: unknown } | undefined)?.detail;
-    if (typeof detail === 'string' && detail.length > 0) return detail;
-    return error.message;
+  // The workspace layer sends 403 as `{"code": "workspace_permission_denied"}`, which no
+  // generic extractor can turn into a sentence; everything else (a 422's plain-string
+  // analysis diagnostic, a pydantic array detail, a Zod issue) is already handled by the
+  // shared helper, so don't reimplement a weaker version of it here.
+  if (isAPIError(error) && error.status === 403) {
+    return 'Running analysis needs the scientist role in this workspace.';
   }
-  return error instanceof Error ? error.message : 'The analysis request failed.';
+  return getApiErrorMessage(error);
+}
+
+function firstWarningMessage(warnings: readonly AnalysisWarning[] | null | undefined): string {
+  return warnings && warnings.length > 0 ? ` ${warnings[0].message}` : '';
 }
 
 /**
- * A run's analysis-run history, on the key the Analysis tab reads, so the overview summary
- * and the tab share one cache entry instead of requesting the history twice.
+ * A run's analysis-run history, newest first.
  *
- * `isPending` rather than `isLoading` at the call sites: a query with no cached data that
- * react-query has paused (offline) reports `isLoading` false, and a consumer would then claim
- * the run has no analysis.
+ * `limit` is part of the key so the overview summary can read one row while the tab reads a
+ * page of them: every row carries its whole nested `results` tree (`AnalysisRunRead`), which
+ * Zod then strips, so asking for 20 to render one line downloads 20 result sets for nothing.
+ *
  */
-export function useRunAnalysisRuns(runId: string) {
+export function useRunAnalysisRuns(runId: string, limit: number = ANALYSIS_RUN_HISTORY_LIMIT) {
   const { scopeKey } = useCurrentUser();
 
   return useQuery({
-    queryKey: ['analysis', scopeKey, runId, 'runs'],
-    queryFn: () => analysisAPI.list({ run_id: runId, limit: ANALYSIS_RUN_HISTORY_LIMIT }),
+    queryKey: ['analysis', scopeKey, runId, 'runs', { limit }],
+    queryFn: async () => {
+      try {
+        return await analysisAPI.list({ run_id: runId, limit });
+      } catch (error) {
+        // Logged here rather than in the consumer: a 5xx or a response-schema break on this
+        // endpoint is invisible to operators otherwise, since the UI only shows a sentence.
+        logError(error, { runId, limit, operation: 'fetchRunAnalysisRuns' });
+        throw error;
+      }
+    },
   });
 }
 
 /**
  * Derived metrics and analysis-run history for one run, plus the two writes that produce
  * them.
+ *
+ * The two reads keep their own loading and error state: they fail independently, and
+ * collapsing them would either blank a table that loaded or report a failure on the card that
+ * did not suffer it.
  */
 export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
   const { principal, scopeKey } = useCurrentUser();
@@ -79,54 +99,100 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
 
   const derivedMetrics = useQuery({
     queryKey: ['analysis', scopeKey, runId, 'derived', qualityFilter],
-    queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
+    queryFn: async () => {
+      try {
+        return await analysisAPI.derivedMetrics(runId, { quality: qualityFilter });
+      } catch (error) {
+        logError(error, { runId, qualityFilter, operation: 'fetchDerivedMetrics' });
+        throw error;
+      }
+    },
   });
 
   const analysisRuns = useRunAnalysisRuns(runId);
 
-  // The whole run prefix, not the two visible keys: a write appends rows for the quality
-  // filter it ran under, which may be any of the cached selections, and it always appends to
-  // the history.
-  const invalidateRunAnalysis = () =>
-    queryClient.invalidateQueries({ queryKey: ['analysis', scopeKey, runId] });
+  const invalidateRunAnalysis = () => {
+    // The whole run prefix, not the two visible keys: the quality selection can change between
+    // a write starting and settling, so the key holding the rows it wrote may no longer be the
+    // one on screen.
+    void queryClient.invalidateQueries({ queryKey: ['analysis', scopeKey, runId] });
+    // The workspace-wide analysis-run listings hold the same row this write just created, and
+    // the client's default staleTime is 5 minutes, so without this the dashboard feed and the
+    // analytics table keep omitting it.
+    void queryClient.invalidateQueries({ queryKey: ['analytics', scopeKey, 'analysis-runs'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard', scopeKey, 'analysis-runs'] });
+  };
+
+  const onWriteError = (operation: string) => (error: Error) => {
+    logError(error, { runId, qualityFilter, operation });
+    toast.error(analysisErrorMessage(error));
+  };
 
   const runAnalysis = useMutation({
     mutationFn: () => analysisAPI.create({ run_id: runId, quality: qualityFilter }),
-    onSuccess: () => {
-      void invalidateRunAnalysis();
+    // onSettled, not onSuccess: a recompute commits before it serializes
+    // (`backend/app/services/derived_metrics.py:203`), so a timeout or a response-schema
+    // rejection can leave the server changed and the cache stale.
+    onSettled: invalidateRunAnalysis,
+    onSuccess: (analysisRun) => {
+      const warnings = analysisRun.warnings ?? [];
+      if (warnings.length > 0) {
+        // A run with no mappable measurement roles still returns 200 with status "completed"
+        // and produces nothing, so a bare success toast would be a lie by omission.
+        toast.warning(
+          `Analysis run recorded with ${warnings.length} ${
+            warnings.length === 1 ? 'warning' : 'warnings'
+          }.${firstWarningMessage(warnings)}`
+        );
+        return;
+      }
       toast.success('Analysis run recorded.');
     },
-    onError: (error: Error) => toast.error(analysisErrorMessage(error)),
+    onError: onWriteError('runAnalysis'),
   });
 
   const recompute = useMutation({
     mutationFn: () => analysisAPI.recompute(runId, { quality: qualityFilter }),
+    onSettled: invalidateRunAnalysis,
     onSuccess: (response) => {
-      void invalidateRunAnalysis();
-      toast.success(`Recomputed ${response.metrics.length} derived metrics.`);
+      const count = response.metrics.length;
+      if (count === 0) {
+        toast.warning(
+          `Recompute produced no derived metrics.${firstWarningMessage(
+            response.analysis_run.warnings
+          )}`
+        );
+        return;
+      }
+      toast.success(`Recomputed ${count} derived ${count === 1 ? 'metric' : 'metrics'}.`);
     },
-    onError: (error: Error) => toast.error(analysisErrorMessage(error)),
+    onError: onWriteError('recompute'),
   });
 
   const workspaceRole = principal?.active_workspace?.role;
+  const workspaceRoleLevel =
+    workspaceRole === undefined ? undefined : WORKSPACE_ROLE_LEVEL[workspaceRole];
 
   return {
     metrics: derivedMetrics.data?.metrics ?? [],
     requestedQualityFilter: derivedMetrics.data?.requested_quality_filter,
     analysisRuns: analysisRuns.data?.analysis_runs ?? [],
-    isLoading: derivedMetrics.isPending || analysisRuns.isPending,
-    isError: derivedMetrics.isError || analysisRuns.isError,
-    error: derivedMetrics.error ?? analysisRuns.error,
+    // isPending, not isLoading: react-query defines isLoading as isPending && isFetching, so a
+    // query with no cached data that it has paused (offline) reports isLoading false — and the
+    // tab would render its empty state and claim the run has no analysis.
+    isMetricsLoading: derivedMetrics.isPending,
+    metricsError: derivedMetrics.isError ? derivedMetrics.error : null,
+    isHistoryLoading: analysisRuns.isPending,
+    historyError: analysisRuns.isError ? analysisRuns.error : null,
     refetch: () => {
       void Promise.all([derivedMetrics.refetch(), analysisRuns.refetch()]);
     },
-    // Unknown role (no resolved active workspace, so workspace enforcement is dormant or a
-    // selection is still pending) permits the attempt: the server decides, and a 403 lands
-    // in the error toast rather than a control that lies about what the principal may do.
+    // An unresolved role (no active workspace, so enforcement is dormant or a selection is
+    // pending) and an unrecognized one both permit the attempt: the server decides, and a 403
+    // lands in the error toast. A control that denies a role this table has not heard of would
+    // lock out a principal the backend would have allowed.
     canRunAnalysis:
-      workspaceRole === undefined
-        ? true
-        : (WORKSPACE_ROLE_LEVEL[workspaceRole] ?? -1) >= WORKSPACE_ROLE_LEVEL.scientist,
+      workspaceRoleLevel === undefined || workspaceRoleLevel >= WORKSPACE_ROLE_LEVEL.scientist,
     runAnalysis,
     recompute,
   };

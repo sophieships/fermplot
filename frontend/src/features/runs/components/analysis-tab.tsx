@@ -46,7 +46,7 @@ function filterLabel(qualities: readonly Quality[]): string {
  *
  * `value_numeric` is null both for series-only result types (`peaks`) and for a scalar the
  * calculation could not produce (`_primary_numeric_value`,
- * `backend/app/services/derived_metrics.py:406-415`), so the payload decides which of the two
+ * `backend/app/services/derived_metrics.py:406-414`), so the payload decides which of the two
  * this row is rather than the null alone.
  */
 function metricValue(metric: DerivedMetricRead): string {
@@ -65,9 +65,10 @@ function metricValue(metric: DerivedMetricRead): string {
 /**
  * Analysis-run quality filters that differ from the requested one.
  *
- * `latest_for_run` drops every metric whose computed filter differs from the request, so an
- * empty table is not proof that a run has no analysis — the run history is where the filter
- * it *was* computed under survives.
+ * `latest_for_run` drops every metric whose computed filter differs from the request
+ * (`backend/app/services/derived_metrics.py:130-132`), so an empty table is not proof that a
+ * run has no analysis — for a dropped row the run history is the only surviving record of the
+ * filter it was computed under.
  */
 function computedElsewhere(
   requested: readonly Quality[],
@@ -95,9 +96,10 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     metrics,
     requestedQualityFilter,
     analysisRuns,
-    isLoading,
-    isError,
-    error,
+    isMetricsLoading,
+    metricsError,
+    isHistoryLoading,
+    historyError,
     refetch,
     canRunAnalysis,
     runAnalysis,
@@ -125,18 +127,36 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     });
   }
 
-  let metricsBody: React.ReactNode;
-  if (isError) {
-    metricsBody = (
+  /** Why the table is empty — never "no analysis" unless the history agrees. */
+  function emptyMetricsMessage(): string {
+    if (historyError) {
+      return `No derived metrics for quality ${filterLabel(requested)}. The analysis history could not load, so a version computed under another filter may exist.`;
+    }
+    if (analysisRuns.length === 0) return 'No analysis yet for this run.';
+    if (otherFilters.length > 0) {
+      return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
+    }
+    // Filters agree and the run has been analysed, so the missing piece is materialization:
+    // POST /analysis-runs records results without writing derived metric versions.
+    return `This run has been analysed for quality ${filterLabel(requested)} but has no materialized metrics. Recompute writes them.`;
+  }
+
+  function errorBody(what: string, error: unknown): React.ReactElement {
+    return (
       <div className="space-y-3">
-        <p className="text-sm font-medium">Analysis could not load.</p>
+        <p className="text-sm font-medium">{what} could not load.</p>
         <p className="text-sm text-muted-foreground">{getApiErrorMessage(error)}</p>
         <Button variant="outline" size="sm" onClick={refetch}>
           Try again
         </Button>
       </div>
     );
-  } else if (isLoading) {
+  }
+
+  let metricsBody: React.ReactNode;
+  if (metricsError) {
+    metricsBody = errorBody('Derived metrics', metricsError);
+  } else if (isMetricsLoading) {
     metricsBody = (
       <div className="space-y-3">
         {['first', 'second', 'third'].map((row) => (
@@ -147,9 +167,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
   } else if (metrics.length === 0) {
     metricsBody = (
       <p className="text-sm text-muted-foreground" data-testid="analysis-metrics-empty">
-        {analysisRuns.length === 0
-          ? 'No analysis yet for this run.'
-          : `No derived metrics were computed for quality ${filterLabel(requested)}.`}
+        {emptyMetricsMessage()}
       </p>
     );
   } else {
@@ -168,7 +186,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
           </TableHeader>
           <TableBody>
             {metrics.map((metric) => (
-              <TableRow key={metric.id}>
+              <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
                 <TableCell className="font-medium">{metric.result_type}</TableCell>
                 <TableCell>
                   {metric.variable_display_name ?? metric.variable_code ?? '--'}
@@ -178,9 +196,6 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                 <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
                 <TableCell>
                   {metric.stale ? (
-                    // `title` rather than the Tooltip primitive: the same explanation has to
-                    // work on the disabled write buttons below, which swallow the pointer
-                    // events a Radix tooltip trigger needs.
                     <Badge variant="outline" title={STALE_EXPLANATION}>
                       Stale
                     </Badge>
@@ -196,6 +211,64 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
     );
   }
 
+  let historyBody: React.ReactNode;
+  if (historyError) {
+    // Its own branch, not the empty state: "No analysis yet for this run" for a request that
+    // failed would state a fact about the run's data that nobody has established.
+    historyBody = errorBody('Analysis runs', historyError);
+  } else if (isHistoryLoading) {
+    historyBody = <Skeleton className="h-9 w-full" />;
+  } else if (analysisRuns.length === 0) {
+    historyBody = <p className="text-sm text-muted-foreground">No analysis runs recorded yet.</p>;
+  } else {
+    historyBody = (
+      <ul className="divide-y" data-testid="analysis-run-history">
+        {analysisRuns.map((analysisRun) => {
+          const warnings = analysisRun.warnings ?? [];
+          return (
+            <li key={analysisRun.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span className="font-medium">{analysisRun.analysis_type}</span>
+                <Badge variant="outline">{analysisRun.status}</Badge>
+                <span className="text-muted-foreground">
+                  {formatTimestamp(analysisRun.created_at)}
+                </span>
+                {analysisRun.quality_filter && analysisRun.quality_filter.length > 0 && (
+                  <span className="text-muted-foreground">
+                    quality {filterLabel(analysisRun.quality_filter)}
+                  </span>
+                )}
+              </div>
+              {warnings.length > 0 && (
+                <Collapsible>
+                  <CollapsibleTrigger className="text-sm underline underline-offset-4">
+                    {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
+                      {warnings.map((warning, index) => (
+                        // Index key: warnings carry no id, and code+message does not identify
+                        // one either — YieldMethod and ProductivityMethod both report on the
+                        // `product` role, so a run with no product measurement type holds two
+                        // byte-identical missing_role warnings. The list is an immutable server
+                        // snapshot that is never reordered or filtered here, so the index is
+                        // stable for as long as the row exists.
+                        <li key={`${analysisRun.id}-${index}`}>
+                          <span className="font-mono text-xs">{warning.code}</span>{' '}
+                          {warning.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </CollapsibleContent>
+                </Collapsible>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
       <Card>
@@ -208,8 +281,10 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <fieldset className="flex flex-wrap items-center gap-4">
-              <legend className="sr-only">Measurement quality</legend>
+            <fieldset
+              className="flex flex-wrap items-center gap-4"
+              aria-label="Measurement quality"
+            >
               <span className="text-sm text-muted-foreground">Quality</span>
               {QUALITY_OPTIONS.map((option) => {
                 const checked = quality.includes(option.value);
@@ -230,38 +305,44 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                 );
               })}
             </fieldset>
+            {/* The reason rides on wrappers, not on the buttons: `disabled:pointer-events-none`
+                suppresses hover on the control itself, so neither a Radix tooltip trigger nor a
+                native title on the button would ever fire. The paragraph below states the same
+                reason without needing a hover at all. */}
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!canRunAnalysis || isWriting}
-                title={writeBlockedReason}
-                onClick={() => runAnalysis.mutate()}
-              >
-                Run analysis
-              </Button>
-              <Button
-                size="sm"
-                disabled={!canRunAnalysis || isWriting}
-                title={writeBlockedReason}
-                onClick={() => recompute.mutate()}
-              >
-                Recompute
-              </Button>
+              <span title={writeBlockedReason}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canRunAnalysis || isWriting}
+                  onClick={() => runAnalysis.mutate()}
+                >
+                  Run analysis
+                </Button>
+              </span>
+              <span title={writeBlockedReason}>
+                <Button
+                  size="sm"
+                  disabled={!canRunAnalysis || isWriting}
+                  onClick={() => recompute.mutate()}
+                >
+                  Recompute
+                </Button>
+              </span>
             </div>
           </div>
           {!canRunAnalysis && <p className="text-sm text-muted-foreground">{SCIENTIST_ONLY}</p>}
-          {/* Recompute is the write that fills this table: only `recompute_run`
-              (`backend/app/services/derived_metrics.py:149-206`) materializes derived metric
-              versions, while POST /analysis-runs records analysis results alone. */}
+          {/* Recompute is the write that fills this table: `materialize_analysis_run` has one
+              caller, `recompute_run` (`backend/app/services/derived_metrics.py:180`), while
+              POST /analysis-runs records analysis results alone. */}
           <p className="text-sm text-muted-foreground">
             Requested quality: {filterLabel(requested)}. Recompute materializes a new version of
             every metric for this filter.
           </p>
           {otherFilters.length > 0 && (
             <p className="text-sm text-muted-foreground" data-testid="analysis-filter-mismatch">
-              This run also has analysis computed over {otherFilters.join('; ')} — those versions
-              are not shown under the requested {filterLabel(requested)} filter.
+              This run also has an analysis run recorded over {otherFilters.join('; ')} — recompute
+              under that filter to materialize its metrics.
             </p>
           )}
           {metricsBody}
@@ -275,55 +356,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             The most recent analysis executions recorded for this run, newest first.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <Skeleton className="h-9 w-full" />
-          ) : analysisRuns.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No analysis yet for this run.</p>
-          ) : (
-            <ul className="divide-y" data-testid="analysis-run-history">
-              {analysisRuns.map((analysisRun) => {
-                const warnings = analysisRun.warnings ?? [];
-                return (
-                  <li key={analysisRun.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                      <span className="font-medium">{analysisRun.analysis_type}</span>
-                      <Badge variant="outline">{analysisRun.status}</Badge>
-                      <span className="text-muted-foreground">
-                        {formatTimestamp(analysisRun.created_at)}
-                      </span>
-                      {analysisRun.quality_filter && analysisRun.quality_filter.length > 0 && (
-                        <span className="text-muted-foreground">
-                          quality {filterLabel(analysisRun.quality_filter)}
-                        </span>
-                      )}
-                    </div>
-                    {warnings.length > 0 && (
-                      <Collapsible>
-                        <CollapsibleTrigger className="text-sm underline underline-offset-4">
-                          {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
-                            {warnings.map((warning) => (
-                              // Warnings carry no id. Code plus message identifies one: every
-                              // message embeds the role or result type it fired for, so a run
-                              // cannot hold two identical warnings.
-                              <li key={`${analysisRun.id}-${warning.code}-${warning.message}`}>
-                                <span className="font-mono text-xs">{warning.code}</span>{' '}
-                                {warning.message}
-                              </li>
-                            ))}
-                          </ul>
-                        </CollapsibleContent>
-                      </Collapsible>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
+        <CardContent>{historyBody}</CardContent>
       </Card>
     </div>
   );

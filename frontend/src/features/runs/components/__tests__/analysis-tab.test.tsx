@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor } from '@testing-library/react';
+import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
@@ -28,7 +28,7 @@ vi.mock('@/providers/auth-provider', () => ({
     },
   }),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
 const { toast } = await import('sonner');
@@ -123,6 +123,9 @@ describe('AnalysisTab', () => {
   it('reports a run with no analysis at all', async () => {
     renderTab();
 
+    // Not before the reads land: an empty state on first paint would claim the run has no
+    // analysis while the request was still in flight.
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
       'No analysis yet for this run.'
     );
@@ -137,9 +140,11 @@ describe('AnalysisTab', () => {
 
     const stale = await screen.findByText('Stale');
     expect(stale).toHaveAttribute('title', 'curation changed since this was computed');
-    expect(screen.getByText('0.4167')).toBeInTheDocument();
-    expect(screen.getByText('growth_rate.v2')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
+    const row = screen.getByTestId('analysis-metric-metric-1');
+    expect(row).toHaveTextContent('0.4167');
+    expect(row).toHaveTextContent('growth_rate.v2');
+    // Version 3 of this metric key.
+    expect(within(row).getByText('3')).toBeInTheDocument();
   });
 
   it('renders a series-only metric without inventing a scalar', async () => {
@@ -166,28 +171,29 @@ describe('AnalysisTab', () => {
     renderTab();
 
     expect(await screen.findByTestId('analysis-filter-mismatch')).toHaveTextContent(
-      'This run also has analysis computed over good, suspect'
+      'This run also has an analysis run recorded over good, suspect'
     );
     expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
       'No derived metrics were computed for quality good.'
     );
   });
 
-  it('disables both writes for a principal below scientist', async () => {
+  it('disables both writes for a principal below scientist but still shows the metrics', async () => {
     state.workspaceRole = 'technician';
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
     renderTab();
 
     const run = await screen.findByRole('button', { name: 'Run analysis' });
     const recomputeButton = screen.getByRole('button', { name: 'Recompute' });
     expect(run).toBeDisabled();
     expect(recomputeButton).toBeDisabled();
-    expect(run).toHaveAttribute(
-      'title',
-      'Running analysis needs the scientist role in this workspace.'
-    );
-    expect(
-      screen.getByText('Running analysis needs the scientist role in this workspace.')
-    ).toBeInTheDocument();
+    // The reason rides on a wrapper: a disabled button has `pointer-events: none`, so neither a
+    // native title nor a Radix trigger on the control itself would ever surface.
+    const reason = 'Running analysis needs the scientist role in this workspace.';
+    expect(screen.getAllByTitle(reason)).toHaveLength(2);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    // Reading analysis is a viewer-level right; only the writes are gated.
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
   });
 
   it('expands the warnings an analysis run recorded', async () => {
@@ -210,17 +216,45 @@ describe('AnalysisTab', () => {
     expect(screen.getByText('growth_rate has too few points.')).toBeInTheDocument();
   });
 
-  it('refreshes metrics and history after a recompute', async () => {
-    listDerived.mockResolvedValue(derivedResponse([]));
+  it('shows the recomputed metrics without a reload', async () => {
+    listDerived.mockResolvedValueOnce(derivedResponse([]));
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
     recompute.mockResolvedValue({ analysis_run: analysisRun(), metrics: [metric()] });
+    renderTab();
+
+    await screen.findByTestId('analysis-metrics-empty');
+    await userEvent.click(screen.getByRole('button', { name: 'Recompute' }));
+
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
+    expect(recompute).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
+    expect(listRuns).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith('Recomputed 1 derived metric.');
+  });
+
+  it('reports a recompute that produced nothing, with the reason', async () => {
+    recompute.mockResolvedValue({
+      analysis_run: analysisRun({
+        warnings: [
+          {
+            code: 'missing_role',
+            message: "No active measurement type with analysis role 'product' was available.",
+            detail: {},
+          },
+        ],
+      }),
+      metrics: [],
+    });
     renderTab();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
 
-    await waitFor(() => expect(listDerived).toHaveBeenCalledTimes(2));
-    expect(recompute).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
-    expect(listRuns).toHaveBeenCalledTimes(2);
-    expect(toast.success).toHaveBeenCalledWith('Recomputed 1 derived metrics.');
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(
+        expect.stringContaining('Recompute produced no derived metrics.')
+      )
+    );
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("role 'product'"));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('refreshes both queries after running an analysis', async () => {
@@ -251,6 +285,93 @@ describe('AnalysisTab', () => {
     );
   });
 
+  it('reports a failed metrics read instead of an empty table', async () => {
+    listDerived.mockRejectedValue(new APIError(500, 'Server Error'));
+    renderTab();
+
+    expect(await screen.findByText('Derived metrics could not load.')).toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(listDerived).toHaveBeenCalledTimes(2));
+  });
+
+  it('reports a failed history read instead of claiming the run has no analysis', async () => {
+    listRuns.mockRejectedValue(new APIError(500, 'Server Error'));
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
+    renderTab();
+
+    expect(await screen.findByText('Analysis runs could not load.')).toBeInTheDocument();
+    expect(screen.queryByText('No analysis runs recorded yet.')).not.toBeInTheDocument();
+    // The metrics that did load stay on screen.
+    expect(screen.getByText('OD 600')).toBeInTheDocument();
+  });
+
+  it('admits it cannot rule out another filter when the history failed', async () => {
+    listRuns.mockRejectedValue(new APIError(500, 'Server Error'));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'The analysis history could not load'
+    );
+  });
+
+  it('points at Recompute when a run was analysed but nothing was materialized', async () => {
+    // POST /analysis-runs records a run without materializing metrics, so matching filters plus
+    // an empty table is not a data problem — it is a missing recompute.
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'Recompute writes them.'
+    );
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+  });
+
+  it('marks a fresh metric current and raises no mismatch note', async () => {
+    listDerived.mockResolvedValue(derivedResponse([metric({ stale: false })]));
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    expect(await screen.findByText('Current')).toBeInTheDocument();
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+  });
+
+  it('renders a zero metric as zero and an unproducible scalar as blank', async () => {
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({ id: 'metric-zero', value_numeric: 0 }),
+        metric({
+          id: 'metric-failed',
+          value_numeric: null,
+          value_json: { scalar_outputs: {}, series_outputs: {} },
+        }),
+      ])
+    );
+    renderTab();
+
+    const zero = await screen.findByTestId('analysis-metric-metric-zero');
+    expect(zero).toHaveTextContent('0');
+    expect(screen.getByTestId('analysis-metric-metric-failed')).toHaveTextContent('--');
+    expect(screen.queryByText('series')).not.toBeInTheDocument();
+  });
+
+  it('surfaces a 422 analysis diagnostic verbatim', async () => {
+    recompute.mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: 'Analysis requires at least one measurement',
+      })
+    );
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Analysis requires at least one measurement')
+    );
+  });
+
   it('re-reads metrics when the quality filter changes', async () => {
     renderTab();
 
@@ -260,6 +381,18 @@ describe('AnalysisTab', () => {
     await waitFor(() =>
       expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect,bad' })
     );
+  });
+
+  it('does not record a second write while the first is in flight', async () => {
+    recompute.mockReturnValue(new Promise(() => {}) as ReturnType<typeof recompute>);
+    renderTab();
+
+    const button = await screen.findByRole('button', { name: 'Recompute' });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+
+    expect(recompute).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the last selected quality value checked', async () => {
