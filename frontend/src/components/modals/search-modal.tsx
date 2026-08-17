@@ -79,8 +79,10 @@ const FILTER_FIELDS: readonly FilterParam[] = [
 const RecentSelectionSchema = z.object({
   label: z.string().min(1),
   // A leading slash is not enough: `//host` and `/\host` are protocol-relative and
-  // resolve to a foreign origin, so the next character must be part of the path.
-  href: z.string().regex(/^\/(?![/\\])/, 'must be an in-app path'),
+  // resolve to a foreign origin, and the URL parser strips tab/CR/LF before deciding
+  // that — so `/<tab>/host` is one too. The first character that survives stripping has
+  // to be part of the path.
+  href: z.string().regex(/^\/(?![\t\n\r]*[/\\])/, 'must be an in-app path'),
 });
 const RecentSelectionsSchema = z.array(RecentSelectionSchema);
 

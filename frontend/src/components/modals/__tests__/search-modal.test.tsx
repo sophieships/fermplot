@@ -339,6 +339,7 @@ describe('SearchModal command palette', () => {
     ['an off-app href', '[{"label":"Elsewhere","href":"https://elsewhere.example"}]'],
     ['a protocol-relative href', '[{"label":"Elsewhere","href":"//elsewhere.example"}]'],
     ['a backslash-escaped href', '[{"label":"Elsewhere","href":"/\\\\elsewhere.example"}]'],
+    ['a tab-smuggled href', '[{"label":"Elsewhere","href":"/\\t/elsewhere.example"}]'],
   ])('renders with no history when storage holds %s', async (_case, stored) => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(stored);
 
