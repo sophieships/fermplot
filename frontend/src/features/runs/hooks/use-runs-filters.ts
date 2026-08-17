@@ -1,10 +1,28 @@
 'use client';
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce, useDebouncedCallback } from 'use-debounce';
 import type { RunsFilterState } from '../types';
 import { RunStatus } from '../types';
+
+/** The query string `filters` would produce; the URL keeps only non-default values. */
+function filtersToQueryString(filters: RunsFilterState): string {
+  const params = new URLSearchParams();
+
+  if (filters.status !== 'all') params.set('status', filters.status);
+  if (filters.searchQuery) params.set('search', filters.searchQuery);
+  if (filters.program) params.set('program', filters.program);
+  if (filters.site) params.set('site', filters.site);
+  if (filters.modelKey) params.set('model', filters.modelKey);
+  if (filters.anomalyProfile) params.set('anomaly', filters.anomalyProfile);
+  if (filters.tag) params.set('tag', filters.tag);
+  if (filters.organism) params.set('organism', filters.organism);
+  if (filters.product) params.set('product', filters.product);
+  if (filters.campaign) params.set('campaign', filters.campaign);
+
+  return params.toString();
+}
 
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
   const statusParam = searchParams.get('status');
@@ -32,26 +50,32 @@ export function useRunsFilters() {
 
   const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
+  // The query string this hook last wrote. Anything else arriving on the URL came from
+  // outside — a command-palette filter jump, a pasted link, back/forward — and wins.
+  const lastWrittenQueryRef = useRef<string | null>(null);
 
-  const updateUrl = useDebouncedCallback((newFilters: RunsFilterState) => {
-    const params = new URLSearchParams();
+  const writeUrl = useCallback(
+    (queryString: string) => {
+      lastWrittenQueryRef.current = queryString;
+      router.replace(queryString ? `${pathname}?${queryString}` : pathname);
+    },
+    [pathname, router]
+  );
 
-    if (newFilters.status !== 'all') params.set('status', newFilters.status);
-    if (newFilters.searchQuery) params.set('search', newFilters.searchQuery);
-    if (newFilters.program) params.set('program', newFilters.program);
-    if (newFilters.site) params.set('site', newFilters.site);
-    if (newFilters.modelKey) params.set('model', newFilters.modelKey);
-    if (newFilters.anomalyProfile) params.set('anomaly', newFilters.anomalyProfile);
-    if (newFilters.tag) params.set('tag', newFilters.tag);
-    if (newFilters.organism) params.set('organism', newFilters.organism);
-    if (newFilters.product) params.set('product', newFilters.product);
-    if (newFilters.campaign) params.set('campaign', newFilters.campaign);
+  const updateUrl = useDebouncedCallback(
+    (newFilters: RunsFilterState) => writeUrl(filtersToQueryString(newFilters)),
+    300
+  );
 
-    const queryString = params.toString();
-    const url = queryString ? `${pathname}?${queryString}` : pathname;
-
-    router.replace(url);
-  }, 300);
+  // Without this the state seeded at mount would outlive the URL: /runs is already
+  // mounted when the palette pushes /runs?program=…, so React re-renders the same
+  // component and the lazy `useState` initializer never runs again (#470).
+  const queryString = searchParams.toString();
+  useEffect(() => {
+    if (queryString === lastWrittenQueryRef.current) return;
+    lastWrittenQueryRef.current = queryString;
+    setFilters(initialFilters(new URLSearchParams(queryString)));
+  }, [queryString]);
 
   const updateFilters = useCallback(
     (partialFilters: Partial<RunsFilterState>) => {
@@ -76,8 +100,8 @@ export function useRunsFilters() {
       campaign: '',
     };
     setFilters(clearedFilters);
-    router.replace(pathname);
-  }, [pathname, router]);
+    writeUrl('');
+  }, [writeUrl]);
 
   const hasActiveFilters = useMemo(
     () =>

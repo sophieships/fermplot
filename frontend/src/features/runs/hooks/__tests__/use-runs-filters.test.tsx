@@ -14,6 +14,12 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
+/** The params of the most recent `router.replace`, order-independently. */
+function lastReplacedParams(): URLSearchParams {
+  const url = mocks.replace.mock.lastCall?.[0] as string;
+  return new URLSearchParams(url.split('?')[1] ?? '');
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.searchParams = new URLSearchParams();
@@ -35,6 +41,17 @@ describe('useRunsFilters facet passthrough', () => {
       campaign: 'C-7',
       status: 'completed',
     });
+  });
+
+  it.each([
+    'organism',
+    'product',
+    'campaign',
+  ])('counts a lone %s param as an active filter', (param) => {
+    mocks.searchParams = new URLSearchParams(`${param}=Something`);
+
+    const { result } = renderHook(() => useRunsFilters());
+
     expect(result.current.hasActiveFilters).toBe(true);
   });
 
@@ -43,13 +60,41 @@ describe('useRunsFilters facet passthrough', () => {
 
     const { result } = renderHook(() => useRunsFilters());
 
-    act(() => result.current.updateFilters({ product: 'mAb-1' }));
-    await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith('/runs?organism=E.+coli&product=mAb-1')
-    );
+    act(() => result.current.updateFilters({ product: 'mAb-1', campaign: 'C-7' }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    expect(Object.fromEntries(lastReplacedParams())).toEqual({
+      organism: 'E. coli',
+      product: 'mAb-1',
+      campaign: 'C-7',
+    });
 
     act(() => result.current.clearFilters());
-    expect(result.current.filters.organism).toBe('');
+    expect(result.current.filters).toMatchObject({ organism: '', product: '', campaign: '' });
     expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
+  });
+
+  // A palette filter jump lands on /runs while /runs is already mounted, so the filters
+  // have to follow the URL rather than the state seeded at mount.
+  it('re-reads the filters when the URL changes underneath a mounted view', () => {
+    const { result, rerender } = renderHook(() => useRunsFilters());
+    expect(result.current.filters.program).toBe('');
+
+    mocks.searchParams = new URLSearchParams('program=Upstream');
+    rerender();
+
+    expect(result.current.filters.program).toBe('Upstream');
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  it('does not clobber typed filters with the URL it just wrote itself', async () => {
+    const { result } = renderHook(() => useRunsFilters());
+
+    act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?search=ferm'));
+
+    mocks.searchParams = new URLSearchParams('search=ferm');
+    act(() => result.current.updateFilters({ searchQuery: 'fermentation' }));
+
+    expect(result.current.filters.searchQuery).toBe('fermentation');
   });
 });

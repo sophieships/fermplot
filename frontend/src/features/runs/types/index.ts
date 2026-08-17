@@ -36,8 +36,10 @@ export interface RunsFilterState {
   modelKey: string;
   anomalyProfile: string;
   tag: string;
-  // Discovery facets the command palette deep-links into (`/runs?organism=…`). Optional
-  // because they only ever arrive from a URL, never from a control on the filter bar.
+  // Discovery facets the command palette deep-links into. The property name doubles as
+  // the `/runs?<name>=` param (see initialFilters in ../hooks/use-runs-filters.ts), which
+  // is what lets the palette build those links without a field→param table. Optional so
+  // that existing RunsFilterState literals stay valid; every producer here sets them.
   organism?: string;
   product?: string;
   campaign?: string;
