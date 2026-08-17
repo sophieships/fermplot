@@ -13,8 +13,9 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 
-// The sections AnalyticsView renders below its `?file=` branch. That branch is deliberately
-// uncovered: #472 retires it.
+// The sections AnalyticsView renders. Since #472 it is only ever the workspace summary: the
+// `?file=` analysis branch is gone, and a legacy `?file=` link additionally gets a notice from
+// the page pointing at the run it belongs to.
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
@@ -166,7 +167,12 @@ describe('analytics summary', () => {
   it('lists each analysis run with its run link, method version and warning count', async () => {
     listAnalyses.mockResolvedValue({
       analysis_runs: [
-        analysis({ warnings: [{ code: 'unit_mismatch' }, { code: 'missing_phase' }] }),
+        analysis({
+          warnings: [
+            { code: 'unit_mismatch', message: 'Units differ.' },
+            { code: 'missing_phase', message: 'No phase context.' },
+          ],
+        }),
         analysis({ id: 'analysis-2', run_id: 'run-unlisted', analysis_type: 'yield' }),
       ],
       total: 2,

@@ -19,9 +19,10 @@ import type { RunAssayOverlay } from './run-time-series-options';
 // process-wide and idempotent, so the two registrations coexist.
 //
 // Deliberately `echarts.init` and not the React wrapper: an offscreen render has
-// no component to mount. `__tests__/echarts-render-props.test.ts` pins at five
-// the number of non-test files whose *source text* contains that wrapper's
-// export name, so writing the identifier here -- comment included -- trips it.
+// no component to mount. `__tests__/echarts-render-props.test.ts` pins the number
+// of non-test files whose *source text* contains that wrapper's export name (see
+// that test for the current count), so writing the identifier here -- comment
+// included -- trips it.
 echarts.use([
   ToolboxComponent,
   TooltipComponent,

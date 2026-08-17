@@ -1,0 +1,481 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APIError, TimeoutError } from '@/lib/api/errors';
+import type {
+  AnalysisRunListItem,
+  DerivedMetricListResponse,
+  DerivedMetricRead,
+} from '@/lib/validation/analysis.schema';
+import { AnalysisTab } from '../analysis-tab';
+
+const state = vi.hoisted(() => ({ workspaceRole: 'scientist' as string | null }));
+
+vi.mock('@/lib/api/endpoints/analysis', () => ({
+  analysisAPI: {
+    derivedMetrics: vi.fn(),
+    list: vi.fn(),
+    create: vi.fn(),
+    recompute: vi.fn(),
+  },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: {
+      active_workspace: state.workspaceRole ? { role: state.workspaceRole } : null,
+    },
+  }),
+}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+
+const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
+const { toast } = await import('sonner');
+
+const listDerived = vi.mocked(analysisAPI.derivedMetrics);
+const listRuns = vi.mocked(analysisAPI.list);
+const createRun = vi.mocked(analysisAPI.create);
+const recompute = vi.mocked(analysisAPI.recompute);
+
+const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+
+function metric(overrides: Partial<DerivedMetricRead> = {}): DerivedMetricRead {
+  return {
+    id: 'metric-1',
+    run_id: runId,
+    result_type: 'growth_rate',
+    variable_code: 'od_600',
+    variable_display_name: 'OD 600',
+    method_version: 'growth_rate.v2',
+    version: 3,
+    stale: false,
+    value_numeric: 0.4166666,
+    value_json: { scalar_outputs: { growth_rate: 0.4166666 } },
+    computed_quality_filter: ['good', 'suspect'],
+    created_at: '2026-08-10T09:00:00Z',
+    ...overrides,
+  };
+}
+
+function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunListItem {
+  return {
+    id: 'analysis-1',
+    run_id: runId,
+    analysis_type: 'growth_rate',
+    method_version: 'growth_rate.v2',
+    quality_filter: ['good', 'suspect'],
+    warnings: null,
+    status: 'completed',
+    created_at: '2026-08-10T09:00:00Z',
+    created_by: 'scientist',
+    ...overrides,
+  };
+}
+
+function derivedResponse(
+  metrics: DerivedMetricRead[],
+  requested: DerivedMetricListResponse['requested_quality_filter'] = ['good', 'suspect']
+): DerivedMetricListResponse {
+  return {
+    run_id: runId,
+    requested_quality_filter: requested,
+    metrics,
+    total: metrics.length,
+  };
+}
+
+function runsResponse(analysisRuns: AnalysisRunListItem[]) {
+  return {
+    analysis_runs: analysisRuns,
+    total: analysisRuns.length,
+    limit: 20,
+    offset: 0,
+    has_more: false,
+  };
+}
+
+function renderTab(): RenderResult {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <AnalysisTab runId={runId} />
+    </QueryClientProvider>
+  );
+}
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+});
+
+describe('AnalysisTab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // The gate only applies when the server is enforcing roles; the dormant case is its own test.
+    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
+    state.workspaceRole = 'scientist';
+    listDerived.mockResolvedValue(derivedResponse([]));
+    listRuns.mockResolvedValue(runsResponse([]));
+  });
+
+  it('reports a run with no analysis at all', async () => {
+    renderTab();
+
+    // Not before the reads land: an empty state on first paint would claim the run has no
+    // analysis while the request was still in flight.
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'No analysis yet for this run.'
+    );
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+    expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
+  });
+
+  it('shows the stale state with the reason curation changed', async () => {
+    listDerived.mockResolvedValue(derivedResponse([metric({ stale: true })]));
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    const stale = await screen.findByText('Stale');
+    expect(stale).toHaveAttribute('title', 'curation changed since this was computed');
+    const row = screen.getByTestId('analysis-metric-metric-1');
+    expect(row).toHaveTextContent('0.4167');
+    expect(row).toHaveTextContent('growth_rate.v2');
+    // Version 3 of this metric key.
+    expect(within(row).getByText('3')).toBeInTheDocument();
+  });
+
+  it('renders a series-only metric without inventing a scalar', async () => {
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({
+          id: 'metric-peaks',
+          result_type: 'peaks',
+          value_numeric: null,
+          value_json: { series_outputs: { peak_times: [1, 2] } },
+        }),
+      ])
+    );
+    renderTab();
+
+    expect(await screen.findByText('series')).toBeInTheDocument();
+  });
+
+  it('explains an empty table when the run was computed under another filter', async () => {
+    // The risk the backend's latest_for_run creates: requesting `good` drops rows computed
+    // over good+suspect, so an empty list must not read as "no analysis".
+    listDerived.mockResolvedValue(derivedResponse([], ['good']));
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-filter-mismatch')).toHaveTextContent(
+      'This run also has an analysis run recorded over good, suspect'
+    );
+    expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'No derived metrics were computed for quality good.'
+    );
+  });
+
+  it('disables both writes for a principal below scientist but still shows the metrics', async () => {
+    state.workspaceRole = 'technician';
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
+    renderTab();
+
+    const run = await screen.findByRole('button', { name: 'Run analysis' });
+    const recomputeButton = screen.getByRole('button', { name: 'Recompute' });
+    expect(run).toBeDisabled();
+    expect(recomputeButton).toBeDisabled();
+    // The reason rides on a wrapper: a disabled button has `pointer-events: none`, so neither a
+    // native title nor a Radix trigger on the control itself would ever surface.
+    const reason = 'Running analysis needs the scientist role in this workspace.';
+    expect(screen.getAllByTitle(reason)).toHaveLength(2);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    // Reading analysis is a viewer-level right; only the writes are gated.
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
+  });
+
+  it('expands the warnings an analysis run recorded', async () => {
+    listRuns.mockResolvedValue(
+      runsResponse([
+        analysisRun({
+          warnings: [
+            { code: 'unit_mismatch', message: 'yield used mismatched units.', detail: {} },
+            { code: 'sparse_data', message: 'growth_rate has too few points.', detail: {} },
+          ],
+        }),
+      ])
+    );
+    renderTab();
+
+    const trigger = await screen.findByRole('button', { name: '2 warnings' });
+    expect(screen.queryByText('yield used mismatched units.')).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    expect(await screen.findByText('yield used mismatched units.')).toBeInTheDocument();
+    expect(screen.getByText('growth_rate has too few points.')).toBeInTheDocument();
+  });
+
+  it('shows the recomputed metrics without a reload', async () => {
+    listDerived.mockResolvedValueOnce(derivedResponse([]));
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
+    recompute.mockResolvedValue({ analysis_run: analysisRun(), metrics: [metric()] });
+    renderTab();
+
+    await screen.findByTestId('analysis-metrics-empty');
+    await userEvent.click(screen.getByRole('button', { name: 'Recompute' }));
+
+    expect(await screen.findByText('OD 600')).toBeInTheDocument();
+    expect(recompute).toHaveBeenCalledWith(runId, { quality: 'good,suspect' });
+    expect(listRuns).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith('Recomputed 1 derived metric.');
+  });
+
+  it('reports a recompute that produced nothing, with the reason', async () => {
+    recompute.mockResolvedValue({
+      analysis_run: analysisRun({
+        warnings: [
+          {
+            code: 'missing_role',
+            message: "No active measurement type with analysis role 'product' was available.",
+            detail: {},
+          },
+        ],
+      }),
+      metrics: [],
+    });
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(
+        expect.stringContaining('Recompute produced no derived metrics.')
+      )
+    );
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("role 'product'"));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('refreshes both queries after running an analysis', async () => {
+    createRun.mockResolvedValue(analysisRun());
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Run analysis' }));
+
+    await waitFor(() => expect(listRuns).toHaveBeenCalledTimes(2));
+    expect(createRun).toHaveBeenCalledWith({ run_id: runId, quality: 'good,suspect' });
+    expect(listDerived).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a rejected write as a permission toast', async () => {
+    // No workspace role resolved, so the controls stay live and the server has the last word.
+    state.workspaceRole = null;
+    recompute.mockRejectedValue(
+      // The workspace layer's real 403 body (authorization.py:73-76): an object, which is why
+      // the status is what the message mapping keys on.
+      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
+    );
+    renderTab();
+
+    const recomputeButton = await screen.findByRole('button', { name: 'Recompute' });
+    expect(recomputeButton).toBeEnabled();
+    await userEvent.click(recomputeButton);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Running analysis needs the scientist role in this workspace.'
+      )
+    );
+  });
+
+  it('reports a failed metrics read instead of an empty table', async () => {
+    listDerived.mockRejectedValue(new APIError(500, 'Server Error'));
+    renderTab();
+
+    expect(await screen.findByText('Derived metrics could not load.')).toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(listDerived).toHaveBeenCalledTimes(2));
+  });
+
+  it('reports a failed history read instead of claiming the run has no analysis', async () => {
+    listRuns.mockRejectedValue(new APIError(500, 'Server Error'));
+    listDerived.mockResolvedValue(derivedResponse([metric()]));
+    renderTab();
+
+    expect(await screen.findByText('Analysis runs could not load.')).toBeInTheDocument();
+    expect(screen.queryByText('No analysis runs recorded yet.')).not.toBeInTheDocument();
+    // The metrics that did load stay on screen.
+    expect(screen.getByText('OD 600')).toBeInTheDocument();
+  });
+
+  it('admits it cannot rule out another filter when the history failed', async () => {
+    listRuns.mockRejectedValue(new APIError(500, 'Server Error'));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'The analysis history could not load'
+    );
+  });
+
+  it('points at Recompute when a run was analysed but nothing was materialized', async () => {
+    // POST /analysis-runs records a run without materializing metrics, so matching filters plus
+    // an empty table is not a data problem — it is a missing recompute.
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'Recompute writes them.'
+    );
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+  });
+
+  it('marks a fresh metric current and raises no mismatch note', async () => {
+    listDerived.mockResolvedValue(derivedResponse([metric({ stale: false })]));
+    listRuns.mockResolvedValue(runsResponse([analysisRun()]));
+    renderTab();
+
+    expect(await screen.findByText('Current')).toBeInTheDocument();
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('analysis-filter-mismatch')).not.toBeInTheDocument();
+  });
+
+  it('renders a zero metric as zero and an unproducible scalar as blank', async () => {
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({ id: 'metric-zero', value_numeric: 0 }),
+        metric({
+          id: 'metric-failed',
+          value_numeric: null,
+          value_json: { scalar_outputs: {}, series_outputs: {} },
+        }),
+      ])
+    );
+    renderTab();
+
+    const zero = await screen.findByTestId('analysis-metric-metric-zero');
+    expect(zero).toHaveTextContent('0');
+    expect(screen.getByTestId('analysis-metric-metric-failed')).toHaveTextContent('--');
+    expect(screen.queryByText('series')).not.toBeInTheDocument();
+  });
+
+  it('surfaces a 422 analysis diagnostic verbatim', async () => {
+    recompute.mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: 'Analysis requires at least one measurement',
+      })
+    );
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Analysis requires at least one measurement')
+    );
+  });
+
+  it('keeps the writes live when the server is not enforcing roles', async () => {
+    // require_workspace_role passes everything through while enforcement is dormant, so a
+    // disabled button here would deny what the API accepts.
+    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
+    state.workspaceRole = 'technician';
+    renderTab();
+
+    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+    expect(
+      screen.queryByText('Running analysis needs the scientist role in this workspace.')
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the writes live for a role the ladder has not heard of', async () => {
+    // A role added backend-side must not read as "below scientist" and lock out a principal the
+    // backend allows.
+    state.workspaceRole = 'auditor';
+    renderTab();
+
+    expect(await screen.findByRole('button', { name: 'Recompute' })).toBeEnabled();
+  });
+
+  it('waits for the history before claiming the run has no analysis', async () => {
+    let resolveHistory: (value: ReturnType<typeof runsResponse>) => void = () => {};
+    listRuns.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHistory = resolve;
+      }) as ReturnType<typeof listRuns>
+    );
+    renderTab();
+
+    const empty = await screen.findByTestId('analysis-metrics-empty');
+    expect(empty).toHaveTextContent('The analysis history has not loaded yet');
+    expect(empty).not.toHaveTextContent('No analysis yet for this run.');
+
+    resolveHistory(runsResponse([]));
+    await waitFor(() =>
+      expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
+        'No analysis yet for this run.'
+      )
+    );
+  });
+
+  it('says a timed-out write may still have been applied', async () => {
+    recompute.mockRejectedValue(new TimeoutError('Request timed out after 30000ms', 30000));
+    renderTab();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Recompute' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('may still have been analysed')
+      )
+    );
+  });
+
+  it('admits the history window is not the whole record', async () => {
+    listRuns.mockResolvedValue({ ...runsResponse([analysisRun()]), total: 42, has_more: true });
+    renderTab();
+
+    expect(await screen.findByText('Showing the 20 most recent of 42.')).toBeInTheDocument();
+    expect(screen.getByTestId('analysis-metrics-empty')).toHaveTextContent(
+      'Only the 20 most recent runs were checked.'
+    );
+  });
+
+  it('re-reads metrics when the quality filter changes', async () => {
+    renderTab();
+
+    await screen.findByTestId('analysis-metrics-empty');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Bad' }));
+
+    await waitFor(() =>
+      expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good,suspect,bad' })
+    );
+  });
+
+  it('does not record a second write while the first is in flight', async () => {
+    recompute.mockReturnValue(new Promise(() => {}) as ReturnType<typeof recompute>);
+    renderTab();
+
+    const button = await screen.findByRole('button', { name: 'Recompute' });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+
+    expect(recompute).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the last selected quality value checked', async () => {
+    renderTab();
+
+    await screen.findByTestId('analysis-metrics-empty');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Suspect' }));
+    await waitFor(() => expect(listDerived).toHaveBeenCalledWith(runId, { quality: 'good' }));
+
+    const good = screen.getByRole('checkbox', { name: 'Good' });
+    expect(good).toBeDisabled();
+    expect(good).toHaveAttribute('title', 'Analysis needs at least one quality value.');
+  });
+});

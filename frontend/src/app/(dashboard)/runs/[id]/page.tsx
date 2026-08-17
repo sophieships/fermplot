@@ -2,8 +2,8 @@
 
 import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -25,16 +25,44 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AnalysisTab } from '@/features/runs/components/analysis-tab';
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
+import {
+  ANALYSIS_READ_DENIED,
+  analysisErrorMessage,
+  useRunAnalysisRuns,
+} from '@/features/runs/hooks/use-run-analysis';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
+
+// Order is the rendered tab order. Anything outside it in `?tab=` falls back to the default
+// rather than rendering an empty panel.
+const RUN_TABS = [
+  'overview',
+  'data',
+  'analysis',
+  'assays',
+  'quality',
+  'mappings',
+  'events',
+] as const;
+
+type RunTab = (typeof RUN_TABS)[number];
+
+const DEFAULT_RUN_TAB: RunTab = 'overview';
+
+function parseRunTab(value: string | null): RunTab {
+  // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
+  // this function exists to check.
+  return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
+}
 
 function getStatusColor(status: RunStatus): string {
   switch (status) {
@@ -72,6 +100,59 @@ function RunDetailSkeleton() {
         <Skeleton className="h-24" />
       </div>
       <Skeleton className="h-96" />
+    </div>
+  );
+}
+
+/** The newest analysis run's state, and the way into the tab that details it. */
+function LatestAnalysisSummary({ runId }: { runId: string }) {
+  // limit 1: every listed run carries its whole nested `results` tree, and this line reads one
+  // row. The tab asks for a page of them under its own key.
+  const { data, isPending, isError, error } = useRunAnalysisRuns(runId, 1);
+  // The endpoint orders analysis runs created_at desc, so the newest is the first row.
+  const latest = data?.analysis_runs[0];
+  const warningCount = latest?.warnings?.length ?? 0;
+
+  let summary: React.ReactNode;
+  if (isPending) {
+    summary = <Skeleton className="mt-0.5 h-4 w-48" />;
+  } else if (isError) {
+    // Named rather than hidden: an empty line here would read as "this run has no analysis".
+    // The reason is rendered, not hidden in a `title`: a title never appears on touch or
+    // keyboard focus, and cannot be copied into a bug report. "Open Analysis" is the retry
+    // path — the tab has a real error card with a Try again button.
+    summary = (
+      <span className="min-w-0 break-words text-muted-foreground">
+        Could not load — {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
+      </span>
+    );
+  } else if (!latest) {
+    summary = <span className="text-muted-foreground">No analysis yet</span>;
+  } else {
+    summary = (
+      <span>
+        {latest.analysis_type} &middot; {latest.status} &middot;{' '}
+        {formatTimestamp(latest.created_at)}
+        {/* A run whose measurement types map to no analysis role still completes and produces
+            nothing, so "completed" alone would read as a clean bill of health. */}
+        {warningCount > 0 && ` · ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`}
+      </span>
+    );
+  }
+
+  return (
+    <div className="min-w-0 max-w-full sm:col-span-2" data-testid="latest-analysis-summary">
+      <dt className="min-w-0 max-w-full break-words text-muted-foreground">Latest analysis</dt>
+      <dd className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-2 break-words text-sm font-medium">
+        {summary}
+        {/* A link, not a button: the tab has a URL now, so this is navigation — middle-click,
+            copy and open-in-new-tab all work. */}
+        <Button asChild variant="link" size="sm" className="h-auto p-0">
+          <Link href={`/runs/${runId}?tab=analysis`} data-testid="open-analysis-tab">
+            Open Analysis
+          </Link>
+        </Button>
+      </dd>
     </div>
   );
 }
@@ -137,6 +218,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
                 <dd className={detailValueClassName}>{run.experiment_id}</dd>
               </div>
             )}
+            <LatestAnalysisSummary runId={run.id} />
           </dl>
         </CardContent>
       </Card>
@@ -237,10 +319,12 @@ function EventsTab({ runId }: { runId: string }) {
   );
 }
 
-export default function RunDetailPage() {
+function RunDetailContent() {
   const params = useParams<{ id: string }>();
   const runId = params.id;
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTab = parseRunTab(searchParams.get('tab'));
 
   const [run, setRun] = useState<RunDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -280,6 +364,22 @@ export default function RunDetailPage() {
     loadRun();
     return () => requestControllerRef.current?.abort();
   }, [loadRun]);
+
+  // replace, not push: switching tabs is not a step the back button should have to walk
+  // through, and other run-detail query parameters survive the rewrite.
+  const selectTab = useCallback(
+    (value: RunTab) => {
+      const next = new URLSearchParams(searchParams.toString());
+      if (value === DEFAULT_RUN_TAB) {
+        next.delete('tab');
+      } else {
+        next.set('tab', value);
+      }
+      const query = next.toString();
+      router.replace(query ? `/runs/${runId}?${query}` : `/runs/${runId}`);
+    },
+    [router, runId, searchParams]
+  );
 
   if (loading) {
     return (
@@ -405,7 +505,13 @@ export default function RunDetailPage() {
         )}
       </div>
 
-      <Tabs defaultValue="overview" className="min-w-0">
+      <Tabs
+        value={activeTab}
+        // Radix hands back a bare string; parsing it means `?tab=` can only ever be written
+        // with a member of the union.
+        onValueChange={(value) => selectTab(parseRunTab(value))}
+        className="min-w-0"
+      >
         <div className="w-full overflow-x-auto pb-1" data-testid="run-detail-tabs-scroll">
           <TabsList className="w-max">
             <TabsTrigger value="overview" className="flex-none">
@@ -413,6 +519,9 @@ export default function RunDetailPage() {
             </TabsTrigger>
             <TabsTrigger value="data" className="flex-none">
               Data
+            </TabsTrigger>
+            <TabsTrigger value="analysis" className="flex-none">
+              Analysis
             </TabsTrigger>
             <TabsTrigger value="assays" className="flex-none">
               Assays
@@ -433,6 +542,9 @@ export default function RunDetailPage() {
         </TabsContent>
         <TabsContent value="data" className="mt-4 min-w-0">
           <DataTab runId={runId} refreshKey={dataRefreshKey} />
+        </TabsContent>
+        <TabsContent value="analysis" className="mt-4 min-w-0">
+          <AnalysisTab key={runId} runId={runId} />
         </TabsContent>
         <TabsContent value="assays" className="mt-4 min-w-0">
           <AssaysTab
@@ -455,5 +567,20 @@ export default function RunDetailPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+export default function RunDetailPage() {
+  // useSearchParams needs a Suspense boundary above it; the run detail body is what waits.
+  return (
+    <Suspense
+      fallback={
+        <div className="px-4 lg:px-6 2xl:px-8 py-4">
+          <RunDetailSkeleton />
+        </div>
+      }
+    >
+      <RunDetailContent />
+    </Suspense>
   );
 }

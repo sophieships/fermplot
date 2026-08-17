@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
@@ -55,17 +56,41 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: () => <div>chart</div>,
 }));
 
+// Run detail's overview summarizes the run's newest analysis; these entry-point assertions
+// are about the Compare button and the tab strip around it.
+vi.mock('@/lib/api/endpoints/analysis', () => ({
+  analysisAPI: {
+    list: vi.fn().mockResolvedValue({
+      analysis_runs: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    }),
+    derivedMetrics: vi.fn(),
+    create: vi.fn(),
+    recompute: vi.fn(),
+  },
+}));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+}));
+
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ThemeProvider attribute="class" defaultTheme="light">
-        {children}
-      </ThemeProvider>
+      <QueryClientProvider client={client}>
+        <ThemeProvider attribute="class" defaultTheme="light">
+          {children}
+        </ThemeProvider>
+      </QueryClientProvider>
     );
   }
   return render(ui, { wrapper: Wrapper, ...options });
