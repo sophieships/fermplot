@@ -1,0 +1,134 @@
+"""Read-only endpoints for the experiments runs are grouped under."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import (
+    require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
+)
+from app.core.rate_limit import DATA_LIMIT, limiter
+from app.db.database import get_db
+from app.models.domain import Experiment, Run
+from app.schemas.auth import Principal
+from app.schemas.experiments import (
+    ExperimentListResponse,
+    ExperimentRead,
+    ExperimentStatusFilter,
+)
+
+router = APIRouter()
+
+
+def _run_count_column():
+    """Count each experiment's runs as one correlated subquery.
+
+    Both halves of the composite FK are matched (`runs_experiment_id_fkey`), so the count
+    stays workspace-local by the same rule the database enforces on the link itself —
+    a count of every row pointing at the id would be a cross-workspace read while the
+    workspace gate is dormant.
+    """
+    return (
+        select(func.count(Run.id))
+        .where(
+            Run.experiment_id == Experiment.id,
+            Run.workspace_id == Experiment.workspace_id,
+        )
+        .correlate(Experiment)
+        .scalar_subquery()
+        .label("run_count")
+    )
+
+
+def _experiment_read(experiment: Experiment, run_count: int) -> ExperimentRead:
+    return ExperimentRead(
+        id=experiment.id,
+        name=experiment.name,
+        description=experiment.description,
+        status=experiment.status,
+        run_count=run_count,
+        created_at=experiment.created_at,
+        updated_at=experiment.updated_at,
+    )
+
+
+@router.get(
+    "/experiments",
+    response_model=ExperimentListResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def list_experiments(
+    request: Request,
+    status: ExperimentStatusFilter | None = Query(None),
+    search: str | None = Query(None, min_length=1),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List workspace experiments, newest first, with their run counts."""
+    query = scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
+    if status is not None:
+        query = query.filter(Experiment.status == status)
+    if search is not None:
+        # Same escaping and same two searched columns as run discovery
+        # (`_apply_run_discovery_filters`): a literal `%` or `_` in a name is a character,
+        # not a wildcard.
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        query = query.filter(
+            or_(
+                Experiment.name.ilike(pattern, escape="\\"),
+                Experiment.description.ilike(pattern, escape="\\"),
+            )
+        )
+
+    # Counted before the run-count column is added: `total` is a count of experiments,
+    # and counting a query that already carries the subquery would compute it per row.
+    total = query.count()
+    rows = (
+        query.add_columns(_run_count_column())
+        .order_by(Experiment.created_at.desc(), Experiment.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    return ExperimentListResponse(
+        experiments=[
+            _experiment_read(experiment, run_count) for experiment, run_count in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}",
+    response_model=ExperimentRead,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def get_experiment(
+    request: Request,
+    experiment_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """Get one workspace experiment and its run count."""
+    row = (
+        scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
+        .add_columns(_run_count_column())
+        .filter(Experiment.id == experiment_id)
+        .first()
+    )
+    if row is None:
+        raise workspace_not_found("Experiment not found")
+    experiment, run_count = row
+    return _experiment_read(experiment, run_count)
