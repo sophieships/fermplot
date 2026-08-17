@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { useDebounce } from 'use-debounce';
+import { z } from 'zod';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import {
   Dialog,
@@ -38,9 +39,10 @@ const RECENT_STORAGE_KEY = 'fermplot.palette.recent';
 const RECENT_LIMIT = 5;
 
 /**
- * Destinations the palette can jump to. Mirrors `app-sidebar.tsx`'s module-private
- * `data` — the sidebar renders nested groups and feature-flagged surfaces the palette
- * has no use for, so the two lists are kept side by side rather than shared.
+ * Jump targets, deliberately not derived from `app-sidebar.tsx`'s nav data: that
+ * structure nests groups and hides feature-flagged surfaces, and flattening it would
+ * offer half-built pages. The cost is that a new sidebar destination has to be added
+ * here by hand — nothing enforces the two lists agreeing.
  */
 const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Dashboard', href: '/', icon: IconLayoutDashboard },
@@ -69,10 +71,18 @@ const FILTER_FIELDS: readonly FilterParam[] = [
   'campaign',
 ];
 
-interface RecentSelection {
-  label: string;
-  href: string;
-}
+/**
+ * localStorage is external, hand-editable input, so the history is parsed rather than
+ * trusted. `href` must be an in-app path: it goes straight to `router.push`, and a stored
+ * absolute URL would turn the palette into an off-site redirect.
+ */
+const RecentSelectionSchema = z.object({
+  label: z.string().min(1),
+  href: z.string().startsWith('/'),
+});
+const RecentSelectionsSchema = z.array(RecentSelectionSchema);
+
+type RecentSelection = z.infer<typeof RecentSelectionSchema>;
 
 interface PaletteItem extends RecentSelection {
   id: string;
@@ -88,20 +98,22 @@ interface PaletteSection {
   items: PaletteItem[];
 }
 
-function isRecentSelection(value: unknown): value is RecentSelection {
-  if (typeof value !== 'object' || value === null) return false;
-  const entry = value as Partial<RecentSelection>;
-  return typeof entry.label === 'string' && typeof entry.href === 'string';
-}
-
-/** Recent selections, newest first. Never throws: a corrupt entry just yields no history. */
+/**
+ * Stored jump history, in whatever order `rememberSelection` wrote it (newest first).
+ * Total by construction: unreadable, unparseable, or malformed storage yields no history
+ * rather than an exception, because the caller runs during render.
+ */
 function readRecentSelections(): RecentSelection[] {
+  if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
     if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isRecentSelection).slice(0, RECENT_LIMIT);
+    const parsed = RecentSelectionsSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) {
+      logError(parsed.error, { context: 'SearchModal.readRecentSelections' });
+      return [];
+    }
+    return parsed.data.slice(0, RECENT_LIMIT);
   } catch (error) {
     logError(error, { context: 'SearchModal.readRecentSelections' });
     return [];
@@ -152,8 +164,9 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   const [query, setQuery] = React.useState('');
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [debouncedQuery] = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
-  // Read once per open: a selection rewrites the list, and reordering it under the
-  // user's cursor would move the row they are about to press Enter on.
+  // Snapshot on mount, which the dialog makes once per open. localStorage is not
+  // reactive, and re-reading it after a selection would only churn the list on the way
+  // out.
   const [recent] = React.useState(readRecentSelections);
 
   const runsQuery = useQuery({
@@ -257,8 +270,10 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     [onClose, router]
   );
 
-  // The global handler ignores keydown from inputs (`isInputElement`), so the palette
-  // input owns ⌘K, Esc, and the roving highlight itself.
+  // ⌘K has to be re-bound here: the global handler skips keydown from inputs
+  // (`isInputElement`), so a second ⌘K while typing would otherwise do nothing. Arrows
+  // and Enter are local by nature. Escape is also caught by Radix's dismissable layer;
+  // handling it here keeps the close path uniform.
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -375,7 +390,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   );
 }
 
-/** ⌘K command palette: jump to a run, a filtered run list, or a page. */
+/** ⌘K / Ctrl+K command palette: jump to a run, a filtered run list, or a page. */
 export function SearchModal(): React.ReactElement {
   const { isModalOpen, closeModal } = useKeyboardShortcuts();
   const close = React.useCallback(() => closeModal('search'), [closeModal]);

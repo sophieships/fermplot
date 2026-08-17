@@ -100,6 +100,12 @@ function renderPalette(): HTMLInputElement {
   return screen.getByRole('combobox') as HTMLInputElement;
 }
 
+/** The history array of the most recent `localStorage.setItem`. */
+function lastStoredHistory(): unknown {
+  const [, written] = vi.mocked(window.localStorage.setItem).mock.lastCall ?? [];
+  return JSON.parse(String(written));
+}
+
 /** Type into the palette input. `fireEvent` keeps the 250 ms debounce on real timers. */
 function type(input: HTMLInputElement, value: string): void {
   fireEvent.change(input, { target: { value } });
@@ -292,6 +298,45 @@ describe('SearchModal command palette', () => {
     await waitFor(() =>
       expect(screen.queryByRole('option', { name: 'Fermentation 12' })).not.toBeInTheDocument()
     );
+  });
+
+  it.each([
+    ['unparseable storage', '{not json'],
+    ['an entry of the wrong shape', '[{"label":1}]'],
+    ['an off-app href', '[{"label":"Elsewhere","href":"https://elsewhere.example"}]'],
+  ])('renders with no history when storage holds %s', async (_case, stored) => {
+    vi.mocked(window.localStorage.getItem).mockReturnValue(stored);
+
+    renderPalette();
+
+    expect(await screen.findByRole('option', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByText('Recent')).not.toBeInTheDocument();
+  });
+
+  it('caps the stored history at five entries and never repeats one', async () => {
+    const stored = [1, 2, 3, 4, 5].map((n) => ({ label: `Run ${n}`, href: `/runs/run-${n}` }));
+    vi.mocked(window.localStorage.getItem).mockReturnValue(JSON.stringify(stored));
+    renderPalette();
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Run 3' }));
+
+    expect(lastStoredHistory()).toEqual([
+      { label: 'Run 3', href: '/runs/run-3' },
+      { label: 'Run 1', href: '/runs/run-1' },
+      { label: 'Run 2', href: '/runs/run-2' },
+      { label: 'Run 4', href: '/runs/run-4' },
+      { label: 'Run 5', href: '/runs/run-5' },
+    ]);
+
+    // A destination that is not already stored evicts the oldest instead of growing.
+    fireEvent.click(screen.getByRole('option', { name: 'Dashboard' }));
+    expect(lastStoredHistory()).toEqual([
+      { label: 'Dashboard', href: '/' },
+      { label: 'Run 1', href: '/runs/run-1' },
+      { label: 'Run 2', href: '/runs/run-2' },
+      { label: 'Run 3', href: '/runs/run-3' },
+      { label: 'Run 4', href: '/runs/run-4' },
+    ]);
   });
 
   it('explains what the server search covers when nothing matches', async () => {
