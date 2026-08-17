@@ -31,12 +31,13 @@ import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
-import { experimentIdLabel, useExperiment } from '@/features/runs/hooks/use-experiments';
+import { useExperiment } from '@/features/runs/hooks/use-experiments';
 import {
   ANALYSIS_READ_DENIED,
   analysisErrorMessage,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
+import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';

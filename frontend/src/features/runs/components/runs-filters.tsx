@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { RunFacets } from '@/lib/validation/runs.schema';
-import { experimentIdLabel } from '../hooks/use-experiments';
+import { experimentIdLabel } from '../lib/run-utils';
 import { type GroupingOption, RunStatus, type RunsFilterState } from '../types';
 
 interface RunsFiltersProps {

@@ -191,7 +191,9 @@ function RunsViewContent() {
 
   // Only fetched where a name would actually be shown, so the common case — an unfiltered,
   // ungrouped list — costs no extra request.
-  const experimentNames = useExperimentNames(Boolean(filters.experimentId));
+  const experimentNames = useExperimentNames(
+    Boolean(filters.experimentId) || groupBy === 'experiment'
+  );
 
   if (loading && !hasLoaded) {
     return <RunsSkeleton />;
@@ -258,6 +260,7 @@ function RunsViewContent() {
             onSelectionChange={updateSelection}
             groupBy={groupBy}
             density={density}
+            experimentNames={experimentNames}
           />
           <RunsPagination
             offset={offset}

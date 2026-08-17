@@ -14,3 +14,16 @@ export function getStatusColor(status: RunStatus | string): string {
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
   }
 }
+
+/**
+ * How much of an experiment's UUID stands in for its name.
+ *
+ * Long enough to tell two experiments apart in one list, short enough that it does not read
+ * as the identifier being the answer.
+ */
+export const EXPERIMENT_ID_LABEL_LENGTH = 8;
+
+/** What an experiment is called wherever its name is unavailable: a prefix of its id. */
+export function experimentIdLabel(experimentId: string): string {
+  return experimentId.slice(0, EXPERIMENT_ID_LABEL_LENGTH);
+}
