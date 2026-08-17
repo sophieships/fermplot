@@ -28,6 +28,8 @@
   "GET /api/settings/timezone/default": "authenticated",
   "GET /api/settings/{key}": "authenticated",
   "PUT /api/settings/{key}": "platform_admin",
+  "GET /api/experiments": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}": "workspace_viewer",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",
   "GET /api/runs/{run_id}": "workspace_viewer",

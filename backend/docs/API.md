@@ -53,7 +53,7 @@ Each constant is overridable via an environment variable:
 | Env var | Default | Intended for |
 | --- | --- | --- |
 | `RATE_LIMIT_UPLOAD` | `5/minute` | CSV uploads (`POST /api/upload`) |
-| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, and `/api/ingestions` |
+| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, and `/api/ingestions` |
 | `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
 | `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`) |
 | `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
@@ -580,6 +580,22 @@ Assay results identify metrics through `measurement_type_id`, `metric_code`, and
 `Measurement` read surface, `measurement_id` preserves that lineage. Sample phase is
 currently exposed as `phase_label`; a durable phase foreign key belongs with the
 `ProcessPhase` model work.
+
+### Experiments
+
+Read-only view of the experiments runs are grouped under. Creating an experiment and
+assigning runs to one are not implemented.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/experiments` | List workspace experiments, newest first, with their run counts |
+| `GET` | `/api/experiments/{experiment_id}` | Experiment detail record |
+
+The list accepts `limit` (`1` to `200`, default `50`), `offset`, `status` (`active` or
+`archived`; anything else is a `422`), and `search` (case-insensitive substring of name or
+description). `run_count` counts only the runs in the same workspace that `GET /api/runs`
+would list for that experiment, so archived runs are excluded — the count and the
+`/api/runs?experiment_id=` page it is rendered next to always agree.
 
 ### Metrics
 

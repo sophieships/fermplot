@@ -1,4 +1,5 @@
 import type { GroupingOption, RunView } from '../types';
+import { experimentIdLabel } from './run-utils';
 
 export interface GroupedRow {
   rowType: 'group' | 'data';
@@ -64,10 +65,25 @@ function buildGroupedRows(
   return result;
 }
 
-export function groupByExperiment(runs: RunView[], expandedGroups: Set<string>): GroupedRow[] {
+/** The group key for runs that belong to no experiment; not an experiment id. */
+const NO_EXPERIMENT_KEY = 'no-experiment';
+
+const EMPTY_EXPERIMENT_NAMES: ReadonlyMap<string, string> = new Map();
+
+export function groupByExperiment(
+  runs: RunView[],
+  expandedGroups: Set<string>,
+  experimentNames: ReadonlyMap<string, string> = EMPTY_EXPERIMENT_NAMES
+): GroupedRow[] {
   return buildGroupedRows(runs, expandedGroups, {
     keyPrefix: 'experiment',
-    getKey: (run) => run.experimentId ?? 'no-experiment',
+    getKey: (run) => run.experimentId ?? NO_EXPERIMENT_KEY,
+    // The key is a UUID, so the header is the experiment's name when the caller supplied
+    // one and a prefix of the id otherwise — the group key itself is never the label.
+    formatName: (key) =>
+      key === NO_EXPERIMENT_KEY
+        ? 'No experiment'
+        : (experimentNames.get(key) ?? experimentIdLabel(key)),
   });
 }
 
@@ -90,11 +106,12 @@ export function groupByStatus(runs: RunView[], expandedGroups: Set<string>): Gro
 export function groupData(
   runs: RunView[],
   groupBy: GroupingOption,
-  expandedGroups: Set<string>
+  expandedGroups: Set<string>,
+  experimentNames?: ReadonlyMap<string, string>
 ): GroupedRow[] {
   switch (groupBy) {
     case 'experiment':
-      return groupByExperiment(runs, expandedGroups);
+      return groupByExperiment(runs, expandedGroups, experimentNames);
     case 'status':
       return groupByStatus(runs, expandedGroups);
     default:

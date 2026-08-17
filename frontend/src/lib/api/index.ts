@@ -4,6 +4,13 @@ export { APIClient, apiClient } from './client';
 // Only backend-backed endpoint clients are promoted through this barrel.
 export { type AnalysisRunsListParams, analysisAPI } from './endpoints/analysis';
 export { curationAPI } from './endpoints/curation';
+export {
+  type Experiment,
+  type ExperimentListResponse,
+  type ExperimentStatusFilter,
+  type ExperimentsListParams,
+  experimentsAPI,
+} from './endpoints/experiments';
 export { type IngestionsListParams, ingestionsAPI } from './endpoints/ingestions';
 export {
   type MetricMappingListParams,

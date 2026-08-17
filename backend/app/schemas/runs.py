@@ -27,6 +27,9 @@ RunComparisonWarningCode = Literal[
     "missing_relative_time",
     "non_numeric_skipped",
 ]
+# The status a soft-deleted run carries. Archiving is a delete as far as discovery is
+# concerned, so both the run list and anything that counts runs have to skip it
+# (#473 for discovery, #475 for the experiment run counts).
 ARCHIVED_RUN_STATUS = "archived"
 # `runs.status` carries no CHECK constraint; the vocabulary is documented on the
 # model (`app/models/domain.py`, `Run.status`) and must be kept in sync here. No

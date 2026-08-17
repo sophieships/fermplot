@@ -64,6 +64,64 @@ describe('Grouping Functionality', () => {
       expect(dataRows.length).toBe(0);
     });
 
+    // The grouped table is the only consumer of `experimentNames`, so this renders through
+    // it: asserting on `groupByExperiment` alone would still pass if the table stopped
+    // forwarding the map at all.
+    it('renders resolved experiment names in the group headers', async () => {
+      const named = 'ffffffff-1111-4222-8333-444444444444';
+      const unnamed = 'aaaaaaaa-2222-4333-8444-555555555555';
+      const runs = generateTestRuns(2);
+      runs[0].experimentId = named;
+      runs[1].experimentId = unnamed;
+
+      renderWithProviders(
+        <RunsTable
+          runs={runs}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="experiment"
+          experimentNames={new Map([[named, 'Glucose feed screen']])}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
+      });
+      expect(screen.getByText('Glucose feed screen')).toBeInTheDocument();
+      expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
+      expect(screen.queryByText(named)).toBeNull();
+    });
+
+    // The header used to print the group key, which is a UUID. It now prints the name when
+    // the caller resolved one, and never the whole id.
+    it('labels experiment headers with names and falls back to an id prefix', () => {
+      const first = 'ffffffff-1111-4222-8333-444444444444';
+      const second = 'aaaaaaaa-2222-4333-8444-555555555555';
+      const runs = generateTestRuns(2);
+      runs[0].experimentId = first;
+      runs[1].experimentId = second;
+
+      const headers = groupByExperiment(
+        runs,
+        new Set(),
+        new Map([[first, 'Glucose feed screen']])
+      ).filter((row) => row.rowType === 'group');
+
+      expect(headers.map((header) => header.groupName)).toEqual([
+        'Glucose feed screen',
+        'aaaaaaaa',
+      ]);
+    });
+
+    it('labels the runs that belong to no experiment in words', () => {
+      const runs = generateTestRuns(1);
+      runs[0].experimentId = undefined;
+
+      const headers = groupByExperiment(runs, new Set()).filter((row) => row.rowType === 'group');
+
+      expect(headers.map((header) => header.groupName)).toEqual(['No experiment']);
+      expect(headers[0].groupKey).toBe('experiment-no-experiment');
+    });
+
     it('should expand and collapse experiment groups', () => {
       const expandedGroups = new Set<string>();
       const testRuns = mockRuns.slice(0, 4);

@@ -58,6 +58,8 @@ interface RunsTableProps {
   onSelectionChange: (selectedIds: Set<string>) => void;
   groupBy: GroupingOption;
   density?: 'comfortable' | 'compact';
+  /** Experiment names by id, for the group headers when grouping by experiment. */
+  experimentNames?: ReadonlyMap<string, string>;
 }
 
 function isDataRow(params: { data?: { rowType?: string } }): boolean {
@@ -100,6 +102,7 @@ export function RunsTable({
   onSelectionChange,
   groupBy,
   density = 'comfortable',
+  experimentNames,
 }: RunsTableProps) {
   const { resolvedTheme } = useTheme();
   const gridRef = useRef<AgGridReactType>(null);
@@ -281,8 +284,8 @@ export function RunsTable({
   );
 
   const displayData = useMemo(
-    () => groupData(runs, groupBy, expandedGroups),
-    [runs, groupBy, expandedGroups]
+    () => groupData(runs, groupBy, expandedGroups, experimentNames),
+    [runs, groupBy, expandedGroups, experimentNames]
   );
 
   const syncSelection = useCallback(() => {
