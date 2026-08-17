@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useState } from 'react';
@@ -108,7 +109,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       onUploadComplete?.(true, data.filename);
 
       setTimeout(() => {
-        router.push(`/analytics?file=${data.file_id}`);
+        router.push(`/runs/${data.run_id}`);
       }, 2000);
     } catch (error: unknown) {
       logError(error, { operation: 'uploadFile', fileName: file.name });
@@ -310,7 +311,13 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
             </div>
           </div>
           <div className="mt-3 text-xs text-green-600 dark:text-green-400">
-            Redirecting to analytics in a moment...
+            <Link
+              href={`/runs/${backendResponse.run_id}`}
+              className="font-medium text-green-700 underline dark:text-green-300"
+            >
+              View run
+            </Link>{' '}
+            &mdash; opening it automatically in a moment...
           </div>
           {backendResponse.resolution_status && (
             <ResolutionStatusDisplay status={backendResponse.resolution_status} />

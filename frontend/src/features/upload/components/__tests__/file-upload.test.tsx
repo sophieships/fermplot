@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FileUpload from '../file-upload';
 
+const navigationMocks = vi.hoisted(() => ({ push: vi.fn() }));
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: navigationMocks.push }),
 }));
 
 vi.mock('@/lib/api', () => ({
@@ -60,5 +62,37 @@ describe('FileUpload file-kind selector', () => {
     await waitFor(() => expect(apiClient.upload).toHaveBeenCalledTimes(1));
     const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
+  });
+});
+
+describe('FileUpload success routing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
+    vi.mocked(apiClient.upload).mockResolvedValue(uploadResponse);
+  });
+
+  it('offers the created run as a link once the upload succeeds', async () => {
+    render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    const link = await screen.findByRole('link', { name: 'View run' });
+    expect(link).toHaveAttribute('href', `/runs/${uploadResponse.run_id}`);
+  });
+
+  it('redirects to the created run rather than the analytics file view', async () => {
+    render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    // The component leaves the summary on screen for 2s before navigating.
+    await waitFor(
+      () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
+      { timeout: 3000 }
+    );
+    expect(navigationMocks.push).not.toHaveBeenCalledWith(expect.stringContaining('/analytics'));
   });
 });
