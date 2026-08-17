@@ -157,22 +157,30 @@ describe('RunTimeSeriesChart', () => {
     expect(callbacks).toHaveLength(0);
   });
 
-  // #478: 450px is over half of a 390x844 phone. The height is a style prop
-  // rather than a Tailwind class because ECharts sizes its canvas from the
-  // element, and a style change is the one update `echarts-for-react` answers
-  // with resize() instead of a zoom-resetting setOption.
-  it('shortens the canvas on a phone-width viewport', () => {
+  // #478: 450px is over half of a 390x844 phone. The height is a class on a
+  // wrapper and the chart fills it, so the first painted frame is already the
+  // right size -- a `useIsMobile` swap reported only after that frame, which
+  // painted 450 and then dropped to 300 -- and so a rotation across the
+  // breakpoint reaches ECharts as a resize() rather than a rebuilt option.
+  // The class sits on a wrapper and the chart fills it, because
+  // `echarts-for-react` spreads its own `{ height: 300 }` into the inline style
+  // and an inline height beats a class.
+  it('sizes the canvas by class and lets the chart fill it', () => {
     vi.stubGlobal('innerWidth', 390);
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
-    expect(lastHeight()).toBe(300);
+    expect(screen.getByTestId('chart').parentElement).toHaveClass('h-[300px]', 'md:h-[450px]');
+    expect(lastHeight()).toBe('100%');
   });
 
-  it('keeps the full canvas height above the mobile breakpoint', () => {
-    vi.stubGlobal('innerWidth', 1024);
+  // The height a `useIsMobile` swap produced arrived after the first paint, which
+  // meant a second render and a second option; the user's zoom survived only on
+  // `echarts-for-react` deep-comparing the two. One option is the guarantee.
+  it('builds one option for a phone mount', () => {
+    vi.stubGlobal('innerWidth', 390);
     render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
 
-    expect(lastHeight()).toBe(450);
+    expect(mocks.options).toHaveLength(1);
   });
 
   it('disconnects the observer on unmount', () => {
