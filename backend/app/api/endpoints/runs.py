@@ -7,6 +7,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import (
     BigInteger,
     Float,
@@ -87,6 +88,13 @@ from app.services.audit_snapshots import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
+from app.services.run_export import (
+    BUNDLE_COMPONENTS,
+    DEFAULT_COMPONENTS,
+    bundle_filename,
+    iter_run_bundle,
+    parse_bundle_components,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -1277,6 +1285,38 @@ async def get_run_data(
         unified_time=unified_time,
         variables=variables,
         metadata=run.run_metadata,
+    )
+
+
+@router.get(
+    "/runs/{run_id}/export",
+    response_class=StreamingResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def export_run_bundle(
+    request: Request,
+    run_id: str,
+    include: str = Query(
+        DEFAULT_COMPONENTS,
+        description=f"Comma-separated bundle components: {', '.join(BUNDLE_COMPONENTS)}.",
+    ),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """Stream a ZIP bundle of one run's data, provenance, and source files."""
+    try:
+        components = parse_bundle_components(include)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    run = _get_scoped_run_or_404(db, run_id, actor)
+
+    return StreamingResponse(
+        iter_run_bundle(db, actor, run, components),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{bundle_filename(run)}"',
+        },
     )
 
 
