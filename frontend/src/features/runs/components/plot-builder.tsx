@@ -78,8 +78,11 @@ export function PlotBuilder({
 
   if (variables.length === 0) return null;
 
-  // What the chart draws, counted the way the chart counts it: `drawnAxes`
-  // resolves `hidden` away and drops an axis left empty.
+  // The axis count is the chart's own: `drawnAxes` resolves `hidden` away and
+  // drops an axis left empty -- except when nothing is left at all, where it
+  // keeps the stored axes rather than hand ECharts none, so hiding every
+  // variable reads as "0 shown" against the axes still drawn. The shown count is
+  // counted off the variables, which is the list the checkboxes act on.
   const shownCount = variables.filter((variable) => !hidden.has(variable.variable_name)).length;
   const axisCount = drawnAxes(layout).length;
   const summary = `${shownCount} shown · ${axisCount} ${axisCount === 1 ? 'axis' : 'axes'}`;

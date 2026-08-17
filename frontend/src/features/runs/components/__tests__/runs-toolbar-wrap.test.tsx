@@ -4,7 +4,8 @@ import { RunStatus, type RunsFilterState } from '../../types';
 import { RunsFilters } from '../runs-filters';
 import { SelectionToolbar } from '../selection-toolbar';
 
-// #478, asserted the way #397's run-detail mobile test asserts: happy-dom lays
+// #478, asserted the way #397's run-detail mobile assertions do (they live in
+// `features/comparison/__tests__/entry-points.test.tsx`): happy-dom lays
 // nothing out, so `scrollWidth` reads 0 for every element and an overflow
 // assertion against it would pass whatever the classes said. What can be pinned
 // is that these rows are allowed to wrap, and that a button whose label goes

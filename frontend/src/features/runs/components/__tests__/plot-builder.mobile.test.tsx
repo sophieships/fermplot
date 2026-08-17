@@ -8,8 +8,8 @@ import { PlotBuilder } from '@/features/runs/components/plot-builder';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
-// Radix's Select drives its trigger with the pointer-capture APIs happy-dom
-// does not implement.
+// Radix's Select drives its trigger with the pointer-capture APIs happy-dom does
+// not implement, and scrolls the chosen option into view.
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.setPointerCapture = vi.fn();
@@ -17,7 +17,8 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-// `useIsMobile` reads `window.innerWidth`; 390 is the iPhone width #478 is about.
+// `useIsMobile` decides on `window.innerWidth` (it also registers a `matchMedia`
+// listener, which the shared setup stubs); 390 is the iPhone width #478 is about.
 beforeEach(() => {
   vi.stubGlobal('innerWidth', 390);
 });

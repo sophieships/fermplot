@@ -74,7 +74,10 @@ export function SelectionToolbar({
           </span>
         )}
 
-        {/* Below `sm` these three shed the long half of their label, which is
+        {/* `sm`, not the `md` the chart and the assays table use: a row of
+            buttons runs out of room before a table does, and shortening a label
+            costs nothing above a phone. Below `sm` these three shed the long
+            half of their label, which is
             what leaves room for the selection count and Compare on one or two
             lines of a 390px phone. The two exports keep a visible CSV/JSON:
             they draw the same download glyph, so icon-only would leave a
