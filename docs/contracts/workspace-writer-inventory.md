@@ -84,3 +84,27 @@ only supported full-corpus loader; `scripts/synth_data/load_corpus.py` remains o
 for explicit-workspace legacy use.
 
 The "Required Writer Rules" section stays in force for all new writers.
+
+## Run rename and archive amendment (2026-08-17)
+
+The `app/api/endpoints/runs.py` row above also covers two writers added in
+GitHub issue #473: `PATCH /api/runs/{run_id}` (workspace scientist) renames a
+run, edits its description, and restores it from the archive, and
+`DELETE /api/runs/{run_id}` (workspace admin) archives it by setting
+`status = 'archived'`.
+
+Both satisfy the "Required Writer Rules" that stay in force. Ownership comes
+only from the resolved request context: each writer loads the run through
+`_get_scoped_run_or_404`, so a request body can never choose an owner and a run
+in another workspace is a generic 404 taken before any write. Each mutation is
+recorded through `app/services/audit.py` under `TargetType.RUN` with the owning
+`workspace_id`, and the pair has positive plus cross-workspace negative coverage
+in `backend/tests/test_workspace_write_scoping.py`.
+
+Archiving is deliberately a soft delete recorded in the audit chain rather than a
+hard delete or a curation-ledger action. A hard delete would cascade into
+measurements, samples, and phases and would break the unique `corpus_run_key`
+provenance index; `CurationAction.action_type` is CHECK-constrained to
+measurement and mapping actions, so a run-level ledger entry would need a
+migration and would add nothing the hash-chained audit rows do not already
+provide.
