@@ -46,6 +46,23 @@ export type RunTimeSeriesOption = ComposeOption<
 const Y_AXIS_NAME_GAP = 45;
 
 /**
+ * Height, in px, reserved below the plot for the x-axis labels, its name and the
+ * zoom slider.
+ *
+ * Absolute rather than the `'15%'` this shipped with, because the two things it
+ * has to keep apart are anchored to opposite edges. ECharts pins a horizontal
+ * slider a fixed distance above the canvas bottom -- 30px of filler, a 7px edge
+ * gap and a 7px brush handle, so its top is `height - 44`
+ * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,145-151`) -- while a
+ * percentage band shrinks with the canvas. Measured through the SVG renderer:
+ * 15% cleared the x-axis name by 7.5px at 450px tall and *overlapped the slider
+ * by 15px* at the 300px this chart uses on a phone, painting "Time (h)" inside
+ * the zoom control. 70px clears it by 10px at every height, and at 450 it moves
+ * the name 2.5px from where it has always been.
+ */
+const BOTTOM_BAND_PX = 70;
+
+/**
  * Canvas width, in px, up to which the legend labels are truncated.
  *
  * Same split the comparison chart uses
@@ -158,7 +175,7 @@ export function buildRunTimeSeriesOption(
     grid: {
       left: placement.gridLeft,
       right: placement.gridRight,
-      bottom: '15%',
+      bottom: BOTTOM_BAND_PX,
       top: 50,
       containLabel: true,
     },

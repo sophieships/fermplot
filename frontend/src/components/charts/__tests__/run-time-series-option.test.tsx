@@ -26,6 +26,16 @@ echarts.use([SVGRenderer]);
 /** Default width for the SVG renders here, so name positions can be compared to it. */
 const RENDER_WIDTH = 1200;
 
+/**
+ * Default height for the SVG renders here: the canvas height the chart uses at
+ * `md` and up (`components/charts/run-chart-height.ts`). The phone height is
+ * passed explicitly where it matters.
+ */
+const RENDER_HEIGHT = 450;
+
+/** The height the chart is given below `md`. */
+const PHONE_HEIGHT = 300;
+
 const charts: echarts.ECharts[] = [];
 const containers: HTMLElement[] = [];
 
@@ -60,7 +70,8 @@ function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
  */
 function renderExpectingNoMissingModules(
   option: RunTimeSeriesOption,
-  width = RENDER_WIDTH
+  width = RENDER_WIDTH,
+  height = RENDER_HEIGHT
 ): HTMLElement {
   const errors: string[] = [];
   const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -75,7 +86,7 @@ function renderExpectingNoMissingModules(
     const chart = echarts.init(container, undefined, {
       renderer: 'svg',
       width,
-      height: 450,
+      height,
     });
     charts.push(chart);
     chart.setOption({ ...option, animation: false });
@@ -185,11 +196,6 @@ function axisNameXs(container: HTMLElement): number[] {
     .map((match) => Number(match[1]));
 }
 
-// The ported domains are figure fractions and neither Plotly nor ECharts
-// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
-// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
-// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
-// that; only the rendered geometry does.
 interface MediaUnit {
   query?: { maxWidth?: number; minWidth?: number };
   option: { legend: Record<string, unknown> & { textStyle: Record<string, unknown> } };
@@ -201,6 +207,53 @@ function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
   return [media[0], media[1]];
 }
 
+/** Vertical centre of the x-axis name, in px from the canvas top. */
+function xAxisNameCenterY(container: HTMLElement): number {
+  const node = [...container.querySelectorAll('text')].find(
+    (text) => text.textContent === 'Time (h)'
+  );
+  if (!node) throw new Error('the x axis drew no name');
+  const transform = node.getAttribute('transform') ?? '';
+  const match = /translate\([-\d.]+ ([-\d.]+)\)/.exec(transform);
+  if (!match) throw new Error(`the x axis name is not translated: ${transform}`);
+  return Number(match[1]);
+}
+
+/**
+ * Distance from the canvas bottom to the top of a horizontal zoom slider: 30px
+ * of filler, a 7px edge gap and a 7px brush handle
+ * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,145-151`).
+ */
+const SLIDER_TOP_FROM_BOTTOM_PX = 44;
+
+/** Half the x-axis name's glyph box, so the assertion is about its lowest pixel. */
+const NAME_HALF_HEIGHT_PX = 6;
+
+// The band below the plot holds the x-axis labels, the axis name and the zoom
+// slider, and the slider is pinned to the canvas bottom while the name is pushed
+// down by the band. A percentage band shrank with the canvas: at the 300px this
+// chart uses on a phone, `'15%'` drew "Time (h)" 15px inside the slider's frame,
+// illegible on top of the zoom control. Only the rendered geometry shows it --
+// the option looks the same at both heights.
+describe('buildRunTimeSeriesOption bottom band', () => {
+  it.each([
+    ['a phone canvas', PHONE_HEIGHT, fourUnitRun],
+    ['a phone canvas with one axis', PHONE_HEIGHT, singleUnitRun],
+    ['a desktop canvas', RENDER_HEIGHT, fourUnitRun],
+  ])('keeps the x-axis name clear of the zoom slider on %s', (_name, height, data) => {
+    const container = renderExpectingNoMissingModules(optionFor(data, { width: 390 }), 390, height);
+
+    expect(xAxisNameCenterY(container) + NAME_HALF_HEIGHT_PX).toBeLessThan(
+      height - SLIDER_TOP_FROM_BOTTOM_PX
+    );
+  });
+});
+
+// The ported domains are figure fractions and neither Plotly nor ECharts
+// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
+// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
+// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
+// that; only the rendered geometry does.
 describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   it('elides the labels below the cutoff and leaves them whole above it', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
