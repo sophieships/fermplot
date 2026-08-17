@@ -18,7 +18,9 @@ from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
-_ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(_[a-z0-9]+)?$")
+_ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(?:_[a-z0-9]+)*$")
+_PYTEST_WORKER_ID = re.compile(r"^gw[0-9]+$")
+_MAX_POSTGRES_IDENTIFIER_LENGTH = 63
 _SYSTEM_DATABASE_NAMES = frozenset({"fermplot", "postgres", "template0", "template1"})
 _ROUTING_QUERY_KEYS = frozenset(
     {"database", "dbname", "host", "hostaddr", "port", "service"}
@@ -62,6 +64,23 @@ class TestDatabaseConfig:
     database_url: str
     migration_database_url: str
     target: DatabaseTarget
+
+    def for_sibling_database(self, database_name: str) -> TestDatabaseConfig:
+        """Return validated URLs for a sibling disposable database."""
+        _validate_disposable_database_name("derived database", database_name)
+        database_url = _replace_database_name(self.database_url, database_name)
+        migration_database_url = _replace_database_name(
+            self.migration_database_url, database_name
+        )
+        return TestDatabaseConfig(
+            database_url=database_url,
+            migration_database_url=migration_database_url,
+            target=DatabaseTarget(
+                host=self.target.host,
+                port=self.target.port,
+                database=database_name,
+            ),
+        )
 
     def child_environment(
         self, environ: Mapping[str, str] | None = None
@@ -114,6 +133,25 @@ def validate_test_database_environment(
     )
 
 
+def derive_worker_database_configs(
+    config: TestDatabaseConfig,
+    worker_id: str | None,
+) -> tuple[TestDatabaseConfig, TestDatabaseConfig]:
+    """Return the working and template configs for one pytest process."""
+    normalized_worker = "master" if worker_id is None else worker_id
+    if normalized_worker == "master":
+        working_name = config.target.database
+    elif _PYTEST_WORKER_ID.fullmatch(normalized_worker):
+        working_name = f"{config.target.database}_{normalized_worker}"
+    else:
+        raise TestDatabaseSafetyError(
+            "PYTEST_XDIST_WORKER must be absent, 'master', or match ^gw[0-9]+$"
+        )
+    working = config.for_sibling_database(working_name)
+    template = config.for_sibling_database(f"{working_name}_template")
+    return working, template
+
+
 def validate_test_upload_storage_path(value: str) -> Path:
     """Validate a runner-owned temporary upload directory."""
     candidate = Path(value)
@@ -159,14 +197,7 @@ def reset_test_database(config: TestDatabaseConfig) -> None:
     with _without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT pg_terminate_backend(pid)
-                    FROM pg_stat_activity
-                    WHERE datname = %s AND pid <> pg_backend_pid()
-                    """,
-                    (config.target.database,),
-                )
+                _terminate_connections(cursor, config.target.database)
                 cursor.execute(
                     sql.SQL("DROP DATABASE IF EXISTS {}").format(
                         sql.Identifier(config.target.database)
@@ -175,6 +206,42 @@ def reset_test_database(config: TestDatabaseConfig) -> None:
                 cursor.execute(
                     sql.SQL("CREATE DATABASE {}").format(
                         sql.Identifier(config.target.database)
+                    )
+                )
+
+
+def rebuild_template_database(config: TestDatabaseConfig) -> None:
+    """Drop and recreate one validated worker-private template database."""
+    reset_test_database(config)
+
+
+def clone_test_database(
+    working: TestDatabaseConfig,
+    template: TestDatabaseConfig,
+) -> None:
+    """Replace a working database with an exact clone of its template."""
+    _require_sibling_targets(working, template)
+    if not template.target.database.endswith("_template"):
+        raise TestDatabaseSafetyError("Clone source must be a disposable template")
+    if template.target.database != f"{working.target.database}_template":
+        raise TestDatabaseSafetyError(
+            "Template database name must match the working database"
+        )
+
+    with _without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(working), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                _terminate_connections(cursor, working.target.database)
+                _terminate_connections(cursor, template.target.database)
+                cursor.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                        sql.Identifier(working.target.database)
+                    )
+                )
+                cursor.execute(
+                    sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                        sql.Identifier(working.target.database),
+                        sql.Identifier(template.target.database),
                     )
                 )
 
@@ -217,16 +284,23 @@ def _required(environ: Mapping[str, str], name: str) -> str:
 
 def _parse_test_url(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
     parsed, target = _parse_target(variable_name, value)
-    if target.database in _SYSTEM_DATABASE_NAMES:
-        raise TestDatabaseSafetyError(
-            f"{variable_name} cannot target protected database {target.database!r}"
-        )
-    if not _ALLOWED_DATABASE_NAME.fullmatch(target.database):
-        raise TestDatabaseSafetyError(
-            f"{variable_name} database must match "
-            "^(test|fermplot_test)(_[a-z0-9]+)?$"
-        )
+    _validate_disposable_database_name(variable_name, target.database)
     return parsed, target
+
+
+def _validate_disposable_database_name(variable_name: str, database: str) -> None:
+    if database in _SYSTEM_DATABASE_NAMES:
+        raise TestDatabaseSafetyError(
+            f"{variable_name} cannot target protected database {database!r}"
+        )
+    if (
+        len(database.encode("utf-8")) > _MAX_POSTGRES_IDENTIFIER_LENGTH
+        or not _ALLOWED_DATABASE_NAME.fullmatch(database)
+    ):
+        raise TestDatabaseSafetyError(
+            f"{variable_name} database must be a PostgreSQL-safe disposable name "
+            "beginning with test or fermplot_test"
+        )
 
 
 def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
@@ -269,6 +343,35 @@ def _admin_dsn(config: TestDatabaseConfig) -> str:
     parsed = make_url(config.migration_database_url).set(database="postgres")
     driver = "postgresql" if parsed.drivername.startswith("postgres") else parsed.drivername
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
+
+
+def _replace_database_name(value: str, database_name: str) -> str:
+    parsed = make_url(value).set(database=database_name)
+    return parsed.render_as_string(hide_password=False)
+
+
+def _require_sibling_targets(
+    working: TestDatabaseConfig,
+    template: TestDatabaseConfig,
+) -> None:
+    if (
+        working.target.host != template.target.host
+        or working.target.port != template.target.port
+    ):
+        raise TestDatabaseSafetyError(
+            "Working and template databases must share a host and port"
+        )
+
+
+def _terminate_connections(cursor, database_name: str) -> None:
+    cursor.execute(
+        """
+        SELECT pg_terminate_backend(pid)
+        FROM pg_stat_activity
+        WHERE datname = %s AND pid <> pg_backend_pid()
+        """,
+        (database_name,),
+    )
 
 
 @contextmanager

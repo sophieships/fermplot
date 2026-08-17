@@ -1,7 +1,7 @@
 """System settings model for application configuration."""
 
 from sqlalchemy import Column, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -33,6 +33,7 @@ class SystemSetting(Base):
     description = Column(Text, nullable=True)
     updated_at = Column(
         "updated_at",
+        TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),

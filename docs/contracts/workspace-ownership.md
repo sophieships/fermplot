@@ -155,6 +155,16 @@ series shipped as GitHub PRs #425–#436 and merged on 2026-07-17. Read every
 
 The decisions themselves are unchanged and remain locked.
 
+#### Rolling baseline amendment (2026-08-17)
+
+The delivered workspace behavior previously attributed to revisions `0006` through
+`0013` is now created atomically by the single mutable pre-user baseline,
+`pre_user_20260817_01`. This changes construction history only. Non-null direct owners,
+same-workspace lineage, hash-v2 audit identity, corpus ownership, hidden-object
+behavior, and database enforcement remain unchanged. While the repository has no
+external users or irreplaceable database, stale local revisions must be rebuilt with
+`make dev-db-rebuild`; no ownership-loss downgrade exists.
+
 ## Metric Identity Amendment
 
 This contract amends the pre-workspace auto-creation rule in
