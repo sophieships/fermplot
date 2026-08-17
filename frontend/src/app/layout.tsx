@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { QueryProvider } from '@/components/query-provider';
 import { ThemeProvider } from '@/components/theme-provider';
+import { Toaster } from '@/components/ui/sonner';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 import { AuthProvider } from '@/providers/auth-provider';
 
@@ -41,6 +42,10 @@ export default function RootLayout({
           <QueryProvider>
             <AuthProvider>
               <WorkspaceAppShell>{children}</WorkspaceAppShell>
+              {/* The host every toast() renders into. Nothing mounted it before, so the
+                  toasts in use-metric-mutations and the run Analysis tab — including the 403
+                  explanation #472 requires — went nowhere. */}
+              <Toaster />
             </AuthProvider>
           </QueryProvider>
         </ThemeProvider>
