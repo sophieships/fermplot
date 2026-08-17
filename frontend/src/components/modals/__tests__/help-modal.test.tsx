@@ -73,6 +73,14 @@ describe('HelpModal', () => {
     );
   });
 
+  it('closes itself when the dialog is dismissed', async () => {
+    render(<HelpModal />);
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(shortcutMocks.closeModal).toHaveBeenCalledWith('help');
+  });
+
   it('swaps the help dialog for the keyboard shortcuts dialog', async () => {
     render(<HelpModal />);
 
