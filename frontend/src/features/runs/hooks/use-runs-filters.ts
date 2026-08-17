@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce, useDebouncedCallback } from 'use-debounce';
+import { UuidSchema } from '@/lib/validation/common.schema';
 import type { RunsFilterState } from '../types';
 import { RunStatus } from '../types';
 
@@ -25,6 +26,22 @@ function filtersToQueryString(filters: RunsFilterState): string {
   return params.toString();
 }
 
+/**
+ * The experiment id the URL asks to filter by, or none when it is not an id.
+ *
+ * Every other filter here is a free-form string the backend accepts, but `experiment_id` is
+ * declared a UUID server-side (`runs.py`), so a hand-edited or truncated value returns 422
+ * and the runs view replaces the whole list with an error card — before the chip that would
+ * clear the filter is rendered, leaving no way out but editing the URL. Dropping the value
+ * degrades to an unfiltered list, which is recoverable; `status` already falls back the
+ * same way.
+ */
+function experimentIdParam(searchParams: URLSearchParams): string {
+  const value = searchParams.get('experiment_id');
+  if (!value) return '';
+  return UuidSchema.safeParse(value).success ? value : '';
+}
+
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
   const statusParam = searchParams.get('status');
   const validStatuses = Object.values(RunStatus) as string[];
@@ -41,7 +58,7 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
     organism: searchParams.get('organism') || '',
     product: searchParams.get('product') || '',
     campaign: searchParams.get('campaign') || '',
-    experimentId: searchParams.get('experiment_id') || '',
+    experimentId: experimentIdParam(searchParams),
   };
 }
 

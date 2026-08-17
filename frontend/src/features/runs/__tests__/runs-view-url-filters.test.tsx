@@ -131,6 +131,20 @@ describe('RunsView with an experiment_id in the URL', () => {
     expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
   });
 
+  it('drops a malformed experiment_id instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('experiment_id=not-a-uuid');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(runsAPI.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ experiment_id: expect.anything() }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+    expect(experimentsAPI.list).not.toHaveBeenCalled();
+  });
+
   it('reads no experiment names for an unfiltered list', async () => {
     mocks.searchParams = new URLSearchParams();
 

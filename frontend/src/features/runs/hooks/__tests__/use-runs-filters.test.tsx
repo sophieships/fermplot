@@ -47,7 +47,6 @@ describe('useRunsFilters facet passthrough', () => {
     'organism',
     'product',
     'campaign',
-    'experiment_id',
   ])('counts a lone %s param as an active filter', (param) => {
     mocks.searchParams = new URLSearchParams(`${param}=Something`);
 
@@ -82,6 +81,7 @@ describe('useRunsFilters facet passthrough', () => {
 
     const { result } = renderHook(() => useRunsFilters());
     expect(result.current.filters.experimentId).toBe(experimentId);
+    expect(result.current.hasActiveFilters).toBe(true);
 
     act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
     await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
@@ -94,6 +94,20 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.filters.experimentId).toBe('');
     expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
   });
+
+  // A value the backend declares a UUID would 422 the whole list, and the error card that
+  // replaces the view does not render the chip that would clear it.
+  it.each(['not-a-uuid', 'ffffffff-1111-4222-8333', ''])(
+    'ignores the malformed experiment_id %o',
+    (value) => {
+      mocks.searchParams = new URLSearchParams(`experiment_id=${value}`);
+
+      const { result } = renderHook(() => useRunsFilters());
+
+      expect(result.current.filters.experimentId).toBe('');
+      expect(result.current.hasActiveFilters).toBe(false);
+    }
+  );
 
   // A palette filter jump lands on /runs while /runs is already mounted, so the filters
   // have to follow the URL rather than the state seeded at mount.
