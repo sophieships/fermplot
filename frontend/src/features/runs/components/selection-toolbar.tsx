@@ -29,11 +29,11 @@ export function SelectionToolbar({
   return (
     <div
       className={cn(
-        'sticky top-0 z-20 flex items-center justify-between gap-4 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg',
+        'sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg',
         className
       )}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 bg-blue-500 rounded-full" />
           <span className="text-sm font-medium text-blue-900 dark:text-blue-100">
@@ -52,7 +52,7 @@ export function SelectionToolbar({
         </Button>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {onCompare && (
           <Button
             variant="outline"
@@ -74,24 +74,31 @@ export function SelectionToolbar({
           </span>
         )}
 
+        {/* Below `sm` these three keep their icon and lose their label, which is
+            what leaves room for the selection count and Compare on one or two
+            lines of a 390px phone. The `aria-label` is the accessible name at
+            every width, so the label going quiet cannot make the button
+            nameless. */}
         <Button
           variant="outline"
           size="sm"
           onClick={() => onExport('csv')}
+          aria-label="Export CSV"
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
-          <IconDownload className="h-4 w-4 mr-2" />
-          Export CSV
+          <IconDownload className="h-4 w-4 sm:mr-2" />
+          <span className="hidden sm:inline">Export CSV</span>
         </Button>
 
         <Button
           variant="outline"
           size="sm"
           onClick={() => onExport('json')}
+          aria-label="Export JSON"
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
-          <IconDownload className="h-4 w-4 mr-2" />
-          Export JSON
+          <IconDownload className="h-4 w-4 sm:mr-2" />
+          <span className="hidden sm:inline">Export JSON</span>
         </Button>
 
         {onDelete && (
@@ -99,10 +106,11 @@ export function SelectionToolbar({
             variant="outline"
             size="sm"
             onClick={onDelete}
+            aria-label="Delete"
             className="border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50"
           >
-            <IconTrash className="h-4 w-4 mr-2" />
-            Delete
+            <IconTrash className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Delete</span>
           </Button>
         )}
       </div>

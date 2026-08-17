@@ -575,10 +575,10 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
 @pytest.mark.integration
 def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgres):
-    """Reconciled seed codes must not collide with the 0001 migration codes.
+    """Reconciled seed codes must not collide with baseline metric codes.
 
-    The migration seeds 'glucose'/'product_concentration' and the seed reuses
-    those codes (see #368), so each assay column resolves to exactly one
+    The metric seed reuses 'glucose'/'product_concentration' codes (see #368),
+    so each assay column resolves to exactly one
     canonical metric instead of matching two rows for the same normalized term.
     """
     engine = create_engine(os.environ["DATABASE_URL"])

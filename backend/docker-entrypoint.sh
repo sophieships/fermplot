@@ -14,24 +14,30 @@ case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
     ;;
 esac
 
-case "${BOOTSTRAP_DEMO_DATA:-false}" in
-  [Tt][Rr][Uu][Ee])
-    BOOTSTRAP_DEMO_DATA_ACTIVE=1
-    ;;
-  [Ff][Aa][Ll][Ss][Ee]|"")
-    BOOTSTRAP_DEMO_DATA_ACTIVE=0
+if [ -n "${BOOTSTRAP_DEMO_DATA+set}" ]; then
+  echo "BOOTSTRAP_DEMO_DATA was replaced by DEV_DATA_PROFILE (none|minimal|demo|scale); unset it and set DEV_DATA_PROFILE=demo for the previous behavior." >&2
+  exit 1
+fi
+
+case "${DEV_DATA_PROFILE-none}" in
+  none|minimal|demo|scale)
+    DEV_DATA_PROFILE_ACTIVE="${DEV_DATA_PROFILE-none}"
     ;;
   *)
-    echo "BOOTSTRAP_DEMO_DATA must be 'true' or 'false'" >&2
+    echo "DEV_DATA_PROFILE must be one of: none, minimal, demo, scale" >&2
     exit 1
     ;;
 esac
 
-if [ "$BOOTSTRAP_DEMO_DATA_ACTIVE" = "1" ] && {
-  [ "${ENV:-production}" != "development" ] || [ "$WORKSPACE_ENFORCEMENT_ACTIVE" != "1" ];
-}; then
-  echo "BOOTSTRAP_DEMO_DATA requires development workspace enforcement." >&2
-  exit 1
+if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
+  if [ "${ENV:-production}" != "development" ] || [ "$WORKSPACE_ENFORCEMENT_ACTIVE" != "1" ]; then
+    echo "DEV_DATA_PROFILE=$DEV_DATA_PROFILE_ACTIVE requires development workspace enforcement." >&2
+    exit 1
+  fi
+  if [ -z "${MIGRATION_DATABASE_URL:-}" ]; then
+    echo "DEV_DATA_PROFILE=$DEV_DATA_PROFILE_ACTIVE requires MIGRATION_DATABASE_URL." >&2
+    exit 1
+  fi
 fi
 
 if [ "${SYNC_DEV_VENV:-0}" = "1" ]; then
@@ -94,21 +100,30 @@ if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   if [ "${ENV:-production}" = "development" ]; then
     echo "Ensuring deterministic development personas..."
     python -m app.db.seeds.runner development
-    if [ "$BOOTSTRAP_DEMO_DATA_ACTIVE" = "1" ]; then
-      if [ -z "$MIGRATION_DATABASE_URL" ]; then
-        echo "BOOTSTRAP_DEMO_DATA requires MIGRATION_DATABASE_URL." >&2
-        exit 1
-      fi
-      echo "Ensuring development metric catalog..."
+    echo "Ensuring development metric catalog..."
+    if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
       DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
+    else
+      python -m app.db.seeds.runner metrics
+    fi
+
+    if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
       echo "Ensuring Development Sandbox demo data..."
       python -m scripts.synth_data.demo_data bootstrap \
         --profile sandbox \
         --workspace development-sandbox \
         --actor local-docker-startup
+    fi
+    if [ "$DEV_DATA_PROFILE_ACTIVE" = "demo" ]; then
       echo "Ensuring Fictional Company History preview data..."
       python -m scripts.synth_data.demo_data bootstrap \
         --profile company-preview \
+        --workspace fictional-company-history \
+        --actor local-docker-startup
+    elif [ "$DEV_DATA_PROFILE_ACTIVE" = "scale" ]; then
+      echo "Ensuring Fictional Company History scale data..."
+      python -m scripts.synth_data.demo_data bootstrap \
+        --profile company-full \
         --workspace fictional-company-history \
         --actor local-docker-startup
     fi

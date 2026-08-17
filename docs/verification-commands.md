@@ -17,9 +17,10 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | Next.js production build |
 | Frontend Biome check | `frontend` | `bun run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | Backend unit/style/doc checks, frontend checks, and docs build |
-| Local integration CI | repo root | `make ci-integration` | Reset, migrate, and test only an explicitly named disposable PostgreSQL database |
+| Local integration CI | repo root | `make ci-integration` | Migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
 | Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
 | Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
+| Development DB rebuild | repo root | `make dev-db-rebuild` | Validate, recreate, migrate, seed, and profile-load only the explicit local development target |
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
 | Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
@@ -55,21 +56,31 @@ make test-db-check
 make ci-integration
 ```
 
-The target database name must match `^(test|fermplot_test)(_[a-z0-9]+)?$`.
-`make test-db-reset` drops and recreates that validated target. No Make target
-resets the development database; inspect and back it up first, then use a
-separately reviewed operator procedure for any destructive development reset.
+The target database name must begin with `test` or `fermplot_test` and contain
+only safe lowercase alphanumeric suffixes. Pytest derives worker-private names
+such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
+`make test-db-reset` drops and recreates that validated target.
+`make dev-db-rebuild` is the destructive intent for a local pre-user development
+database. It fails before connecting unless `ENV=development`, workspace
+enforcement, matching application/owner URLs, a known local host, and a known
+development database name are explicit.
+The repository intentionally has one rolling revision. Schema changes bump its ID;
+stale databases fail with the same rebuild instruction, and downgrade is unsupported.
 `make db-backup` defaults to the project's `fermplot-db` container so the
 `pg_dump` client matches the PostgreSQL server. Set
 `FERMPLOT_DB_CONTAINER=` to use a compatible host-installed client instead.
 
-The integration fixture recreates and migrates the database before every
-integration case because application code commits through independent sessions.
-After the suite it leaves the Alembic schema plus the reference rows inserted by
-migrations (`units`, `measurement_types`, `roles`, `system_settings`, and the
-single `audit_chain_head` row). All case-owned rows are absent. Both current and
-legacy upload environment variables point to a suite-owned temporary directory,
-which is cleared between cases and removed when pytest exits.
+The integration fixture migrates one private template per pytest process, then
+replaces the worker database with a PostgreSQL template clone before every case.
+Application code may commit through independent sessions without leaking state.
+After the suite it leaves a clean clone containing the migrated structural and
+reference baseline. Both current and legacy upload environment variables point
+to a suite-owned temporary directory, which is cleared between cases and removed
+when pytest exits.
+
+Docker development data is selected explicitly with
+`DEV_DATA_PROFILE=none|minimal|demo|scale`; `minimal` is the normal default and
+`scale` is never part of routine CI.
 
 PostgreSQL 16 adds a random `\restrict` token to otherwise deterministic plain
 schema dumps. Remove the `\restrict` and `\unrestrict` lines before comparing

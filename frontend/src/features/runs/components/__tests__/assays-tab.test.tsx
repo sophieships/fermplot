@@ -161,6 +161,44 @@ describe('AssaysTab', () => {
     expect(row).toContain('clear');
   });
 
+  // #478: nine columns need roughly 900px, so below `md` the three read last come
+  // off. Head and cells have to go together -- hiding a head alone shifts every
+  // row one column left.
+  it('drops the secondary columns below md, head and cells together', async () => {
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+
+    const rows = screen.getAllByRole('row');
+    const headers = Array.from(rows[0].querySelectorAll('th'));
+    const hiddenHeaders = headers.filter((cell) => cell.className.includes('hidden md:table-cell'));
+    expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
+      'Method',
+      'Dilution',
+      'Created',
+    ]);
+    // Sample, Time, Analyte, Value, Unit and Quality are what a 390px column keeps.
+    expect(headers).toHaveLength(9);
+
+    // Method, Dilution and Created sit at 5, 6 and 8; Quality at 7 stays.
+    for (const row of rows.slice(1)) {
+      const cells = Array.from(row.querySelectorAll('td'));
+      const hiddenCells = cells
+        .map((cell, index) => (cell.className.includes('hidden md:table-cell') ? index : -1))
+        .filter((index) => index >= 0);
+      expect(hiddenCells).toEqual([5, 6, 8]);
+    }
+  });
+
+  it('keeps the pagination controls on as many lines as they need', async () => {
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    expect(previous.parentElement).toHaveClass('flex-wrap');
+  });
+
   it('shows an empty state when there are no assay results', async () => {
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: [],

@@ -190,6 +190,48 @@ function axisNameXs(container: HTMLElement): number[] {
 // x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
 // two-unit run and x=1205 for a three-unit one. Nothing in the option shows
 // that; only the rendered geometry does.
+interface MediaUnit {
+  query?: { maxWidth?: number; minWidth?: number };
+  option: { legend: Record<string, unknown> & { textStyle: Record<string, unknown> } };
+}
+
+function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
+  const media = option.media as MediaUnit[];
+  expect(media).toHaveLength(2);
+  return [media[0], media[1]];
+}
+
+describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
+  it('elides the labels below the cutoff and leaves them whole above it', () => {
+    const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
+
+    expect(narrow.query).toEqual({ maxWidth: 600 });
+    expect(narrow.option.legend.textStyle).toMatchObject({ width: 120, overflow: 'truncate' });
+    expect(narrow.option.legend.tooltip).toMatchObject({ show: true });
+    expect(wide.query).toEqual({ minWidth: 601 });
+    expect(wide.option.legend.textStyle).toMatchObject({ width: undefined, overflow: 'none' });
+    expect(wide.option.legend.tooltip).toMatchObject({ show: false });
+  });
+
+  // ECharts merges a matching media unit into the current option and never
+  // unmerges it, so a key only the narrow branch sets stays set after a rotation
+  // to a wide canvas. Matching key sets is what makes each branch reversible.
+  it('gives both branches the same keys to set', () => {
+    const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
+
+    expect(Object.keys(narrow.option.legend).sort()).toEqual(
+      Object.keys(wide.option.legend).sort()
+    );
+    expect(Object.keys(narrow.option.legend.textStyle).sort()).toEqual(
+      Object.keys(wide.option.legend.textStyle).sort()
+    );
+  });
+
+  it('renders the narrow legend without a missing module', () => {
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390);
+  });
+});
+
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
