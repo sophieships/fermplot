@@ -8,7 +8,8 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from alembic.script import ScriptDirectory
+from sqlalchemy import engine_from_config, inspect, pool, text
 
 # Ensure project root is on sys.path so `import app...` works even when
 # Alembic runs from the alembic/ directory.
@@ -57,6 +58,25 @@ def _include_modeled_object(object_, name, type_, reflected, compare_to):
     )
 
 
+def _reject_stale_pre_user_revision(connection) -> None:
+    """Give stale disposable databases an actionable failure before Alembic resolves."""
+    if not inspect(connection).has_table("alembic_version"):
+        return
+    installed = set(
+        connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
+    )
+    known = {
+        revision.revision
+        for revision in ScriptDirectory.from_config(config).walk_revisions()
+    }
+    unknown = installed - known
+    if unknown:
+        raise RuntimeError(
+            "Database contains a stale pre-user schema revision "
+            f"{sorted(unknown)}; run `make dev-db-rebuild` from the repository root."
+        )
+
+
 def run_migrations_offline() -> None:
     """Run migrations in offline mode without creating an Engine."""
     url = config.get_main_option("sqlalchemy.url")
@@ -81,6 +101,8 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        _reject_stale_pre_user_revision(connection)
+        connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

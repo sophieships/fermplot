@@ -1,5 +1,7 @@
 INSERT INTO public.audit_chain_head (id, latest_audit_id, latest_hash) VALUES (1, NULL, NULL);
 
+INSERT INTO public.workspaces (id, slug, name, status) VALUES ('00000000-0000-4000-8000-000000000099', 'legacy-quarantine', 'Legacy Quarantine', 'quarantined');
+
 INSERT INTO public.roles (id, name, description) VALUES ('6da0341e-a3d1-4327-9f4d-2469943bfb29', 'admin', 'Full administrative access across the platform');
 INSERT INTO public.roles (id, name, description) VALUES ('e40dbee1-b5f0-40d3-a895-9de790c0640e', 'scientist', 'Scientific analysis and data interpretation access');
 INSERT INTO public.roles (id, name, description) VALUES ('24d3be17-b245-4677-95bb-21d8431c7101', 'technician', 'Operational data entry and run execution access');

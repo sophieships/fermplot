@@ -1,0 +1,76 @@
+"""Permanent invariants for the mutable rolling pre-user schema baseline."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+
+from app.db.test_database import reset_test_database
+from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+VERSIONS = BACKEND_ROOT / "alembic" / "versions"
+
+
+def _config(database_url: str) -> Config:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
+
+
+def test_repository_has_one_rolling_schema_revision():
+    revisions = sorted(VERSIONS.glob("[0-9]*.py"))
+    assert [revision.name for revision in revisions] == ["0001_pre_user_baseline.py"]
+    assert REQUIRED_REVISION == "pre_user_20260817_01"
+
+
+@pytest.mark.integration
+def test_fresh_baseline_is_ready_and_has_no_modeled_drift(guarded_database):
+    database_url = guarded_database.migration_database_url
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            assert_workspace_schema_ready(connection)
+        command.check(_config(database_url))
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_stale_pre_user_revision_points_to_rebuild(guarded_database):
+    stale = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_stale"
+    )
+    reset_test_database(stale)
+    engine = create_engine(stale.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE alembic_version "
+                    "(version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+                )
+            )
+            connection.execute(
+                text("INSERT INTO alembic_version VALUES ('0014_cell_culture_units')")
+            )
+        completed = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=BACKEND_ROOT,
+            env=stale.child_environment(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode != 0
+        assert "stale pre-user schema revision" in completed.stderr
+        assert "make dev-db-rebuild" in completed.stderr
+    finally:
+        engine.dispose()

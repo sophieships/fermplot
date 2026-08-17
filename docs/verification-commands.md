@@ -64,6 +64,8 @@ such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
 database. It fails before connecting unless `ENV=development`, workspace
 enforcement, matching application/owner URLs, a known local host, and a known
 development database name are explicit.
+The repository intentionally has one rolling revision. Schema changes bump its ID;
+stale databases fail with the same rebuild instruction, and downgrade is unsupported.
 `make db-backup` defaults to the project's `fermplot-db` container so the
 `pg_dump` client matches the PostgreSQL server. Set
 `FERMPLOT_DB_CONTAINER=` to use a compatible host-installed client instead.

@@ -84,3 +84,12 @@ only supported full-corpus loader; `scripts/synth_data/load_corpus.py` remains o
 for explicit-workspace legacy use.
 
 The "Required Writer Rules" section stays in force for all new writers.
+
+## Rolling baseline amendment (2026-08-17)
+
+The inventory remains authoritative, but its migration references are delivery
+history rather than active upgrade steps. All listed database constraints and writer
+duties are installed by rolling baseline `pre_user_20260817_01`. Alembic remains an
+owner-role construction path; there is no quarantine inference, repair, backfill, or
+downgrade path in the current pre-user baseline. New writers must still satisfy every
+rule above before the baseline is bumped.

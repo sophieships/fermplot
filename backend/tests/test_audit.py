@@ -866,11 +866,13 @@ def test_audit_action_rejects_invalid_values():
 
 
 def test_audit_action_check_matches_enum_values():
-    """Should keep migration-level action CHECK values aligned with AuditAction."""
-    migration = (BACKEND_ROOT / "alembic" / "versions" / "0001_v0_1_schema_baseline.py").read_text()
+    """Should keep the canonical action CHECK aligned with AuditAction."""
+    schema = (
+        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
+    ).read_text()
     match = re.search(
         r"CONSTRAINT audit_logs_action_check CHECK .*?ARRAY\[(.*?)\]",
-        migration,
+        schema,
         flags=re.DOTALL,
     )
     assert match is not None
@@ -879,19 +881,17 @@ def test_audit_action_check_matches_enum_values():
 
 
 def test_audit_target_type_check_matches_enum_values():
-    """Should keep migration-level target_type CHECK values aligned with TargetType.
-
-    Jointly load-bearing with the DB-backed reject/accept check in
-    test_audit_target_type_check_migration.py: this guard runs without Postgres.
-    """
-    migration = (
-        BACKEND_ROOT / "alembic" / "versions" / "0005_audit_target_type_assay.py"
+    """Should keep the canonical target CHECK aligned with TargetType."""
+    schema = (
+        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
     ).read_text()
     match = re.search(
-        r"^TARGET_TYPE_VALUES = \((.*?)\)", migration, flags=re.DOTALL | re.MULTILINE
+        r"CONSTRAINT audit_logs_target_type_check CHECK .*?ARRAY\[(.*?)\]",
+        schema,
+        flags=re.DOTALL,
     )
     assert match is not None
-    check_values = set(re.findall(r'"([^"]+)"', match.group(1)))
+    check_values = set(re.findall(r"'([^']+)'::character varying", match.group(1)))
     assert check_values == {target.value for target in TargetType}
 
 
@@ -1076,6 +1076,7 @@ def test_verification_error_detail_generic_fallback():
 
 
 @requires_guarded_postgres
+@pytest.mark.acceptance
 @pytest.mark.asyncio
 async def test_verify_detects_tampered_payload(audit_db):
     """Should detect row payload updates that invalidate the stored hash."""

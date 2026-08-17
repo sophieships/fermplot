@@ -244,22 +244,12 @@ directory name. If reset reports a cleanup error:
 Do not recursively delete the whole upload root; other workspaces may own
 adjacent directories.
 
-## Downgrade Refusal and Destructive Mode
+## Baseline Rebuild, Not Downgrade
 
-Workspace ownership downgrade is refused whenever any non-quarantine workspace
-exists, even if it is empty. That is the expected safe result. For a disposable
-pre-release database only, after inventory and backup, an operator may explicitly
-acknowledge ownership loss:
-
-```bash
-FERMPLOT_ALLOW_WORKSPACE_OWNERSHIP_LOSS=1 \
-FERMPLOT_WORKSPACE_DOWNGRADE_CONFIRM="DROP WORKSPACE OWNERSHIP" \
-uv run alembic downgrade 0005_audit_target_type_assay
-```
-
-This removes the workspace ownership model and is not a demo reset. Never use it
-to preserve or transform shared demo data. Prefer restoring a backup or creating
-a fresh disposable database.
+The rolling pre-user baseline cannot be downgraded. A stale local schema fails with
+an instruction to run `make dev-db-rebuild`. Inventory or back up any state worth
+keeping, then use that guarded command to recreate and reload the explicit local
+development target. Never use it against a shared or irreplaceable database.
 
 ## Full-Corpus Manual Gate
 

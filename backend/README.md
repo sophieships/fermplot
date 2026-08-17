@@ -239,21 +239,17 @@ open http://localhost:8000/redoc
 
 ### 4. Database Management
 
-FermPlot v0.1 builds from a single Alembic schema baseline,
-`0001_v0_1_schema_baseline.py`. The previous pre-v0.1 migration chain was
-squashed before the v0.1 tag; local pre-v0.1 databases should be reset, reseeded,
-and reingested rather than migrated forward in place. After v0.1, use append-only
-migrations for every schema change.
+FermPlot currently builds from the single mutable rolling pre-user baseline,
+`0001_pre_user_baseline.py` (revision `pre_user_20260817_01`). Schema changes update
+that file and bump its revision ID. Local databases at an older ID fail loudly and
+must be rebuilt, reseeded, and reingested rather than migrated forward in place.
 
-See [`docs/DATABASE.md`](docs/DATABASE.md#v01-migration-baseline) and
+See [`docs/DATABASE.md`](docs/DATABASE.md#rolling-pre-user-migration-baseline) and
 [`../docs/pre-v0-1-migration-policy.md`](../docs/pre-v0-1-migration-policy.md).
 
 ```bash
 # Initialize or update database from the canonical Alembic path
 uv run alembic upgrade head
-
-# Optional: create tables directly for a throwaway local database only
-uv run python -c "from app.db.database import engine, Base; Base.metadata.create_all(engine)"
 
 # Test-lane reset. Requires TEST_DATABASE_URL and
 # TEST_MIGRATION_DATABASE_URL; never touches a product database.
@@ -263,10 +259,8 @@ make test-db-reset && make test-db-migrate
 # workspace enforcement, DATABASE_URL, and MIGRATION_DATABASE_URL explicitly.
 make dev-db-rebuild
 
-# `alembic downgrade base` is NOT a reset recipe. Migration 0009 refuses
-# unconditionally once hash-v2 audit rows exist, and 0006 refuses while any
-# non-quarantine workspace exists. Verify with `make ci`; validate end-to-end
-# with `make acceptance`.
+# Downgrade is intentionally unsupported. Use the guarded rebuild command.
+# Verify with `make ci`; validate end-to-end with `make acceptance`.
 ```
 
 ## API Testing
@@ -410,5 +404,5 @@ logger = logging.getLogger(__name__)
 2. Write tests for new endpoints and functions
 3. Update API documentation for changes
 4. Test with multiple CSV file formats
-5. Add append-only Alembic migrations for schema changes after the v0.1 baseline
+5. Update and bump the single rolling baseline, then run `make dev-db-rebuild`
 6. Follow the commit conventions in the project README

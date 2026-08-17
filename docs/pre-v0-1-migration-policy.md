@@ -1,25 +1,31 @@
-# Pre-v0.1 Migration Policy
+# Pre-user Schema Policy
 
-FermPlot used pre-v0.1 schema iteration rules while the product had no user-facing
-v0.1 release, external users, or irreplaceable staging data. Under that policy,
-the migration history could be squashed into a fresh baseline when the schema was
-still being learned and all local data could be regenerated.
+FermPlot has no external users or irreplaceable database environment. The database
+therefore uses one mutable rolling baseline so schema design can change without
+maintaining compatibility code for disposable local states.
 
-That allowance has now been used for the v0.1 schema baseline in
-`backend/alembic/versions/0001_v0_1_schema_baseline.py`.
+## Current epoch
 
-## Rules Before The v0.1 Tag
+- `backend/alembic/versions/0001_pre_user_baseline.py` is the only revision file.
+- SQLAlchemy models own ordinary tables, columns, constraints, and indexes.
+- `backend/app/db/current_schema/` owns the narrow PostgreSQL-specific surface.
+- Every schema change updates the baseline and bumps its revision ID.
+- A stale revision is an intentional hard failure that directs the developer to
+  `make dev-db-rebuild`.
+- Downgrade is unsupported. Mutable metric catalogs and development/demo data remain
+  in idempotent seed and corpus loaders rather than the schema baseline.
 
-- SQLAlchemy models remain the current schema source of truth.
-- Alembic remains the empty-database setup path.
-- Disposable local databases may be reset, seeded, and reingested.
-- Data-preserving migrations are required only for state that cannot be
-  regenerated, such as durable uploaded source files, curated mappings, manual
-  quality flags, identity data, or audit records.
-- The v0.1 baseline represents the committed schema for new installs.
+The guarded rebuild is allowed only for the explicit local development targets and
+requires development mode, workspace enforcement, and matching application/owner
+DSNs. Test databases use their separate explicit disposable lane.
 
-## Rules After v0.1
+## Onboarding freeze
 
-After the v0.1 tag, or as soon as external users depend on persisted data, use
-append-only migrations with explicit backfills and compatibility review for every
-schema change. Do not squash or rewrite migration history for deployed databases.
+Before the first external tester or irreplaceable database exists:
+
+1. freeze and tag the current baseline;
+2. make the initial revision self-contained and immutable;
+3. switch project guidance to append-only migrations;
+4. require data-preserving backfills and forward-upgrade tests from the last deployed
+   revision; and
+5. never rewrite migration history for an environment that may contain durable data.

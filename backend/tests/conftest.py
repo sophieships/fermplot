@@ -66,17 +66,25 @@ def migrated_database_template():
         )
     assert _INTEGRATION_TEMPLATE_CONFIG is not None
     rebuild_template_database(_INTEGRATION_TEMPLATE_CONFIG)
-    completed = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=PROJECT_ROOT,
-        env=_INTEGRATION_TEMPLATE_CONFIG.child_environment(),
-        check=False,
-    )
-    if completed.returncode != 0:
-        pytest.fail(
-            "Failed to migrate disposable test template "
-            f"(exit {completed.returncode})"
+    for label, command in (
+        ("migrate", [sys.executable, "-m", "alembic", "upgrade", "head"]),
+        ("repair app role", [sys.executable, "-m", "app.db.app_role"]),
+        (
+            "seed metric catalog",
+            [sys.executable, "-m", "app.db.seeds.runner", "metrics"],
+        ),
+    ):
+        completed = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            env=_INTEGRATION_TEMPLATE_CONFIG.child_environment(),
+            check=False,
         )
+        if completed.returncode != 0:
+            pytest.fail(
+                f"Failed to {label} disposable test template "
+                f"(exit {completed.returncode})"
+            )
     engine = create_engine(_INTEGRATION_TEMPLATE_CONFIG.database_url)
     try:
         with engine.connect():

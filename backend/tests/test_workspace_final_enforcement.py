@@ -1,11 +1,8 @@
 """Acceptance coverage for final workspace ownership and analysis lineage."""
 
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -16,7 +13,6 @@ from app.db.workspace_readiness import (
     assert_workspace_schema_ready,
 )
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 FINAL_REVISION = REQUIRED_REVISION
 DIRECT_OWNER_TABLES = (
     "analysis_runs",
@@ -29,13 +25,6 @@ DIRECT_OWNER_TABLES = (
 )
 
 
-def _alembic_config(db_url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", db_url)
-    return config
-
-
 def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
     with pytest.raises(IntegrityError) as exc_info:
         with engine.begin() as connection:
@@ -44,11 +33,9 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
     assert exc_info.value.orig.sqlstate == "23514"
 
 
-def test_runtime_readiness_accepts_descendant_revisions():
-    assert _revision_contains_workspace_boundary("0010_enforce_workspace_ownership")
-    assert _revision_contains_workspace_boundary("0012_corpus_load_ledger")
-    assert _revision_contains_workspace_boundary("0013_ingestion_snapshot_repair")
-    assert not _revision_contains_workspace_boundary("0009_workspace_audit_hashes")
+def test_runtime_readiness_requires_the_exact_rolling_head():
+    assert _revision_contains_workspace_boundary(REQUIRED_REVISION)
+    assert not _revision_contains_workspace_boundary("stale_pre_user_revision")
 
 
 def _seed_analysis_graph(engine) -> dict[str, object]:
@@ -167,12 +154,14 @@ def test_final_owner_columns_are_non_nullable(guarded_database):
 def test_runtime_readiness_probes_the_application_database(guarded_database):
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
-    config = _alembic_config(db_url)
     try:
         with engine.connect() as connection:
             assert_workspace_schema_ready(connection)
 
-        command.downgrade(config, "0009_workspace_audit_hashes")
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE alembic_version SET version_num = 'stale_pre_user_revision'")
+            )
         with engine.connect() as connection:
             with pytest.raises(WorkspaceReadinessError, match=FINAL_REVISION):
                 assert_workspace_schema_ready(connection)
@@ -228,125 +217,6 @@ def test_runtime_readiness_rejects_same_revision_schema_drift(
         with engine.connect() as connection:
             with pytest.raises(WorkspaceReadinessError, match="incomplete"):
                 assert_workspace_schema_ready(connection)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_final_migration_refuses_unowned_rows(guarded_database):
-    db_url = guarded_database.migration_database_url
-    engine = create_engine(db_url)
-    config = _alembic_config(db_url)
-    try:
-        command.downgrade(config, "0009_workspace_audit_hashes")
-        unowned_id = uuid4()
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO uploaded_files (
-                        id, workspace_id, filename, file_size
-                    )
-                    VALUES (:id, NULL, 'unowned.csv', 1)
-                    """
-                ),
-                {"id": unowned_id},
-            )
-
-        with pytest.raises(
-            RuntimeError,
-            match=f"unowned uploaded_files row {unowned_id}",
-        ):
-            command.upgrade(config, FINAL_REVISION)
-
-        with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT version_num FROM alembic_version")
-            ).scalar_one() == "0009_workspace_audit_hashes"
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_final_migration_refuses_existing_cross_workspace_analysis_inputs(
-    guarded_database,
-):
-    db_url = guarded_database.migration_database_url
-    engine = create_engine(db_url)
-    config = _alembic_config(db_url)
-    try:
-        command.downgrade(config, "0009_workspace_audit_hashes")
-        ids = _seed_analysis_graph(engine)
-        invalid_id = uuid4()
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO analysis_runs (
-                        id, workspace_id, run_id, analysis_type,
-                        method_version, input_measurement_ids
-                    )
-                    VALUES (
-                        :id, :workspace_id, :run_id, 'growth', 'legacy-invalid',
-                        jsonb_build_array(CAST(:measurement_id AS text))
-                    )
-                    """
-                ),
-                {
-                    "id": invalid_id,
-                    "workspace_id": ids["workspace_a"],
-                    "run_id": ids["run_a"],
-                    "measurement_id": ids["measurement_b"],
-                },
-            )
-
-        with pytest.raises(
-            RuntimeError,
-            match=f"invalid analysis_runs lineage for row {invalid_id}",
-        ):
-            command.upgrade(config, FINAL_REVISION)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_final_migration_refuses_existing_cross_workspace_derived_inputs(
-    guarded_database,
-):
-    db_url = guarded_database.migration_database_url
-    engine = create_engine(db_url)
-    config = _alembic_config(db_url)
-    try:
-        command.downgrade(config, "0009_workspace_audit_hashes")
-        ids = _seed_analysis_graph(engine)
-        invalid_id = uuid4()
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO derived_metrics (
-                        id, run_id, result_type, method_version,
-                        version, lineage_hash, input_measurement_ids
-                    )
-                    VALUES (
-                        :id, :run_id, 'yield', 'legacy-invalid',
-                        1, 'legacy-invalid',
-                        jsonb_build_array(CAST(:measurement_id AS text))
-                    )
-                    """
-                ),
-                {
-                    "id": invalid_id,
-                    "run_id": ids["run_a"],
-                    "measurement_id": ids["measurement_b"],
-                },
-            )
-
-        with pytest.raises(
-            RuntimeError,
-            match=f"invalid derived_metrics lineage for row {invalid_id}",
-        ):
-            command.upgrade(config, FINAL_REVISION)
     finally:
         engine.dispose()
 
