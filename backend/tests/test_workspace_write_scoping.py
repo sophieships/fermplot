@@ -20,6 +20,7 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.models.domain import (
     AssayResult,
+    AuditLog,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -301,6 +302,10 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     json={"sample_code": "HIDDEN", "sample_time_hours": 1},
                 ),
                 client.patch(
+                    f"/api/runs/{company_run_id}",
+                    json={"name": "Hijacked run name"},
+                ),
+                client.patch(
                     f"/api/metric-mappings/{company_mapping.id}",
                     json={"measurement_type_code": "glucose"},
                 ),
@@ -360,6 +365,124 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 assert company_action.reversed_by_action_id is None
         finally:
             engine.dispose()
+
+
+@pytest.mark.acceptance
+@pytest.mark.integration
+def test_run_rename_and_archive_stay_workspace_local(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    _seed_catalog(guarded_database.database_url)
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            run = Run(
+                workspace_id=COMPANY_HISTORY_ID,
+                name="Company rename target",
+                status="completed",
+            )
+            db.add(run)
+            db.commit()
+            run_id = str(run.id)
+
+        company_admin = {
+            "X-Dev-Persona": "workspace-administrator",
+            "X-Workspace-ID": str(COMPANY_HISTORY_ID),
+        }
+        sandbox_admin = {
+            "X-Dev-Persona": "workspace-administrator",
+            "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID),
+        }
+
+        with TestClient(app) as client:
+            # An admin whose selected workspace does not own the run learns nothing.
+            hidden_archive = client.delete(
+                f"/api/runs/{run_id}",
+                headers=sandbox_admin,
+            )
+            assert hidden_archive.status_code == 404, hidden_archive.text
+            assert hidden_archive.json() == {"detail": {"code": "not_found"}}
+
+            renamed = client.patch(
+                f"/api/runs/{run_id}",
+                headers=COMPANY_HEADERS,
+                json={
+                    "name": "Company rename target v2",
+                    "description": "Typo fixed",
+                },
+            )
+            assert renamed.status_code == 200, renamed.text
+            assert renamed.json()["name"] == "Company rename target v2"
+            assert renamed.json()["description"] == "Typo fixed"
+
+            facets_before = client.get("/api/runs/facets", headers=COMPANY_HEADERS)
+            assert facets_before.status_code == 200, facets_before.text
+
+            denied = client.delete(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
+            assert denied.status_code == 403, denied.text
+            assert denied.json()["detail"] == {"code": "workspace_permission_denied"}
+
+            archived = client.delete(f"/api/runs/{run_id}", headers=company_admin)
+            assert archived.status_code == 204, archived.text
+            repeat = client.delete(f"/api/runs/{run_id}", headers=company_admin)
+            assert repeat.status_code == 204, repeat.text
+
+            listed = client.get("/api/runs", headers=COMPANY_HEADERS)
+            assert run_id not in [item["id"] for item in listed.json()["runs"]]
+
+            facets_after = client.get("/api/runs/facets", headers=COMPANY_HEADERS)
+            assert facets_after.json()["total"] == facets_before.json()["total"] - 1
+
+            archived_only = client.get(
+                "/api/runs?status=archived",
+                headers=COMPANY_HEADERS,
+            )
+            assert run_id in [item["id"] for item in archived_only.json()["runs"]]
+
+            detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["status"] == "archived"
+
+            restored = client.patch(
+                f"/api/runs/{run_id}",
+                headers=COMPANY_HEADERS,
+                json={"status": "completed"},
+            )
+            assert restored.status_code == 200, restored.text
+            assert restored.json()["status"] == "completed"
+
+        with Session(engine) as db:
+            stored = db.get(Run, UUID(run_id))
+            assert stored is not None
+            assert stored.workspace_id == COMPANY_HISTORY_ID
+            assert stored.name == "Company rename target v2"
+            assert stored.status == "completed"
+
+            audit_rows = (
+                db.query(AuditLog)
+                .filter(
+                    AuditLog.target_type == "run",
+                    AuditLog.target_id == run_id,
+                )
+                .order_by(AuditLog.id)
+                .all()
+            )
+            # Rename, archive, restore. The refused archive and the idempotent
+            # repeat changed nothing and must not have written rows.
+            assert [row.action for row in audit_rows] == ["update", "delete", "update"]
+            assert {row.workspace_id for row in audit_rows} == {COMPANY_HISTORY_ID}
+            assert audit_rows[0].before_json["name"] == "Company rename target"
+            assert audit_rows[0].after_json["name"] == "Company rename target v2"
+            assert audit_rows[1].before_json["status"] == "completed"
+            assert audit_rows[1].after_json["status"] == "archived"
+            assert audit_rows[2].after_json["status"] == "completed"
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.integration
