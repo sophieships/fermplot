@@ -72,11 +72,23 @@ describe('experimentsAPI', () => {
     await expect(experimentsAPI.get(experimentId)).rejects.toThrow(ValidationError);
   });
 
-  // A status this release has not heard of still has to render: the column is a plain
-  // varchar, so rejecting the row would hide an experiment that exists.
+  // Rejecting the row would hide an experiment that exists: `status` has no CHECK
+  // constraint, so a value written outside this API is reachable data, not a broken read.
   it('accepts a status outside the two documented values', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ ...experiment, status: 'draft' }));
 
     await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({ status: 'draft' });
+  });
+
+  // `experiments.name` is NOT NULL but has no non-empty constraint, so one blank name must
+  // not fail the page: the callers that render it fall back to an id prefix.
+  it('accepts an experiment with a blank name', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ experiments: [{ ...experiment, name: '' }], total: 1, limit: 50, offset: 0 })
+    );
+
+    await expect(experimentsAPI.list()).resolves.toMatchObject({
+      experiments: [expect.objectContaining({ name: '' })],
+    });
   });
 });

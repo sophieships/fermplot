@@ -176,12 +176,12 @@ function ExperimentLink({ experimentId }: { experimentId: string }) {
       className="text-primary underline underline-offset-4 hover:text-primary/80"
       data-testid="run-detail-experiment-link"
     >
-      {experiment?.name ?? experimentIdLabel(experimentId)}
+      {experiment?.name.trim() || experimentIdLabel(experimentId)}
     </Link>
   );
 
-  // No tooltip while the name is still the id prefix: it would have nothing to say that
-  // the link does not already show.
+  // Nothing to put in a tooltip until the read lands: the description and the run count
+  // come from the same record as the name.
   if (!experiment) return link;
 
   return (

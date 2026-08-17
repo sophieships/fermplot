@@ -130,6 +130,15 @@ describe('run detail experiment link', () => {
     await expectExperimentLinks('ffffffff');
   });
 
+  it('falls back to the id prefix for an experiment with a blank name', async () => {
+    state.getExperiment.mockResolvedValue(experiment({ name: '   ' }));
+
+    renderPage();
+
+    await waitFor(() => expect(state.getExperiment).toHaveBeenCalled());
+    await expectExperimentLinks('ffffffff');
+  });
+
   it('reads no experiment for a run that belongs to none', async () => {
     state.get.mockResolvedValue(run({ experiment_id: null }));
 

@@ -31,8 +31,15 @@ export function useExperimentNames(enabled: boolean): ReadonlyMap<string, string
       .list({ limit: EXPERIMENT_NAME_PAGE_SIZE }, { signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
+        // Blank names are filtered out rather than stored: the column is only NOT NULL, and
+        // a stored empty string would win over every consumer's `?? id-prefix` fallback and
+        // render a label with no text at all.
         setNames(
-          new Map(response.experiments.map((experiment) => [experiment.id, experiment.name]))
+          new Map(
+            response.experiments
+              .filter((experiment) => experiment.name.trim().length > 0)
+              .map((experiment) => [experiment.id, experiment.name])
+          )
         );
       })
       .catch((error) => {
