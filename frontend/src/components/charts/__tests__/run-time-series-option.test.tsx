@@ -198,13 +198,32 @@ function axisNameXs(container: HTMLElement): number[] {
 
 interface MediaUnit {
   query?: { maxWidth?: number; minWidth?: number };
-  option: { legend: Record<string, unknown> & { textStyle: Record<string, unknown> } };
+  option: { legend: Record<string, unknown> };
 }
 
+/** The narrow unit and the query-less default that has to undo it. */
 function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
   const media = option.media as MediaUnit[];
   expect(media).toHaveLength(2);
   return [media[0], media[1]];
+}
+
+/** Every key path in an option fragment, e.g. `legend.textStyle.width`. */
+function keyPaths(value: unknown, prefix = ''): string[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return [prefix];
+  return Object.entries(value).flatMap(([key, nested]) =>
+    keyPaths(nested, prefix ? `${prefix}.${key}` : key)
+  );
+}
+
+/** The legend as ECharts holds it after every media unit has been merged in. */
+function legendOf(chart: echarts.ECharts): Record<string, unknown> {
+  const legend = (chart.getOption() as { legend: Record<string, unknown>[] }).legend[0];
+  // Which series the user has clicked off is state, not layout, and the two
+  // charts compared here have not been clicked.
+  const { selected, ...rest } = legend;
+  void selected;
+  return rest;
 }
 
 /** Vertical centre of the x-axis name, in px from the canvas top. */
@@ -259,29 +278,41 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
 
     expect(narrow.query).toEqual({ maxWidth: 600 });
-    expect(narrow.option.legend.textStyle).toMatchObject({ width: 120, overflow: 'truncate' });
-    expect(narrow.option.legend.tooltip).toMatchObject({ show: true });
-    expect(wide.query).toEqual({ minWidth: 601 });
-    expect(wide.option.legend.textStyle).toMatchObject({ width: undefined, overflow: 'none' });
-    expect(wide.option.legend.tooltip).toMatchObject({ show: false });
+    expect(narrow.option.legend).toMatchObject({
+      textStyle: { width: 120, overflow: 'truncate' },
+      tooltip: { show: true },
+    });
+    // No query: this one is the media default, applied whenever the narrow
+    // query does not match, which is what puts the whole labels back.
+    expect(wide.query).toBeUndefined();
+    expect(wide.option.legend).toMatchObject({
+      textStyle: { width: undefined, overflow: 'none' },
+      tooltip: { show: false },
+    });
   });
 
   // ECharts merges a matching media unit into the current option and never
-  // unmerges it, so a key only the narrow branch sets stays set after a rotation
-  // to a wide canvas. Matching key sets is what makes each branch reversible.
-  it('gives both branches the same keys to set', () => {
+  // unmerges it, so a key only the narrow unit sets stays set after the canvas
+  // widens. Every key path, not just the top level: `tooltip.confine` was set
+  // narrow-only and left behind by a comparison one level shallower than this.
+  it('gives the default every key path the narrow unit sets', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
 
-    expect(Object.keys(narrow.option.legend).sort()).toEqual(
-      Object.keys(wide.option.legend).sort()
-    );
-    expect(Object.keys(narrow.option.legend.textStyle).sort()).toEqual(
-      Object.keys(wide.option.legend.textStyle).sort()
-    );
+    expect(keyPaths(narrow.option.legend).sort()).toEqual(keyPaths(wide.option.legend).sort());
   });
 
-  it('renders the narrow legend without a missing module', () => {
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390);
+  // The key-path comparison above is a proxy; this is the thing itself. ECharts
+  // applies the units, so only a real chart can show a narrow override surviving
+  // a widen.
+  it('leaves a widened chart with the legend it would have been built with', () => {
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
+    const resized = charts[charts.length - 1];
+    resized.resize({ width: RENDER_WIDTH, height: RENDER_HEIGHT });
+
+    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }), RENDER_WIDTH);
+    const born = charts[charts.length - 1];
+
+    expect(legendOf(resized)).toEqual(legendOf(born));
   });
 });
 

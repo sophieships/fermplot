@@ -63,17 +63,25 @@ const Y_AXIS_NAME_GAP = 45;
 const BOTTOM_BAND_PX = 70;
 
 /**
- * Canvas width, in px, up to which the legend labels are truncated.
+ * Canvas width, in px, up to which the legend labels are elided.
  *
- * Same split the comparison chart uses
- * (`features/comparison/lib/comparison-chart-options.ts:286-334`), so the two
- * charts stop naming their series in full at the same width. A phone's 390px
- * canvas fits roughly two legend items; past that the scroll arrows are what
- * reach the rest, and an untruncated label pushes them off the canvas.
+ * Same threshold the comparison chart splits on
+ * (`features/comparison/lib/comparison-chart-options.ts:286-325`), so the two
+ * charts stop naming their series in full at the same width -- though only this
+ * one restores whole names above it, where the comparison chart keeps eliding at
+ * a wider 260px.
+ *
+ * A phone's chart is narrower than its 390px viewport once the page and card
+ * padding are taken off, and at that width the legend fits about two items.
+ * Eliding is what leaves room for the scroll arrows that reach the rest; the
+ * narrow branch shrinks those arrows and the colour swatches too.
+ *
+ * Not the same number as `useIsMobile`'s 768: this one is about the canvas the
+ * legend is drawn on, so 600-767px gets the short canvas with whole labels.
  */
 const NARROW_LEGEND_MAX_WIDTH_PX = 600;
 
-/** Label width, in px, the narrow branch truncates to. */
+/** Width, in px, of the label text box the narrow branch truncates within. */
 const NARROW_LEGEND_LABEL_WIDTH_PX = 120;
 
 export interface RunTimeSeriesOptionInput {
@@ -183,11 +191,14 @@ export function buildRunTimeSeriesOption(
       { type: 'inside', start: 0, end: 100 },
       { type: 'slider', start: 0, end: 100 },
     ],
-    // Both branches set every key the other one does. ECharts *merges* a media
-    // unit's option into the current option and never unmerges it when the
-    // query stops matching (`echarts/lib/model/Global.js:205-212`), so a
-    // truncation declared only on the narrow branch would outlive the rotation
-    // back to a wide canvas.
+    // The second unit has no query, which makes it the media *default*: ECharts
+    // merges a matching unit's option into the current one and never unmerges it
+    // (`echarts/lib/model/Global.js:205-212`), and a default unit is the
+    // mechanism it offers for getting back -- it is applied whenever no query
+    // matches (`echarts/lib/model/OptionManager.js:174-186`, whose own FIXME
+    // notes that without one "the change by media query can not be recorvered").
+    // So the default has to restate every key the narrow unit sets, or that key
+    // outlives the width that earned it. A test pins the two key sets.
     media: [
       {
         query: { maxWidth: NARROW_LEGEND_MAX_WIDTH_PX },
@@ -208,24 +219,21 @@ export function buildRunTimeSeriesOption(
         },
       },
       {
-        query: { minWidth: NARROW_LEGEND_MAX_WIDTH_PX + 1 },
         option: {
           legend: {
-            // ECharts' own defaults, restated: this branch's job is to undo the
-            // narrow one. `width: undefined` is the honest reversal of a width
-            // -- zrender's merge assigns own keys whatever their value.
+            // ECharts' own defaults, restated: this unit's job is to undo the
+            // narrow one. `width: undefined` is the honest reversal of a width --
+            // zrender's merge assigns own keys whatever their value.
             itemWidth: 25,
             pageIconSize: 15,
             textStyle: {
               color: axisColor,
               width: undefined,
               overflow: 'none',
-              // Inert while nothing is elided, and declared anyway: the key sets
-              // matching on both branches is the property that keeps a narrow
-              // override from outliving its query.
+              // Inert while nothing is elided, and restated so the key sets match.
               ellipsis: '…',
             },
-            tooltip: { show: false },
+            tooltip: { show: false, confine: false },
           },
         },
       },
