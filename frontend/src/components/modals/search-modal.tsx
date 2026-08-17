@@ -50,13 +50,23 @@ const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Compare', href: '/analytics/compare', icon: IconChartBar },
 ];
 
-/** Facet fields the palette offers as filter jumps, in display order. */
-const FILTER_FIELDS: ReadonlyArray<{ field: keyof RunFacets; label: string }> = [
-  { field: 'program', label: 'program' },
-  { field: 'site', label: 'site' },
-  { field: 'organism', label: 'organism' },
-  { field: 'product', label: 'product' },
-  { field: 'campaign', label: 'campaign' },
+/**
+ * Facet fields offered as filter jumps, in display order. Restricted to fields whose
+ * facet key is also the `/runs?<key>=` param, because the href reuses the key verbatim:
+ * `model_key` (read as `?model`) and `anomaly_profile` (`?anomaly`) would produce a link
+ * that navigates happily and filters nothing — see `initialFilters` in
+ * `features/runs/hooks/use-runs-filters.ts`.
+ */
+type FilterParam = Extract<
+  keyof RunFacets,
+  'program' | 'site' | 'organism' | 'product' | 'campaign'
+>;
+const FILTER_FIELDS: readonly FilterParam[] = [
+  'program',
+  'site',
+  'organism',
+  'product',
+  'campaign',
 ];
 
 interface RecentSelection {
@@ -112,7 +122,10 @@ function optionDomId(index: number): string {
   return `palette-option-${index}`;
 }
 
-/** Non-selectable row: loading, error, and empty states all render through this. */
+/**
+ * Non-selectable row: loading, error, and empty states all render through this. Marked
+ * presentational because it lives inside `role="listbox"`, which owns only options.
+ */
 function PaletteMessage({
   children,
   tone = 'muted',
@@ -126,6 +139,7 @@ function PaletteMessage({
         'px-4 py-2 text-sm',
         tone === 'error' ? 'text-destructive' : 'text-muted-foreground'
       )}
+      role="presentation"
     >
       {children}
     </p>
@@ -149,20 +163,27 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     enabled: debouncedQuery.length > 0,
   });
 
-  // No `enabled` guard and no cached staleness: this component mounts with the dialog,
-  // so the facet list is fetched once per open and stays fixed while the user types.
+  // Unconditional, and keyed without the query text: the whole palette unmounts with the
+  // dialog, so this runs once per open and the vocabulary stays fixed while the user
+  // types. staleTime overrides the app-wide 5 minutes (lib/query-client.ts), which would
+  // otherwise serve a cached list to a user who opened the palette to find a new run.
   const facetsQuery = useQuery({
     queryKey: ['palette', scopeKey, 'facets'],
     queryFn: ({ signal }) => runsAPI.facets(undefined, { signal }),
+    staleTime: 0,
   });
 
   const runsData = runsQuery.data;
   const facetsData = facetsQuery.data;
+  // Everything except the Runs section matches on the text as typed — recents, facet
+  // buckets, and pages are all already in memory. Only Runs waits for the debounce, and
+  // while it lags it is suppressed rather than shown against the previous query.
+  const needle = query.trim().toLowerCase();
+  const runsAreStale = needle !== debouncedQuery.toLowerCase();
 
   const { sections, items } = React.useMemo(() => {
     const built: Array<Omit<PaletteSection, 'items'> & { items: Omit<PaletteItem, 'index'>[] }> =
       [];
-    const needle = debouncedQuery.toLowerCase();
 
     if (needle.length === 0 && recent.length > 0) {
       built.push({
@@ -177,7 +198,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
       });
     }
 
-    if (needle.length > 0 && runsData) {
+    if (needle.length > 0 && !runsAreStale && runsData) {
       const runItems = runsData.runs.map((run) => ({
         id: `run:${run.id}`,
         label: run.name,
@@ -189,21 +210,18 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     }
 
     if (needle.length > 0 && facetsData) {
-      const filterItems: Omit<PaletteItem, 'index'>[] = [];
-      for (const { field, label } of FILTER_FIELDS) {
-        for (const bucket of facetsData.facets[field].buckets) {
-          if (filterItems.length >= FILTER_RESULT_LIMIT) break;
-          if (typeof bucket.value !== 'string') continue;
-          if (!bucket.value.toLowerCase().startsWith(needle)) continue;
-          filterItems.push({
+      const filterItems = FILTER_FIELDS.flatMap((field) =>
+        facetsData.facets[field].buckets
+          .map((bucket) => ({ value: String(bucket.value), count: bucket.count }))
+          .filter((bucket) => bucket.value.toLowerCase().startsWith(needle))
+          .map((bucket) => ({
             id: `filter:${field}:${bucket.value}`,
-            label: `Filter runs by ${label}: ${bucket.value}`,
+            label: `Filter runs by ${field}: ${bucket.value}`,
             href: `/runs?${field}=${encodeURIComponent(bucket.value)}`,
             hint: `${bucket.count} run${bucket.count === 1 ? '' : 's'}`,
             icon: IconFilter,
-          });
-        }
-      }
+          }))
+      ).slice(0, FILTER_RESULT_LIMIT);
       if (filterItems.length > 0)
         built.push({ id: 'filters', title: 'Filters', items: filterItems });
     }
@@ -219,7 +237,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
       items: section.items.map((item) => ({ ...item, index: index++ })),
     }));
     return { sections: indexed, items: indexed.flatMap((section) => section.items) };
-  }, [debouncedQuery, facetsData, recent, runsData]);
+  }, [facetsData, needle, recent, runsAreStale, runsData]);
 
   // Results can shrink while a request settles, so the stored index is clamped rather
   // than trusted; -1 means there is nothing to highlight.
@@ -266,8 +284,11 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     }
   };
 
-  // Only the run request is tied to the query text; facets load quietly in the background.
-  const isSearching = runsQuery.isFetching;
+  // isPending, not isFetching: react-query pauses a query it cannot run (offline) with
+  // isFetching false and no data, and reading that as "settled" would let the palette
+  // tell the user their run does not exist — the trap already documented in
+  // features/dashboard/hooks/use-dashboard-data.ts. A pending debounce counts too.
+  const isSearching = needle.length > 0 && (runsAreStale || runsQuery.isPending);
 
   return (
     <>
@@ -275,8 +296,9 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         <IconSearch className="text-muted-foreground h-4 w-4 shrink-0" />
         <Input
           aria-activedescendant={highlighted >= 0 ? optionDomId(highlighted) : undefined}
+          aria-autocomplete="list"
           aria-controls="palette-results"
-          aria-expanded
+          aria-expanded={items.length > 0}
           aria-label="Search runs, filters, and pages"
           className="h-6 border-0 p-0 shadow-none focus-visible:ring-0"
           onChange={(event) => {
@@ -296,17 +318,16 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         id="palette-results"
         role="listbox"
       >
-        {runsQuery.isError && (
-          <PaletteMessage tone="error">Run search failed. Try again.</PaletteMessage>
-        )}
         {facetsQuery.isError && (
           <PaletteMessage tone="error">Filter suggestions are unavailable.</PaletteMessage>
         )}
         {sections.map((section) => (
-          // Options stay direct children of the listbox: a wrapper element would break
-          // the owned-element relationship the roving highlight relies on.
+          // A Fragment rather than a wrapper element: `role="listbox"` may only own
+          // `option` children, so anything else in here has to be presentational.
           <React.Fragment key={section.id}>
-            <p className="text-muted-foreground px-4 py-1 text-xs font-medium">{section.title}</p>
+            <p className="text-muted-foreground px-4 py-1 text-xs font-medium" role="presentation">
+              {section.title}
+            </p>
             {section.items.map((item) => (
               <button
                 aria-selected={item.index === highlighted}
@@ -319,6 +340,9 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
                 onClick={() => select(item)}
                 onMouseMove={() => setActiveIndex(item.index)}
                 role="option"
+                // Focus stays on the input, which is what aria-activedescendant means;
+                // without this every result would also be a Tab stop inside the dialog.
+                tabIndex={-1}
                 type="button"
               >
                 <item.icon className="text-muted-foreground h-4 w-4 shrink-0" />
@@ -332,12 +356,19 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
             ))}
           </React.Fragment>
         ))}
-        {isSearching && <PaletteMessage>Searching…</PaletteMessage>}
-        {!isSearching && items.length === 0 && (
-          <PaletteMessage>
-            {debouncedQuery ? `No matches for “${debouncedQuery}”. ` : ''}
-            Search matches run names and descriptions.
-          </PaletteMessage>
+        {/* One status row at most: an error must not be followed by a "no matches" line
+            claiming the search ran and found nothing. */}
+        {runsQuery.isError ? (
+          <PaletteMessage tone="error">Run search failed. Try again.</PaletteMessage>
+        ) : isSearching ? (
+          <PaletteMessage>Searching…</PaletteMessage>
+        ) : (
+          items.length === 0 && (
+            <PaletteMessage>
+              {needle ? `No matches for “${query.trim()}”. ` : ''}
+              Search matches run names and descriptions.
+            </PaletteMessage>
+          )
         )}
       </div>
     </>

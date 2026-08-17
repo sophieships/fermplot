@@ -167,6 +167,40 @@ describe('SearchModal command palette', () => {
     expect(mocks.push).toHaveBeenCalledWith('/analytics/compare');
   });
 
+  it('wraps the highlight with the arrow keys and ignores Enter on an empty list', async () => {
+    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+    await screen.findByRole('option', { name: /Ferm B/ });
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mocks.push).toHaveBeenCalledWith('/runs/run-2');
+
+    mocks.push.mockClear();
+    listRuns.mockResolvedValue(runList([]));
+    type(input, 'zzz');
+    await screen.findByText(/No matches/);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('focuses the input when the palette opens', () => {
+    expect(renderPalette()).toHaveFocus();
+  });
+
+  it('shows the run status and discovery chips beside each run', async () => {
+    listRuns.mockResolvedValue(
+      runList([{ ...run('run-1', 'Fermentation 12'), program: 'Upstream', campaign: 'C-7' }])
+    );
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByText('completed · Upstream · C-7')).toBeInTheDocument();
+  });
+
   it('closes on Escape and on a second ⌘K from inside the input', () => {
     const input = renderPalette();
 
@@ -178,13 +212,65 @@ describe('SearchModal command palette', () => {
     expect(mocks.closeModal).toHaveBeenCalledWith('search');
   });
 
-  it('shows an error row when the run search fails', async () => {
+  it('shows an error row when the run search fails, and nothing that contradicts it', async () => {
     listRuns.mockRejectedValue(new Error('network down'));
     const input = renderPalette();
 
     type(input, 'Ferm');
 
     expect(await screen.findByText('Run search failed. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
+  it('degrades to runs only when the facets request fails', async () => {
+    getFacets.mockRejectedValue(new Error('facets down'));
+    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
+    expect(screen.getByText('Filter suggestions are unavailable.')).toBeInTheDocument();
+  });
+
+  // A run request that never settles (offline, or still debouncing) must not be read as
+  // "this run does not exist".
+  it('keeps searching rather than claiming no matches while the request is unsettled', async () => {
+    listRuns.mockReturnValue(new Promise(() => {}));
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByText('Searching…')).toBeInTheDocument();
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
+  it('never offers a run from the previous query while the debounce is pending', async () => {
+    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    const input = renderPalette();
+
+    type(input, 'Ferm');
+    await screen.findByRole('option', { name: /Fermentation 12/ });
+
+    type(input, 'Zymo');
+    expect(screen.queryByRole('option', { name: /Fermentation 12/ })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mocks.push).not.toHaveBeenCalledWith('/runs/run-1');
+  });
+
+  it('requests facets once per open and matches facet buckets as the user types', async () => {
+    getFacets.mockResolvedValue(
+      facetsResponse({ product: { buckets: [{ value: 'A&B/2', count: 1 }], missing_count: 0 } })
+    );
+    const input = renderPalette();
+
+    type(input, 'a');
+    type(input, 'a&');
+    fireEvent.click(await screen.findByRole('option', { name: /Filter runs by product: A&B\/2/ }));
+
+    expect(mocks.push).toHaveBeenCalledWith('/runs?product=A%26B%2F2');
+    expect(getFacets).toHaveBeenCalledTimes(1);
   });
 
   it('shows stored recent selections while the query is empty and records new ones', async () => {
