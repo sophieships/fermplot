@@ -34,6 +34,7 @@
   "PATCH /api/runs/{run_id}": "workspace_scientist",
   "DELETE /api/runs/{run_id}": "workspace_admin",
   "GET /api/runs/{run_id}/data": "workspace_viewer",
+  "GET /api/runs/{run_id}/export": "workspace_viewer",
   "POST /api/runs/compare": "workspace_viewer",
   "GET /api/data/{file_id}": "workspace_viewer",
   "GET /api/data/{file_id}/interpolated": "workspace_viewer",
