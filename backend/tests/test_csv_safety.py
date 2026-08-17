@@ -23,6 +23,13 @@ from app.services.csv_safety import SafeCsvWriter, safe_cell
         "\r=1+1",
         "-",
         "+",
+        # A trigger followed by digits is still a trigger: the numeric exemption
+        # must not be reached by stripping the control character in front of it.
+        "\t-5",
+        "\r+1",
+        "\t0",
+        "-1,000",
+        "-inf",
     ],
 )
 def test_formula_triggering_cells_are_prefixed(value):
@@ -48,6 +55,8 @@ def test_formula_triggering_cells_are_prefixed(value):
         "od600",
         "",
         " ",
+        "-5 ",
+        " -5",
     ],
 )
 def test_legitimate_cells_are_untouched(value):
