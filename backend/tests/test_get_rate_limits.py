@@ -33,6 +33,9 @@ from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 
 CURATION_RUN_ID = uuid4()
+# Run path ids must parse as UUIDs: the runs endpoints now reject a malformed id
+# with the generic 404 rather than letting it reach Postgres.
+RATE_LIMIT_RUN_ID = uuid4()
 
 
 class FakeQuery:
@@ -162,7 +165,7 @@ def _build_data_db() -> FakeDB:
 
 def _build_runs_db() -> FakeDB:
     now = datetime.now(timezone.utc)
-    run_id = "run-1"
+    run_id = RATE_LIMIT_RUN_ID
     run = SimpleNamespace(
         id=run_id,
         name="Run 1",
@@ -384,9 +387,9 @@ RATE_LIMIT_CASES = [
     RateLimitCase("data file", "/api/data/file-1", "data"),
     RateLimitCase("data interpolated", "/api/data/file-1/interpolated", "data"),
     RateLimitCase("runs list", "/api/runs", "runs"),
-    RateLimitCase("runs detail", "/api/runs/run-1", "runs"),
-    RateLimitCase("runs data", "/api/runs/run-1/data", "runs"),
-    RateLimitCase("runs events", "/api/runs/run-1/events", "runs"),
+    RateLimitCase("runs detail", f"/api/runs/{RATE_LIMIT_RUN_ID}", "runs"),
+    RateLimitCase("runs data", f"/api/runs/{RATE_LIMIT_RUN_ID}/data", "runs"),
+    RateLimitCase("runs events", f"/api/runs/{RATE_LIMIT_RUN_ID}/events", "runs"),
     RateLimitCase("metrics list", "/api/metrics", "metrics"),
     RateLimitCase("metrics detail", "/api/metrics/od600", "metrics"),
     RateLimitCase("settings detail", "/api/settings/default_timezone", "settings"),

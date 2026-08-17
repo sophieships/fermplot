@@ -404,8 +404,19 @@ def test_run_rename_and_archive_stay_workspace_local(
                 f"/api/runs/{run_id}",
                 headers=sandbox_admin,
             )
-            assert hidden_archive.status_code == 404, hidden_archive.text
-            assert hidden_archive.json() == {"detail": {"code": "not_found"}}
+            malformed_archive = client.delete(
+                "/api/runs/not-a-uuid",
+                headers=company_admin,
+            )
+            malformed_patch = client.patch(
+                "/api/runs/not-a-uuid",
+                headers=COMPANY_HEADERS,
+                json={"name": "Probe"},
+            )
+            # Hidden, unknown, and malformed ids must be one indistinguishable 404.
+            for response in (hidden_archive, malformed_archive, malformed_patch):
+                assert response.status_code == 404, response.text
+                assert response.json() == {"detail": {"code": "not_found"}}
 
             renamed = client.patch(
                 f"/api/runs/{run_id}",

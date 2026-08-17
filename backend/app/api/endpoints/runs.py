@@ -649,8 +649,14 @@ def _get_scoped_run_or_404(
     actor: Principal,
 ) -> Run:
     """Load a run only within the active workspace."""
+    try:
+        scoped_id = run_id if isinstance(run_id, UUID) else UUID(str(run_id))
+    except ValueError as exc:
+        # A malformed id has to be indistinguishable from a hidden one; left
+        # unparsed it reaches Postgres as an invalid uuid literal and 500s.
+        raise workspace_not_found("Run not found") from exc
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-    run = query.filter(Run.id == run_id).first()
+    run = query.filter(Run.id == scoped_id).first()
     if run is None:
         raise workspace_not_found("Run not found")
     return run

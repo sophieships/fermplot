@@ -872,14 +872,15 @@ class TestRunEndpointsWithMocks:
 
     def test_get_run_data_rejects_invalid_quality_filter(self):
         """Run data should reject quality values outside the locked vocabulary."""
+        run_id = uuid4()
         mock_db = MagicMock()
         run_query = MagicMock()
-        run_query.filter.return_value.first.return_value = self._create_mock_run(id="run-1")
+        run_query.filter.return_value.first.return_value = self._create_mock_run(id=run_id)
         mock_db.query.return_value = run_query
 
         try:
             with self._client_with_db(mock_db) as client:
-                response = client.get("/api/runs/run-1/data?quality=questionable")
+                response = client.get(f"/api/runs/{run_id}/data?quality=questionable")
         finally:
             self._clear_overrides()
 
@@ -1881,6 +1882,27 @@ class TestRunRenameAndArchive:
         assert db.audit_rows == []
         assert db.committed is False
         assert db.query_object.filter_calls == 2
+
+    @pytest.mark.parametrize("mutate", ["patch", "delete"])
+    async def test_a_malformed_run_id_is_the_same_generic_404(
+        self,
+        workspace_enforcement,
+        mutate,
+    ):
+        """A malformed id must not be distinguishable from a hidden one."""
+        db = FakeRunMutationDB(_stored_run())
+        actor = _workspace_actor(uuid4(), "admin")
+
+        with pytest.raises(HTTPException) as exc_info:
+            if mutate == "patch":
+                await _patch_run(db, actor, "not-a-uuid", RunUpdate(name="Probe"))
+            else:
+                await _delete_run(db, actor, "not-a-uuid")
+
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.detail == {"code": "not_found"}
+        assert db.audit_rows == []
+        assert db.committed is False
 
     @pytest.mark.parametrize(
         ("method", "denied_role", "allowed_role"),
