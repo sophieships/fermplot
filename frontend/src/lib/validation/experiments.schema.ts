@@ -25,6 +25,15 @@ export const ExperimentSchema = z.object({
   updated_at: z.string(),
 });
 
+/**
+ * The statuses `GET /api/experiments` accepts as a filter.
+ *
+ * Narrower than the `status` a record can carry, deliberately: the server declares this
+ * parameter a `Literal` and 422s anything else, so a typo should fail at the call site
+ * rather than on the wire.
+ */
+export const ExperimentStatusFilterSchema = z.enum(['active', 'archived']);
+
 export const ExperimentListResponseSchema = z.object({
   experiments: z.array(ExperimentSchema),
   total: z.number().int().nonnegative(),
@@ -33,4 +42,5 @@ export const ExperimentListResponseSchema = z.object({
 });
 
 export type Experiment = z.infer<typeof ExperimentSchema>;
+export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema>;
 export type ExperimentListResponse = z.infer<typeof ExperimentListResponseSchema>;

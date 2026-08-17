@@ -7,6 +7,7 @@ export { curationAPI } from './endpoints/curation';
 export {
   type Experiment,
   type ExperimentListResponse,
+  type ExperimentStatusFilter,
   type ExperimentsListParams,
   experimentsAPI,
 } from './endpoints/experiments';
