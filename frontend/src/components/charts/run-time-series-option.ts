@@ -236,16 +236,18 @@ export function buildRunTimeSeriesOption(
       {
         option: {
           legend: {
-            // ECharts' own defaults, restated: this unit's job is to undo the
-            // narrow one. `width: undefined` is the honest reversal of a width --
-            // zrender's merge assigns own keys whatever their value.
+            // Neutral values, restated: this unit's job is to undo the narrow
+            // one. The two sizes are ECharts' own defaults; `width: undefined` is
+            // the honest reversal of a width, and zrender's merge assigns own
+            // keys whatever their value.
             itemWidth: 25,
             pageIconSize: 15,
             textStyle: {
               color: axisColor,
               width: undefined,
               overflow: 'none',
-              // Inert while nothing is elided, and restated so the key sets match.
+              // Not ECharts' default ('...'), and inert anyway while nothing is
+              // elided -- restated only so the key sets match.
               ellipsis: '…',
             },
             tooltip: { show: false, confine: false },

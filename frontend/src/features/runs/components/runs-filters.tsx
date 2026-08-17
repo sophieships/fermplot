@@ -141,8 +141,11 @@ export function RunsFilters({
               : `Showing ${rangeStart}–${rangeEnd} of ${filteredTotal}`}
           </p>
           {showExport && (
-            // Icon-only below `sm`, as in the selection toolbar: the count beside
-            // it does not wrap, so the label is what pushes the row past a phone.
+            // Icon-only below `sm`: the count beside it does not wrap, so the
+            // label is what pushes this row past a phone. Icon-only where the
+            // selection toolbar's exports keep a visible CSV/JSON, because this
+            // bar has one export and so one download glyph -- there is nothing
+            // here to confuse it with.
             <Button variant="outline" size="sm" onClick={onExport} aria-label="Export CSV">
               <IconDownload className="h-4 w-4 sm:mr-2" />
               <span className="hidden sm:inline">Export CSV</span>

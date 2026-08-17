@@ -74,16 +74,22 @@ export function SelectionToolbar({
           </span>
         )}
 
-        {/* `sm`, not the `md` the chart and the assays table use: a row of
-            buttons runs out of room before a table does, and shortening a label
-            costs nothing above a phone. Below `sm` these three shed the long
-            half of their label, which is
-            what leaves room for the selection count and Compare on one or two
-            lines of a 390px phone. The two exports keep a visible CSV/JSON:
-            they draw the same download glyph, so icon-only would leave a
-            sighted user two identical buttons and no way to tell which format
-            they were about to get. The `aria-label` is the accessible name at
-            every width, so the shorter label cannot make a button nameless. */}
+        {/* Below `sm` these three give up label text, which is what leaves room
+            for the selection count and Compare on one or two lines of a 390px
+            phone. `sm`, not the `md` the chart and the assays table switch on: a
+            row of buttons runs out of room before a table does.
+
+            The two exports keep a visible CSV/JSON and shed only the word
+            "Export" -- they draw the same download glyph, so going icon-only
+            would leave a sighted user two identical buttons and a guess at which
+            format they were about to get. Delete does go icon-only: a lone trash
+            glyph is not mistakable for anything else here.
+
+            Each keeps an `aria-label` equal to its full visible label, which is
+            the accessible name at every width -- so what a screen reader
+            announces does not change with the viewport, and
+            `runs-toolbar-wrap.test.tsx` can query these buttons by name. A test
+            pins the two together; keep them in sync. */}
         <Button
           variant="outline"
           size="sm"
@@ -92,7 +98,7 @@ export function SelectionToolbar({
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
           <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
-          <span className="hidden sm:inline">Export&nbsp;</span>CSV
+          <span className="hidden sm:inline">{'Export '}</span>CSV
         </Button>
 
         <Button
@@ -103,7 +109,7 @@ export function SelectionToolbar({
           className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
         >
           <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
-          <span className="hidden sm:inline">Export&nbsp;</span>JSON
+          <span className="hidden sm:inline">{'Export '}</span>JSON
         </Button>
 
         {onDelete && (

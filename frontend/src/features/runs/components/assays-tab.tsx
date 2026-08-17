@@ -30,9 +30,9 @@ const TABLE_PAGE_SIZE = 100;
  * 768px; the toolbars degrade earlier, at `sm`, because a row of buttons stops
  * fitting before a table does).
  *
- * Applied to the head *and* every body cell of a column: hiding the `TableHead`
- * alone leaves eight header cells over nine of data, so every header label sits
- * one column left of what it names.
+ * Applied to the heads *and* every body cell of each column: hiding the heads
+ * alone would leave six header cells over nine of data, so from Method rightwards
+ * every header label would sit over a column it does not name.
  */
 const SECONDARY_COLUMN = 'hidden md:table-cell';
 

@@ -6,11 +6,16 @@
  *
  * A class pair rather than a measured breakpoint, because `useIsMobile` only
  * reports after the first paint -- a phone painted one 450px frame and then
- * dropped to 300, which is the jump the data tab's skeletons exist to avoid. CSS
- * is right on the first frame, and it costs no zoom either: `echarts-for-react`
- * binds `size-sensor` to the element (`echarts-for-react/lib/core.js:99`), so a
- * rotation across the breakpoint is answered with `resize()` and never rebuilds
- * the option.
+ * dropped to 300, which is the jump the data tab's skeletons exist to avoid.
+ *
+ * The height also stops being something ECharts has to rebuild for:
+ * `echarts-for-react` binds `size-sensor` to the element
+ * (`echarts-for-react/lib/core.js:99`), so the class change arrives as
+ * `resize()`. That is not a promise about rotation -- a rotation changes the
+ * measured width too, and a multi-axis run rebuilds its option on a width step
+ * and loses its zoom exactly as it did before this class existed
+ * (`run-time-series-chart.tsx` `WIDTH_STEP_PX`). Only a single-axis run, which
+ * never measures, is resize-only end to end.
  *
  * Its own module because the chart module imports ECharts, and a value import
  * from there would put 219 kB of it back in the `/runs/[id]` page chunk -- the
