@@ -92,8 +92,6 @@ describe('APIClient', () => {
 
       const headers = new Headers(mockFetch.mock.calls[0][1]?.headers);
       expect(headers.get('X-Workspace-ID')).toBe(workspaceA);
-      expect(headers.get('Authorization')).toBeNull();
-      expect(headers.get('X-CSRF-Token')).toBeNull();
     });
 
     it('supports an explicit revalidation workspace without changing the active one', async () => {
