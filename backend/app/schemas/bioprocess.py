@@ -41,16 +41,6 @@ class FileUploadResponse(BaseModel):
     is_duplicate: bool = False
 
 
-class MeasurementPoint(BaseModel):
-    """Single measurement at a specific time."""
-
-    time_hours: float
-    variable_name: str
-    variable_display_name: str
-    value: Optional[float]
-    unit: Optional[str]
-
-
 class TimeSeriesData(BaseModel):
     """Time series data for a single variable."""
 

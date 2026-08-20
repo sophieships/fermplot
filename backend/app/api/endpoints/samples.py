@@ -41,11 +41,6 @@ from app.services.sample_writes import (
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 
-def _ensure_run_exists(db: Session, run_id: UUID) -> None:
-    if db.get(Run, run_id) is None:
-        raise HTTPException(status_code=404, detail="Run not found")
-
-
 def _ensure_sample_exists(db: Session, sample_id: UUID) -> Sample:
     sample = db.get(Sample, sample_id)
     if sample is None:

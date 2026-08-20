@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, cast
+from typing import cast
 
 import numpy as np
 
@@ -29,13 +29,6 @@ class AnalysisMethodResult:
     selected_variables: dict[str, AnalysisVariableSnapshot] = field(default_factory=dict)
     result_specs: list[AnalysisResultSpec] = field(default_factory=list)
     warnings: list[AnalysisWarning] = field(default_factory=list)
-
-
-class AnalysisMethod(Protocol):
-    """Callable analysis method interface."""
-
-    def run(self, variables: dict[str, AnalysisVariableState]) -> AnalysisMethodResult:
-        """Run the method against grouped analysis variables."""
 
 
 def _json_object(value: object) -> dict[str, JsonValue]:
