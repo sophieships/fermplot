@@ -24,9 +24,8 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  // Three files hold the four chart components, down one more since #472 deleted the
-  // file-scoped realtime chart with the rest of the `?file=` analysis UI. Pinned rather than
-  // bounded so that deleting a chart trips this and the number gets re-examined.
+  // Three files hold the four chart components. Pinned rather than bounded so adding or
+  // deleting a chart trips this and the number gets re-examined.
   it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
