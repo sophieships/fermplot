@@ -7,7 +7,6 @@ export type {
 export type {
   MeasurementCategory,
   Metric,
-  MetricFormData,
   MetricListItem,
   MetricListResponse,
   MetricResolveResponse,
