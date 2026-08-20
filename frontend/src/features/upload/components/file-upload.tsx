@@ -6,8 +6,11 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '@/lib/api';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { type FileKind, FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
-import type { FileUploadResponse } from '../types/upload.types';
+import {
+  type FileKind,
+  type FileUploadResponse,
+  FileUploadResponseSchema,
+} from '@/lib/validation/file-upload.schema';
 
 const FILE_KINDS: { value: FileKind; label: string }[] = [
   { value: 'timeseries', label: 'Time-series (continuous)' },
