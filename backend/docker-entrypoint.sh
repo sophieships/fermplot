@@ -14,11 +14,6 @@ case "${WORKSPACE_ENFORCEMENT_ENABLED:-false}" in
     ;;
 esac
 
-if [ -n "${BOOTSTRAP_DEMO_DATA+set}" ]; then
-  echo "BOOTSTRAP_DEMO_DATA was replaced by DEV_DATA_PROFILE (none|minimal|demo|scale); unset it and set DEV_DATA_PROFILE=demo for the previous behavior." >&2
-  exit 1
-fi
-
 case "${DEV_DATA_PROFILE-none}" in
   none|minimal|demo|scale)
     DEV_DATA_PROFILE_ACTIVE="${DEV_DATA_PROFILE-none}"
