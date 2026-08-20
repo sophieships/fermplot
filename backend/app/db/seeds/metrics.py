@@ -2,8 +2,10 @@
 
 BIOPROCESS_METRICS: list[dict] = [
     {
-        # Reuse the schema-baseline identity. Metric seeding deactivates the
-        # historical ph_online collision so "pH" has one canonical match.
+        # Sole owner of the resolver terms "ph" and "acidity": the resolver
+        # strips a trailing parenthesised unit and lowercases, so "pH" and
+        # "Acidity (pH)" both land here. A second entry claiming either term
+        # would make every pH column resolve ambiguously.
         "code": "ph",
         "name": "Acidity (pH)",
         "description": "Real-time pH measurement from inline sensor",
@@ -14,8 +16,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "valid_range_max": 14,
     },
     {
-        # Reuse the schema-baseline identity; do_percent otherwise collides
-        # with it after the resolver removes the "(%)" unit suffix.
+        # Sole owner of the resolver term "do": "DO" and "DO (%)" normalize to
+        # it once the resolver removes the trailing unit suffix.
         "code": "do",
         "name": "Dissolved Oxygen",
         "description": "Dissolved oxygen saturation percentage",
@@ -52,10 +54,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        # The 0001 schema-baseline migration already seeds a 'glucose' code, and
-        # both it and "Glucose (g/L)" normalize to the resolver term "glucose".
-        # Reuse that code so seeding upserts the existing row instead of minting a
-        # second code that would make "Glucose (g/L)" resolve ambiguously. See #368.
+        # Sole owner of the resolver term "glucose": "Glucose" and
+        # "Glucose (g/L)" both normalize to it.
         "code": "glucose",
         "name": "Glucose Concentration",
         "description": "Glucose concentration in g/L",
@@ -236,12 +236,9 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "product",
     },
     {
-        # The 0001 schema-baseline migration already seeds a 'product_concentration'
-        # row whose name "Product concentration" normalizes to the resolver term
-        # "product concentration" -- the same term "Product Concentration (g/L)"
-        # normalizes to. Reuse that code so seeding upserts the existing row instead
-        # of minting a second code, which would add a second metric matching
-        # "product concentration" and make the column resolve ambiguously. See #368.
+        # Sole owner of the resolver term "product concentration": both
+        # "Product Concentration" and "Product Concentration (g/L)" normalize
+        # to it.
         "code": "product_concentration",
         "name": "Product Concentration",
         "description": "Product concentration in g/L",
@@ -355,10 +352,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        # The 0001 schema-baseline migration already seeds a 'yield' code, and
-        # both it and "Yield (%)" normalize to the resolver term "yield". Reuse
-        # that code so seeding upserts the existing row instead of minting a
-        # second code that would make "Yield (%)" resolve ambiguously.
+        # Sole owner of the resolver term "yield": "Yield" and "Yield (%)"
+        # both normalize to it.
         "code": "yield",
         "name": "Yield",
         "description": "Process yield as a percentage",
