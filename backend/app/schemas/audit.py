@@ -28,7 +28,7 @@ class AuditLogEntry(BaseModel):
     ip_address: str | None = None
     user_agent: str | None = None
     workspace_id: UUID | None = None
-    hash_version: int = Field(default=1, ge=1, le=2)
+    hash_version: int = Field(default=2, ge=2, le=2)
     row_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     prev_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 

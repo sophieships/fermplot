@@ -1049,7 +1049,8 @@ async def test_verify_returns_500_when_verification_query_fails():
     class BrokenSession:
         def execute(self, *args, **kwargs):
             raise SQLAlchemyError(
-                "function audit_log_compute_hash(timestamp with time zone) does not exist"
+                "function audit_log_compute_hash_v2(timestamp with time zone) "
+                "does not exist"
             )
 
     with pytest.raises(HTTPException) as exc_info:
@@ -1063,7 +1064,8 @@ async def test_verify_returns_500_when_verification_query_fails():
 
     assert exc_info.value.status_code == 500
     assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
-    assert "audit_log_compute_hash" in exc_info.value.detail
+    assert "audit_log_compute_hash_v2" in exc_info.value.detail
+    assert "make dev-db-rebuild" in exc_info.value.detail
 
 
 def test_verification_error_detail_generic_fallback():
@@ -1072,7 +1074,7 @@ def test_verification_error_detail_generic_fallback():
     detail = _verification_error_detail(exc)
     assert "verification query failed" in detail.lower()
     assert "SQLAlchemyError" in detail
-    assert "audit_log_compute_hash" not in detail
+    assert "audit_log_compute_hash_v2" not in detail
 
 
 @requires_guarded_postgres

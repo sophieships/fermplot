@@ -137,7 +137,7 @@ destructive flag and types the ownership-loss confirmation documented by the
 migration.
 
 All constraints and duties here are installed by rolling baseline
-`pre_user_20260817_01`; see `docs/pre-v0-1-migration-policy.md`.
+`pre_user_20260820_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Metric Identity Amendment
 

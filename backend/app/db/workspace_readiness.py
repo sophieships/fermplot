@@ -66,13 +66,6 @@ REQUIRED_TRIGGER_BINDINGS = frozenset(
 REQUIRED_AUDIT_FUNCTION_SIGNATURES = frozenset(
     {
         (
-            "audit_log_compute_hash",
-            "timestamp with time zone, character varying, character varying, "
-            "character varying, character varying, jsonb, jsonb, character varying, "
-            "character varying, character varying, character varying",
-            "character varying",
-        ),
-        (
             "audit_log_compute_hash_v2",
             "timestamp with time zone, character varying, character varying, "
             "character varying, character varying, jsonb, jsonb, character varying, "
