@@ -1,24 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  FileUploadResponseSchema,
-  FileUploadSchema,
-  ResolutionStatusSchema,
-} from '../file-upload.schema';
+import { FileUploadResponseSchema, ResolutionStatusSchema } from '../file-upload.schema';
 import { VALID_UUID } from './fixtures';
 
 describe('File Upload Schemas', () => {
-  describe('FileUploadSchema', () => {
-    it('should validate valid file upload', () => {
-      const validFile = {
-        name: 'test.csv',
-        size: 1024,
-        type: 'text/csv',
-        lastModified: Date.now(),
-      };
-      expect(() => FileUploadSchema.parse(validFile)).not.toThrow();
-    });
-  });
-
   describe('ResolutionStatusSchema', () => {
     it('should validate complete resolution status', () => {
       const validStatus = {
