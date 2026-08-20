@@ -19,24 +19,17 @@ schema, the frontend `RunDataResponseSchema`, and the run time-series chart.
 - Supported query parameters are `max_points` and `quality`. The endpoint does not
   currently support per-variable filtering or start/end time windows.
 
-## Drift Matrix
+## Enforcement
 
-| Surface | Before | After | Evidence |
-| --- | --- | --- | --- |
-| Backend schema | `RunDataVariable` described series fields but did not validate that `times` and `values` were paired. | `RunDataVariable` rejects mismatched `times` and `values` lengths, unsorted variable times, and variable times outside `unified_time`. | `backend/app/schemas/runs.py`; `backend/tests/test_runs_api.py` |
-| Backend endpoint | `GET /api/runs/{run_id}/data` returned sparse per-variable series while `unified_time` represented all returned timestamps. | Endpoint behavior is retained and documented as the contract. | `backend/app/api/endpoints/runs.py`; `backend/tests/test_runs_api.py` |
-| Frontend validation | Zod required every variable's `values.length` to equal `unified_time.length`, rejecting valid sparse backend payloads. | Zod requires each variable's `times.length` to equal `values.length`, each variable timestamp to exist in `unified_time`, and variable times to be sorted. | `frontend/src/lib/validation/runs.schema.ts`; `frontend/src/lib/validation/__tests__/runs.schema.test.ts` |
-| Frontend API params | `RunDataParams` advertised unsupported `variables`, `start_time`, and `end_time` fields. | `RunDataParams` advertises only backend-supported `max_points` and `quality`. | `backend/app/api/endpoints/runs.py`; `frontend/src/lib/api/endpoints/runs.ts` |
-| Chart rendering | The chart paired `unified_time[index]` with `variable.values[index]`, assuming dense aligned arrays. | The chart pairs `variable.times[index]` with `variable.values[index]`. | `frontend/src/components/charts/run-time-series-chart.tsx` |
+Each bullet above is enforced in code, not by convention. The five sites:
 
-## Before/After Contract Table
-
-| Topic | Previous frontend assumption | Current source-backed contract |
+| Surface | Where | What it enforces |
 | --- | --- | --- |
-| Timeline density | Every variable is dense on `unified_time`. | Variables are sparse and carry their own timestamps. |
-| Pairing invariant | `values[index]` belongs to `unified_time[index]`. | `values[index]` belongs to `times[index]`. |
-| Query parameters | `variables`, `start_time`, and `end_time` are accepted. | Only `max_points` and `quality` are accepted by the backend endpoint. |
-| Downsampling | Variables should have `values.length === unified_time.length` after downsampling. | Downsampling keeps a subset of `unified_time`; each variable keeps only points whose timestamps remain in that subset. |
+| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `times` and `values` are equal length, `times` is sorted ascending, `unified_time` is sorted and unique, and every variable timestamp is present in `unified_time`. |
+| Backend endpoint | `backend/app/api/endpoints/runs.py` (`/runs/{run_id}/data`) | Serves the sparse per-variable series and applies quality filtering and `max_points` downsampling before the schema validates. |
+| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | The same invariants re-checked on arrival, through `superRefine` on the variable and response schemas. |
+| Frontend API params | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | Advertises `max_points` and `quality` only -- the two parameters the endpoint accepts. |
+| Chart rendering | `frontend/src/components/charts/run-time-series-options.ts` | Pairs `variable.times[index]` with `variable.values[index]`, never with `unified_time[index]`. Consumed by `run-time-series-chart.tsx`. |
 
 ## Verification
 
