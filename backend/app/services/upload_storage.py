@@ -12,14 +12,6 @@ DEFAULT_UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
 def resolve_upload_storage_dir() -> Path:
     """Resolve configured upload storage without creating filesystem state."""
     configured_dir = os.getenv("UPLOAD_STORAGE_DIR")
-    if not configured_dir and os.getenv("UPLOAD_DIR"):
-        # UPLOAD_DIR was a silent fallback: it relocated durable sources away from
-        # the canonical root, and reset then could not find their markers to clean
-        # up. Refuse rather than resolve a root the operator did not intend.
-        raise RuntimeError(
-            "UPLOAD_DIR is no longer supported; rename it to UPLOAD_STORAGE_DIR. "
-            f"Durable upload sources belong under {DEFAULT_UPLOAD_STORAGE_DIR}."
-        )
     if not configured_dir:
         return DEFAULT_UPLOAD_STORAGE_DIR
     storage_dir = Path(configured_dir)

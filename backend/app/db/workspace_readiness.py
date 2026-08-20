@@ -66,13 +66,6 @@ REQUIRED_TRIGGER_BINDINGS = frozenset(
 REQUIRED_AUDIT_FUNCTION_SIGNATURES = frozenset(
     {
         (
-            "audit_log_compute_hash",
-            "timestamp with time zone, character varying, character varying, "
-            "character varying, character varying, jsonb, jsonb, character varying, "
-            "character varying, character varying, character varying",
-            "character varying",
-        ),
-        (
             "audit_log_compute_hash_v2",
             "timestamp with time zone, character varying, character varying, "
             "character varying, character varying, jsonb, jsonb, character varying, "
@@ -85,10 +78,6 @@ REQUIRED_AUDIT_FUNCTION_SIGNATURES = frozenset(
 
 class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
-
-
-def _revision_contains_workspace_boundary(current_revision: str) -> bool:
-    return current_revision == REQUIRED_REVISION
 
 
 def assert_workspace_schema_ready(connection: Connection) -> None:

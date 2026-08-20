@@ -43,6 +43,5 @@ export {
   interceptors,
   type RequestInterceptor,
   type ResponseInterceptor,
-  setupDefaultInterceptors,
 } from './interceptors';
 export * from './types';

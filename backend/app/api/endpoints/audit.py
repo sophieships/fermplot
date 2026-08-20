@@ -36,13 +36,11 @@ router = APIRouter()
 def _verification_error_detail(exc: SQLAlchemyError) -> str:
     """Translate verification query failures into API error messages for administrators."""
     error_text = str(exc).lower()
-    if (
-        "audit_log_compute_hash" in error_text
-        and "does not exist" in error_text
-    ):
+    if "audit_log_compute_hash_v2" in error_text and "does not exist" in error_text:
         return (
             "Audit verification infrastructure unavailable: database function "
-            "'audit_log_compute_hash' is missing. Apply the audit-log migration."
+            "'audit_log_compute_hash_v2' is missing. Rebuild the database from "
+            "the rolling baseline with `make dev-db-rebuild`."
         )
     return (
         f"Audit verification infrastructure unavailable: verification query failed"
@@ -169,13 +167,10 @@ async def get_workspace_audit_logs(
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ):
-    """List only active-workspace v2 audit rows without chain-proof claims."""
+    """List active-workspace audit rows without chain-proof claims."""
     workspace = active_workspace(actor)
     base_query = _apply_filters(
-        db.query(AuditLog).filter(
-            AuditLog.workspace_id == workspace.id,
-            AuditLog.hash_version == 2,
-        ),
+        db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id),
         actor=actor_filter,
         action=action,
         target_type=target_type,
@@ -245,36 +240,20 @@ async def verify_audit_logs(
                     row_hash,
                     prev_hash,
                     hash_version,
-                    CASE hash_version
-                        WHEN 1 THEN audit_log_compute_hash(
-                            event_time,
-                            actor,
-                            action,
-                            target_type,
-                            target_id,
-                            before_json,
-                            after_json,
-                            request_id,
-                            ip_address,
-                            user_agent,
-                            prev_hash
-                        )
-                        WHEN 2 THEN audit_log_compute_hash_v2(
-                            event_time,
-                            actor,
-                            action,
-                            target_type,
-                            target_id,
-                            before_json,
-                            after_json,
-                            request_id,
-                            ip_address,
-                            user_agent,
-                            workspace_id,
-                            prev_hash
-                        )
-                        ELSE NULL
-                    END AS expected_hash
+                    audit_log_compute_hash_v2(
+                        event_time,
+                        actor,
+                        action,
+                        target_type,
+                        target_id,
+                        before_json,
+                        after_json,
+                        request_id,
+                        ip_address,
+                        user_agent,
+                        workspace_id,
+                        prev_hash
+                    ) AS expected_hash
                 FROM audit_logs
                 WHERE id >= :start_id
                 ORDER BY id ASC

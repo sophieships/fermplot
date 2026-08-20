@@ -12,8 +12,8 @@ from app.db.development_database import (
     validate_development_database_environment,
 )
 
-APP_URL = "postgresql+psycopg://fermplot_app:app@localhost:5532/fermplot_dev_test"
-OWNER_URL = "postgresql+psycopg://fermplot:owner@localhost:5532/fermplot_dev_test"
+APP_URL = "postgresql+psycopg://fermplot_app:app@localhost:5532/fermplot"
+OWNER_URL = "postgresql+psycopg://fermplot:owner@localhost:5532/fermplot"
 
 
 def _environment(**overrides: str) -> dict[str, str]:
@@ -40,12 +40,8 @@ def _environment(**overrides: str) -> dict[str, str]:
         ),
         (
             {
-                "DATABASE_URL": APP_URL.replace(
-                    "fermplot_dev_test", "fermplot_other"
-                ),
-                "MIGRATION_DATABASE_URL": OWNER_URL.replace(
-                    "fermplot_dev_test", "fermplot_other"
-                ),
+                "DATABASE_URL": f"{APP_URL}_other",
+                "MIGRATION_DATABASE_URL": f"{OWNER_URL}_other",
             },
             "name 'fermplot_other' is not allowed",
         ),
@@ -129,7 +125,7 @@ def test_reset_scrubs_routing_and_structurally_quotes_targets(monkeypatch):
 
     assert observed_hostaddr == [None]
     assert os.environ["PGHOSTADDR"] == "203.0.113.10"
-    assert executions[0][1] == ("fermplot_dev_test",)
+    assert executions[0][1] == ("fermplot",)
     assert all(not isinstance(statement, str) for statement, _ in executions[1:])
 
 

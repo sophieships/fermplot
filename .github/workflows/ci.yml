@@ -67,11 +67,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          # core.quotepath=off above: with the default (on), git wraps any path
-          # containing a non-ASCII byte in double quotes with octal escapes
-          # ("backend/app/t\303\253st.py"). The leading quote matches no case
-          # arm below, so such a file would classify as touching nothing and
-          # every job would skip while "CI success" went green.
+          # core.quotepath=off on the diffs below: with the default (on), git
+          # wraps any path containing a non-ASCII byte in double quotes with
+          # octal escapes ("backend/app/t\303\253st.py"). The leading quote
+          # matches no case arm below, so such a file would classify as touching
+          # nothing and every job would skip while "CI success" went green.
           backend=false
           frontend=false
           docstyle=false

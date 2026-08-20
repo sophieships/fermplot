@@ -654,9 +654,6 @@ def _audit_rows(db: Session, run: Run) -> Iterator[dict[str, Any]]:
         db.query(AuditLog)
         .filter(
             AuditLog.workspace_id == run.workspace_id,
-            # Mirrors the workspace audit read: pre-v2 rows predate workspace-scoped
-            # hashing, so audit.jsonl is a scoped subset (said so in the manifest).
-            AuditLog.hash_version == 2,
             or_(
                 AuditLog.target_id == run_id,
                 AuditLog.before_json["run_id"].astext == run_id,

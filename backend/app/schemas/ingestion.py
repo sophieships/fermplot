@@ -6,22 +6,6 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 
-class StepDetail(BaseModel):
-    """Per-step timing and counts from a pipeline run."""
-
-    elapsed_seconds: float = 0.0
-    rows_parsed: Optional[int] = None
-    rows_normalized: Optional[int] = None
-    columns_resolved: Optional[int] = None
-    rows_validated: Optional[int] = None
-    rows_flagged: Optional[int] = None
-    rows_curated: Optional[int] = None
-    skipped_non_numeric: Optional[int] = None
-    skipped_time_parsing: Optional[int] = None
-    file_path: Optional[str] = None
-    checksum: Optional[str] = None
-
-
 class IngestionJobSummary(BaseModel):
     """Brief ingestion job info for list views."""
 

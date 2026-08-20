@@ -74,9 +74,10 @@ The integration fixture migrates one private template per pytest process, then
 replaces the worker database with a PostgreSQL template clone before every case.
 Application code may commit through independent sessions without leaking state.
 After the suite it leaves a clean clone containing the migrated structural and
-reference baseline. Both current and legacy upload environment variables point
-to a suite-owned temporary directory, which is cleared between cases and removed
-when pytest exits.
+reference baseline. `UPLOAD_STORAGE_DIR` points at a suite-owned temporary
+directory, which is cleared around every integration case and removed when
+pytest exits. Set `FERMPLOT_TEST_UPLOAD_STORAGE_DIR` to use an explicit
+validated directory instead; that one is still cleared, but not deleted.
 
 Docker development data is selected explicitly with
 `DEV_DATA_PROFILE=none|minimal|demo|scale`; `minimal` is the normal default and

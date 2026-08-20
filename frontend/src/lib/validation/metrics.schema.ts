@@ -80,25 +80,6 @@ export const MetricResolveResponseSchema = z.object({
   ambiguous: z.record(z.string(), AmbiguousMetricSchema),
 });
 
-export const MetricFormSchema = z
-  .object({
-    display_name: z.string().min(1, 'Display name is required'),
-    description: z.string().max(500).optional().nullable(),
-    measurement_category: MeasurementCategorySchema.optional().nullable(),
-    molar_mass: z.number().min(0).optional().nullable(),
-    is_timeseries: z.boolean().default(true),
-    alternative_names: z.array(z.string()).default([]),
-    validation_min: z.number().optional().nullable(),
-    validation_max: z.number().optional().nullable(),
-  })
-  .refine(
-    (data) =>
-      data.validation_min == null ||
-      data.validation_max == null ||
-      data.validation_max > data.validation_min,
-    { message: 'Maximum must be greater than minimum', path: ['validation_max'] }
-  );
-
 // Type exports
 export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
 export type SubMetric = z.infer<typeof SubMetricSchema>;
@@ -106,4 +87,3 @@ export type Metric = z.infer<typeof MetricSchema>;
 export type MetricListItem = z.infer<typeof MetricListItemSchema>;
 export type MetricListResponse = z.infer<typeof MetricListResponseSchema>;
 export type MetricResolveResponse = z.infer<typeof MetricResolveResponseSchema>;
-export type MetricFormData = z.infer<typeof MetricFormSchema>;

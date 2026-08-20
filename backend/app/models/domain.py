@@ -1245,7 +1245,7 @@ class AuditLog(Base):
         ip_address: Client IP address.
         user_agent: Client user agent string.
         workspace_id: Nullable workspace owner; null identifies a global event.
-        hash_version: Explicit hash algorithm version used by the row.
+        hash_version: Hash algorithm version; the chain trigger always writes 2.
         row_hash: SHA-256 hash of the row payload, computed in Postgres.
         prev_hash: Previous row's row_hash carried forward to link the chain.
     """
@@ -1275,7 +1275,7 @@ class AuditLog(Base):
     hash_version = Column(
         SmallInteger,
         nullable=False,
-        server_default=text("1"),
+        server_default=text("2"),
     )
     row_hash = Column(String(64), nullable=False)
     prev_hash = Column(String(64), nullable=True)

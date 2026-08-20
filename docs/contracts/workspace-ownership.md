@@ -121,7 +121,7 @@ An unowned curated measurement is rejected at insert; there is no grandfathered
 NULL-owner lineage link. Explicitly owned or run-linked curated rows must match
 the normalized source.
 
-## Lifecycle, Reset, and Downgrade
+## Lifecycle, Reset, and Rebuild
 
 Workspace status is one of `active`, `archived`, or `quarantined`. Ordinary APIs
 never delete a workspace. `Legacy Quarantine` has a stable identifier, no
@@ -131,13 +131,13 @@ Demo reset preserves workspace, identity, membership, platform role, and audit
 records. It deletes workspace content and durable files in the documented
 dependency order after a dry-run inventory.
 
-Downgrade is allowed when no non-quarantine workspace root exists. Even an empty
-non-quarantine workspace blocks downgrade unless the operator sets the explicit
-destructive flag and types the ownership-loss confirmation documented by the
-migration.
+The rolling pre-user baseline has no downgrade. `downgrade()` refuses and
+directs the operator to `make dev-db-rebuild`, which recreates the explicit
+local development target from scratch. Undoing workspace ownership on an
+existing database is a guarded rebuild, never a reversal.
 
 All constraints and duties here are installed by rolling baseline
-`pre_user_20260817_01`; see `docs/pre-v0-1-migration-policy.md`.
+`pre_user_20260820_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Metric Identity Amendment
 

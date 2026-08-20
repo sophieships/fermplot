@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QualitySchema, UuidSchema } from './common.schema';
+import { UuidSchema } from './common.schema';
 
 export const CurationActionTypeSchema = z.enum([
   'mark_invalid',
@@ -67,10 +67,6 @@ export const EditValueRequestSchema = z
 
 export const ReverseActionRequestSchema = z.object({
   reason: z.string().trim().min(1),
-});
-
-export const QualityActionSchema = z.object({
-  quality: QualitySchema,
 });
 
 export type CurationAction = z.infer<typeof CurationActionSchema>;

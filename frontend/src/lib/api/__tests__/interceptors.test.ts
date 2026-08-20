@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  authInterceptor,
-  csrfInterceptor,
-  InterceptorManager,
-  requestIdInterceptor,
-  retryAfterInterceptor,
-  timingInterceptor,
-} from '../interceptors';
+import { InterceptorManager } from '../interceptors';
 
 describe('InterceptorManager', () => {
   let manager: InterceptorManager;
@@ -16,17 +9,6 @@ describe('InterceptorManager', () => {
   });
 
   describe('request interceptors', () => {
-    it('preserves headers supplied as a Headers instance', async () => {
-      const config = await requestIdInterceptor({
-        url: '/runs',
-        headers: new Headers({ 'X-Workspace-ID': 'workspace-a' }),
-      });
-
-      const headers = new Headers(config.headers);
-      expect(headers.get('X-Workspace-ID')).toBe('workspace-a');
-      expect(headers.get('X-Request-ID')).toBeTruthy();
-    });
-
     it('should apply single request interceptor', async () => {
       const interceptor = vi.fn((config) => ({
         ...config,
@@ -110,152 +92,6 @@ describe('InterceptorManager', () => {
 
       expect(interceptor).toHaveBeenCalledWith(error, request);
       expect(result).toBe(error);
-    });
-  });
-});
-
-describe('Built-in Interceptors', () => {
-  describe('authInterceptor', () => {
-    it('should add auth token to headers', async () => {
-      const mockToken = 'test-token-123';
-      const getItemSpy = vi.spyOn(localStorage, 'getItem');
-      getItemSpy.mockReturnValue(mockToken);
-
-      const config = { url: '/test', method: 'GET' };
-      const result = await Promise.resolve(authInterceptor(config));
-
-      expect(getItemSpy).toHaveBeenCalledWith('auth_token');
-      expect(result).toHaveProperty('headers');
-      expect(new Headers(result.headers).get('Authorization')).toBe('Bearer test-token-123');
-
-      getItemSpy.mockRestore();
-    });
-
-    it('should not add header if no token', async () => {
-      const getItemSpy = vi.spyOn(localStorage, 'getItem');
-      getItemSpy.mockReturnValue(null);
-
-      const config = { url: '/test', method: 'GET' };
-      const result = await Promise.resolve(authInterceptor(config));
-
-      expect(result).toEqual(config);
-
-      getItemSpy.mockRestore();
-    });
-  });
-
-  describe('csrfInterceptor', () => {
-    it('should add CSRF token for mutating methods', async () => {
-      // Mock querySelector
-      const mockMeta = { content: 'csrf-token-123' };
-      const querySelectorSpy = vi.spyOn(document, 'querySelector');
-      querySelectorSpy.mockReturnValue(mockMeta as unknown as Element);
-
-      const methods = ['POST', 'PUT', 'PATCH', 'DELETE'];
-
-      for (const method of methods) {
-        const config = { url: '/test', method };
-        const result = await Promise.resolve(csrfInterceptor(config));
-
-        expect(new Headers(result.headers).get('X-CSRF-Token')).toBe('csrf-token-123');
-      }
-
-      querySelectorSpy.mockRestore();
-    });
-
-    it('should not add CSRF token for GET requests', async () => {
-      const mockMeta = { content: 'csrf-token-123' };
-      const querySelectorSpy = vi.spyOn(document, 'querySelector');
-      querySelectorSpy.mockReturnValue(mockMeta as unknown as Element);
-
-      const config = { url: '/test', method: 'GET' };
-      const result = await Promise.resolve(csrfInterceptor(config));
-
-      expect(result).toEqual(config);
-
-      querySelectorSpy.mockRestore();
-    });
-  });
-
-  describe('requestIdInterceptor', () => {
-    it('should add unique request ID', async () => {
-      const config = { url: '/test', method: 'GET' };
-      const result = await Promise.resolve(requestIdInterceptor(config));
-
-      expect(result.headers).toBeDefined();
-      const requestId = new Headers(result.headers).get('X-Request-ID');
-      expect(requestId).toBeDefined();
-      expect(requestId).toMatch(/^\d+-[a-z0-9]{9}$/);
-    });
-
-    it('should generate different IDs for each request', async () => {
-      const config = { url: '/test', method: 'GET' };
-      const result1 = await Promise.resolve(requestIdInterceptor(config));
-      const result2 = await Promise.resolve(requestIdInterceptor(config));
-
-      const requestId1 = new Headers(result1.headers).get('X-Request-ID');
-      const requestId2 = new Headers(result2.headers).get('X-Request-ID');
-      expect(requestId1).not.toBe(requestId2);
-    });
-  });
-
-  describe('timingInterceptor', () => {
-    it('should log response time in development', async () => {
-      vi.stubEnv('NODE_ENV', 'development');
-      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-
-      const response = new Response('test', {
-        headers: { 'X-Response-Time': '123' },
-      });
-      const request = { url: '/test', method: 'GET' };
-
-      await timingInterceptor(response, request);
-
-      expect(consoleSpy).toHaveBeenCalledWith('[API] GET /test - 123ms');
-
-      consoleSpy.mockRestore();
-      vi.unstubAllEnvs();
-    });
-
-    it('should not log if no timing header', async () => {
-      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-
-      const response = new Response('test');
-      const request = { url: '/test', method: 'GET' };
-
-      await timingInterceptor(response, request);
-
-      expect(consoleSpy).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
-    });
-  });
-
-  describe('retryAfterInterceptor', () => {
-    it('should log retry-after header for rate limited requests', async () => {
-      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const error = new Error('429 Too Many Requests. Retry-After: 60');
-      const request = { url: '/test', method: 'GET' };
-
-      await retryAfterInterceptor(error, request);
-
-      expect(consoleSpy).toHaveBeenCalledWith('[API] Rate limited. Retry after 60 seconds');
-
-      consoleSpy.mockRestore();
-    });
-
-    it('should not log for other errors', async () => {
-      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const error = new Error('500 Internal Server Error');
-      const request = { url: '/test', method: 'GET' };
-
-      await retryAfterInterceptor(error, request);
-
-      expect(consoleSpy).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
     });
   });
 });

@@ -240,7 +240,7 @@ open http://localhost:8000/redoc
 ### 4. Database Management
 
 FermPlot currently builds from the single mutable rolling pre-user baseline,
-`0001_pre_user_baseline.py` (revision `pre_user_20260817_01`). Schema changes update
+`0001_pre_user_baseline.py` (revision `pre_user_20260820_01`). Schema changes update
 that file and bump its revision ID. Local databases at an older ID fail loudly and
 must be rebuilt, reseeded, and reingested rather than migrated forward in place.
 

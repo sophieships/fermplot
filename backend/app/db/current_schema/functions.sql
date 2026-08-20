@@ -1,27 +1,3 @@
-CREATE OR REPLACE FUNCTION public.audit_log_compute_hash(p_event_time timestamp with time zone, p_actor character varying, p_action character varying, p_target_type character varying, p_target_id character varying, p_before_json jsonb, p_after_json jsonb, p_request_id character varying, p_ip_address character varying, p_user_agent character varying, p_prev_hash character varying)
- RETURNS character varying
- LANGUAGE sql
- STABLE
-AS $function$
-            SELECT encode(
-                digest(
-                    COALESCE(p_event_time::text, '') || chr(31)
-                    || COALESCE(p_actor, '') || chr(31)
-                    || COALESCE(p_action, '') || chr(31)
-                    || COALESCE(p_target_type, '') || chr(31)
-                    || COALESCE(p_target_id, '') || chr(31)
-                    || COALESCE(p_before_json::text, '') || chr(31)
-                    || COALESCE(p_after_json::text, '') || chr(31)
-                    || COALESCE(p_request_id, '') || chr(31)
-                    || COALESCE(p_ip_address, '') || chr(31)
-                    || COALESCE(p_user_agent, '') || chr(31)
-                    || COALESCE(p_prev_hash, ''),
-                    'sha256'
-                ),
-                'hex'
-            )::VARCHAR(64);
-        $function$
-;
 CREATE OR REPLACE FUNCTION public.audit_log_compute_hash_v2(p_event_time timestamp with time zone, p_actor character varying, p_action character varying, p_target_type character varying, p_target_id character varying, p_before_json jsonb, p_after_json jsonb, p_request_id character varying, p_ip_address character varying, p_user_agent character varying, p_workspace_id uuid, p_prev_hash character varying)
  RETURNS character varying
  LANGUAGE sql

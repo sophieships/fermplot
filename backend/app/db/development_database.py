@@ -21,7 +21,7 @@ from sqlalchemy.exc import ArgumentError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
-_DEVELOPMENT_DATABASES = frozenset({"fermplot", "fermplot_dev_test"})
+_DEVELOPMENT_DATABASES = frozenset({"fermplot"})
 _DATA_PROFILES = frozenset({"none", "minimal", "demo", "scale"})
 _ROUTING_QUERY_KEYS = frozenset(
     {"database", "dbname", "host", "hostaddr", "port", "service"}

@@ -14,7 +14,7 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 - `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
   the Makefile is the contract.
 - The frontend production build goes through Node, not `bun run build`, so it matches
-  `docker/frontend/Dockerfile` (see #440, `Makefile:43-49`).
+  `docker/frontend/Dockerfile` (see #440, `Makefile:44-50`).
 
 ## Workspace model — read before touching any data path
 
@@ -45,10 +45,11 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 ## Test databases: two DSNs, always explicit
 
 - Both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are required. There is no
-  fallback to ambient `DATABASE_URL` (`backend/app/db/test_database.py:205-213`).
+  fallback to ambient `DATABASE_URL` (`backend/app/db/test_database.py:99-105`,
+  raising through `_required` at `:276-282`).
 - They must target the same host/port/database, and that target must not collide with
-  `DATABASE_URL`, `DEVELOPMENT_DATABASE_URL`, or `DEMO_DATABASE_URL`
-  (`backend/app/db/test_database.py:85-104`).
+  a configured `DEVELOPMENT_DATABASE_URL` or `DEMO_DATABASE_URL`
+  (`backend/app/db/test_database.py:111-122`).
 - Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
   lane at a product database.
 

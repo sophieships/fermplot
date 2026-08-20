@@ -27,7 +27,6 @@ from app.services.audit_snapshots import (
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation.remap_handler import RemapHandler
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
@@ -388,13 +387,6 @@ class CorrectionService:
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
-
-    def _remap_handler(self) -> RemapHandler:
-        return RemapHandler(
-            self._db,
-            pipeline_cls=IngestionPipeline,
-            log_event_fn=log_event,
-        )
 
     def _load_mapping_for_column(
         self,
