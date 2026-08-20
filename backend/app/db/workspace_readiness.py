@@ -80,10 +80,6 @@ class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
 
 
-def _revision_contains_workspace_boundary(current_revision: str) -> bool:
-    return current_revision == REQUIRED_REVISION
-
-
 def assert_workspace_schema_ready(connection: Connection) -> None:
     """Fail unless the connected application database has the final boundary."""
     revisions = set(

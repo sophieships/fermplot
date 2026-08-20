@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from app.db.workspace_readiness import (
     REQUIRED_REVISION,
     WorkspaceReadinessError,
-    _revision_contains_workspace_boundary,
     assert_workspace_schema_ready,
 )
 
@@ -31,11 +30,6 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
             connection.execute(text(statement), parameters)
 
     assert exc_info.value.orig.sqlstate == "23514"
-
-
-def test_runtime_readiness_requires_the_exact_rolling_head():
-    assert _revision_contains_workspace_boundary(REQUIRED_REVISION)
-    assert not _revision_contains_workspace_boundary("stale_pre_user_revision")
 
 
 def _seed_analysis_graph(engine) -> dict[str, object]:
