@@ -8,8 +8,9 @@ This directory is intentionally small.
 - `verification-commands.md` - Source-backed local and CI verification command matrix.
 - `company-scale-synthetic-data.md` - Generated company-history demo corpus and loader.
 - `workspace-demo-runbook.md` - Guarded local acceptance, demo rebuild, persona review,
-  recovery, and downgrade procedures.
-- `pre-v0-1-migration-policy.md` - Record of the pre-v0.1 migration squash allowance.
+  orphan recovery, and baseline rebuild.
+- `v0-2-comparison-grid.md` - Overlay and small-multiples comparison views and their verification.
+- `pre-v0-1-migration-policy.md` - Rolling pre-user schema policy and the freeze trigger that ends it.
 - `ops/audit-partitions.md` - Audit partition maintenance: current shape and operational procedures.
 - `performance/run-discovery-explain.md` - Measured query plans for run discovery at 1,000 runs.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
@@ -25,7 +26,7 @@ This directory is intentionally small.
 - `../frontend/README.md` - Frontend setup, commands, and current frontend surface.
 - `../backend/README.md` - Backend setup, commands, database policy, and API examples.
 - `../backend/docs/API.md` - Backend API documentation.
-- `../backend/docs/DATABASE.md` - Database schema overview and v0.1 migration baseline.
+- `../backend/docs/DATABASE.md` - Database schema overview and the rolling pre-user baseline.
 - `../docker/README.md` - Docker operations.
 
 When in doubt, prefer current source and `bash scripts/discover.sh` over historical notes.
