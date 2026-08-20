@@ -37,7 +37,7 @@ Use these checks from the documented working directories:
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py
-cd frontend && npm run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
 ```
 
 Broader PR validation should also run the repository's backend and frontend check
