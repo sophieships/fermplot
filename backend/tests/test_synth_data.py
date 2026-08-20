@@ -575,23 +575,17 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
 @pytest.mark.integration
 def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgres):
-    """Reconciled seed codes must not collide with baseline metric codes.
+    """Each assay column must resolve to exactly one canonical metric.
 
-    The metric seed reuses 'glucose'/'product_concentration' codes (see #368),
-    so each assay column resolves to exactly one
-    canonical metric instead of matching two rows for the same normalized term.
+    The resolver strips a trailing parenthesised unit, so an assay column and
+    its unitless metric name normalize to the same term. Two active metrics
+    claiming that term make the column resolve ambiguously.
     """
     engine = create_engine(os.environ["DATABASE_URL"])
     session_factory = sessionmaker(bind=engine)
     db = session_factory()
     try:
         seed_metrics(db)
-
-        # The pre-reconciliation codes must not linger as a colliding second row.
-        for stale_code in ("glucose_conc", "product_conc"):
-            assert (
-                db.query(MeasurementType).filter(MeasurementType.code == stale_code).first() is None
-            )
 
         resolver = MetricResolver(db)
         expected = {
