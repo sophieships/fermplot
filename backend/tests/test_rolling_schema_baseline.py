@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,9 +14,19 @@ from sqlalchemy import create_engine, text
 
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
+from app.models.domain import Unit
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = BACKEND_ROOT / "alembic" / "versions"
+STRUCTURAL_SEED = BACKEND_ROOT / "app" / "db" / "current_schema" / "structural_seed.sql"
+_UNIT_INSERT = re.compile(
+    r"INSERT INTO public\.units \([^)]*\) VALUES \('[^']*', '([^']*)'"
+)
+
+
+def _seeded_unit_symbols() -> list[str]:
+    """Read the unit symbols the structural seed inserts."""
+    return _UNIT_INSERT.findall(STRUCTURAL_SEED.read_text())
 
 
 def _config(database_url: str) -> Config:
@@ -29,6 +40,22 @@ def test_repository_has_one_rolling_schema_revision():
     revisions = sorted(VERSIONS.glob("[0-9]*.py"))
     assert [revision.name for revision in revisions] == ["0001_pre_user_baseline.py"]
     assert REQUIRED_REVISION == "pre_user_20260817_01"
+
+
+def test_seeded_unit_symbols_fit_the_modelled_column():
+    """Every seeded unit symbol must fit the width the Unit model declares.
+
+    The structural seed writes `units` rows as literal SQL, so a symbol longer
+    than the modelled column only fails when a database is actually built.
+    """
+    limit = Unit.__table__.c.symbol.type.length
+    symbols = _seeded_unit_symbols()
+
+    assert symbols, f"no unit INSERTs found in {STRUCTURAL_SEED}"
+    oversized = [symbol for symbol in symbols if len(symbol) > limit]
+    assert not oversized, (
+        f"unit symbols exceed Unit.symbol's {limit}-character column: {oversized}"
+    )
 
 
 @pytest.mark.integration
