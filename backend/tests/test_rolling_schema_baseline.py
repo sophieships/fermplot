@@ -86,7 +86,7 @@ def test_stale_pre_user_revision_points_to_rebuild(guarded_database):
                 )
             )
             connection.execute(
-                text("INSERT INTO alembic_version VALUES ('0014_cell_culture_units')")
+                text("INSERT INTO alembic_version VALUES ('not_a_known_revision')")
             )
         completed = subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
