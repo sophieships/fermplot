@@ -4,9 +4,9 @@ on:
   # No paths filter on pull_request, deliberately: "CI success" is the required
   # status check on main, and a required check only resolves if the workflow
   # actually runs. A docs-only PR filtered out at the trigger would sit at
-  # "Expected" forever. detect-changes now does the path classification that
-  # used to live in five separate `paths:` blocks, so the same jobs run for the
-  # same diffs -- just skipped inside the run instead of never started.
+  # "Expected" forever. `detect-changes` classifies paths inside the run, so
+  # every job starts and skips itself; a required check therefore always
+  # resolves.
   pull_request:
   push:
     branches: [ main ]
@@ -33,10 +33,8 @@ permissions:
 concurrency:
   # PR runs supersede earlier runs on the same branch, as before. Push runs are
   # keyed by SHA instead so a later merge never cancels an earlier merge's run:
-  # a push run classifies only its own `before..sha` diff, so the changes in a
-  # cancelled run would never be revalidated by the run that replaced it. (The
-  # old per-workflow groups did not have this problem: each job tested the whole
-  # tree at the tip, so a superseding run subsumed the one it cancelled.)
+  # a push run classifies only its own `before..sha` diff, so a cancelled run's
+  # changes would never be revalidated.
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
   cancel-in-progress: true
 
@@ -129,9 +127,7 @@ jobs:
               case "$path" in
                 .github/workflows/*)
                   # A workflow edit changes how every area is validated, so
-                  # revalidate all of them -- this replaces the old per-workflow
-                  # `.github/workflows/<name>.yml` self-reference in each
-                  # `paths:` block.
+                  # revalidate all of them.
                   backend=true
                   frontend=true
                   docstyle=true

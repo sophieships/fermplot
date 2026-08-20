@@ -300,16 +300,21 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                     )
                 )
             )
-            assert {
-                "idx_runs_workspace_created_id",
-                "idx_runs_workspace_status_created",
-                "idx_runs_workspace_seed",
+            declared_run_indexes = {
+                "idx_runs_experiment_id",
                 "idx_runs_metadata_tags_gin",
-            }.issubset(index_names)
-            assert "idx_runs_workspace_created" not in index_names
-            model_index_names = {index.name for index in Run.__table__.indexes}
-            assert "idx_runs_workspace_created_id" in model_index_names
-            assert "idx_runs_workspace_created" not in model_index_names
+                "idx_runs_status",
+                "idx_runs_workspace_created_id",
+                "idx_runs_workspace_name",
+                "idx_runs_workspace_seed",
+                "idx_runs_workspace_status_created",
+                "uq_runs_workspace_corpus_run_key",
+            }
+            # Equality on the model, subset in Postgres: the database also carries the
+            # primary key and `uq_runs_id_workspace`, which are constraints rather than
+            # declared indexes.
+            assert {index.name for index in Run.__table__.indexes} == declared_run_indexes
+            assert declared_run_indexes.issubset(index_names)
             company = db.get(Workspace, COMPANY_HISTORY_ID)
             sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
             quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))

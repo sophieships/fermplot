@@ -1,6 +1,6 @@
 # FermPlot Documentation Map
 
-This directory is intentionally small. Older planning docs were removed because they described repo states that no longer exist and were causing agents to work from stale assumptions.
+This directory is intentionally small.
 
 ## Current Docs
 

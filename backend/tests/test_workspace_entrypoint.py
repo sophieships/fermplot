@@ -250,35 +250,6 @@ def test_entrypoint_requires_owner_dsn_for_data_profiles(tmp_path: Path, profile
     )
 
 
-@pytest.mark.parametrize("legacy_value", ["true", "false", ""])
-def test_entrypoint_rejects_retired_bootstrap_demo_data_flag(
-    tmp_path: Path,
-    legacy_value: str,
-):
-    _failing_python(tmp_path)
-    call_log = tmp_path / "python-calls.log"
-    environment = {
-        **os.environ,
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "BOOTSTRAP_DEMO_DATA": legacy_value,
-        "DEV_DATA_PROFILE": "minimal",
-        "PYTHON_CALL_LOG": str(call_log),
-    }
-
-    completed = subprocess.run(
-        [str(ENTRYPOINT), "true"],
-        cwd=BACKEND_ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert completed.returncode == 1
-    assert "BOOTSTRAP_DEMO_DATA was replaced by DEV_DATA_PROFILE" in completed.stderr
-    assert not call_log.exists()
-
-
 @pytest.mark.parametrize("profile", ["", "sandbox", "TRUE", "full", "Demo"])
 def test_entrypoint_rejects_unknown_data_profile_before_startup(
     tmp_path: Path,

@@ -39,7 +39,7 @@ describe('AppSidebar secondary navigation', () => {
   it('routes no secondary item to a link', () => {
     renderSidebar();
 
-    // Settings and Get Help used to carry decorative /settings and /help hrefs that 404.
+    // Every secondary item opens a modal; none of them navigate.
     for (const title of ['Settings', 'Get Help', 'Search']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
     }

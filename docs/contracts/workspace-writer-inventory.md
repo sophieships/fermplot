@@ -3,58 +3,57 @@
 **Status:** Locked on 2026-07-17
 **Schema boundary:** `docs/contracts/workspace-ownership.md`
 
-This inventory assigns every current database writer to the PR that must supply
-or derive workspace ownership before PR 6 makes owner columns non-null.
-Reference-catalog writers are listed because they require platform-admin
-authorization even though their rows stay global.
+This inventory assigns every database writer the duty by which it supplies or
+derives workspace ownership. Reference-catalog writers are listed because they
+require platform-admin authorization even though their rows stay global.
 
 Paths in the tables are relative to `backend/`.
 
 ## HTTP Writers
 
-| Source | Writes | Required change |
+| Source | Writes | Workspace duty |
 | --- | --- | --- |
-| `app/api/endpoints/upload.py` | Uploaded file, run, source, ingestion job, raw/normalized/curated measurements, mapping | PR 5: resolve request workspace once and propagate an immutable snapshot through the pipeline |
-| `app/api/endpoints/ingestion.py` | Reprocess job state and downstream ingestion rows | PR 5: derive workspace from the source; reject mixed/hidden source IDs |
-| `app/api/endpoints/metric_mappings.py` | Mapping confirmation/remap and reprocessing | PR 5: derive from the source and enforce technician membership |
-| `app/api/endpoints/runs.py` | Run events, phases, derived-metric recomputation | PR 5 for events/phases; PR 6 for materialization |
-| `app/api/endpoints/samples.py` | Samples and assay results, optional curated measurement | PR 5: derive from run/sample context and validate all optional lineage |
-| `app/api/endpoints/curation.py` | Curation ledger and curated measurement corrections | PR 5: bind action and reversal to the resolved workspace |
-| `app/api/endpoints/analysis.py` | Analysis run/results and derived outputs | PR 6: bind analysis execution to a workspace and validate all input IDs |
-| `app/api/endpoints/metrics.py` | Global metric definitions/revisions/review state | PR 3: platform-admin gate; PR 5 prevents private ingestion from auto-creating rows |
-| `app/api/endpoints/units.py` | Global unit definitions | PR 3: platform-admin gate |
-| `app/api/endpoints/settings.py` | Global system settings | PR 3: platform-admin gate |
-| `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; PR 3 platform-admin gate for build |
+| `app/api/endpoints/upload.py` | Uploaded file, run, source, ingestion job, raw/normalized/curated measurements, mapping | Resolve request workspace once and propagate an immutable snapshot through the pipeline |
+| `app/api/endpoints/ingestion.py` | Reprocess job state and downstream ingestion rows | Derive workspace from the source; reject mixed/hidden source IDs |
+| `app/api/endpoints/metric_mappings.py` | Mapping confirmation/remap and reprocessing | Derive from the source and enforce technician membership |
+| `app/api/endpoints/runs.py` | Run events, phases, derived-metric recomputation | Derive the workspace from the run for events, phases, and materialization |
+| `app/api/endpoints/samples.py` | Samples and assay results, optional curated measurement | Derive from run/sample context and validate all optional lineage |
+| `app/api/endpoints/curation.py` | Curation ledger and curated measurement corrections | Bind action and reversal to the resolved workspace |
+| `app/api/endpoints/analysis.py` | Analysis run/results and derived outputs | Bind analysis execution to a workspace and validate all input IDs |
+| `app/api/endpoints/metrics.py` | Global metric definitions/revisions/review state | Platform-admin gate; private ingestion never auto-creates rows |
+| `app/api/endpoints/units.py` | Global unit definitions | Platform-admin gate |
+| `app/api/endpoints/settings.py` | Global system settings | Platform-admin gate |
+| `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
 
 ## Service and Worker Writers
 
-| Source | Writes | Required change |
+| Source | Writes | Workspace duty |
 | --- | --- | --- |
-| `app/services/ingestion_pipeline.py` | Jobs, mappings, raw/normalized/curated rows | PR 5: accept one immutable workspace ID; never infer from names |
-| `app/workers/ingestion.py` | Job claim/retry state and pipeline execution | PR 5: claim the source workspace snapshot and preserve it across retry |
-| `app/services/sample_writes.py` | Sample/assay persistence | PR 5: require a run-derived workspace |
-| `app/services/correction_service.py` | Measurements and curation actions | PR 5: require workspace-scoped selections and reversal lineage |
-| `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | PR 5: require the source workspace |
-| `app/services/analysis_results.py` | Analysis run and results | PR 6: require workspace context and validate selected inputs |
-| `app/services/derived_metrics.py` | Materialized derived metrics | PR 6: derive from run plus analysis lineage |
-| `app/services/audit.py` | Append-only audit rows | PR 6: write hash-v2 rows with nullable global/workspace scope |
+| `app/services/ingestion_pipeline.py` | Jobs, mappings, raw/normalized/curated rows | Accept one immutable workspace ID; never infer from names |
+| `app/workers/ingestion.py` | Job claim/retry state and pipeline execution | Claim the source workspace snapshot and preserve it across retry |
+| `app/services/sample_writes.py` | Sample/assay persistence | Require a run-derived workspace |
+| `app/services/correction_service.py` | Measurements and curation actions | Require workspace-scoped selections and reversal lineage |
+| `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | Require the source workspace |
+| `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |
+| `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
+| `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 
 ## Scripts and Operator Commands
 
 | Source | Decision |
 | --- | --- |
-| `scripts/synth_data/load_corpus.py` | PR 5 requires an explicit workspace for legacy direct use; PR 9 replaces it with the resumable corpus ledger |
-| `scripts/backfill_runs.py` | PR 5 requires an explicit operator workspace ID/slug and refuses omission |
-| `scripts/backfill_temporal_boundaries.py` | PR 5 scopes its run selection to an explicit workspace |
+| `scripts/synth_data/load_corpus.py` | Requires an explicit workspace for legacy direct use; the resumable corpus ledger bootstrap replaces it |
+| `scripts/backfill_runs.py` | Requires an explicit operator workspace ID/slug and refuses omission |
+| `scripts/backfill_temporal_boundaries.py` | Scopes its run selection to an explicit workspace |
 | `scripts/convert_sample_time_to_datetime.py` | File-only converter; retained because it never reads or writes database state |
-| `RunMetric` / `run_metrics` | No active writer; ownership inherits through immutable `run_id`, PR 4 scopes reads, and any future writer must derive the run from workspace context |
+| `RunMetric` / `run_metrics` | No active writer; ownership inherits through immutable `run_id`, reads are workspace-scoped, and any future writer must derive the run from workspace context |
 | `app/db/operator_database.py` | Read-only inventory/backup; no workspace mutation |
 | `app/db/test_database.py` | Disposable test-database lifecycle; never points at a product database |
-| Alembic migrations | Owner-role operator path; quarantine backfill is the only inference allowed |
+| Alembic migrations | Owner-role construction path; the pre-user baseline allows no quarantine inference, repair, backfill, or downgrade |
 
-Generated company-history files are not database writers. PR 9's bootstrap
-command becomes the only supported full-corpus loader.
+Generated company-history files are not database writers. The corpus bootstrap
+command is the only supported full-corpus loader.
 
 ## Required Writer Rules
 
@@ -68,31 +67,12 @@ command becomes the only supported full-corpus loader.
 - Mixed-workspace input IDs fail before any write and reveal no partial counts.
 - Global catalog creation is never a side effect of ordinary workspace
   ingestion.
-- PR 6 may make direct owners non-null only after every row above has dedicated
-  positive and cross-workspace negative coverage.
+- Direct owners are non-null, and every row above carries dedicated positive
+  and cross-workspace negative coverage. A new writer earns its place here the
+  same way.
 
-## Delivery amendment (2026-07-24)
-
-This amendment supersedes the future-tense framing of this inventory. Every
-"Required change" cell above describes work that shipped in GitHub PRs #425–#436,
-merged 2026-07-17. Read the PR column as a delivery record, not a plan.
-
-The gating condition in "PR 6 may make direct owners non-null only after every row
-above has dedicated positive and cross-workspace negative coverage" was satisfied;
-`0010_enforce_workspace_ownership` is applied. PR 9's corpus bootstrap is now the
-only supported full-corpus loader; `scripts/synth_data/load_corpus.py` remains only
-for explicit-workspace legacy use.
-
-The "Required Writer Rules" section stays in force for all new writers.
-
-## Rolling baseline amendment (2026-08-17)
-
-The inventory remains authoritative, but its migration references are delivery
-history rather than active upgrade steps. All listed database constraints and writer
-duties are installed by rolling baseline `pre_user_20260817_01`. Alembic remains an
-owner-role construction path; there is no quarantine inference, repair, backfill, or
-downgrade path in the current pre-user baseline. New writers must still satisfy every
-rule above before the baseline is bumped.
+All constraints and duties here are installed by rolling baseline
+`pre_user_20260817_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Run rename and archive amendment (2026-08-17)
 

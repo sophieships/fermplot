@@ -26,13 +26,13 @@ custom role administration are outside this series.
 | `Measurement` | Direct `workspace_id` |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
-| `AuditLog` | Nullable direct owner in PR 6 |
-| `CorpusLoad`, `CorpusLoadItem` | Direct owner in PR 9 |
+| `AuditLog` | Nullable direct owner |
+| `CorpusLoad`, `CorpusLoadItem` | Direct owner |
 | Run metrics, analysis results, derived metrics, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
 | Metrics, metric revisions, units, roles, system settings, identity principals | Global |
 
-PR 2 introduces nullable ownership for compatibility. PR 6 makes the direct
-owners non-null after every writer has been migrated.
+Direct owners are NON-NULL. A writer that cannot supply a workspace fails at
+insert.
 
 `Measurement` keeps direct ownership because manual measurements may have
 neither a run nor a file. Its optional run/file links must match its workspace.
@@ -55,7 +55,7 @@ table remains extensible.
 | Viewer | Workspace reads |
 | Technician | Viewer plus upload, reprocess, mapping, event, phase, sample, and assay writes |
 | Scientist | Technician plus analysis, materialization, curation, and reversal |
-| Workspace admin | All workspace actions plus workspace audit list/export after PR 6 |
+| Workspace admin | All workspace actions plus workspace audit list/export |
 | Platform admin | Global catalog/settings/schema writes and global audit verification |
 
 Platform roles continue to use `UserRole` and `ServicePrincipalRole`.
@@ -117,9 +117,9 @@ Composite foreign keys preserve the pre-workspace column-specific `SET NULL`
 behavior for experiment, upload, analysis, and reversal links. The sole locked
 deletion change is `Measurement.run_id`, which uses `RESTRICT`.
 
-Until PR 6 makes ownership non-null, a legacy curated measurement with both
-`run_id` and `workspace_id` unset may retain its normalized lineage link.
-Explicitly owned or run-linked curated rows must match the normalized source.
+An unowned curated measurement is rejected at insert; there is no grandfathered
+NULL-owner lineage link. Explicitly owned or run-linked curated rows must match
+the normalized source.
 
 ## Lifecycle, Reset, and Downgrade
 
@@ -136,34 +136,8 @@ non-quarantine workspace blocks downgrade unless the operator sets the explicit
 destructive flag and types the ownership-loss confirmation documented by the
 migration.
 
-#### Delivery amendment (2026-07-24)
-
-This amendment supersedes the future-tense delivery language above. The PR 1–10
-series shipped as GitHub PRs #425–#436 and merged on 2026-07-17. Read every
-"PR N will/introduces/makes" statement in this document as delivered:
-
-- Direct-owner columns are non-null in production shape via
-  `0010_enforce_workspace_ownership` (PR 6 / #430) across `experiments`, `runs`,
-  `uploaded_files`, `data_sources`, `measurements`, `analysis_runs`,
-  `curation_actions`.
-- `AuditLog` carries its nullable direct owner and hash-v2 rows via
-  `0009_workspace_audit_hashes` (PR 6 / #430).
-- `CorpusLoad` / `CorpusLoadItem` exist with direct ownership via
-  `0012_corpus_load_ledger` (PR 9 / #433).
-- The transitional allowance in "Until PR 6 makes ownership non-null" no longer
-  applies; unowned curated rows now fail the migration rather than being tolerated.
-
-The decisions themselves are unchanged and remain locked.
-
-#### Rolling baseline amendment (2026-08-17)
-
-The delivered workspace behavior previously attributed to revisions `0006` through
-`0013` is now created atomically by the single mutable pre-user baseline,
-`pre_user_20260817_01`. This changes construction history only. Non-null direct owners,
-same-workspace lineage, hash-v2 audit identity, corpus ownership, hidden-object
-behavior, and database enforcement remain unchanged. While the repository has no
-external users or irreplaceable database, stale local revisions must be rebuilt with
-`make dev-db-rebuild`; no ownership-loss downgrade exists.
+All constraints and duties here are installed by rolling baseline
+`pre_user_20260817_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Metric Identity Amendment
 
