@@ -1,17 +1,7 @@
-import Link from 'next/link';
 import { Suspense } from 'react';
 import AnalyticsView from '@/features/analytics/analytics-view';
 
-interface AnalyticsPageProps {
-  searchParams: Promise<{ file?: string }>;
-}
-
-export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps) {
-  // `?file=` used to render a file-scoped analysis here. #472 moved analysis onto the run it
-  // belongs to; the parameter is still read so an old link says where analysis went instead
-  // of silently showing workspace totals.
-  const { file: fileId } = await searchParams;
-
+export default function AnalyticsPage() {
   return (
     <Suspense
       fallback={
@@ -24,17 +14,6 @@ export default async function AnalyticsPage({ searchParams }: AnalyticsPageProps
         </div>
       }
     >
-      {fileId && (
-        <div className="container mx-auto px-6 pt-6" data-testid="file-analysis-retired-notice">
-          <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            Analysis now lives on the run page.{' '}
-            <Link href="/runs" className="text-primary underline underline-offset-4">
-              Open a run
-            </Link>{' '}
-            and use its Analysis tab.
-          </p>
-        </div>
-      )}
       <AnalyticsView />
     </Suspense>
   );

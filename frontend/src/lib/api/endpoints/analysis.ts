@@ -35,8 +35,8 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 const SINGLE_ATTEMPT: RequestConfig['retry'] = { times: 1 };
 
 export interface AnalysisRunsListParams {
-  // No `file_id`: the endpoint still filters by it, but #472 retired file-scoped analysis in
-  // the UI, so nothing here builds that request.
+  // The endpoint also filters by `file_id`; the UI scopes analysis to runs, so nothing here
+  // builds that request.
   run_id?: string;
   limit?: number;
   offset?: number;
