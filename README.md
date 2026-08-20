@@ -103,8 +103,6 @@ git config core.hooksPath .githooks
 
 The pre-commit hook runs `gitleaks` on staged changes (required — install via [gitleaks](https://github.com/gitleaks/gitleaks#installing)).
 
-If you previously used the `pre-commit` framework, uninstall the old hook: `pre-commit uninstall`.
-
 ### Project Structure
 
 For current project structure: `bash scripts/discover.sh structure`
