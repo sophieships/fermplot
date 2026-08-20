@@ -23,7 +23,6 @@ export const AnalysisWarningSchema = z.object({
  */
 export const AnalysisRunListItemSchema = z.object({
   id: z.string().min(1),
-  uploaded_file_id: z.string().min(1).nullable().optional(),
   run_id: z.string().min(1).nullable().optional(),
   analysis_type: z.string().min(1),
   // NOT NULL on analysis_runs and always written from the method enum, so it is neither

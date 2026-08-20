@@ -13,7 +13,6 @@ const metricId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const analysisRun = {
   id: analysisRunId,
-  uploaded_file_id: null,
   run_id: runId,
   analysis_type: 'growth_rate',
   method_version: 'growth_rate.v2',
