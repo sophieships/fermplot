@@ -16,7 +16,7 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/upload.py` | Uploaded file, run, source, ingestion job, raw/normalized/curated measurements, mapping | Resolve request workspace once and propagate an immutable snapshot through the pipeline |
 | `app/api/endpoints/ingestion.py` | Reprocess job state and downstream ingestion rows | Derive workspace from the source; reject mixed/hidden source IDs |
 | `app/api/endpoints/metric_mappings.py` | Mapping confirmation/remap and reprocessing | Derive from the source and enforce technician membership |
-| `app/api/endpoints/runs.py` | Run events, phases, derived-metric recomputation | Derive the workspace from the run for events, phases, and materialization |
+| `app/api/endpoints/runs.py` | Run events, phases, derived-metric recomputation, run rename, run archive | Derive the workspace from the run for events, phases, materialization, rename, and archive |
 | `app/api/endpoints/samples.py` | Samples and assay results, optional curated measurement | Derive from run/sample context and validate all optional lineage |
 | `app/api/endpoints/curation.py` | Curation ledger and curated measurement corrections | Bind action and reversal to the resolved workspace |
 | `app/api/endpoints/analysis.py` | Analysis run/results and derived outputs | Bind analysis execution to a workspace and validate all input IDs |
