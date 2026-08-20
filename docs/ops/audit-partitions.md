@@ -1,9 +1,10 @@
 # Audit Partition Maintenance
 
 Audit rows are partitioned by `event_time` so verification and export queries can
-scan bounded ranges without letting the table grow without structure. Keep
-operational partition guidance here instead of in Alembic migration bodies, since
-those files are historical artifacts after they run.
+scan bounded ranges without letting the table grow without structure. The
+partition DDL lives in `backend/app/db/current_schema/audit_schema.sql`, which
+the rolling baseline renders; operational guidance for adding future partitions
+belongs here rather than in that generated SQL.
 
 ## Current Shape
 
