@@ -68,6 +68,12 @@ Stop and change this policy before external users or irreplaceable data exist.
 quality, curation, comparison, or ownership work. Amend by appending a dated section —
 never edit an original decision. Pattern: `docs/contracts/metric-identity.md:46-51`.
 
+That protects **decisions**, not delivery scaffolding. Framing that only says when or
+how a decision was shipped — future tense, PR numbers, migration revision IDs — is
+editable in place, and should be rewritten to describe the delivered system rather than
+amended with a note saying it already shipped. Changing what a contract *requires* is
+still append-only.
+
 ## Code standards
 
 - TypeScript strict, no `any`, Zod-validate external data, Server Components by default.
