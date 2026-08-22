@@ -53,9 +53,11 @@ def hash_password(raw: str) -> str:
 def verify_password(raw: str, stored: str | None) -> bool:
     """Verify a raw password against a stored hash.
 
-    Callers must pass the same input for accounts that do not exist or carry no
-    password: this verifies against a dummy hash instead of returning early, so
-    response timing cannot enumerate accounts.
+    Call this even when no account was found, passing ``stored=None``, instead of
+    returning early: an unknown account verifies against a dummy hash, so
+    response timing cannot enumerate accounts. The one path that does return
+    early is an oversized candidate, which reveals only a length the sender
+    already knows.
 
     Args:
         raw: The submitted plaintext password.
@@ -66,15 +68,27 @@ def verify_password(raw: str, stored: str | None) -> bool:
     """
     if len(raw) > MAX_PASSWORD_LENGTH:
         # Reject before Argon2 runs: the work is attacker-controlled otherwise.
+        logger.warning(
+            "Rejected a %d-character password candidate above the %d-character maximum",
+            len(raw),
+            MAX_PASSWORD_LENGTH,
+        )
         return False
     has_stored_hash = bool(stored)
     try:
         matched = _context.verify(raw, stored or _dummy_hash())
     except UnknownHashError:
-        # A stored value that is not an Argon2 hash is corrupt data, not a
-        # wrong password. Refuse the sign-in, but say so in the log.
-        logger.error("Stored password hash is unreadable; refusing verification")
+        if has_stored_hash:
+            # A stored value that is not an Argon2 hash is corrupt data, not a
+            # wrong password. Refuse the sign-in, but say so in the log.
+            logger.error("Stored password hash is unreadable; refusing verification")
+        else:
+            # Nothing was stored, so the unreadable hash is the dummy one: the
+            # hashing backend itself is broken, not any account's data.
+            logger.error("The Argon2 backend cannot verify its own dummy hash")
         return False
+    # Not redundant: the dummy hash's plaintext is a literal in this file, so a
+    # caller who submits it must still be refused when no real hash is stored.
     return matched and has_stored_hash
 
 
@@ -85,11 +99,16 @@ def needs_rehash(stored: str | None) -> bool:
         stored: The encoded hash on the account, or ``None`` when there is none.
 
     Returns:
-        ``True`` when the hash is missing or was made with superseded parameters.
-
-    Raises:
-        passlib.exc.UnknownHashError: If ``stored`` is not a recognisable hash.
+        ``True`` when the hash is missing, unreadable, or was made with
+        superseded parameters — every case that wants a fresh hash written.
     """
     if not stored:
         return True
-    return _context.needs_update(stored)
+    try:
+        return _context.needs_update(stored)
+    except UnknownHashError:
+        # Match verify_password rather than raising: a hash nothing can read is
+        # certainly one that should be replaced, and a corrupt row must not
+        # take down a caller that sweeps many accounts.
+        logger.error("Stored password hash is unreadable; treating it as needing a rehash")
+        return True

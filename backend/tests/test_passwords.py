@@ -20,7 +20,8 @@ def test_hash_and_verify_round_trip():
     """Should verify a password against the hash it produced."""
     stored = hash_password(VALID_PASSWORD)
 
-    assert stored.startswith("$argon2")
+    # Argon2id specifically: passlib's default today, and what the module documents.
+    assert stored.startswith("$argon2id$")
     assert stored != VALID_PASSWORD
     assert verify_password(VALID_PASSWORD, stored) is True
 
@@ -67,6 +68,15 @@ def test_unreadable_stored_hash_fails_without_raising():
     assert verify_password(VALID_PASSWORD, "not-a-hash") is False
 
 
+def test_the_dummy_password_cannot_sign_into_a_passwordless_account():
+    """The dummy hash's plaintext is public, so it must never authenticate anyone."""
+    dummy_plaintext = "dummy-password-for-constant-work"
+
+    assert passwords._context.verify(dummy_plaintext, passwords._dummy_hash()) is True
+    assert verify_password(dummy_plaintext, None) is False
+    assert verify_password(dummy_plaintext, "") is False
+
+
 def test_password_below_the_minimum_is_refused():
     """Should reject a password shorter than the policy minimum at hashing time."""
     with pytest.raises(PasswordPolicyError, match=str(MIN_PASSWORD_LENGTH)):
@@ -99,3 +109,4 @@ def test_needs_rehash_detects_outdated_and_missing_hashes():
     assert needs_rehash(None) is True
     assert needs_rehash("") is True
     assert needs_rehash(weaker) is True
+    assert needs_rehash("not-a-hash") is True
