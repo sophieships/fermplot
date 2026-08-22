@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunStatus } from '@/features/runs/types';
 import { apiClient } from '@/lib/api/client';
 import { APIError } from '@/lib/api/errors';
@@ -102,16 +103,19 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() =>
-      expect(state.getBlob).toHaveBeenCalledWith(
-        `/runs/${runId}/export`,
-        expect.objectContaining({
-          // One string: the route splits a single value (runs.py:1440-1443), and an array
-          // would reach it as repeated params.
-          params: {
-            include: 'metadata,timeseries,assays,events,phases,sources,audit',
-          },
-        })
-      )
+      expect(state.getBlob).toHaveBeenCalledWith(`/runs/${runId}/export`, {
+        // Asserted whole, not with objectContaining: the timeout and the retry cap are
+        // as much of the contract as the params. A streamed bundle outlives the client's
+        // 30s default, and the default three retries would rebuild the whole archive
+        // three times behind one unchanging progress line.
+        params: {
+          // One string: the route declares a single value and parse_bundle_components
+          // splits it; an array would reach it as repeated params.
+          include: 'metadata,timeseries,assays,events,phases,sources,audit',
+        },
+        timeout: 120_000,
+        retry: { times: 1 },
+      })
     );
   });
 
@@ -137,8 +141,9 @@ describe('export bundle dialog', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
-    await waitFor(() => expect(state.downloadBlob).toHaveBeenCalledTimes(1));
-    expect(state.downloadBlob.mock.calls[0][1]).toBe('run-a-1234abcd.zip');
+    await waitFor(() =>
+      expect(state.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'run-a-1234abcd.zip')
+    );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -174,6 +179,67 @@ describe('export bundle dialog', () => {
         })
       )
     );
+  });
+
+  it('keeps every component ticked when the role resolves after mount', async () => {
+    // Rendered directly so the role can change under a mounted dialog, which is the
+    // ordering that used to leave an admin looking at an unticked Audit trail among six
+    // ticked siblings: `offered` recomputes, a once-seeded selection does not.
+    const user = userEvent.setup();
+    const { rerender } = render(<ExportBundleDialog run={run()} workspaceRole={undefined} />);
+    await user.click(screen.getByTestId('export-bundle-button'));
+    expect(screen.queryByLabelText('Audit trail')).not.toBeInTheDocument();
+
+    rerender(<ExportBundleDialog run={run()} workspaceRole="admin" />);
+
+    expect(await screen.findByLabelText('Audit trail')).toBeChecked();
+  });
+
+  it('starts from the default selection again when reopened', async () => {
+    const user = await openDialog();
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByLabelText('Time series'));
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    await user.click(await screen.findByTestId('export-bundle-button'));
+
+    expect(within(await screen.findByRole('dialog')).getByLabelText('Time series')).toBeChecked();
+  });
+
+  it('refuses to save a zero-byte archive as a file', async () => {
+    // A ZIP always carries an end-of-central-directory record; an empty 2xx is a failed
+    // build that would otherwise land in Downloads under the server's own filename.
+    state.getBlob.mockResolvedValue({ blob: new Blob([]), filename: 'run-a.zip' });
+    const user = await openDialog();
+
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+
+    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    expect(state.downloadBlob).not.toHaveBeenCalled();
+  });
+
+  it('explains a 403 rather than showing the status line', async () => {
+    state.getBlob.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
+    const user = await openDialog();
+
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+
+    await waitFor(() =>
+      expect(state.toastError).toHaveBeenCalledWith(
+        'Exporting this run needs access to its workspace.'
+      )
+    );
+  });
+
+  it('tells a non-admin the audit trail is withheld', async () => {
+    state.role = 'scientist';
+    await openDialog();
+
+    expect(
+      within(await screen.findByRole('dialog')).getByText(
+        'The audit trail travels only for a workspace admin.'
+      )
+    ).toBeInTheDocument();
   });
 
   it('reports a rejected download instead of saving an error page', async () => {

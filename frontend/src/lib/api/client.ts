@@ -243,13 +243,17 @@ class APIClient {
   /**
    * Run one request through the retry loop and hand the response to `readBody`.
    *
-   * `readBody` runs inside the loop, not after it, so a body that fails to read is a
-   * retryable error like any other and the workspace-request tracking still covers the
-   * read. It is the only thing `request` and `getBlob` do differently.
+   * `readBody` runs inside the loop, not after it, so the workspace-request tracking still
+   * covers the read. Note what that does NOT buy: the retry classification happens inside
+   * `attemptRequest`, so a connection drop during the body read arrives here as a bare
+   * `TypeError` that the default `shouldRetry` declines.
+   *
+   * The config is schema-free by type. `send` spreads whatever it does not destructure
+   * straight into `fetch`, and a response schema is not a fetch option.
    */
   private async send<T>(
     endpoint: string,
-    config: RequestConfig,
+    config: Omit<RequestConfig, 'schema'>,
     readBody: (response: Response) => Promise<T>
   ): Promise<T> {
     const {
@@ -351,7 +355,10 @@ class APIClient {
    * Separate from `request` because a bundle is streamed and may be large: reading it as
    * text to hand a string to a schema would buffer the whole archive for nothing, and no
    * response schema could describe it anyway. The filename comes off
-   * `Content-Disposition`, which the export route sets (`runs.py:1466-1468`).
+   * `Content-Disposition`, which the export route sets (`runs.py:1467-1469`).
+   *
+   * The caller owns emptiness: a zero-byte 2xx is returned as such, because what counts as
+   * a degenerate body depends on what was asked for.
    */
   async getBlob(
     endpoint: string,

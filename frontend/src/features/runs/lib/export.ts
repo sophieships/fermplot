@@ -73,12 +73,18 @@ function runsToJSON(runs: RunView[]): string {
   return JSON.stringify(exportData, null, 2);
 }
 
+/** How long an object URL outlives its click before the blob is released. */
+const OBJECT_URL_TTL_MS = 60_000;
+
 /**
  * Hand a blob to the browser as a download.
  *
  * The anchor is appended before it is clicked because a detached one does not fire the
- * download in every browser, and the object URL is revoked straight after: it pins the
- * blob in memory until it is, and a run bundle is not a small one.
+ * download in every browser. The object URL is revoked on a timer rather than in the same
+ * tick: revoking synchronously after `click()` cancels the download in WebKit before the
+ * browser has committed to it, and it does so most readily on the large blobs that made
+ * releasing the memory look urgent — a run bundle being exactly that. Deferring costs one
+ * blob held for a minute; not deferring costs the file.
  */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -88,7 +94,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_TTL_MS);
 }
 
 export async function exportRuns(runs: RunView[], options: ExportOptions): Promise<void> {

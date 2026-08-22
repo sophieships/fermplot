@@ -453,6 +453,11 @@ describe('filenameFromContentDisposition', () => {
     ['attachment; filename="../../etc/passwd"', 'passwd'],
     ['attachment', null],
     [null, null],
+    // A malformed percent-escape must not fail a download that otherwise arrived intact:
+    // the raw value still names the file.
+    ["attachment; filename*=UTF-8''run%zz.zip", 'run%zz.zip'],
+    // Nothing but a directory reduces to empty, and the caller supplies a fallback.
+    ['attachment; filename="dir/"', null],
   ])('reads %j as %j', (header, expected) => {
     expect(filenameFromContentDisposition(header)).toBe(expected);
   });
