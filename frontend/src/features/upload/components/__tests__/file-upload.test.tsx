@@ -101,7 +101,8 @@ describe('FileUpload success routing', () => {
 
   it('proceeds to the run when the backend short-circuits a duplicate upload', async () => {
     // The duplicate short-circuit answers 200 with file_id: null (#490). Feed the response
-    // through the real client schema so this test fails if the schema narrows again.
+    // through the real client schema so a schema that rejects it fails here, not only in
+    // production.
     const duplicateResponse = FileUploadResponseSchema.parse({
       ...uploadResponse,
       file_id: null,
