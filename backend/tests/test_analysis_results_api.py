@@ -1242,7 +1242,7 @@ def test_value_unit_labels_the_computed_value_not_the_source_variable():
 
 
 def test_value_unit_returns_none_when_a_role_unit_is_missing():
-    """A composed unit needs every role it divides; a partial label would be wrong."""
+    """A composed unit needs every role it names; a partial label would be wrong."""
     assert value_unit("yield", {"product": {"unit": "g"}}) is None
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": None}}) is None
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "  "}}) is None
@@ -1374,10 +1374,10 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
         "productivity": None,
         "yield": None,
     }
-    # `AnalysisService._persist` always stores an object, so neither state is reachable
-    # through this service; both are reported rather than absorbed as "no unit".
+    # Neither state is reachable: the FK cannot dangle, and `AnalysisService._persist`
+    # always stores an object. Both are reported rather than absorbed as "no unit".
     messages = [record.message for record in caplog.records]
-    assert sum("no longer readable" in message for message in messages) == 1
+    assert sum("missing analysis run" in message for message in messages) == 1
     assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 

@@ -69,7 +69,8 @@ def value_unit(
     Returns:
         ``"1/h"`` for a growth rate, whatever the run recorded. For the composed types a
         display unit, or ``None`` when the run recorded no unit for any role the label
-        composes from. ``None`` for a result type with no scalar value.
+        composes from. ``None`` for a result type with no scalar value, and for a scalar
+        result type this function has no rule for.
     """
     context = {"analysis_run_id": str(analysis_run_id) if analysis_run_id else None}
     if result_type == "growth_rate":
@@ -114,6 +115,9 @@ def _role_unit(
     result_type: str,
     analysis_run_id: str | None,
 ) -> str | None:
+    # Silent: every list-read path that produces a non-Mapping snapshot has already been
+    # reported by `_SelectedVariablesCache._load`. The recompute endpoint skips that cache
+    # (it holds its own run), but it also just wrote the snapshot it is passing.
     if not isinstance(selected_variables, Mapping):
         return None
     context = {"role": role, "result_type": result_type, "analysis_run_id": analysis_run_id}
@@ -133,7 +137,7 @@ def _role_unit(
         # `analysis_variable_snapshot` always writes an object, so this is the same damage
         # class as a non-object run snapshot rather than a variable without a unit.
         logger.warning(
-            "Analysis run %s variable snapshot is not an object",
+            "Selected-variable snapshot for role %s is not an object",
             role,
             extra={**context, "type": type(snapshot).__name__},
         )
@@ -165,8 +169,9 @@ class _SelectedVariablesCache:
 
     def get(self, analysis_run_id: UUID | None) -> Mapping[str, object] | None:
         """Return the selected-variable snapshot for one analysis run, if it has one."""
-        # A deleted analysis run nulls the FK (`ondelete="SET NULL"`), so a null id is an
-        # orphaned metric — expected, and nothing to report.
+        # Deleting an analysis run would null the FK (`ondelete="SET NULL"`), so a null id
+        # is an orphaned metric — nothing to report, and nothing this app can produce
+        # either: analysis runs are never deleted, only written.
         if analysis_run_id is None:
             return None
         if analysis_run_id not in self._by_analysis_run_id:
@@ -176,11 +181,11 @@ class _SelectedVariablesCache:
     def _load(self, analysis_run_id: UUID) -> Mapping[str, object] | None:
         analysis_run = self._db.get(AnalysisRun, analysis_run_id)
         if analysis_run is None:
-            # Either the run was deleted between reading these metric rows and this fetch
-            # — benign, the FK would then be nulled — or the reference is damaged. Neither
-            # is "this metric has no unit". Degrade to unlabelled, but say so.
+            # Nothing in the app deletes an analysis run, and a delete would null this FK
+            # rather than leave it dangling, so a non-null id with no row is referential
+            # damage — not "this metric has no unit". Degrade to unlabelled, but say so.
             logger.warning(
-                "Derived metric references an analysis run that is no longer readable",
+                "Derived metric references a missing analysis run",
                 extra={"analysis_run_id": str(analysis_run_id)},
             )
             return None
@@ -216,7 +221,7 @@ def _as_denominator(unit: str) -> str:
 
 @dataclass(frozen=True)
 class DerivedMetricRead:
-    """Latest derived metric plus the freshness and unit resolved for it at read time."""
+    """Latest derived metric plus the freshness, filters and unit resolved at read time."""
 
     metric: DerivedMetric
     stale: bool

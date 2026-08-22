@@ -273,9 +273,8 @@ describe('AnalysisTab', () => {
   });
 
   it('does not claim a row is clean when nothing recorded its warnings', async () => {
-    // `value_json` is nullable in the column and in the response schema, so a payload the
-    // client cannot vouch for must not be reported as clean: "nobody looked" is not the
-    // same claim as "nothing was found".
+    // A payload with no `warnings` key at all: nothing reported that this computation
+    // raised nothing, so the row must not be called clean.
     listDerived.mockResolvedValue(
       derivedResponse([metric({ value_json: { scalar_outputs: { growth_rate: 0.4 } } })])
     );
@@ -283,7 +282,10 @@ describe('AnalysisTab', () => {
 
     const row = await screen.findByTestId('analysis-metric-metric-1');
     expect(row).not.toHaveTextContent('None');
-    expect(row.querySelectorAll('td')[6]).toHaveTextContent('--');
+    const cell = row.querySelectorAll('td')[6];
+    expect(cell).toHaveTextContent('--');
+    // The dash alone is the table's generic "cannot say"; the reason has to be reachable.
+    expect(within(cell as HTMLElement).getByTitle(/did not reach the client/)).toBeInTheDocument();
   });
 
   it('expands the warnings an analysis run recorded', async () => {

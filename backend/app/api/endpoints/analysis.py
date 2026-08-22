@@ -393,7 +393,9 @@ async def recompute_run_derived_metrics(
             requested_quality_filter=recompute.requested_quality_filter,
             computed_quality_filter=normalize_quality_filter(metric.quality_filter),
             # The run that just produced these rows is in hand, so the unit comes straight
-            # from it rather than through the list read's parent-run lookup.
+            # from it rather than through the list read's parent-run lookup — and so this
+            # path never exercises that lookup's damage reporting, having just written the
+            # snapshot it reads.
             unit=value_unit(
                 metric.result_type,
                 recompute.analysis_run.selected_variables,

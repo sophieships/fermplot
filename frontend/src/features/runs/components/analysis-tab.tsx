@@ -79,14 +79,15 @@ function unitLabel(metric: DerivedMetricRead): string | null {
 }
 
 /**
- * The diagnostics this metric's own computation recorded, or null if the payload carried none.
+ * The diagnostics this metric's own computation recorded, or null if none reached the client.
  *
  * They ride inside `value_json` rather than in a field of their own
  * (`backend/app/services/derived_metrics.py`, `_result_payload`), and are the row-level
  * counterpart of the warnings the analysis-run history lists. `_result_payload` has written
- * the key since derived metrics existed, but the column and the response field are both
- * nullable, so this is the same external-data guard `unitLabel` applies: a payload the client
- * cannot vouch for must read "nobody looked", not "nothing was found".
+ * the key since derived metrics existed, but a null payload, an absent key and an explicit
+ * null are all shapes the column and the schema still permit, and none of them is a report
+ * that the computation raised nothing. This is the external-data guard `unitLabel` also
+ * applies: what the client cannot vouch for reads "nobody looked", not "nothing was found".
  */
 function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] | null {
   return metric.value_json?.warnings ?? null;
@@ -98,10 +99,13 @@ function warningsCell(
   idPrefix: string
 ): React.ReactElement {
   if (warnings === null) {
-    // `--` is the table's "cannot say" everywhere else too, so the reason rides on a title:
-    // this row is not being called clean.
+    // `--` is the table's "cannot say" everywhere else too, so the title says which one this
+    // is — the same way the stale badge carries its reason.
     return (
-      <span className="text-muted-foreground" title="No diagnostics were recorded for this row">
+      <span
+        className="text-muted-foreground"
+        title="This row's diagnostics did not reach the client"
+      >
         --
       </span>
     );
