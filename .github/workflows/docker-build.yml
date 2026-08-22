@@ -1,7 +1,8 @@
 # Not used for routine deploys — see `make publish-images`.
-# Images are published from a workstation so this repository's merges do not
-# consume the shared GitHub Actions minute cap. This workflow is the manual
-# fallback for when no workstation is available.
+# Images are published from a workstation so merges never spend the shared GitHub
+# Actions minute cap. This workflow runs only on a version tag or a deliberate
+# dispatch, never on a merge, and exists as a fallback for when no workstation is
+# available.
 name: Build and Push Docker Images
 
 on:
@@ -45,11 +46,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-backend
+          # `latest` is normally moved by `make publish-images`; a fallback run
+          # takes it over only when deliberately dispatched from main, so a v*
+          # tag build cannot move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag
-            # `latest` is owned by `make publish-images`; a fallback run only
-            # claims it when deliberately dispatched from main.
             type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: Build and push
@@ -91,11 +93,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-frontend
+          # `latest` is normally moved by `make publish-images`; a fallback run
+          # takes it over only when deliberately dispatched from main, so a v*
+          # tag build cannot move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag
-            # `latest` is owned by `make publish-images`; a fallback run only
-            # claims it when deliberately dispatched from main.
             type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: Build and push
