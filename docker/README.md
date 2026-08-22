@@ -117,8 +117,9 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
 
 ### Publishing Images
 
-The images the deploy host pulls are built and pushed from a workstation, not from
-CI:
+The images intended for the deploy host are built and pushed from a workstation,
+not from CI. Nothing in this repository pulls them yet — `docker-compose.prod.yml`
+still builds local `:prod` tags:
 
 ```bash
 make publish-images
