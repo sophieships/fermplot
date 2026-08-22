@@ -27,10 +27,13 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AnalysisTab } from '@/features/runs/components/analysis-tab';
+import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
+import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
+import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { useExperiment } from '@/features/runs/hooks/use-experiments';
 import {
   ANALYSIS_READ_DENIED,
@@ -44,6 +47,7 @@ import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 
 // Order is the rendered tab order. Anything outside it in `?tab=` falls back to the default
 // rather than rendering an empty panel.
@@ -79,6 +83,10 @@ function getStatusColor(status: RunStatus): string {
       return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
     case RunStatus.PENDING:
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
+    case RunStatus.ARCHIVED:
+      return 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900';
+    case RunStatus.DRAFT:
+      return 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800';
     default: {
       const _exhaustive: never = status;
       return _exhaustive;
@@ -366,6 +374,8 @@ function RunDetailContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = parseRunTab(searchParams.get('tab'));
+  const { principal } = useCurrentUser();
+  const workspaceRole = principal?.active_workspace?.role;
 
   const [run, setRun] = useState<RunDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -518,20 +528,33 @@ function RunDetailContent() {
           </h1>
           <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            const params = new URLSearchParams();
-            params.set('runs', String(runId));
-            router.push(`/analytics/compare?${params.toString()}`);
-          }}
-          data-testid="compare-run-button"
-        >
-          <IconChartLine className="h-4 w-4 mr-2" />
-          Compare
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const params = new URLSearchParams();
+              params.set('runs', String(runId));
+              router.push(`/analytics/compare?${params.toString()}`);
+            }}
+            data-testid="compare-run-button"
+          >
+            <IconChartLine className="h-4 w-4 mr-2" />
+            Compare
+          </Button>
+          <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
+          <RunActionsMenu
+            run={run}
+            onRunUpdated={setRun}
+            onArchived={() => router.push('/runs')}
+            workspaceRole={workspaceRole}
+          />
+        </div>
       </div>
+
+      {run.status === RunStatus.ARCHIVED && (
+        <ArchivedRunBanner run={run} onRestored={setRun} workspaceRole={workspaceRole} />
+      )}
 
       <div className="flex min-w-0 flex-wrap gap-4 text-sm text-muted-foreground">
         {run.run_start_ts_utc && <span>Started: {formatTimestamp(run.run_start_ts_utc)}</span>}

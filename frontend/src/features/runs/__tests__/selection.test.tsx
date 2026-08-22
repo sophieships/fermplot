@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ModuleRegistry, RowApiModule } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
@@ -272,6 +272,50 @@ describe('Selection Functionality', () => {
       expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(reason);
     });
 
+    it('offers no archive control until a handler is passed', () => {
+      renderWithProviders(
+        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
+      );
+
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    });
+
+    it('calls the archive handler', async () => {
+      const user = userEvent.setup();
+      const onArchive = vi.fn();
+      renderWithProviders(
+        <SelectionToolbar
+          selectedCount={2}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onArchive={onArchive}
+        />
+      );
+
+      // "Archive", because DELETE /runs/{id} sets status='archived' and hard-deletes
+      // nothing — the label has to describe what the route actually does.
+      await user.click(screen.getByRole('button', { name: 'Archive' }));
+      expect(onArchive).toHaveBeenCalledOnce();
+    });
+
+    it('visibly describes why archiving is disabled', () => {
+      const reason = 'Archiving a run needs the admin role in this workspace.';
+      renderWithProviders(
+        <SelectionToolbar
+          selectedCount={2}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onArchive={vi.fn()}
+          archiveDisabledReason={reason}
+        />
+      );
+
+      const button = screen.getByRole('button', { name: 'Archive' });
+      expect(button).toBeDisabled();
+      expect(screen.getByText(reason)).toBeVisible();
+      expect(button).toHaveAccessibleDescription(reason);
+    });
+
     it('should call export with correct format when export buttons are clicked', async () => {
       const user = userEvent.setup();
       const mockOnExport = vi.fn();
@@ -361,6 +405,38 @@ describe('Selection Functionality', () => {
       expect(screen.getByTestId('selection-count')).toHaveTextContent('3');
       expect(screen.getByTestId('is-all-selected')).toHaveTextContent('true');
       expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('false');
+    });
+
+    it('retains only the named runs, wherever they were selected', async () => {
+      // Page-independent on purpose: `updateSelection` is told the selection for the
+      // current page, so narrowing a cross-page selection through it would keep off-page
+      // rows that should have gone and drop named ones that are off-page.
+      const runs = generateTestRuns(3);
+      const { result } = renderHook(() => useRunsSelection(runs));
+
+      act(() => result.current.selectAll(runs.map((run) => run.id)));
+      act(() => result.current.retainSelection(new Set([runs[1].id])));
+
+      expect(result.current.selectedRunIds).toEqual(new Set([runs[1].id]));
+      expect(result.current.selectedRuns.map((run) => run.id)).toEqual([runs[1].id]);
+      expect(result.current.selectionCount).toBe(1);
+    });
+
+    it('keeps an off-page run it was told to retain', async () => {
+      const pageOne = generateTestRuns(2);
+      const { result, rerender } = renderHook(({ runs }) => useRunsSelection(runs), {
+        initialProps: { runs: pageOne },
+      });
+
+      act(() => result.current.selectAll(pageOne.map((run) => run.id)));
+      // Paginate: the previously selected rows are no longer on screen.
+      const pageTwo = generateTestRuns(2);
+      rerender({ runs: pageTwo });
+      act(() => result.current.retainSelection(new Set([pageOne[0].id])));
+
+      expect(result.current.selectedRunIds).toEqual(new Set([pageOne[0].id]));
+      // The row survives too, rebuilt from the existing lookup rather than from `runs`.
+      expect(result.current.selectedRuns.map((run) => run.id)).toEqual([pageOne[0].id]);
     });
 
     it('should clear all selections', async () => {

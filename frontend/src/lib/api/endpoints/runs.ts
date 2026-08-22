@@ -14,12 +14,28 @@ import {
   RunFacetsResponseSchema,
   type RunListResponse,
   RunListResponseSchema,
+  type RunUpdate,
+  RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
-export type { RunComparisonRequest, RunComparisonResponse } from '@/lib/validation/runs.schema';
+export type {
+  RunComparisonRequest,
+  RunComparisonResponse,
+  RunUpdate,
+} from '@/lib/validation/runs.schema';
+
+// Same shape as `curation.ts`: a body the server would 422 is rejected here, so a caller
+// never has to tell a validation failure from a permission one.
+function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
+  try {
+    return schema.parse(data);
+  } catch (error) {
+    throw new ValidationError('Request validation failed', error);
+  }
+}
 
 export interface RunsListParams {
   experiment_id?: string;
@@ -62,12 +78,7 @@ export const runsAPI = {
     }),
 
   compare: async (request: RunComparisonRequest, config: RequestConfig = {}) => {
-    let body: ParsedRunComparisonRequest;
-    try {
-      body = RunComparisonRequestSchema.parse(request);
-    } catch (error) {
-      throw new ValidationError('Request validation failed', error);
-    }
+    const body: ParsedRunComparisonRequest = parseRequest(RunComparisonRequestSchema, request);
     return apiClient.post<RunComparisonResponse>('/runs/compare', body, {
       ...config,
       schema: RunComparisonResponseSchema,
@@ -92,4 +103,24 @@ export const runsAPI = {
       ...config,
       schema: RunEventsResponseSchema,
     }),
+
+  /**
+   * Rename a run, edit its description, or restore an archived one. Scientist or above.
+   *
+   * `async` for the same reason `compare` is: a caller awaits one promise, so a rejected
+   * body has to arrive as a rejection rather than a synchronous throw past its `catch`.
+   */
+  update: async (runId: string, body: RunUpdate, config: RequestConfig = {}) =>
+    apiClient.patch<RunDetail>(
+      `/runs/${encodeURIComponent(runId)}`,
+      parseRequest(RunUpdateSchema, body),
+      { ...config, schema: RunDetailSchema }
+    ),
+
+  /**
+   * Archive a run. Admin only, and reversible: the route soft-deletes by setting
+   * `status = 'archived'` and answers `204`, so there is no body to validate.
+   */
+  archive: (runId: string, config: RequestConfig = {}) =>
+    apiClient.delete<null>(`/runs/${encodeURIComponent(runId)}`, config),
 };

@@ -111,6 +111,16 @@ export function RunsFilters({
               <SelectItem value={RunStatus.COMPLETED}>Completed</SelectItem>
               <SelectItem value={RunStatus.FAILED}>Failed</SelectItem>
               <SelectItem value={RunStatus.ABORTED}>Aborted</SelectItem>
+              {/* The list hides archived runs unless this status is asked for by name
+                  (`_apply_run_discovery_filters`, backend/app/api/endpoints/runs.py:280-286),
+                  so without this option an archived run cannot be found to restore.
+
+                  Draft is here because `use-runs-filters.ts` derives the statuses it will
+                  accept from `Object.values(RunStatus)`: without an item to match, a
+                  `?status=draft` URL would filter the list while this trigger fell back to
+                  its placeholder, hiding the very filter that was applied. */}
+              <SelectItem value={RunStatus.DRAFT}>Draft</SelectItem>
+              <SelectItem value={RunStatus.ARCHIVED}>Archived</SelectItem>
             </SelectContent>
           </Select>
 

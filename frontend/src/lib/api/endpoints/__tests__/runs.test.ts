@@ -131,3 +131,174 @@ describe('runsAPI.compare', () => {
     await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(ValidationError);
   });
 });
+
+describe('runsAPI.update', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  const runDetail = {
+    id: runAId,
+    name: 'Renamed run',
+    description: 'A description',
+    status: 'completed',
+    created_at: '2026-08-01T00:00:00Z',
+    updated_at: '2026-08-02T00:00:00Z',
+  };
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('patches the run route with the parsed body', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(runDetail), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const result = await runsAPI.update(runAId, {
+      name: '  Renamed run  ',
+      description: 'A description',
+    });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/runs/${runAId}`,
+      expect.objectContaining({
+        method: 'PATCH',
+        // The schema trims, so the server is never asked to store the padding.
+        body: JSON.stringify({ name: 'Renamed run', description: 'A description' }),
+      })
+    );
+    expect(result.name).toBe('Renamed run');
+  });
+
+  it('encodes the run id into the path', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(runDetail), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await runsAPI.update('a/b?c', { status: 'completed' });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3100/api/runs/a%2Fb%3Fc',
+      expect.any(Object)
+    );
+  });
+
+  it('rejects an empty body before reaching the network', async () => {
+    await expect(runsAPI.update(runAId, {})).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body whose only key is explicitly undefined', async () => {
+    // zod keeps the key, `JSON.stringify` drops it: counting keys instead of values would
+    // send the literal `{}` the server rejects.
+    await expect(runsAPI.update(runAId, { name: undefined })).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('measures the name the server will see, not the one that was typed', async () => {
+    // The parsed body is what ships, so the padding never reaches max_length: rejecting
+    // here would refuse a name the server accepts.
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(runDetail), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ body: JSON.stringify({ name: 'a'.repeat(255) }) })
+    );
+  });
+
+  it('rejects a name the server would refuse as too long', async () => {
+    await expect(runsAPI.update(runAId, { name: 'a'.repeat(256) })).rejects.toThrow(
+      ValidationError
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank rename before reaching the network', async () => {
+    await expect(runsAPI.update(runAId, { name: '   ' })).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a status the PATCH route does not accept', async () => {
+    // `archived` is the admin-gated DELETE, never a PATCH (backend/app/schemas/runs.py:38).
+    await expect(
+      runsAPI.update(runAId, { status: 'archived' } as unknown as { status: 'completed' })
+    ).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown field the server would 422', async () => {
+    await expect(
+      runsAPI.update(runAId, { nickname: 'x' } as unknown as { name: string })
+    ).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('runsAPI.get', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it.each(['archived', 'draft'])('parses a run whose status is %s', async (status) => {
+    // RunDetailSchema is a `z.nativeEnum(RunStatus)`; a status the backend writes but the
+    // enum omits fails the parse and takes the whole response with it.
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: runAId,
+          name: 'Run A',
+          status,
+          created_at: '2026-08-01T00:00:00Z',
+          updated_at: '2026-08-01T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
+  });
+});
+
+describe('runsAPI.archive', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('deletes the run route and tolerates the empty 204 body', async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(runsAPI.archive(runAId)).resolves.toBeNull();
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/runs/${runAId}`,
+      expect.objectContaining({ method: 'DELETE' })
+    );
+  });
+
+  it('encodes the run id into the path', async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await runsAPI.archive('a/b?c');
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3100/api/runs/a%2Fb%3Fc',
+      expect.any(Object)
+    );
+  });
+});

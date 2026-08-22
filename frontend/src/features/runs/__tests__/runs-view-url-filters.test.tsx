@@ -25,6 +25,15 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
+// RunsView reads the workspace role to gate its bulk archive; these cases are about URL
+// filters, so the role only needs to exist.
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: { active_workspace: { role: 'admin' } },
+  }),
+}));
+
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {

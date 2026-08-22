@@ -70,6 +70,26 @@ export function useRunsSelection(runs: RunView[]) {
     [runs]
   );
 
+  /**
+   * Keep only `keepIds`, wherever they live.
+   *
+   * `updatePageSelection` cannot express this: it is told the selection *for the current
+   * page*, so it preserves every previously-selected id that is off-page and discards any
+   * argument id that is. Narrowing a cross-page selection through it would keep rows that
+   * should have gone and drop ones that should have stayed. The lookup is rebuilt from the
+   * existing lookup rather than from `runs`, so off-page rows keep their names.
+   */
+  const retainSelection = useCallback((keepIds: ReadonlySet<string>) => {
+    setSelectedRunIds((previous) => new Set([...previous].filter((id) => keepIds.has(id))));
+    setSelectedRunLookup((previous) => {
+      const next = new Map<string, RunView>();
+      for (const [id, run] of previous) {
+        if (keepIds.has(id)) next.set(id, run);
+      }
+      return next;
+    });
+  }, []);
+
   const isAllSelected = useMemo(() => {
     if (runs.length === 0) return false;
     return runs.every((run) => selectedRunIds.has(run.id));
@@ -95,6 +115,7 @@ export function useRunsSelection(runs: RunView[]) {
     toggleRunSelection,
     selectAll,
     clearSelection,
+    retainSelection,
     updateSelection: updatePageSelection,
     isAllSelected,
     isIndeterminate,

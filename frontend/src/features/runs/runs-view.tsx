@@ -3,10 +3,20 @@
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
@@ -16,6 +26,8 @@ import { useExperimentNames } from './hooks/use-experiment-names';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
+import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsFilterState, RunView } from './types';
 
@@ -26,6 +38,16 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 });
 
 const RUNS_PAGE_SIZE = 50;
+
+/** How many run names the archive dialog and its summary toast spell out before counting. */
+const ARCHIVE_NAMES_SHOWN = 10;
+
+/** A capped, human-readable list of run names — a 50-run failure must not fill the screen. */
+function nameList(names: readonly string[]): string {
+  const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
+  const overflow = names.length - shown.length;
+  return overflow > 0 ? `${shown.join(', ')} and ${overflow} more` : shown.join(', ');
+}
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
@@ -169,8 +191,14 @@ function RunsViewContent() {
   );
 
   const router = useRouter();
-  const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
-    useRunsSelection(runs);
+  const {
+    selectedRunIds,
+    selectedRuns,
+    updateSelection,
+    clearSelection,
+    retainSelection,
+    selectionCount,
+  } = useRunsSelection(runs);
 
   const handleCompare = useCallback(() => {
     const params = new URLSearchParams();
@@ -186,6 +214,65 @@ function RunsViewContent() {
       logError(err);
     }
   };
+
+  const { principal } = useCurrentUser();
+  // Advisory only — see `permitsWorkspaceWrite`. With enforcement off this permits
+  // everyone, which is correct: the server checks nothing then, so a client block would
+  // deny a write the API accepts. When enforcement is on, a 403 the gate misses still
+  // reaches the summary toast below.
+  const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+
+  const archiveSelected = useCallback(async () => {
+    setArchiving(true);
+    // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
+    // `backend/app/core/rate_limit.py:41`), so a parallel burst over a large selection
+    // turns into 429s. The failures are collected instead of thrown so one rejection
+    // cannot hide the runs that did archive.
+    const failed: { id: string; name: string; reason: string }[] = [];
+    for (const run of selectedRuns) {
+      try {
+        await runsAPI.archive(run.id);
+      } catch (error) {
+        logError(error, { runId: run.id, operation: 'archiveRuns' });
+        failed.push({
+          id: run.id,
+          name: run.name,
+          reason: runWriteErrorMessage(error, ARCHIVE_DENIED),
+        });
+      }
+    }
+    setArchiving(false);
+    setArchiveOpen(false);
+    const archived = selectedRuns.length - failed.length;
+    if (failed.length > 0) {
+      // Grouped by reason, not attributed to the first one: a sequential bulk loop mixes
+      // causes routinely — a 429 from the write limiter, then 403s — and naming one cause
+      // over ten runs would state confidently something true of only the first. A bare
+      // name list said nothing, which was less wrong than saying the wrong thing.
+      const byReason = new Map<string, string[]>();
+      for (const { name, reason } of failed) {
+        const names = byReason.get(reason);
+        if (names) names.push(name);
+        else byReason.set(reason, [name]);
+      }
+      const clauses = [...byReason].map(([reason, names]) => `${reason} (${nameList(names)})`);
+      toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
+    } else {
+      toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
+    }
+    // The runs that archived leave the selection; the ones that failed stay in it, so the
+    // user can retry them without hunting them down again. (Re-archiving is free anyway —
+    // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
+    // not a double write.)
+    //
+    // `retainSelection`, not `updateSelection`: the latter is told the selection for the
+    // *current page*, so on a cross-page selection it would keep archived rows that happen
+    // to be off-page and drop failed ones that are.
+    retainSelection(new Set(failed.map(({ id }) => id)));
+    await loadData();
+  }, [loadData, retainSelection, selectedRuns]);
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 
@@ -239,8 +326,44 @@ function RunsViewContent() {
               ? `Select no more than ${MAX_COMPARISON_RUNS} runs to compare`
               : undefined
           }
+          onArchive={() => setArchiveOpen(true)}
+          archiveDisabledReason={canArchive ? undefined : ARCHIVE_DENIED}
         />
       )}
+
+      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Archive {selectionCount} {selectionCount === 1 ? 'run' : 'runs'}?
+            </DialogTitle>
+            <DialogDescription>
+              These runs leave the list. Nothing is deleted — filter by the archived status to find
+              them again and restore them.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-48 list-disc overflow-y-auto pl-5 text-sm">
+            {selectedRuns.slice(0, ARCHIVE_NAMES_SHOWN).map((run) => (
+              <li key={run.id} className="[overflow-wrap:anywhere]">
+                {run.name}
+              </li>
+            ))}
+            {selectedRuns.length > ARCHIVE_NAMES_SHOWN && (
+              <li className="list-none text-muted-foreground">
+                and {selectedRuns.length - ARCHIVE_NAMES_SHOWN} more
+              </li>
+            )}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setArchiveOpen(false)} disabled={archiving}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={archiveSelected} disabled={archiving}>
+              Archive runs
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {runs.length === 0 ? (
         <RunsEmptyState
