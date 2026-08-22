@@ -92,11 +92,11 @@ ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
 	uvx pip-audit -r /tmp/fermplot-redesign-requirements.txt
 
-# Images are built and pushed from a workstation, never from GitHub Actions, so a
-# ~30-merge run cannot burn the shared Actions minute cap (see .github/workflows/
-# docker-build.yml, which is now a manual fallback only). This Mac is arm64 and its
-# default buildx builder also offers linux/amd64, so one command covers both the
-# arm64 deploy host and amd64 developers.
+# Images are published from a workstation so that merging to main never spends the
+# shared GitHub Actions minute cap; .github/workflows/docker-build.yml is kept only
+# for version tags and manual dispatch. Multi-arch because the deploy host is an
+# arm64 Graviton box while developers run both architectures — the emulated leg is
+# what makes this too expensive to run per merge in CI.
 IMAGE_OWNER ?= sophieships
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
 GIT_DIRTY := $(shell git status --porcelain --untracked-files=normal 2>/dev/null | head -c 1)
@@ -111,10 +111,12 @@ REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
-# Context/file/target mirror docker-build.yml so the fallback workflow and this
-# target produce the same images. That workflow passes no build args, and
-# docker/frontend/Dockerfile declares no ARG, so nothing is forwarded here yet;
-# when the Dockerfile grows NEXT_PUBLIC_* args they must be added explicitly.
+# Context, Dockerfile and target mirror docker-build.yml so both paths build the same
+# artifact; tag naming and `latest` ownership deliberately differ.
+# This target forwards no --build-arg. Add one here alongside any new ARG in
+# docker/{backend,frontend}/Dockerfile, or the published image silently misses it.
+# A registry cache export failure is only a buildx WARNING and leaves the build green,
+# so if a publish suddenly takes twenty minutes, check write access to :buildcache.
 publish-images:
 	@# An empty $$(git rev-parse) would expand to the tag "sha-", which is a valid
 	@# Docker tag, so buildx would happily push a mutable garbage pointer.
