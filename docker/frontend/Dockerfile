@@ -51,10 +51,13 @@ COPY . .
 # Next inlines every process.env.NEXT_PUBLIC_* reference at compile time, so a
 # value supplied to the running container can never reach built client code:
 # each one has to arrive here, as a build arg, before `next build` runs (#491).
-# Unset args resolve to an empty string, which every reader in frontend/src
-# treats as absent. This list must cover every NEXT_PUBLIC_* name the source
-# reads - scripts/check-next-public-args.sh greps for that and fails the
-# frontend gate when one is missing.
+#
+# An arg nobody passes resolves to an empty string, and the ENV block below then
+# defines the variable as "". Every reader must therefore treat empty as absent -
+# use `||` or an equality test against the wanted literal, never `??` and never
+# `in process.env`, both of which would see "" as a real value and skip the
+# default. scripts/check-next-public-args.sh keeps this list matched to what
+# frontend/src reads, and to the build.args in docker-compose.prod.yml.
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_AUTH_MODE
 ARG NEXT_PUBLIC_DOCS_URL

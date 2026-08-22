@@ -131,6 +131,12 @@ GHCR login it needs.
 
 ### Build and Deploy Production
 
+The frontend build reads every `NEXT_PUBLIC_*` value from `.env` in the project
+directory and compiles it into the client bundle. `.env.prod` is too late and
+wrong-shaped for these: it is loaded into running containers, and the values have
+to exist at build time. Set them in `.env` before building, or the image ships the
+in-app defaults. See `.env.example`.
+
 These commands build a production-like stack locally; they do not produce the
 published images.
 
