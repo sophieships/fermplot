@@ -21,6 +21,8 @@ The following routes are currently public (no `require_auth` dependency):
   read-only access to the canonical metric library
 - `POST /api/metrics/resolve` — column-header resolution, used by the frontend upload
   flow to preview column mapping before the authenticated upload call
+- `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/refresh` — the
+  session endpoints; they authenticate a credential rather than requiring one
 
 All other `/api/*` routes, and every mutating (`POST`/`PUT`/`DELETE`) route, require
 authentication.
@@ -42,8 +44,24 @@ memberships. On a route that requires authentication, a missing, expired, tamper
 wrong-type, or unknown-subject token returns `401` with `WWW-Authenticate: Bearer`; a
 deactivated account returns `401 Principal deactivated`. On a route whose
 authentication is optional, an untrusted token degrades to the anonymous principal
-instead, while a deactivated account is still refused. No endpoint issues these tokens
-yet.
+instead, while a deactivated account is still refused.
+
+`POST /api/auth/login` issues those tokens. It sets two `httpOnly` cookies:
+`fermplot_access` at `Path=/` with the access TTL, and `fermplot_refresh` at
+`Path=/api/auth` with the refresh TTL, so the long-lived credential is not
+attached to every ordinary API call. Both are `SameSite=Lax`, and `Secure`
+whenever `ENV` is not `development`.
+
+### Session cookies and CSRF
+
+Because the browser credential is a cookie, the unsafe auth methods —
+`POST /api/auth/login`, `/api/auth/logout`, and `/api/auth/refresh` — also check
+where the request came from. `Origin` (falling back to `Referer`) must match
+either this deployment's own origin or one of `ALLOWED_ORIGINS`; anything else is
+`403 {"code": "untrusted_origin"}`, including the opaque `Origin: null` a
+sandboxed frame sends. A request that declares no origin at all is allowed: that
+is an API client holding a Bearer token, which carries no ambient cookie a
+foreign site could ride on.
 
 CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
 (see `backend/app/main.py`).
@@ -726,6 +744,52 @@ Live database schema introspection and hosted Sphinx docs build.
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/auth/me` | Return the resolved `Principal` for the current request |
+| `POST` | `/api/auth/login` | Verify `{email, password}`, set both session cookies, return the `Principal` |
+| `POST` | `/api/auth/logout` | Clear both session cookies; `204` whether or not a session existed |
+| `POST` | `/api/auth/refresh` | Rotate both tokens from `fermplot_refresh` and return the refreshed `Principal` |
+
+The three `POST` routes are the session surface and only work under
+`AUTH_MODE=jwt`; in any other mode they answer
+`503 {"code": "session_login_unavailable"}` rather than minting cookies nothing
+would read.
+
+Sign-in refusals are a single generic `401 {"code": "invalid_credentials"}` for a
+wrong password, an unknown email, and a deactivated account alike — the endpoint
+runs the same password verification either way, so neither the body nor the
+timing distinguishes them. `POST /api/auth/login` carries its own
+`RATE_LIMIT_LOGIN` budget rather than the shared auth one.
+
+Refresh rotates: each call issues a new access *and* refresh token. Reuse
+detection is **not** implemented — without a persisted token store a rotated-away
+refresh token stays valid until its own expiry (GitHub issue #510). Any refusal
+answers `401 {"code": "invalid_refresh_token"}` and clears both cookies, so a
+client with a dead session redirects instead of looping.
+
+All three refuse a cross-origin browser request with
+`403 {"code": "untrusted_origin"}`. See "Session cookies and CSRF" above.
+
+### Users
+
+Platform-admin-only account management. Every route requires the platform
+`admin` role **regardless of `WORKSPACE_ENFORCEMENT_ENABLED`**, and no response
+ever carries `password_hash`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/users` | List accounts with their platform roles and workspace memberships |
+| `POST` | `/api/users` | Create `{email, display_name, password, platform_roles}`; `409 email_already_exists` on a duplicate |
+| `PATCH` | `/api/users/{user_id}` | Set `display_name`, `is_active`, or a new `password` |
+| `POST` | `/api/users/{user_id}/memberships` | Grant or re-role `{workspace_id, role}` |
+| `DELETE` | `/api/users/{user_id}/memberships/{workspace_id}` | Revoke by deactivating the membership row |
+
+Membership revocation deactivates rather than deletes: principal resolution
+already filters on `is_active`, and the row is what a later "who could see this
+workspace, when" question reads. Re-granting reuses the same row.
+
+The first administrator on an empty production database comes from the operator
+command `python -m app.db.bootstrap_admin`, not from these routes — there is no
+one to authenticate as yet. It refuses to run when accounts already exist unless
+`--force-add` is passed, and never rewrites an existing password.
 
 ### Additional Data Endpoint
 
