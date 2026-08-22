@@ -28,7 +28,7 @@ function renderHookWithProviders<TProps, TResult>(
 
 import { useRunsFilters } from '../hooks/use-runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import { exportRuns } from '../lib/export';
+import { exportRuns, sanitizeCsvCell } from '../lib/export';
 import { getStatusColor } from '../lib/run-utils';
 import { type ExportOptions, RunStatus, type RunView } from '../types';
 
@@ -353,6 +353,49 @@ describe('Hooks and Utilities Tests', () => {
         const run = generateTestRun({ name: 'a,"b"\nc' });
         const csv = await exportAndGetCSV(run);
         expect(csv).toContain('"a,""b""\nc"');
+      });
+
+      it('neutralises a formula-leading run name end to end', async () => {
+        const run = generateTestRun({ name: "=cmd|'/c calc'!A1" });
+        const csv = await exportAndGetCSV(run);
+        expect(csv).toContain("'=cmd|'/c calc'!A1");
+      });
+    });
+
+    // Mirrors `safe_cell` (backend/app/services/csv_safety.py), which the #184 bundle
+    // writes its CSVs through: the same cell has to come out the same way from either.
+    describe('CSV formula-injection guard', () => {
+      it.each([
+        ["=cmd|'/c calc'!A1", "'=cmd|'/c calc'!A1"],
+        ['+1+1', "'+1+1"],
+        ['-2+3', "'-2+3"],
+        ['@SUM(A1)', "'@SUM(A1)"],
+        ['\tSUM(A1)', "'\tSUM(A1)"],
+        ['\rSUM(A1)', "'\rSUM(A1)"],
+        // A leading space does not stop a spreadsheet evaluating what follows it.
+        ['  =1+1', "'  =1+1"],
+      ])('prefixes %j', (cell, expected) => {
+        expect(sanitizeCsvCell(cell)).toBe(expected);
+      });
+
+      it('prefixes and quotes a cell that needs both', () => {
+        expect(sanitizeCsvCell('=A1,B2')).toBe('"\'=A1,B2"');
+      });
+
+      it.each([
+        'BPR-2024-001',
+        'completed',
+        // Signed and exponent-bearing numbers are data: prefixing them would corrupt the
+        // value the guard exists to protect.
+        '-5',
+        '+1.5',
+        '-1e-3',
+      ])('leaves %j untouched', (cell) => {
+        expect(sanitizeCsvCell(cell)).toBe(cell);
+      });
+
+      it('still quotes a plain cell that needs quoting', () => {
+        expect(sanitizeCsvCell('a,b')).toBe('"a,b"');
       });
     });
   });

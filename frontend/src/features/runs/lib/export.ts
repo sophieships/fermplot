@@ -1,6 +1,42 @@
 import { logError } from '@/lib/error-utils';
 import type { ExportOptions, RunView } from '../types';
 
+// A spreadsheet reads a cell starting with =, +, - or @ as a formula. TAB and CR are
+// escaped too because a reader that trims them hands the trigger behind them straight to
+// the parser. LF is deliberately absent: it is not on the OWASP list and no spreadsheet
+// evaluates a cell whose text starts with a newline.
+const FORMULA_TRIGGERS = new Set(['=', '+', '-', '@', '\t', '\r']);
+const ESCAPE_PREFIX = "'";
+// A signed or exponent-bearing number is data, not a formula: escaping it would corrupt
+// the value the escaping exists to protect. Deliberately strict, so anything a spreadsheet
+// would not read as a plain number — "-1,000", "-inf" — is still ticked.
+const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Render one CSV cell so neither a spreadsheet nor a parser can misread it.
+ *
+ * Mirrors `safe_cell` (`backend/app/services/csv_safety.py`) so this client-side export
+ * and the server-side bundle of #184 neutralise the same cells the same way — a run named
+ * `=cmd|'/c calc'!A1` must not travel differently depending on which button produced it.
+ * The prefix goes on before the quoting, so a cell that needs both gets both.
+ */
+export function sanitizeCsvCell(cell: string): string {
+  // Leading spaces do not stop a spreadsheet from evaluating what follows, so the trigger
+  // is looked for behind them. The numeric exemption is applied to the same text, never to
+  // a strip() of it: "\t-5" leads with a trigger even though the digits behind it look
+  // like a number.
+  const probe = cell.replace(/^ +/, '');
+  const escaped =
+    FORMULA_TRIGGERS.has(probe.slice(0, 1)) && !NUMERIC.test(probe.trimEnd())
+      ? `${ESCAPE_PREFIX}${cell}`
+      : cell;
+
+  if (escaped.includes(',') || escaped.includes('"') || escaped.includes('\n')) {
+    return `"${escaped.replace(/"/g, '""')}"`;
+  }
+  return escaped;
+}
+
 function runsToCSV(runs: RunView[]): string {
   const headers = ['Name', 'Status', 'Start Time', 'End Time', 'Created At', 'Experiment ID'];
 
@@ -13,14 +49,7 @@ function runsToCSV(runs: RunView[]): string {
     run.experimentId || '',
   ]);
 
-  const escapeCell = (cell: string): string => {
-    if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) {
-      return `"${cell.replace(/"/g, '""')}"`;
-    }
-    return cell;
-  };
-
-  return [headers.join(','), ...rows.map((row) => row.map(escapeCell).join(','))].join('\n');
+  return [headers.join(','), ...rows.map((row) => row.map(sanitizeCsvCell).join(','))].join('\n');
 }
 
 function runsToJSON(runs: RunView[]): string {
