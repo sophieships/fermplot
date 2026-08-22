@@ -200,9 +200,19 @@ publish-images:
 		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
 		--push ./frontend
-	@# Move :latest only after both images exist. Pushing it from each build meant a
-	@# failed frontend build left the host pulling a new backend against the previous
-	@# frontend, with make reporting failure and no hint that half the release shipped.
-	@# These are manifest-only copies of an already-pushed tag, not rebuilds.
-	docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG)
-	docker buildx imagetools create --tag $(FRONTEND_IMAGE):latest $(FRONTEND_IMAGE):$(IMAGE_TAG)
+	@# Move :latest only after both images exist. Pushing it from each build meant a failed
+	@# frontend build left the host pulling a new backend against the previous frontend,
+	@# with make reporting failure and no hint that half the release shipped. These are
+	@# manifest-only copies of an already-pushed tag, not rebuilds, so the window narrows
+	@# to one registry call — no registry updates two tags atomically, so it does not close.
+	@# :latest is what production pulls, so nothing that skipped a guard may claim it.
+	@if [ -n "$(GIT_DIRTY)" ] || [ "$(FORCE)" = "1" ]; then \
+		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced or dirty build must not become what the deploy host pulls." >&2; \
+		echo "  To move it anyway, per image: docker buildx imagetools create --tag <image>:latest <image>:$(IMAGE_TAG)" >&2; \
+	else \
+		docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG) || exit 1; \
+		if ! docker buildx imagetools create --tag $(FRONTEND_IMAGE):latest $(FRONTEND_IMAGE):$(IMAGE_TAG); then \
+			echo "publish-images: frontend :latest did not move, but backend :latest is already at $(IMAGE_TAG); the deploy host would pull a mismatched pair. Re-run, or point the backend tag back at the previous release." >&2; \
+			exit 1; \
+		fi; \
+	fi
