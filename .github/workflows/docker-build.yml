@@ -1,8 +1,12 @@
+# Not used for routine deploys — see `make publish-images`.
+# Images are published from a workstation so merges never spend the shared GitHub
+# Actions minute cap. This workflow runs only on a version tag or a deliberate
+# dispatch, never on a merge, and exists as a fallback for when no workstation is
+# available.
 name: Build and Push Docker Images
 
 on:
   push:
-    branches: [ main ]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -19,10 +23,13 @@ jobs:
   backend:
     name: Backend image
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
@@ -39,10 +46,13 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-backend
+          # `latest` is normally moved by `make publish-images`; a fallback run
+          # takes it over only when deliberately dispatched from main, so a v*
+          # tag build cannot move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -50,7 +60,8 @@ jobs:
           context: ./backend
           file: docker/backend/Dockerfile
           target: runner
-          push: ${{ github.event_name != 'pull_request' }}
+          platforms: linux/amd64,linux/arm64
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/fermplot-backend:buildcache
@@ -58,11 +69,17 @@ jobs:
 
   frontend:
     name: Frontend image
+    # Serialised so a failed backend build cannot leave `latest` half-moved: each job
+    # pushes its own tags, and nothing here can update two repositories atomically.
+    needs: backend
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
@@ -79,10 +96,13 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-frontend
+          # `latest` is normally moved by `make publish-images`; a fallback run
+          # takes it over only when deliberately dispatched from main, so a v*
+          # tag build cannot move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -90,7 +110,8 @@ jobs:
           context: ./frontend
           file: docker/frontend/Dockerfile
           target: runner
-          push: ${{ github.event_name != 'pull_request' }}
+          platforms: linux/amd64,linux/arm64
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/fermplot-frontend:buildcache

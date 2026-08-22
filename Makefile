@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup
+.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -19,6 +19,11 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
+	@echo "Release targets:"
+	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
+	@echo "                             One-time login for the push credential:"
+	@echo "                               gh auth refresh -s write:packages,read:packages"
+	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
 
 ci: ci-backend ci-frontend ci-docs
 
@@ -86,3 +91,129 @@ db-backup:
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
 	uvx pip-audit -r /tmp/fermplot-redesign-requirements.txt
+
+# Images are published from a workstation so that merging to main never spends the
+# shared GitHub Actions minute cap; .github/workflows/docker-build.yml is kept only
+# for version tags and manual dispatch. Multi-arch because the deploy host is an
+# arm64 Graviton box while developers run both architectures — the emulated leg is
+# what makes this too expensive to run per merge in CI.
+IMAGE_OWNER ?= sophieships
+GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
+# A failing `git status` must not read as "clean". Piping it would hand this the pipe's
+# exit status (always 0), so the result is spelled out instead. Under FORCE=1 this
+# parse-time value is the only dirty signal, because the in-recipe check is skipped.
+GIT_DIRTY := $(shell s="$$(git status --porcelain --untracked-files=normal 2>/dev/null)" || echo unknown; [ -z "$$s" ] || echo dirty)
+# Plain `=`, deliberately not `?=`: IMAGE_TAG is already an environment variable in
+# this repo (.env.example, docker-compose.base.yml, docker/README.md), so `?=` would
+# silently publish under whatever tag the local compose stack last exported. A
+# command-line `make publish-images IMAGE_TAG=...` still overrides. The -dirty and
+# -unknown suffixes keep a FORCE=1 publish from claiming to be a commit it is not.
+IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
+# `:=`, not `?=`: BUILDX_BUILDER is a documented buildx environment variable, so `?=`
+# would silently hand this target whatever builder a developer's shell exports —
+# including `default`, which cannot build multi-platform at all.
+BUILDX_BUILDER := fermplot-multiarch
+REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
+BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
+FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
+
+# Context, Dockerfile and target mirror docker-build.yml so both paths build the same
+# artifact; tag naming and `latest` ownership deliberately differ.
+# This target forwards no --build-arg. Add one here alongside any new ARG in
+# docker/{backend,frontend}/Dockerfile, or the published image silently misses it.
+# A registry cache export failure is only a buildx WARNING and leaves the build green,
+# so if a publish suddenly takes twenty minutes, check write access to :buildcache.
+publish-images:
+	@# An empty $$(git rev-parse) would expand to the tag "sha-", which is a valid
+	@# Docker tag, so buildx would happily push a mutable garbage pointer.
+	@if [ -z "$(GIT_SHA)" ]; then \
+		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
+		exit 1; \
+	fi
+	@if [ "$(FORCE)" != "1" ]; then \
+		if ! dirty="$$(git status --porcelain --untracked-files=normal)"; then \
+			echo "publish-images: 'git status' failed, so the tree cannot be verified clean; refusing." >&2; \
+			exit 1; \
+		fi; \
+		if [ -n "$$dirty" ]; then \
+			echo "publish-images: refusing to publish from a dirty tree; commit or stash first (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		branch="$$(git rev-parse --abbrev-ref HEAD)"; \
+		if [ "$$branch" != "main" ]; then \
+			echo "publish-images: refusing to publish from '$$branch'; images ship from main (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		if ! git fetch --quiet origin main; then \
+			echo "publish-images: cannot reach origin to check main is current; refusing (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		head_sha="$$(git rev-parse HEAD)" && fetched_sha="$$(git rev-parse FETCH_HEAD)" || { \
+			echo "publish-images: could not resolve HEAD or FETCH_HEAD to compare against origin/main; refusing." >&2; \
+			exit 1; \
+		}; \
+		if [ "$$head_sha" != "$$fetched_sha" ]; then \
+			echo "publish-images: local main is not at origin/main; images must match merged code (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+	fi
+	@# `docker login` records the registry in config.json even when the secret itself
+	@# lives in a credential store, so this detects "never logged in" without prompting.
+	@# It deliberately proves nothing about the credential still being usable: an expired
+	@# token still 403s at push time, which is not a contradiction of this check.
+	@config="$${DOCKER_CONFIG:-$$HOME/.docker}/config.json"; \
+	if [ -e "$$config" ] && [ ! -r "$$config" ]; then \
+		echo "publish-images: $$config exists but is not readable, so the ghcr.io login cannot be checked." >&2; \
+		exit 1; \
+	fi; \
+	if ! grep -qs '"ghcr\.io"' "$$config"; then \
+		echo "publish-images: no ghcr.io entry in $$config; docker has never logged in to ghcr.io. Run:" >&2; \
+		echo "  gh auth refresh -s write:packages,read:packages" >&2; \
+		echo "  gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin" >&2; \
+		exit 1; \
+	fi
+	@# Docker Desktop's default `docker` driver refuses multi-platform builds unless the
+	@# containerd image store is enabled, so use a dedicated docker-container builder
+	@# rather than depending on that setting. --bootstrap proves only that the instance
+	@# starts; the driver assertion is what catches a same-named builder left behind with
+	@# the wrong driver, which otherwise fails deep inside the first build.
+	@docker buildx inspect $(BUILDX_BUILDER) >/dev/null 2>&1 || \
+		docker buildx create --name $(BUILDX_BUILDER) --driver docker-container >/dev/null
+	@docker buildx inspect --bootstrap $(BUILDX_BUILDER) >/dev/null
+	@if [ "$$(docker buildx inspect $(BUILDX_BUILDER) | awk '$$1 == "Driver:" { print $$2 }')" != "docker-container" ]; then \
+		echo "publish-images: builder '$(BUILDX_BUILDER)' is not a docker-container builder; a multi-platform --push would fail mid-build." >&2; \
+		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
+		exit 1; \
+	fi
+	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
+		--file docker/backend/Dockerfile --target runner \
+		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
+		--label org.opencontainers.image.source=$(REPO_URL) \
+		--label org.opencontainers.image.revision=$(GIT_SHA) \
+		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
+		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
+		--push ./backend
+	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
+		--file docker/frontend/Dockerfile --target runner \
+		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
+		--label org.opencontainers.image.source=$(REPO_URL) \
+		--label org.opencontainers.image.revision=$(GIT_SHA) \
+		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
+		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
+		--push ./frontend
+	@# Move :latest only after both images exist. Pushing it from each build meant a failed
+	@# frontend build left the host pulling a new backend against the previous frontend,
+	@# with make reporting failure and no hint that half the release shipped. These are
+	@# manifest-only copies of an already-pushed tag, not rebuilds, so the window narrows
+	@# to one registry call — no registry updates two tags atomically, so it does not close.
+	@# :latest is what production pulls, so nothing that skipped a guard may claim it.
+	@if [ -n "$(GIT_DIRTY)" ] || [ "$(FORCE)" = "1" ]; then \
+		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced build, or one whose tree could not be verified clean, must not become what the deploy host pulls." >&2; \
+		echo "  To move it anyway, per image: docker buildx imagetools create --tag <image>:latest <image>:$(IMAGE_TAG)" >&2; \
+	else \
+		docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG) || exit 1; \
+		if ! docker buildx imagetools create --tag $(FRONTEND_IMAGE):latest $(FRONTEND_IMAGE):$(IMAGE_TAG); then \
+			echo "publish-images: frontend :latest did not move, but backend :latest is already at $(IMAGE_TAG); the deploy host would pull a mismatched pair. Re-run, or point the backend tag back at the previous release." >&2; \
+			exit 1; \
+		fi; \
+	fi
