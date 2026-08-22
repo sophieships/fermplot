@@ -216,9 +216,10 @@ describe('AnalysisTab', () => {
     const growth = await screen.findByTestId('analysis-metric-metric-1');
     expect(growth).toHaveTextContent('0.4167');
     expect(within(growth).getByText('1/h')).toBeInTheDocument();
-    // A row the server could not label shows the number alone rather than a guessed unit.
-    expect(screen.getByTestId('analysis-metric-metric-yield')).toHaveTextContent('0.82');
-    expect(screen.getByTestId('analysis-metric-metric-yield')).not.toHaveTextContent('1/h');
+    // A row the server could not label shows the number alone rather than a guessed unit:
+    // the value cell's whole text, so a stray unit of any spelling fails this.
+    const unlabelled = screen.getByTestId('analysis-metric-metric-yield');
+    expect(unlabelled.querySelectorAll('td')[2]).toHaveTextContent(/^0\.82$/);
   });
 
   it('does not label a series-only row with a unit', async () => {
@@ -251,7 +252,10 @@ describe('AnalysisTab', () => {
             ],
           },
         }),
-        metric({ id: 'metric-clean' }),
+        metric({
+          id: 'metric-clean',
+          value_json: { scalar_outputs: { growth_rate: 0.4166666 }, warnings: [] },
+        }),
       ])
     );
     renderTab();
@@ -266,6 +270,19 @@ describe('AnalysisTab', () => {
     const clean = screen.getByTestId('analysis-metric-metric-clean');
     expect(within(clean).queryByRole('button')).not.toBeInTheDocument();
     expect(clean).toHaveTextContent('None');
+  });
+
+  it('does not claim a row is clean when nothing recorded its warnings', async () => {
+    // `_result_payload` always writes the key, so a payload without it is an older row:
+    // "nobody looked" is not the same claim as "nothing was found".
+    listDerived.mockResolvedValue(
+      derivedResponse([metric({ value_json: { scalar_outputs: { growth_rate: 0.4 } } })])
+    );
+    renderTab();
+
+    const row = await screen.findByTestId('analysis-metric-metric-1');
+    expect(row).not.toHaveTextContent('None');
+    expect(row.querySelectorAll('td')[6]).toHaveTextContent('--');
   });
 
   it('expands the warnings an analysis run recorded', async () => {

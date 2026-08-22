@@ -30,7 +30,7 @@ export const AnalysisRunListItemSchema = z.object({
   method_version: z.string().min(1),
   // The quality values this run was computed over. Needed to explain an empty derived-metric
   // list: `latest_for_run` drops rows whose filter differs from the requested one
-  // (`backend/app/services/derived_metrics.py:132-134`), so for a dropped row the run history
+  // (`backend/app/services/derived_metrics.py`, `latest_for_run`), so for a dropped row the run history
   // is the only surviving record of the filter it was computed under.
   quality_filter: z.array(QualitySchema).nullable().optional(),
   warnings: z.array(AnalysisWarningSchema).nullable().optional(),
@@ -99,8 +99,10 @@ export const DerivedMetricReadSchema = z.object({
   // Shaped only where the tab reads it. `warnings` is the row's own diagnostics list, which
   // rides inside this payload rather than in a field of its own
   // (`backend/app/services/derived_metrics.py`, `_result_payload`); it is parsed as strictly
-  // as the run-history warnings so one malformed entry surfaces instead of vanishing. Every
-  // other key (`scalar_outputs`, `series_outputs`, `window_outputs`) passes through unknown.
+  // as the run-history warnings, so one malformed entry fails the whole metrics read rather
+  // than vanishing — deliberately loud, because a dropped diagnostic is worse than a visibly
+  // broken table. Every other key (`scalar_outputs`, `series_outputs`, `window_outputs`)
+  // passes through unknown.
   value_json: z
     .object({ warnings: z.array(AnalysisWarningSchema).nullable().optional() })
     .catchall(z.unknown())

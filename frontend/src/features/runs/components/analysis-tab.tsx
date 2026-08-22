@@ -48,9 +48,9 @@ function filterLabel(qualities: readonly Quality[]): string {
  * The scalar value, `series` for a result type that materializes no scalar, or `--`.
  *
  * `value_numeric` is null both for series-only result types (`peaks`) and for a scalar the
- * calculation could not produce (`_primary_numeric_value`,
- * `backend/app/services/derived_metrics.py:406-414`), so the payload decides which of the two
- * this row is rather than the null alone.
+ * calculation could not produce (`backend/app/services/derived_metrics.py`,
+ * `_primary_numeric_value`), so the payload decides which of the two this row is rather than
+ * the null alone.
  */
 function metricValue(metric: DerivedMetricRead): string {
   if (metric.value_numeric != null) {
@@ -68,9 +68,10 @@ function metricValue(metric: DerivedMetricRead): string {
 /**
  * The unit to print beside a row's value, or null when none belongs there.
  *
- * Only a scalar gets one: `series` and `--` are not quantities a unit describes. The label is
- * whatever the server composed for the metric itself (`unit` in `analysis.schema.ts`) and is
- * never inferred here from the source variable.
+ * The label is whatever `value_unit` composed server-side for the metric itself; it is never
+ * inferred here from the source variable, because a growth rate off a `g/L` biomass series is
+ * `1/h`. The value check repeats a guarantee the API already makes: a response is external
+ * data, and a unit printed beside `series` or `--` would describe nothing.
  */
 function unitLabel(metric: DerivedMetricRead): string | null {
   if (metric.value_numeric == null) return null;
@@ -78,24 +79,36 @@ function unitLabel(metric: DerivedMetricRead): string | null {
 }
 
 /**
- * The diagnostics this metric's own computation recorded.
+ * The diagnostics this metric's own computation recorded, or null when it recorded none.
  *
  * They ride inside `value_json` rather than in a field of their own
  * (`backend/app/services/derived_metrics.py`, `_result_payload`), and are the row-level
- * counterpart of the warnings the analysis-run history lists.
+ * counterpart of the warnings the analysis-run history lists. `_result_payload` always writes
+ * the key, so a payload without it is a row from before that helper — "nobody looked", which
+ * is not the same claim as "nothing was found".
  */
-function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] {
-  return metric.value_json?.warnings ?? [];
+function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] | null {
+  return metric.value_json?.warnings ?? null;
+}
+
+/** The warnings cell: a disclosure, `None` for a clean row, `--` when none were recorded. */
+function warningsCell(
+  warnings: readonly AnalysisWarning[] | null,
+  idPrefix: string
+): React.ReactElement {
+  if (warnings === null) return <span className="text-muted-foreground">--</span>;
+  if (warnings.length === 0) return <span className="text-muted-foreground">None</span>;
+  return <WarningDisclosure warnings={warnings} idPrefix={idPrefix} />;
 }
 
 /**
- * A warning count that expands its text in place.
+ * A warning count that expands its text in place, for a metric row and for the run history.
  *
- * Index keys: warnings carry no id, and code+message does not identify one either —
- * YieldMethod and ProductivityMethod both report on the `product` role, so a run with no
- * product-role variable holds two byte-identical missing_role warnings. The list is an
- * immutable server snapshot that is never reordered or filtered here, so the index is stable
- * for as long as the row exists.
+ * Index keys: warnings carry no id, and code+message does not identify one either — on the
+ * run-history side YieldMethod and ProductivityMethod both report on the `product` role, so a
+ * run with no product-role variable holds two byte-identical missing_role warnings. Either
+ * list is an immutable server snapshot that is never reordered or filtered here, so the index
+ * is stable for as long as its row exists.
  */
 function WarningDisclosure({
   warnings,
@@ -112,7 +125,7 @@ function WarningDisclosure({
       <CollapsibleContent>
         <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
           {warnings.map((warning, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: nothing else identifies a warning; the list is an immutable server snapshot (see above)
+            // biome-ignore lint/suspicious/noArrayIndexKey: nothing else identifies a warning; see WarningDisclosure's docstring
             <li key={`${idPrefix}-${index}`}>
               <span className="font-mono text-xs">{warning.code}</span> {warning.message}
             </li>
@@ -127,7 +140,7 @@ function WarningDisclosure({
  * Analysis-run quality filters that differ from the requested one.
  *
  * `latest_for_run` drops every metric whose computed filter differs from the request
- * (`backend/app/services/derived_metrics.py:132-134`), so an empty table is not proof that a
+ * (`backend/app/services/derived_metrics.py`, `latest_for_run`), so an empty table is not proof that a
  * run has no analysis — for a dropped row the run history is the only surviving record of the
  * filter it was computed under.
  */
@@ -284,13 +297,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                       <span className="text-muted-foreground">Current</span>
                     )}
                   </TableCell>
-                  <TableCell>
-                    {warnings.length > 0 ? (
-                      <WarningDisclosure warnings={warnings} idPrefix={metric.id} />
-                    ) : (
-                      <span className="text-muted-foreground">None</span>
-                    )}
-                  </TableCell>
+                  <TableCell>{warningsCell(warnings, metric.id)}</TableCell>
                 </TableRow>
               );
             })}
@@ -409,7 +416,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
           )}
           {/* Recompute is the write that fills this table: `materialize_analysis_run` has one
-              production caller, `recompute_run` (`backend/app/services/derived_metrics.py:180`),
+              production caller, `recompute_run` (`backend/app/services/derived_metrics.py`, `recompute_run`),
               while POST /analysis-runs records analysis results alone. */}
           <p className="text-sm text-muted-foreground">
             Requested quality: {filterLabel(requested)}. Recompute materializes a new version of
