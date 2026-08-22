@@ -1,9 +1,9 @@
 """Signed session tokens for JWT authentication mode.
 
 The secret is read from the environment on every use, mirroring
-``get_auth_mode()``; importing this module while ``AUTH_MODE=jwt`` without a
-secret refuses loudly rather than letting the process serve unauthenticated
-traffic.
+``get_auth_mode()``. Importing this module while ``AUTH_MODE=jwt`` without a
+usable configuration refuses loudly: the alternative is a process that boots
+healthy and fails every authenticated request with a 500.
 """
 
 from __future__ import annotations
@@ -35,7 +35,12 @@ class TokenType(str, Enum):
 
 
 class InvalidToken(Exception):
-    """Raised for every token failure: expired, tampered, malformed, wrong type."""
+    """Raised for every rejection of a token: expired, tampered, malformed, wrong type.
+
+    A misconfigured signing secret is not one of these — that raises
+    ``RuntimeError``, so a configuration fault cannot be mistaken for a bad
+    token by a caller that only handles this exception.
+    """
 
 
 @dataclass(frozen=True)
@@ -44,10 +49,10 @@ class TokenClaims:
 
     Attributes:
         subject: The principal the token was issued for.
-        token_type: Whether this is an access or a refresh token.
+        token_type: The flavour the caller required when decoding.
         issued_at: When the token was signed.
         expires_at: When the token stops being accepted.
-        token_id: Unique ID of this token, for future revocation work.
+        token_id: The ``jti`` claim — unique per issued token.
     """
 
     subject: UUID
@@ -152,15 +157,20 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         The validated claims.
 
     Raises:
-        InvalidToken: For every rejection — bad signature, expired, malformed,
-            missing claims, unparseable subject, or the wrong ``typ``. Callers
-            must not distinguish these; the client learns only that the token
-            failed.
+        InvalidToken: For every rejection of the token — bad signature, expired,
+            malformed, missing claims, unparseable subject, or the wrong
+            ``typ``. Callers must not distinguish these; the client learns only
+            that the token failed.
+        RuntimeError: If the signing secret is missing or unusable. This is a
+            configuration fault, not a rejection, and must not become a 401.
     """
+    # Read the secret outside the guard: a configuration error must never be
+    # caught and reported to a client as a bad token.
+    secret = _secret()
     try:
         payload = jwt.decode(
             raw,
-            _secret(),
+            secret,
             algorithms=[ALGORITHM],
             options={"require": _REQUIRED_CLAIMS},
         )
@@ -183,7 +193,11 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
     )
 
 
-# A JWT deployment without a secret must fail at start-up, not on the first
-# sign-in. AuthMode lives in app.core.auth, which imports this module.
+# A JWT deployment whose token configuration cannot work must fail at start-up,
+# not on the first sign-in — otherwise the process boots healthy and 500s on the
+# first authenticated request. AuthMode lives in app.core.auth, which imports
+# this module, so the mode is compared as a literal here.
 if os.getenv("AUTH_MODE") == "jwt":
     _secret()
+    _ttl(ACCESS_TTL_ENV, DEFAULT_ACCESS_TTL)
+    _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL)

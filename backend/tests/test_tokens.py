@@ -1,7 +1,10 @@
 """Tests for signed session tokens."""
 
-import importlib
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import jwt
@@ -182,13 +185,37 @@ def test_short_secret_is_refused(monkeypatch: pytest.MonkeyPatch):
         issue_access_token(uuid4())
 
 
-def test_importing_in_jwt_mode_without_a_secret_refuses(monkeypatch: pytest.MonkeyPatch):
-    """Should refuse to start a JWT deployment that has no secret configured."""
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.delenv("JWT_SECRET", raising=False)
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [
+        ({"JWT_SECRET": ""}, "JWT_SECRET"),
+        ({"JWT_SECRET": SECRET, "JWT_ACCESS_TTL_SECONDS": "15m"}, "JWT_ACCESS_TTL_SECONDS"),
+    ],
+)
+def test_importing_in_jwt_mode_refuses_an_unusable_configuration(
+    environment: dict[str, str],
+    expected: str,
+):
+    """Should refuse to start a JWT deployment whose token settings cannot work.
 
-    with pytest.raises(RuntimeError, match="JWT_SECRET"):
-        importlib.reload(tokens)
+    Runs in a subprocess rather than reloading the module: a reload rebinds
+    InvalidToken to a new class object, and app.core.auth holds the old one,
+    which silently breaks every 401 path for the rest of the session.
+    """
+    child_environment = {
+        **{name: value for name, value in os.environ.items() if not name.startswith("JWT_")},
+        "AUTH_MODE": "jwt",
+        **environment,
+    }
 
-    monkeypatch.setenv("JWT_SECRET", SECRET)
-    importlib.reload(tokens)
+    completed = subprocess.run(
+        [sys.executable, "-c", "import app.core.tokens"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=child_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode != 0
+    assert expected in completed.stderr
