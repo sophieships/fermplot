@@ -125,6 +125,22 @@ describe('FileUpload success routing', () => {
     );
   }, 10000);
 
+  it('keeps the summary readable when a time range is not a pair', async () => {
+    // Widening time_ranges to `list[float]` made this reachable: the old tuple schema
+    // guaranteed range[1], and indexing blind would throw mid-render on a short list.
+    vi.mocked(apiClient.upload).mockResolvedValue(
+      FileUploadResponseSchema.parse({ ...uploadResponse, time_ranges: { 'OD 600': [0] } })
+    );
+
+    render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    expect(await screen.findByText('unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View run' })).toBeInTheDocument();
+  });
+
   it('drops a pending redirect when the upload form unmounts', async () => {
     const { unmount } = render(<FileUpload />);
     selectFile();

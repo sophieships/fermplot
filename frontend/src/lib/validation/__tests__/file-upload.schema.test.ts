@@ -89,6 +89,14 @@ describe('File Upload Schemas', () => {
       expect(parsed.is_duplicate).toBe(true);
     });
 
+    it('should accept a time_ranges entry that is not a pair', () => {
+      // The backend declares `dict[str, list[float]]`; the two-element pair every writer
+      // happens to emit is not part of the contract.
+      expect(() =>
+        FileUploadResponseSchema.parse({ ...baseResponse, time_ranges: { 'OD 600': [0] } })
+      ).not.toThrow();
+    });
+
     it('should accept the null resolution_status the backend model can emit', () => {
       // `Optional[ResolutionStatus] = None` serializes as null, not as an absent key.
       expect(() =>

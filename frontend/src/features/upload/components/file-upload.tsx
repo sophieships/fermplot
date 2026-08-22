@@ -36,8 +36,9 @@ interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
 }
 
-// The backend types time_ranges as `dict[str, list[float]]`, so the pair is a convention
-// of the writer rather than a guarantee of the contract — read it defensively.
+// A time range is a plain array on the wire, not a pair — see file-upload.schema.ts for
+// why. A malformed one should cost this row of the summary, not blank the success panel
+// after an upload that landed.
 function formatTimeRange(range: number[]): string {
   if (range.length < 2) {
     return 'unavailable';
