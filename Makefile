@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup
+.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -19,6 +19,11 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
+	@echo "Release targets:"
+	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
+	@echo "                             One-time login for the push credential:"
+	@echo "                               gh auth refresh -s write:packages,read:packages"
+	@echo "                               gh auth token | docker login ghcr.io -u sophieships --password-stdin"
 
 ci: ci-backend ci-frontend ci-docs
 
@@ -86,3 +91,54 @@ db-backup:
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
 	uvx pip-audit -r /tmp/fermplot-redesign-requirements.txt
+
+# Images are built and pushed from a workstation, never from GitHub Actions, so a
+# ~30-merge run cannot burn the shared Actions minute cap (see .github/workflows/
+# docker-build.yml, which is now a manual fallback only). This Mac is arm64 and its
+# default buildx builder also offers linux/amd64, so one command covers both the
+# arm64 deploy host and amd64 developers.
+IMAGE_OWNER ?= sophieships
+IMAGE_TAG ?= sha-$(shell git rev-parse --short HEAD)
+BUILDX_BUILDER ?= fermplot-multiarch
+BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
+FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
+
+# Context/file/target mirror docker-build.yml so the fallback workflow and this
+# target produce the same images. That workflow passes no build args, and
+# docker/frontend/Dockerfile declares no ARG, so nothing is forwarded here yet;
+# when the Dockerfile grows NEXT_PUBLIC_* args they must be added explicitly.
+publish-images:
+	@if [ "$(FORCE)" != "1" ]; then \
+		if [ -n "$$(git status --porcelain)" ]; then \
+			echo "publish-images: refusing to publish from a dirty tree; commit or stash first (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		if [ "$$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then \
+			echo "publish-images: refusing to publish from '$$(git rev-parse --abbrev-ref HEAD)'; images ship from main (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+	fi
+	@# `docker login` records the registry in config.json even when the secret itself
+	@# lives in a credential store, so this catches "never logged in" without prompting.
+	@if ! grep -qs '"ghcr\.io"' "$$HOME/.docker/config.json"; then \
+		echo "publish-images: docker is not logged in to ghcr.io. Run:" >&2; \
+		echo "  gh auth refresh -s write:packages,read:packages" >&2; \
+		echo "  gh auth token | docker login ghcr.io -u sophieships --password-stdin" >&2; \
+		exit 1; \
+	fi
+	@# The default `docker` driver refuses multi-platform builds; a docker-container
+	@# builder does them via QEMU. Created once per machine, reused after.
+	@docker buildx inspect $(BUILDX_BUILDER) >/dev/null 2>&1 || \
+		docker buildx create --name $(BUILDX_BUILDER) --driver docker-container >/dev/null
+	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
+		--file docker/backend/Dockerfile --target runner \
+		--tag $(BACKEND_IMAGE):latest --tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
+		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
+		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
+		--push ./backend
+	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
+		--file docker/frontend/Dockerfile --target runner \
+		--tag $(FRONTEND_IMAGE):latest --tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
+		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
+		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
+		--push ./frontend
