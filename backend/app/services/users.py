@@ -1,0 +1,282 @@
+"""Identity writes behind the platform-admin user management endpoints.
+
+These helpers own the account, role, and membership rows; the endpoints own the
+transaction boundary and the HTTP mapping of the errors raised here.
+
+The directory reads are five flat table loads rather than joins. The identity
+tables are small — a role vocabulary of four, one workspace row per tenant, one
+account per person — and flat loads keep the shape a caller has to reason about
+(and a test has to fake) down to ``SELECT * FROM one_table``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.passwords import hash_password
+from app.models.domain import (
+    Role,
+    User,
+    UserRole,
+    Workspace,
+    WorkspaceMembership,
+)
+
+
+class UserServiceError(Exception):
+    """Base class for identity writes that cannot be carried out."""
+
+
+class DuplicateEmailError(UserServiceError):
+    """Raised when an account already holds the requested email address."""
+
+
+class UnknownRoleError(UserServiceError):
+    """Raised when a role name has no row in the role vocabulary table."""
+
+
+class UserNotFoundError(UserServiceError):
+    """Raised when no account matches the requested ID."""
+
+
+class WorkspaceNotFoundError(UserServiceError):
+    """Raised when no workspace matches the requested ID."""
+
+
+class MembershipNotFoundError(UserServiceError):
+    """Raised when the account holds no membership in the requested workspace."""
+
+
+@dataclass(frozen=True)
+class MembershipProfile:
+    """One workspace membership resolved to names the admin surface can show."""
+
+    workspace: Workspace
+    role_name: str
+    is_active: bool
+
+
+@dataclass(frozen=True)
+class UserProfile:
+    """An account with its platform roles and workspace memberships resolved."""
+
+    user: User
+    platform_roles: list[str]
+    memberships: list[MembershipProfile]
+
+
+def _role_names_by_id(db: Session) -> dict[UUID, str]:
+    """Return the whole role vocabulary keyed by ID."""
+    return {role.id: role.name for role in db.query(Role).all()}
+
+
+def _role_by_name(db: Session, name: str) -> Role:
+    """Return one role row.
+
+    Raises:
+        UnknownRoleError: If the vocabulary holds no row with that name.
+    """
+    role = db.query(Role).filter(Role.name == name).first()
+    if role is None:
+        raise UnknownRoleError(f"No role named {name!r}")
+    return role
+
+
+def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
+    """Resolve platform roles and memberships for a set of accounts."""
+    if not users:
+        return []
+    role_names = _role_names_by_id(db)
+    workspaces = {workspace.id: workspace for workspace in db.query(Workspace).all()}
+    wanted = {user.id for user in users}
+
+    platform_roles: dict[UUID, list[str]] = {user.id: [] for user in users}
+    for assignment in db.query(UserRole).all():
+        if assignment.user_id in wanted and assignment.role_id in role_names:
+            platform_roles[assignment.user_id].append(role_names[assignment.role_id])
+
+    memberships: dict[UUID, list[MembershipProfile]] = {user.id: [] for user in users}
+    for membership in db.query(WorkspaceMembership).all():
+        workspace = workspaces.get(membership.workspace_id)
+        if membership.user_id not in wanted or workspace is None:
+            continue
+        memberships[membership.user_id].append(
+            MembershipProfile(
+                workspace=workspace,
+                role_name=role_names.get(membership.role_id, "unknown"),
+                is_active=bool(membership.is_active),
+            )
+        )
+
+    return [
+        UserProfile(
+            user=user,
+            platform_roles=sorted(platform_roles[user.id]),
+            memberships=sorted(memberships[user.id], key=lambda item: item.workspace.slug),
+        )
+        for user in users
+    ]
+
+
+def list_user_profiles(db: Session) -> list[UserProfile]:
+    """Return every account with its roles and memberships, ordered by email."""
+    return _profiles(db, db.query(User).order_by(User.email).all())
+
+
+def load_user_profile(db: Session, user: User) -> UserProfile:
+    """Return one account with its roles and memberships resolved."""
+    return _profiles(db, [user])[0]
+
+
+def get_user(db: Session, user_id: UUID) -> User:
+    """Load one account.
+
+    Raises:
+        UserNotFoundError: If no account has that ID.
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        raise UserNotFoundError(f"No user {user_id}")
+    return user
+
+
+def create_user(
+    db: Session,
+    *,
+    email: str,
+    display_name: str,
+    password: str,
+    platform_roles: list[str],
+) -> User:
+    """Create one account with a password and its platform role grants.
+
+    Flushes but does not commit; the caller owns the transaction.
+
+    Raises:
+        DuplicateEmailError: If the address is already taken. Checked up front
+            for a clean answer and again on the unique-constraint violation,
+            which is the only thing that catches a concurrent create.
+        UnknownRoleError: If a requested role has no vocabulary row.
+    """
+    if db.query(User).filter(User.email == email).first() is not None:
+        raise DuplicateEmailError(email)
+
+    roles = [_role_by_name(db, name) for name in platform_roles]
+    user = User(
+        email=email,
+        display_name=display_name,
+        password_hash=hash_password(password),
+        is_active=True,
+    )
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise DuplicateEmailError(email) from exc
+
+    for role in roles:
+        db.add(UserRole(user_id=user.id, role_id=role.id))
+    db.flush()
+    return user
+
+
+def update_user(
+    db: Session,
+    user: User,
+    *,
+    display_name: str | None = None,
+    is_active: bool | None = None,
+    password: str | None = None,
+) -> User:
+    """Apply the account fields an admin may change, including a password set.
+
+    Only fields passed as non-``None`` are touched; the caller decides which of
+    those the request actually set.
+    """
+    if display_name is not None:
+        user.display_name = display_name
+    if is_active is not None:
+        user.is_active = is_active
+    if password is not None:
+        user.password_hash = hash_password(password)
+    db.flush()
+    return user
+
+
+def assign_membership(
+    db: Session,
+    user: User,
+    *,
+    workspace_id: UUID,
+    role_name: str,
+) -> WorkspaceMembership:
+    """Grant, re-grant, or re-role one workspace membership.
+
+    A revoked membership is reactivated rather than duplicated: the row is
+    unique per workspace and user, and reusing it keeps the history intact.
+
+    Raises:
+        WorkspaceNotFoundError: If no workspace has that ID.
+        UnknownRoleError: If the role name has no vocabulary row.
+    """
+    if db.get(Workspace, workspace_id) is None:
+        raise WorkspaceNotFoundError(f"No workspace {workspace_id}")
+    role = _role_by_name(db, role_name)
+
+    membership = (
+        db.query(WorkspaceMembership)
+        .filter(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.user_id == user.id,
+        )
+        .first()
+    )
+    if membership is None:
+        membership = WorkspaceMembership(
+            workspace_id=workspace_id,
+            user_id=user.id,
+            role_id=role.id,
+            is_active=True,
+        )
+        db.add(membership)
+    else:
+        membership.role_id = role.id
+        membership.is_active = True
+    db.flush()
+    return membership
+
+
+def revoke_membership(
+    db: Session,
+    user: User,
+    *,
+    workspace_id: UUID,
+) -> WorkspaceMembership:
+    """Deactivate one workspace membership.
+
+    Deactivation rather than deletion: principal resolution already filters on
+    ``is_active``, the row is what any future audit of "who could see this
+    workspace, when" reads, and deleting it would silently free the unique
+    workspace/user slot.
+
+    Raises:
+        MembershipNotFoundError: If the account holds no membership there.
+    """
+    membership = (
+        db.query(WorkspaceMembership)
+        .filter(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.user_id == user.id,
+        )
+        .first()
+    )
+    if membership is None:
+        raise MembershipNotFoundError(f"No membership for user {user.id} in {workspace_id}")
+    membership.is_active = False
+    db.flush()
+    return membership

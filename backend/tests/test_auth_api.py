@@ -308,6 +308,9 @@ async def test_require_auth_returns_dev_principal_when_disabled(
     """Should return the fixed dev principal when auth is disabled."""
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
+    # Persona selection also needs the workspace flag; pinned so an ambient
+    # WORKSPACE_ENFORCEMENT_ENABLED cannot decide which branch this exercises.
+    monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
 
     principal = await require_auth(
         request=_make_request(),
@@ -494,6 +497,7 @@ def test_get_auth_me_returns_dev_principal_when_disabled(
     """Should surface the fixed dev principal when auth is disabled."""
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
+    monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     response = auth_client.get("/api/auth/me")

@@ -1,0 +1,659 @@
+"""Tests for the platform-admin user management API.
+
+Workspace enforcement is forced on for this module because the surface must
+behave the same either way; the one test that asserts the flag is irrelevant
+turns it off explicitly.
+"""
+
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.auth import require_auth
+from app.core.passwords import verify_password
+from app.core.rate_limit import limiter
+from app.db.database import get_db
+from app.main import app
+from app.models.domain import (
+    Role,
+    User,
+    UserRole,
+    Workspace,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal
+
+ADMIN_PASSWORD = "administrator-set-password"
+ROLE_IDS = {
+    "admin": UUID("00000000-0000-0000-0000-0000000000a1"),
+    "scientist": UUID("00000000-0000-0000-0000-0000000000a2"),
+    "technician": UUID("00000000-0000-0000-0000-0000000000a3"),
+    "viewer": UUID("00000000-0000-0000-0000-0000000000a4"),
+}
+
+
+class FakeQuery:
+    """Chainable query double over one in-memory table."""
+
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def filter(self, *criteria):
+        rows = self._rows
+        for criterion in criteria:
+            key = getattr(getattr(criterion, "left", None), "key", None)
+            value = getattr(getattr(criterion, "right", None), "value", None)
+            if key is None or value is None:
+                continue
+            rows = [row for row in rows if getattr(row, key, None) == value]
+        return FakeQuery(rows)
+
+    def join(self, *_args, **_kwargs):
+        return self
+
+    def order_by(self, *_args):
+        return self
+
+    def all(self):
+        return list(self._rows)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+
+class _RoleNameQuery:
+    """Stands in for the ``Role.name`` join principal resolution runs."""
+
+    def __init__(self, db):
+        self.db = db
+        self.user_id = None
+
+    def join(self, *_args, **_kwargs):
+        return self
+
+    def filter(self, *criteria):
+        for criterion in criteria:
+            if getattr(getattr(criterion, "left", None), "key", None) == "user_id":
+                self.user_id = criterion.right.value
+        return self
+
+    def order_by(self, *_args):
+        return self
+
+    def all(self):
+        return [(name,) for name in sorted(self.db.role_names_for_user(self.user_id))]
+
+
+class _WorkspaceAccessQuery:
+    """Stands in for the membership join that builds a principal's workspaces."""
+
+    def __init__(self, db):
+        self.db = db
+        self.user_id = None
+
+    def join(self, *_args, **_kwargs):
+        return self
+
+    def filter(self, *criteria):
+        for criterion in criteria:
+            key = getattr(getattr(criterion, "left", None), "key", None)
+            value = getattr(getattr(criterion, "right", None), "value", None)
+            if key == "user_id" and value is not None:
+                self.user_id = value
+        return self
+
+    def order_by(self, *_args):
+        return self
+
+    def all(self):
+        rows = []
+        for membership in self.db.tables[WorkspaceMembership]:
+            if membership.user_id != self.user_id or not membership.is_active:
+                continue
+            workspace = self.db.get(Workspace, membership.workspace_id)
+            if workspace is None or workspace.status != "active":
+                continue
+            rows.append((workspace, self.db.role_name(membership.role_id)))
+        return rows
+
+
+class FakeIdentityDB:
+    """In-memory stand-in for the identity tables the user surface writes."""
+
+    def __init__(self, users=None, user_roles=None, workspaces=None, memberships=None):
+        self.tables = {
+            User: list(users or []),
+            Role: [Role(id=role_id, name=name) for name, role_id in ROLE_IDS.items()],
+            UserRole: list(user_roles or []),
+            Workspace: list(workspaces or []),
+            WorkspaceMembership: list(memberships or []),
+        }
+        self._pending = []
+        self.committed = 0
+        self.rolled_back = 0
+
+    def query(self, *entities):
+        # Never compare mapped attributes with ``==`` here: that builds a SQL
+        # expression instead of answering a question about the arguments.
+        first = entities[0]
+        if not isinstance(first, type):
+            # The only column-level query the identity code makes is Role.name,
+            # joined to a principal's role assignments.
+            return _RoleNameQuery(self)
+        if len(entities) > 1:
+            # (Workspace, Role.name): the membership join behind a principal's
+            # workspace list.
+            return _WorkspaceAccessQuery(self)
+        return FakeQuery(self.tables[first])
+
+    def get(self, model, object_id):
+        return next((row for row in self.tables[model] if row.id == object_id), None)
+
+    def add(self, obj):
+        self._pending.append(obj)
+
+    def flush(self):
+        for obj in self._pending:
+            if hasattr(type(obj), "id") and getattr(obj, "id", None) is None:
+                obj.id = uuid4()
+            self.tables[type(obj)].append(obj)
+        self._pending = []
+
+    def commit(self):
+        self.flush()
+        self.committed += 1
+
+    def rollback(self):
+        self._pending = []
+        self.rolled_back += 1
+
+    def role_name(self, role_id):
+        return next((role.name for role in self.tables[Role] if role.id == role_id), "unknown")
+
+    def role_names_for_user(self, user_id):
+        return [
+            self.role_name(assignment.role_id)
+            for assignment in self.tables[UserRole]
+            if assignment.user_id == user_id
+        ]
+
+
+def _workspace(slug: str = "lab") -> Workspace:
+    return Workspace(id=uuid4(), slug=slug, name=slug.title(), status="active")
+
+
+def _user(email: str = "member@example.com", is_active: bool = True) -> User:
+    return User(
+        id=uuid4(),
+        email=email,
+        display_name="Existing Member",
+        password_hash=None,
+        is_active=is_active,
+    )
+
+
+def _principal(platform_roles: list[str], registered: bool = True) -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="caller",
+        principal_type="user",
+        roles=platform_roles,
+        platform_roles=platform_roles,
+        registered=registered,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _enforcement_on(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", "user-admin-suite-secret-of-enough-length")
+
+
+@pytest.fixture(autouse=True)
+def _rate_limiter_disabled():
+    previous = limiter.enabled
+    limiter.enabled = False
+    yield
+    limiter.enabled = previous
+
+
+@pytest.fixture
+def users_client():
+    with TestClient(app) as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+def _as_admin(db: FakeIdentityDB) -> None:
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_auth] = lambda: _principal(["admin"])
+
+
+def test_list_users_reports_roles_and_memberships(users_client: TestClient):
+    """Should resolve platform roles and workspace memberships for each account."""
+    workspace = _workspace()
+    user = _user()
+    db = FakeIdentityDB(
+        users=[user],
+        user_roles=[UserRole(user_id=user.id, role_id=ROLE_IDS["scientist"])],
+        workspaces=[workspace],
+        memberships=[
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=workspace.id,
+                user_id=user.id,
+                role_id=ROLE_IDS["technician"],
+                is_active=True,
+            )
+        ],
+    )
+    _as_admin(db)
+
+    response = users_client.get("/api/users")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    entry = body["users"][0]
+    assert entry["email"] == user.email
+    assert entry["platform_roles"] == ["scientist"]
+    assert entry["memberships"] == [
+        {
+            "workspace_id": str(workspace.id),
+            "workspace_slug": workspace.slug,
+            "workspace_name": workspace.name,
+            "role": "technician",
+            "is_active": True,
+        }
+    ]
+
+
+def test_no_user_response_ever_carries_the_password_hash(users_client: TestClient):
+    """Should keep the stored hash out of every response this router returns."""
+    workspace = _workspace()
+    user = _user()
+    user.password_hash = "$argon2id$v=19$m=65536,t=3,p=4$stored-hash"
+    db = FakeIdentityDB(users=[user], workspaces=[workspace])
+    _as_admin(db)
+
+    responses = [
+        users_client.get("/api/users"),
+        users_client.post(
+            "/api/users",
+            json={
+                "email": "new@example.com",
+                "display_name": "New Person",
+                "password": ADMIN_PASSWORD,
+            },
+        ),
+        users_client.patch(f"/api/users/{user.id}", json={"display_name": "Renamed"}),
+        users_client.post(
+            f"/api/users/{user.id}/memberships",
+            json={"workspace_id": str(workspace.id), "role": "viewer"},
+        ),
+        users_client.delete(f"/api/users/{user.id}/memberships/{workspace.id}"),
+    ]
+
+    for response in responses:
+        assert response.status_code in (200, 201), response.text
+        assert "password_hash" not in response.text
+        assert "argon2" not in response.text
+
+
+def test_create_user_stores_a_verifiable_hash(users_client: TestClient):
+    """Should hash the submitted password rather than storing it."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "  New.Person@Example.COM ",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "platform_roles": ["scientist"],
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["email"] == "new.person@example.com"
+    assert response.json()["platform_roles"] == ["scientist"]
+    created = db.tables[User][0]
+    assert created.password_hash != ADMIN_PASSWORD
+    assert verify_password(ADMIN_PASSWORD, created.password_hash)
+    assert db.committed == 1
+
+
+def test_a_created_user_can_immediately_sign_in(users_client: TestClient):
+    """Should leave the account in a state the sign-in endpoint accepts."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+    created = users_client.post(
+        "/api/users",
+        json={
+            "email": "new.person@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "platform_roles": ["scientist"],
+        },
+    )
+    assert created.status_code == 201
+    app.dependency_overrides.pop(require_auth)
+
+    signed_in = users_client.post(
+        "/api/auth/login",
+        json={"email": "New.Person@example.com", "password": ADMIN_PASSWORD},
+    )
+
+    assert signed_in.status_code == 200
+    assert signed_in.json()["id"] == created.json()["id"]
+    assert signed_in.json()["platform_roles"] == ["scientist"]
+
+
+def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
+    """Should answer a clean 409 rather than a database integrity error."""
+    existing = _user("taken@example.com")
+    db = FakeIdentityDB(users=[existing])
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "TAKEN@example.com",
+            "display_name": "Impostor",
+            "password": ADMIN_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "email_already_exists"}
+    assert len(db.tables[User]) == 1
+
+
+def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
+    """Should refuse a role name outside the fixed vocabulary."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "platform_roles": ["superuser"],
+        },
+    )
+
+    assert response.status_code == 422
+    assert db.tables[User] == []
+
+
+def test_create_user_rejects_a_password_below_the_policy_floor(users_client: TestClient):
+    """Should refuse a weak password at the boundary, not at hashing time."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={"email": "new@example.com", "display_name": "New Person", "password": "short"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_patch_sets_a_new_password(users_client: TestClient):
+    """Should replace the stored hash when an admin sets a password."""
+    user = _user()
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
+
+    response = users_client.patch(
+        f"/api/users/{user.id}",
+        json={"password": "a-brand-new-password"},
+    )
+
+    assert response.status_code == 200
+    assert verify_password("a-brand-new-password", user.password_hash)
+    assert db.committed == 1
+
+
+def test_patch_deactivates_without_touching_other_fields(users_client: TestClient):
+    """Should change only what the request set."""
+    user = _user()
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"is_active": False})
+
+    assert response.status_code == 200
+    assert response.json()["is_active"] is False
+    assert user.display_name == "Existing Member"
+    assert user.password_hash is None
+
+
+def test_patch_rejects_an_empty_update(users_client: TestClient):
+    """Should refuse a request that would change nothing."""
+    user = _user()
+    _as_admin(FakeIdentityDB(users=[user]))
+
+    response = users_client.patch(f"/api/users/{user.id}", json={})
+
+    assert response.status_code == 422
+
+
+def test_patch_reports_an_unknown_user(users_client: TestClient):
+    """Should answer 404 for an account that does not exist."""
+    _as_admin(FakeIdentityDB())
+
+    response = users_client.patch(f"/api/users/{uuid4()}", json={"is_active": False})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == {"code": "user_not_found"}
+
+
+def test_assign_membership_grants_workspace_access(users_client: TestClient):
+    """Should create an active membership the profile then reports."""
+    workspace = _workspace()
+    user = _user()
+    db = FakeIdentityDB(users=[user], workspaces=[workspace])
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "scientist"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["memberships"] == [
+        {
+            "workspace_id": str(workspace.id),
+            "workspace_slug": workspace.slug,
+            "workspace_name": workspace.name,
+            "role": "scientist",
+            "is_active": True,
+        }
+    ]
+
+
+def test_assign_membership_shows_up_in_that_users_auth_me(users_client: TestClient):
+    """Should make the workspace visible to the member's own principal."""
+    workspace = _workspace()
+    user = _user()
+    db = FakeIdentityDB(users=[user], workspaces=[workspace])
+    _as_admin(db)
+    granted = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "scientist"},
+    )
+    assert granted.status_code == 200
+
+    app.dependency_overrides[require_auth] = lambda: Principal(
+        id=user.id,
+        display_name=user.display_name,
+        principal_type="user",
+        roles=[],
+        platform_roles=[],
+    )
+    principal = users_client.get("/api/auth/me")
+
+    assert principal.status_code == 200
+    assert principal.json()["workspaces"] == [
+        {
+            "id": str(workspace.id),
+            "slug": workspace.slug,
+            "name": workspace.name,
+            "role": "scientist",
+        }
+    ]
+
+
+def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
+    """Should reuse the unique workspace/user row instead of duplicating it."""
+    workspace = _workspace()
+    user = _user()
+    revoked = WorkspaceMembership(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        user_id=user.id,
+        role_id=ROLE_IDS["viewer"],
+        is_active=False,
+    )
+    db = FakeIdentityDB(users=[user], workspaces=[workspace], memberships=[revoked])
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "admin"},
+    )
+
+    assert response.status_code == 200
+    assert len(db.tables[WorkspaceMembership]) == 1
+    assert revoked.is_active is True
+    assert revoked.role_id == ROLE_IDS["admin"]
+
+
+def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient):
+    """Should answer 404 rather than writing a membership with a dangling owner."""
+    user = _user()
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(uuid4()), "role": "viewer"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == {"code": "workspace_not_found"}
+    assert db.tables[WorkspaceMembership] == []
+
+
+def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestClient):
+    """Should refuse a workspace role name the ladder does not define."""
+    workspace = _workspace()
+    user = _user()
+    _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
+
+    response = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "owner"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_revoke_membership_deactivates_rather_than_deleting(users_client: TestClient):
+    """Should keep the row so the grant history survives the revocation."""
+    workspace = _workspace()
+    user = _user()
+    membership = WorkspaceMembership(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        user_id=user.id,
+        role_id=ROLE_IDS["scientist"],
+        is_active=True,
+    )
+    db = FakeIdentityDB(users=[user], workspaces=[workspace], memberships=[membership])
+    _as_admin(db)
+
+    response = users_client.delete(f"/api/users/{user.id}/memberships/{workspace.id}")
+
+    assert response.status_code == 200
+    assert len(db.tables[WorkspaceMembership]) == 1
+    assert membership.is_active is False
+    assert response.json()["memberships"][0]["is_active"] is False
+
+
+def test_revoke_membership_reports_a_missing_grant(users_client: TestClient):
+    """Should answer 404 when the account holds no membership there."""
+    workspace = _workspace()
+    user = _user()
+    _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
+
+    response = users_client.delete(f"/api/users/{user.id}/memberships/{workspace.id}")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == {"code": "membership_not_found"}
+
+
+@pytest.mark.parametrize(
+    "request_kwargs",
+    [
+        {"method": "GET", "url": "/api/users"},
+        {"method": "POST", "url": "/api/users", "json": {}},
+        {"method": "PATCH", "url": f"/api/users/{uuid4()}", "json": {"is_active": False}},
+        {
+            "method": "POST",
+            "url": f"/api/users/{uuid4()}/memberships",
+            "json": {"workspace_id": str(uuid4()), "role": "viewer"},
+        },
+        {"method": "DELETE", "url": f"/api/users/{uuid4()}/memberships/{uuid4()}"},
+    ],
+)
+def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
+    """Should refuse a principal without the platform-admin role on every route."""
+    app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
+    app.dependency_overrides[require_auth] = lambda: _principal(["scientist"])
+
+    response = users_client.request(**request_kwargs)
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"code": "platform_admin_required"}
+
+
+def test_a_non_admin_is_refused_while_enforcement_is_disabled(
+    users_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should not wait for the staged rollout flag to protect the user directory.
+
+    ``require_platform_admin`` returns any principal untouched while
+    ``WORKSPACE_ENFORCEMENT_ENABLED`` is false, which is the default until Wave
+    3. This is the test that would catch the directory being wide open there.
+    """
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+    app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
+    app.dependency_overrides[require_auth] = lambda: _principal(["scientist"])
+
+    response = users_client.get("/api/users")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"code": "platform_admin_required"}
+
+
+def test_an_unregistered_principal_is_refused(users_client: TestClient):
+    """Should refuse a synthetic principal that carries an admin role name.
+
+    The fixed dev principal and the legacy API-key principal both claim
+    ``admin`` without a user row behind them.
+    """
+    app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
+    app.dependency_overrides[require_auth] = lambda: _principal(["admin"], registered=False)
+
+    response = users_client.get("/api/users")
+
+    assert response.status_code == 403

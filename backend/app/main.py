@@ -27,6 +27,7 @@ from app.api.endpoints import (
     settings,
     units,
     upload,
+    users,
 )
 from app.core.auth import workspace_enforcement_enabled
 from app.core.origins import allowed_origins
@@ -141,6 +142,7 @@ app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
+app.include_router(users.router, prefix="/api", tags=["users"])
 
 
 @app.get("/")
