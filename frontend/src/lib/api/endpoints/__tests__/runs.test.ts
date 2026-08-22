@@ -200,16 +200,9 @@ describe('runsAPI.update', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('measures the name length before trimming, as the server does', async () => {
-    // pydantic checks max_length ahead of its stripping validator, so 255 characters plus
-    // trailing spaces is a 422 there and must be one here.
-    await expect(runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` })).rejects.toThrow(
-      ValidationError
-    );
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('accepts a name that is exactly the server limit', async () => {
+  it('measures the name the server will see, not the one that was typed', async () => {
+    // The parsed body is what ships, so the padding never reaches max_length: rejecting
+    // here would refuse a name the server accepts.
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify(runDetail), {
         status: 200,
@@ -217,9 +210,19 @@ describe('runsAPI.update', () => {
       })
     );
 
-    await runsAPI.update(runAId, { name: 'a'.repeat(255) });
+    await runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` });
 
-    expect(mockFetch).toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ body: JSON.stringify({ name: 'a'.repeat(255) }) })
+    );
+  });
+
+  it('rejects a name the server would refuse as too long', async () => {
+    await expect(runsAPI.update(runAId, { name: 'a'.repeat(256) })).rejects.toThrow(
+      ValidationError
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('rejects a blank rename before reaching the network', async () => {

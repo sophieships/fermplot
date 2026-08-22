@@ -1,7 +1,7 @@
 'use client';
 
 import { IconDownload } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -56,11 +56,19 @@ const BUNDLE_RETRY = { times: 1 } as const;
  * is.
  */
 export function exportErrorMessage(error: unknown): string {
-  if (isAPIError(error) && error.status === 403) {
-    return 'Exporting this run needs access to its workspace.';
+  if (isAPIError(error)) {
+    if (error.status === 403) return 'Exporting this run needs access to its workspace.';
+    // A non-JSON error body is read as text, so a gateway's HTML page would otherwise be
+    // shown to the user in full.
+    if (error.status >= 500) return 'The server could not build the bundle. Try again shortly.';
   }
-  if (isTimeoutError(error) || isNetworkError(error)) {
+  // Kept apart on purpose: a dropped connection is not a slow build, and telling someone
+  // who is offline to select fewer components sends them to fix the wrong thing.
+  if (isTimeoutError(error)) {
     return 'The bundle took too long to build. Try exporting fewer components.';
+  }
+  if (isNetworkError(error)) {
+    return 'Could not reach the server. Check your connection and try again.';
   }
   return getApiErrorMessage(error);
 }
@@ -90,10 +98,12 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   const included = offered.filter(({ id }) => !excluded.has(id));
 
   // Reopening starts from the default again: unticking everything, cancelling, and coming
-  // back otherwise showed an empty dialog with Download disabled and nothing explaining it.
-  useEffect(() => {
-    if (open) setExcluded(new Set());
-  }, [open]);
+  // back otherwise showed an empty dialog with Download disabled. Done on the transition
+  // rather than in an effect, so the first painted frame is already reset.
+  function setOpenAndReset(next: boolean) {
+    if (next) setExcluded(new Set());
+    setOpen(next);
+  }
 
   function toggle(id: BundleComponentId, checked: boolean) {
     setExcluded((current) => {
@@ -136,17 +146,27 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpenAndReset}>
       <Button
         variant="outline"
         size="sm"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpenAndReset(true)}
         data-testid="export-bundle-button"
       >
         <IconDownload className="h-4 w-4 mr-2" />
         Export bundle…
       </Button>
-      <DialogContent>
+      <DialogContent
+        // Escape and outside-click are held shut while a download runs, to match the
+        // disabled Cancel: the request keeps going either way, so letting the dialog go
+        // would drop a file into Downloads after the user visibly dismissed it.
+        onEscapeKeyDown={(event) => {
+          if (downloading) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          if (downloading) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Export bundle</DialogTitle>
           <DialogDescription>
@@ -164,6 +184,11 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
               <Label htmlFor={`bundle-${id}`}>{label}</Label>
             </div>
           ))}
+          {included.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Select at least one component to export.
+            </p>
+          )}
           {!isAdmin && (
             // Said rather than silently omitted: the bundle arrives without audit.jsonl
             // either way, and a missing checkbox explains nothing.
@@ -173,7 +198,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={downloading}>
+          <Button variant="outline" onClick={() => setOpenAndReset(false)} disabled={downloading}>
             Cancel
           </Button>
           <Button onClick={download} disabled={downloading || included.length === 0}>

@@ -17,7 +17,6 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runWriteErrorMessage } from './components/run-actions-menu';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
@@ -27,6 +26,7 @@ import { useExperimentNames } from './hooks/use-experiment-names';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsFilterState, RunView } from './types';
@@ -39,10 +39,15 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 
 const RUNS_PAGE_SIZE = 50;
 
-/** How many selected run names the archive dialog spells out before it counts the rest. */
+/** How many run names the archive dialog and its summary toast spell out before counting. */
 const ARCHIVE_NAMES_SHOWN = 10;
 
-const ARCHIVE_DENIED = 'Archiving runs needs the admin role in this workspace.';
+/** A capped, human-readable list of run names — a 50-run failure must not fill the screen. */
+function nameList(names: readonly string[]): string {
+  const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
+  const overflow = names.length - shown.length;
+  return overflow > 0 ? `${shown.join(', ')} and ${overflow} more` : shown.join(', ');
+}
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
@@ -186,8 +191,14 @@ function RunsViewContent() {
   );
 
   const router = useRouter();
-  const { selectedRunIds, selectedRuns, updateSelection, clearSelection, selectionCount } =
-    useRunsSelection(runs);
+  const {
+    selectedRunIds,
+    selectedRuns,
+    updateSelection,
+    clearSelection,
+    retainSelection,
+    selectionCount,
+  } = useRunsSelection(runs);
 
   const handleCompare = useCallback(() => {
     const params = new URLSearchParams();
@@ -236,15 +247,18 @@ function RunsViewContent() {
     setArchiveOpen(false);
     const archived = selectedRuns.length - failed.length;
     if (failed.length > 0) {
-      // The reason travels, not just the names: a bare name list cannot tell "you are not
-      // an admin" from "the network dropped", and those want opposite responses from the
-      // user. Capped like the dialog is, so a 50-run selection cannot fill the viewport.
-      const named = failed.slice(0, ARCHIVE_NAMES_SHOWN).map(({ name }) => name);
-      const overflow = failed.length - named.length;
-      const listed = overflow > 0 ? `${named.join(', ')} and ${overflow} more` : named.join(', ');
-      toast.error(
-        `Archived ${archived} of ${selectedRuns.length} runs. ${failed[0].reason} (${listed})`
-      );
+      // Grouped by reason, not attributed to the first one: a sequential bulk loop mixes
+      // causes routinely — a 429 from the write limiter, then 403s — and naming one cause
+      // over ten runs would state confidently something true of only the first. A bare
+      // name list said nothing, which was less wrong than saying the wrong thing.
+      const byReason = new Map<string, string[]>();
+      for (const { name, reason } of failed) {
+        const names = byReason.get(reason);
+        if (names) names.push(name);
+        else byReason.set(reason, [name]);
+      }
+      const clauses = [...byReason].map(([reason, names]) => `${reason} (${nameList(names)})`);
+      toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
     } else {
       toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
     }
@@ -252,9 +266,13 @@ function RunsViewContent() {
     // user can retry them without hunting them down again. (Re-archiving is free anyway —
     // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
     // not a double write.)
-    updateSelection(new Set(failed.map(({ id }) => id)));
+    //
+    // `retainSelection`, not `updateSelection`: the latter is told the selection for the
+    // *current page*, so on a cross-page selection it would keep archived rows that happen
+    // to be off-page and drop failed ones that are.
+    retainSelection(new Set(failed.map(({ id }) => id)));
     await loadData();
-  }, [loadData, selectedRuns, updateSelection]);
+  }, [loadData, retainSelection, selectedRuns]);
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 

@@ -82,12 +82,11 @@ export const RunPatchStatusSchema = z.enum(['draft', 'running', 'completed']);
  */
 export const RunUpdateSchema = z
   .object({
-    // `.max(255)` runs BEFORE `.trim()` so it measures the same string the server does:
-    // pydantic applies `Field(max_length=255)` in core validation, ahead of the
-    // `_normalize_name` after-validator that strips (`backend/app/schemas/runs.py:96-105`).
-    // Trimming first would let 255 characters plus trailing spaces through here and 422
-    // there.
-    name: z.string().max(255).trim().min(1).optional(),
+    // Trim first, then measure: `runsAPI.update` sends the PARSED body, so the string the
+    // server applies `Field(max_length=255)` to is the trimmed one, not what was typed.
+    // Measuring before the trim would reject a 255-character name padded with spaces that
+    // the server would have accepted.
+    name: z.string().trim().max(255).min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     status: RunPatchStatusSchema.optional(),
   })

@@ -22,26 +22,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { ARCHIVE_DENIED, RENAME_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
-
-const RENAME_DENIED = 'Renaming a run needs the scientist role in this workspace.';
-const ARCHIVE_DENIED = 'Archiving a run needs the admin role in this workspace.';
-
-/**
- * The sentence a failed run write gets.
- *
- * A 403 on these two routes has one source, `require_workspace_role`
- * (`backend/app/core/authorization.py:70-76`), whose detail is the dict
- * `{"code": "workspace_permission_denied"}` — not a sentence any generic extractor can
- * render. Everything else the shared helper already handles.
- */
-export function runWriteErrorMessage(error: unknown, permissionDenied: string): string {
-  if (isAPIError(error) && error.status === 403) return permissionDenied;
-  return getApiErrorMessage(error);
-}
 
 interface RunActionsMenuProps {
   run: RunDetail;

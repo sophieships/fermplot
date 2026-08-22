@@ -7,10 +7,8 @@ import { Button } from '@/components/ui/button';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
+import { RESTORE_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
-import { runWriteErrorMessage } from './run-actions-menu';
-
-const RESTORE_DENIED = 'Restoring a run needs the scientist role in this workspace.';
 
 interface ArchivedRunBannerProps {
   run: RunDetail;

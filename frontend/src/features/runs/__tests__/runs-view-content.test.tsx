@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import { formatDate } from '../components/runs-table';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
@@ -269,6 +270,24 @@ describe('RunsViewContent bulk archive', () => {
     expect(screen.getByText('1 run selected')).toBeInTheDocument();
   });
 
+  it('names every distinct failure cause instead of blaming the first', async () => {
+    // A sequential bulk loop mixes causes routinely: one 429 from the write limiter, then
+    // permission denials. Attributing the first reason to all of them states confidently
+    // something true of only one.
+    vi.mocked(runsAPI.archive)
+      .mockRejectedValueOnce(new APIError(403, 'Forbidden', { detail: { code: 'x' } }))
+      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'boom' }));
+    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
+
+    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The server could not complete that. Try again shortly. (Run Two)'
+      )
+    );
+  });
+
   it('disables archiving for a viewer once enforcement is on', async () => {
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     authMocks.role = 'viewer';
@@ -280,7 +299,7 @@ describe('RunsViewContent bulk archive', () => {
     const button = screen.getByTestId('archive-runs-button');
     expect(button).toBeDisabled();
     expect(
-      screen.getByText('Archiving runs needs the admin role in this workspace.')
+      screen.getByText('Archiving a run needs the admin role in this workspace.')
     ).toBeInTheDocument();
   });
 });
