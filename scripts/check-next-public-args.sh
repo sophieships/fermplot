@@ -104,7 +104,7 @@ declared="$(scan "the builder stage" -oE '^[[:space:]]*ARG[[:space:]]+NEXT_PUBLI
 # read a same-shaped `frontend:` under an x-templates: or anchor block instead,
 # and report the decoy's args as forwarded.
 frontend_args="$(awk '
-  /^services:[[:space:]]*$/ { in_services = 1; next }
+  /^services:[[:space:]]*(#.*)?$/ { in_services = 1; next }
   in_services && /^[^[:space:]#]/ { exit }
   !in_services { next }
   /^  frontend:/ { in_service = 1; next }
@@ -123,20 +123,47 @@ forwarded="$(scan "the frontend build.args block" -oE '^[[:space:]]+NEXT_PUBLIC_
   tr -d ' :' | sort -u)"
 
 # Each half of the forwarding path names the variable twice - `ENV NAME=$NAME`
-# and `NAME: ${NAME:-}` - and only the left-hand name is compared above. A typo
-# on the right compiles in the wrong value, or an empty one, while every name
-# the guard looks at is present and correct: #491's symptom, one token over.
+# and `NAME: ${NAME:-}` - and only the left-hand name is compared above. A wrong
+# name on the right compiles in the wrong value, or an empty one, while every
+# name the guard looks at is present and correct: #491's symptom, one token
+# over. Dropping the prefix is the likeliest slip, because the lines just above
+# the args block do read `AUTH_MODE=${AUTH_MODE:-api_key}` - and it is the slip
+# that resolves to empty, so it is checked against any variable name, not only
+# NEXT_PUBLIC_ ones. Not covered: a value split across a line continuation,
+# where no single line carries both halves.
 mispaired="$(awk '
-  /^[[:space:]]*ENV[[:space:]]+NEXT_PUBLIC_/ || /^[[:space:]]*NEXT_PUBLIC_/ {
+  {
     line = $0
-    sub(/^[[:space:]]*(ENV[[:space:]]+)?/, "", line)
-    key = line
-    sub(/[:=].*$/, "", key)
-    if (match(line, /\$\{?NEXT_PUBLIC_[A-Z0-9_]+/)) {
-      ref = substr(line, RSTART, RLENGTH)
-      sub(/^\$\{?/, "", ref)
-      if (key != ref) print key " <- $" ref
+    gsub(/\$\$/, "", line)                                     # compose spells a literal $ as $$
+    sub(/^[[:space:]]+/, "", line)
+    sub(/^([Ee][Nn][Vv]|[Aa][Rr][Gg])[[:space:]]+/, "", line)  # instructions are case-insensitive, and an
+    if (line !~ /^NEXT_PUBLIC_/) next                          # ARG default expands earlier args, so it wires too
+    sub(/[[:space:]]*\\$/, "", line)
+    if (line ~ /^NEXT_PUBLIC_[A-Z0-9_]+[[:space:]]*:/) {       # compose form:  NAME: value
+      key = line; sub(/[[:space:]]*:.*$/, "", key)
+      val = line; sub(/^[^:]*:[[:space:]]*/, "", val)
+      check(key, val)
+      next
     }
+    n = split(line, f, /[[:space:]]+/)
+    if (n == 2 && f[1] ~ /^NEXT_PUBLIC_[A-Z0-9_]+$/) {         # legacy form:  ENV NAME VALUE
+      check(f[1], f[2])
+      next
+    }
+    for (i = 1; i <= n; i++)                                   # every NAME=VALUE pair, not just the first
+      if (f[i] ~ /^NEXT_PUBLIC_[A-Z0-9_]+=/) {
+        key = f[i]; sub(/=.*$/, "", key)
+        val = f[i]; sub(/^[^=]*=/, "", val)
+        check(key, val)
+      }
+  }
+  # One build arg carries one name. A literal value is fine; a value built from
+  # some other variable is not - compose that on the reader side, not here.
+  function check(key, val,   ref) {
+    if (!match(val, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) return
+    ref = substr(val, RSTART, RLENGTH)
+    sub(/^\$\{?/, "", ref)
+    if (key != ref) print key " <- $" ref
   }
 ' <<<"$builder_stage
 $frontend_args")"
