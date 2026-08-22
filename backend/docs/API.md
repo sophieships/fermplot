@@ -32,15 +32,18 @@ Authentication is API-key based. The key may be supplied via either header:
 - `X-API-Key: <api-key>` — dedicated header
 - `Authorization: Bearer <api-key>` — Bearer-style header
 
-Either header resolves to a service principal (see `_extract_api_key` at
-`backend/app/core/auth.py:87`).
+Either header resolves to a service principal (see `_extract_api_key` in
+`backend/app/core/auth.py`).
 
 When `AUTH_MODE=jwt`, credentials are a signed session token instead: the
 `fermplot_access` cookie, or `Authorization: Bearer <token>` for clients that cannot
-hold cookies. The token resolves to a user principal with the same roles and workspace
-access a dev persona resolves. A missing, expired, tampered, wrong-type, or
-unknown-subject token returns `401` with `WWW-Authenticate: Bearer`. No endpoint issues
-these tokens yet.
+hold cookies. The token's subject resolves to that user's platform roles and workspace
+memberships. On a route that requires authentication, a missing, expired, tampered,
+wrong-type, or unknown-subject token returns `401` with `WWW-Authenticate: Bearer`; a
+deactivated account returns `401 Principal deactivated`. On a route whose
+authentication is optional, an untrusted token degrades to the anonymous principal
+instead, while a deactivated account is still refused. No endpoint issues these tokens
+yet.
 
 CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
 (see `backend/app/main.py`).

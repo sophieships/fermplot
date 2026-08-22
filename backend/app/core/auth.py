@@ -42,10 +42,14 @@ INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 
 
 class AuthMode(str, Enum):
-    """Supported authentication modes."""
+    """Supported authentication modes.
+
+    JWT resolves session tokens but nothing issues them yet, so the mode is
+    inert until a sign-in endpoint exists.
+    """
 
     API_KEY = "api_key"
-    JWT = "jwt"  # Future
+    JWT = "jwt"
     DISABLED = "disabled"
 
 
@@ -142,8 +146,8 @@ def _extract_api_key(
 def _extract_access_token(request: Request, authorization: Optional[str]) -> Optional[str]:
     """Extract a session token from the access cookie, then from Bearer auth.
 
-    The browser client sends an httpOnly cookie; the Bearer fallback is for API
-    clients that cannot hold one.
+    The cookie is the intended browser transport once a sign-in endpoint sets
+    it; the Bearer fallback is for API clients that cannot hold cookies.
     """
     cookie_token = request.cookies.get(JWT_ACCESS_COOKIE)
     if cookie_token:
@@ -155,6 +159,11 @@ def _extract_access_token(request: Request, authorization: Optional[str]) -> Opt
 
 def _load_token_user(db: Session, user_id: UUID) -> User | None:
     """Load the user a validated session token names.
+
+    Returns:
+        The user row, or ``None`` when the token names a user that no longer
+        exists. Callers must treat ``None`` as an authentication failure, or as
+        anonymous only where the endpoint's auth is optional.
 
     Raises:
         InactiveUserError: If the user exists but has been deactivated.
