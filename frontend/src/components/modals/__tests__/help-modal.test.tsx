@@ -19,7 +19,8 @@ vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   }),
 }));
 
-const DEFAULT_DOCS_URL = 'https://github.com/sophieships/fermplot-redesign/blob/main/docs/README.md';
+const DEFAULT_DOCS_URL =
+  'https://github.com/sophieships/fermplot-redesign/blob/main/docs/README.md';
 
 describe('HelpModal', () => {
   beforeEach(() => {
