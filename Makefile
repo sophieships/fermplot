@@ -165,13 +165,19 @@ publish-images:
 	@docker buildx inspect --bootstrap $(BUILDX_BUILDER) >/dev/null
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/backend/Dockerfile --target runner \
-		--tag $(BACKEND_IMAGE):latest --tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
+		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
 		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
 		--push ./backend
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/frontend/Dockerfile --target runner \
-		--tag $(FRONTEND_IMAGE):latest --tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
+		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
 		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
 		--push ./frontend
+	@# Move :latest only after both images exist. Pushing it from each build meant a
+	@# failed frontend build left the host pulling a new backend against the previous
+	@# frontend, with make reporting failure and no hint that half the release shipped.
+	@# These are manifest-only copies of an already-pushed tag, not rebuilds.
+	docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG)
+	docker buildx imagetools create --tag $(FRONTEND_IMAGE):latest $(FRONTEND_IMAGE):$(IMAGE_TAG)
