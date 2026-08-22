@@ -67,24 +67,38 @@ if [ -z "$used" ]; then
   exit 1
 fi
 
-builder_stage="$(awk '
+builder_all="$(awk '
   /^FROM[[:space:]]+.*[[:space:]][Aa][Ss][[:space:]]+builder[[:space:]]*$/ { in_builder = 1; next }
   in_builder && /^FROM[[:space:]]/ { exit }
-  in_builder && /next\/dist\/bin\/next build/ { exit }
   in_builder
 ' "$dockerfile")"
-if [ -z "$builder_stage" ]; then
-  echo "check-next-public-args: no builder stage found ahead of 'next build' in ${dockerfile#"$repo_root"/}." >&2
-  echo "The stage name or the build invocation changed; this check can no longer verify anything." >&2
+if [ -z "$builder_all" ]; then
+  echo "check-next-public-args: no builder stage found in ${dockerfile#"$repo_root"/}." >&2
+  echo "The stage was renamed or removed; this check can no longer verify anything." >&2
   exit 1
 fi
-declared="$(scan "the builder stage" -oE '^ARG[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$builder_stage" |
+
+# The build invocation is the cut-off that makes "declared too late" detectable,
+# so its absence has to be an error rather than a cut-off that never fires. Left
+# implicit, rewording the RUN line would silently widen the scan to the whole
+# stage and let an ARG below the build - which Next never sees - pass as
+# declared.
+if ! grep -qE '^RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)' <<<"$builder_all"; then
+  echo "check-next-public-args: no 'next build' invocation in the builder stage of ${dockerfile#"$repo_root"/}." >&2
+  echo "The build command was reworded; the ARG position check can no longer verify anything." >&2
+  exit 1
+fi
+builder_stage="$(awk '/^RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)/ { exit } { print }' <<<"$builder_all")"
+
+# Docker allows leading whitespace before an instruction.
+declared="$(scan "the builder stage" -oE '^[[:space:]]*ARG[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$builder_stage" |
   awk '{print $2}' | sort -u)"
 
 frontend_args="$(awk '
   /^  frontend:/ { in_service = 1; next }
   in_service && /^  [^[:space:]]/ { exit }
   in_service && /^      args:[[:space:]]*$/ { in_args = 1; next }
+  in_args && /^[[:space:]]*$/ { next }
   in_args && /^        [^[:space:]]/ { print; next }
   in_args { in_args = 0 }
 ' "$compose")"
