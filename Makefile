@@ -23,7 +23,7 @@ help:
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
 	@echo "                             One-time login for the push credential:"
 	@echo "                               gh auth refresh -s write:packages,read:packages"
-	@echo "                               gh auth token | docker login ghcr.io -u sophieships --password-stdin"
+	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
 
 ci: ci-backend ci-frontend ci-docs
 
@@ -98,7 +98,14 @@ ci-security:
 # default buildx builder also offers linux/amd64, so one command covers both the
 # arm64 deploy host and amd64 developers.
 IMAGE_OWNER ?= sophieships
-IMAGE_TAG ?= sha-$(shell git rev-parse --short HEAD)
+GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
+GIT_DIRTY := $(shell git status --porcelain --untracked-files=normal 2>/dev/null | head -c 1)
+# Plain `=`, deliberately not `?=`: IMAGE_TAG is already an environment variable in
+# this repo (.env.example, docker-compose.base.yml, docker/README.md), so `?=` would
+# silently publish under whatever tag the local compose stack last exported. A
+# command-line `make publish-images IMAGE_TAG=...` still overrides. The -dirty suffix
+# keeps a FORCE=1 publish from claiming to be a commit it is not.
+IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-dirty)
 BUILDX_BUILDER ?= fermplot-multiarch
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
@@ -108,28 +115,54 @@ FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 # docker/frontend/Dockerfile declares no ARG, so nothing is forwarded here yet;
 # when the Dockerfile grows NEXT_PUBLIC_* args they must be added explicitly.
 publish-images:
+	@# An empty $$(git rev-parse) would expand to the tag "sha-", which is a valid
+	@# Docker tag, so buildx would happily push a mutable garbage pointer.
+	@if [ -z "$(GIT_SHA)" ]; then \
+		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
+		exit 1; \
+	fi
 	@if [ "$(FORCE)" != "1" ]; then \
-		if [ -n "$$(git status --porcelain)" ]; then \
+		if ! dirty="$$(git status --porcelain --untracked-files=normal)"; then \
+			echo "publish-images: 'git status' failed, so the tree cannot be verified clean; refusing." >&2; \
+			exit 1; \
+		fi; \
+		if [ -n "$$dirty" ]; then \
 			echo "publish-images: refusing to publish from a dirty tree; commit or stash first (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
-		if [ "$$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then \
-			echo "publish-images: refusing to publish from '$$(git rev-parse --abbrev-ref HEAD)'; images ship from main (FORCE=1 overrides)." >&2; \
+		branch="$$(git rev-parse --abbrev-ref HEAD)"; \
+		if [ "$$branch" != "main" ]; then \
+			echo "publish-images: refusing to publish from '$$branch'; images ship from main (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		if ! git fetch --quiet origin main; then \
+			echo "publish-images: cannot reach origin to check main is current; refusing (FORCE=1 overrides)." >&2; \
+			exit 1; \
+		fi; \
+		if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse FETCH_HEAD)" ]; then \
+			echo "publish-images: local main is not at origin/main; images must match merged code (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
 	fi
 	@# `docker login` records the registry in config.json even when the secret itself
-	@# lives in a credential store, so this catches "never logged in" without prompting.
-	@if ! grep -qs '"ghcr\.io"' "$$HOME/.docker/config.json"; then \
-		echo "publish-images: docker is not logged in to ghcr.io. Run:" >&2; \
+	@# lives in a credential store, so this detects "never logged in" without prompting.
+	@# It deliberately proves nothing about the credential still being usable: an expired
+	@# token still 403s at push time, which is not a contradiction of this check.
+	@config="$${DOCKER_CONFIG:-$$HOME/.docker}/config.json"; \
+	if ! grep -qs '"ghcr\.io"' "$$config"; then \
+		echo "publish-images: no ghcr.io entry in $$config; docker has never logged in to ghcr.io. Run:" >&2; \
 		echo "  gh auth refresh -s write:packages,read:packages" >&2; \
-		echo "  gh auth token | docker login ghcr.io -u sophieships --password-stdin" >&2; \
+		echo "  gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin" >&2; \
 		exit 1; \
 	fi
-	@# The default `docker` driver refuses multi-platform builds; a docker-container
-	@# builder does them via QEMU. Created once per machine, reused after.
+	@# Docker Desktop's default `docker` driver refuses multi-platform builds unless the
+	@# containerd image store is enabled, so use a dedicated docker-container builder
+	@# rather than depending on that setting. The second inspect starts the instance and
+	@# fails here, loudly, instead of mid-build when a stale or wrong-driver builder of
+	@# the same name was left behind or its QEMU/binfmt handlers are missing.
 	@docker buildx inspect $(BUILDX_BUILDER) >/dev/null 2>&1 || \
 		docker buildx create --name $(BUILDX_BUILDER) --driver docker-container >/dev/null
+	@docker buildx inspect --bootstrap $(BUILDX_BUILDER) >/dev/null
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/backend/Dockerfile --target runner \
 		--tag $(BACKEND_IMAGE):latest --tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
