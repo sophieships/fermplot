@@ -295,8 +295,10 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
 ):
     """A data source with no uploaded file still short-circuits to a usable 200.
 
-    `file_id` is `Optional[str]` on `FileUploadResponse` precisely because of this path,
-    and `run_id` stays non-null so the client can navigate to the run (#490).
+    `_build_upload_response` degrades to a null `file_id` here because the deduped data
+    source has no `uploaded_file_id`. The response still carries the `run_id` and the
+    reused `data_source_id`, which is what the client navigates to when there is no file
+    to show (#490).
     """
     api_key = "test-duplicate-null-file-key"
     _set_api_key(monkeypatch, api_key)
@@ -311,17 +313,18 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
     run_id = _create_run("duplicate-without-uploaded-file")
 
     with SessionLocal() as db:
-        db.add(
-            DataSource(
-                workspace_id=LEGACY_QUARANTINE_ID,
-                run_id=run_id,
-                uploaded_file_id=None,
-                source_type="csv_upload",
-                source_name="duplicate-null-file.csv",
-                checksum=checksum,
-            )
+        data_source = DataSource(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
+            uploaded_file_id=None,
+            source_type="csv_upload",
+            source_name="duplicate-null-file.csv",
+            checksum=checksum,
         )
+        db.add(data_source)
         db.commit()
+        db.refresh(data_source)
+        data_source_id = str(data_source.id)
 
     response = _post_upload(
         client,
@@ -336,7 +339,8 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
     assert payload["is_duplicate"] is True
     assert payload["file_id"] is None
     assert payload["run_id"] == run_id
-    assert payload["data_source_id"]
+    # Pins the short-circuit itself: a fresh ingest would have created another data source.
+    assert payload["data_source_id"] == data_source_id
 
 
 @pytest.mark.integration
