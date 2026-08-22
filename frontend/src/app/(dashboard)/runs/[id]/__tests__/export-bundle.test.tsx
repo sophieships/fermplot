@@ -115,6 +115,8 @@ describe('export bundle dialog', () => {
         },
         timeout: 120_000,
         retry: { times: 1 },
+        // Carried so dismissing the dialog can cancel the request rather than orphan it.
+        signal: expect.any(AbortSignal),
       })
     );
   });
@@ -249,25 +251,40 @@ describe('export bundle dialog', () => {
       async (user: ReturnType<typeof userEvent.setup>) =>
         user.click(screen.getByRole('button', { name: 'Close' })),
     ],
-  ])('cannot be dismissed with %s while the bundle is building', async (_name, dismiss) => {
-    // The request carries on either way, so a dismissed dialog would still drop a file into
-    // Downloads. The close button matters on its own: it calls onOpenChange directly and
-    // sails past onEscapeKeyDown/onInteractOutside.
-    let release: (value: { blob: Blob; filename: string | null }) => void = () => {};
-    state.getBlob.mockReturnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      })
-    );
+    [
+      'Cancel',
+      async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Cancel' })),
+    ],
+  ])('cancels the download when dismissed with %s', async (_name, dismiss) => {
+    // Dismissing cancels rather than being refused. Refusing would either let a file arrive
+    // after the dialog was gone, or — since the body read sits outside the request timeout —
+    // strand the dialog with no way out when a stream stalls. The close button is its own
+    // case: it calls onOpenChange directly and bypasses the Radix handler props.
+    let signal: AbortSignal | undefined;
+    state.getBlob.mockImplementation((_endpoint: string, config: { signal?: AbortSignal }) => {
+      signal = config.signal;
+      return new Promise(() => {});
+    });
     const user = await openDialog();
     await user.click(await screen.findByRole('button', { name: 'Download' }));
     await screen.findByRole('status');
 
     await dismiss(user);
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    release({ blob: new Blob(['PK']), filename: 'run-a.zip' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(signal?.aborted).toBe(true);
+    expect(state.downloadBlob).not.toHaveBeenCalled();
+    expect(state.toastError).not.toHaveBeenCalled();
+  });
+
+  it('closes once the archive has been handed over', async () => {
+    const user = await openDialog();
+
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+
     await waitFor(() => expect(state.downloadBlob).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('says why Download is disabled with nothing ticked', async () => {

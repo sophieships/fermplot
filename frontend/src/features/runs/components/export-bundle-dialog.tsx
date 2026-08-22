@@ -1,7 +1,7 @@
 'use client';
 
 import { IconDownload } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -90,6 +90,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   const [open, setOpen] = useState(false);
   const [excluded, setExcluded] = useState<ReadonlySet<BundleComponentId>>(new Set());
   const [downloading, setDownloading] = useState(false);
+  const downloadAbortRef = useRef<AbortController | null>(null);
 
   // Tracked as the components the user turned OFF rather than the ones left on, so a
   // component that appears later is checked. `offered` depends on the workspace role, and
@@ -98,20 +99,25 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   const included = offered.filter(({ id }) => !excluded.has(id));
 
   /**
-   * The one place the dialog opens or closes.
+   * Every user-initiated open or close. (The success path closes directly, below, because
+   * by then there is nothing left to cancel.)
    *
-   * Closing is refused while a download runs, because the request carries on either way
-   * and `downloadBlob` would drop a file into Downloads after the user had visibly
-   * dismissed the dialog. Guarded here rather than on `onEscapeKeyDown`/`onInteractOutside`
-   * because `DialogContent` also renders its own close button, which calls `onOpenChange`
-   * directly and would sail past both (`components/ui/dialog.tsx:58`).
+   * Dismissing a running download cancels it. Refusing to close instead would leave a file
+   * arriving in Downloads after the dialog was gone; refusing *without* cancelling would be
+   * worse still, because the body read sits outside the request timeout
+   * (`attemptRequest` clears its timer once headers arrive, `client.ts:238-240`), so a
+   * stalled stream would strand the dialog with no way out but a page reload.
+   *
+   * Handled here rather than on `onEscapeKeyDown`/`onInteractOutside` because
+   * `DialogContent` also renders its own close button, which calls `onOpenChange` directly
+   * and would sail past both (`components/ui/dialog.tsx:58`).
    *
    * Opening resets the ticks, so unticking everything and cancelling does not come back to
    * a dialog with Download disabled. Done on the transition rather than in an effect, so
    * the first painted frame is already reset.
    */
   function setOpenAndReset(next: boolean) {
-    if (!next && downloading) return;
+    if (!next && downloading) downloadAbortRef.current?.abort();
     if (next) setExcluded(new Set());
     setOpen(next);
   }
@@ -126,6 +132,8 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   }
 
   async function download() {
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
     setDownloading(true);
     try {
       const { blob, filename } = await apiClient.getBlob(
@@ -138,6 +146,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
           params: { include: included.map(({ id }) => id).join(',') },
           timeout: BUNDLE_TIMEOUT_MS,
           retry: BUNDLE_RETRY,
+          signal: controller.signal,
         }
       );
       // A ZIP always carries an end-of-central-directory record, so nothing legitimate
@@ -149,9 +158,12 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
       downloadBlob(blob, filename ?? `run-${run.id}.zip`);
       setOpen(false);
     } catch (error) {
+      // A cancellation is the user's own doing: neither a toast nor a logged failure.
+      if (controller.signal.aborted) return;
       logError(error, { runId: run.id, operation: 'exportRunBundle' });
       toast.error(exportErrorMessage(error));
     } finally {
+      if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
       setDownloading(false);
     }
   }
@@ -199,7 +211,8 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpenAndReset(false)} disabled={downloading}>
+          {/* Never disabled: while a download runs this button IS the cancel. */}
+          <Button variant="outline" onClick={() => setOpenAndReset(false)}>
             Cancel
           </Button>
           <Button onClick={download} disabled={downloading || included.length === 0}>
