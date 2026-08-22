@@ -22,7 +22,8 @@ import { ONBOARDING_STEPS } from '@/lib/onboarding';
 // The docs live in the repository, which is private, so this default only resolves
 // for collaborators. Deployments that publish their own documentation set
 // NEXT_PUBLIC_DOCS_URL, which Next reads when the frontend is compiled.
-const DEFAULT_DOCS_URL = 'https://github.com/sophieships/fermplot-redesign/blob/main/docs/README.md';
+const DEFAULT_DOCS_URL =
+  'https://github.com/sophieships/fermplot-redesign/blob/main/docs/README.md';
 const DATABASE_REFERENCE_URL = '/api/docs/database';
 const ISSUES_URL = 'https://github.com/sophieships/fermplot-redesign/issues';
 
