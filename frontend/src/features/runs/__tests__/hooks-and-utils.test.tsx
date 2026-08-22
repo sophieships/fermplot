@@ -371,7 +371,8 @@ describe('Hooks and Utilities Tests', () => {
         ['-2+3', "'-2+3"],
         ['@SUM(A1)', "'@SUM(A1)"],
         ['\tSUM(A1)', "'\tSUM(A1)"],
-        ['\rSUM(A1)', "'\rSUM(A1)"],
+        // Quoted as well as prefixed: a bare CR would otherwise end the record.
+        ['\rSUM(A1)', '"\'\rSUM(A1)"'],
         // A leading space does not stop a spreadsheet evaluating what follows it.
         ['  =1+1', "'  =1+1"],
       ])('prefixes %j', (cell, expected) => {
@@ -394,8 +395,27 @@ describe('Hooks and Utilities Tests', () => {
         expect(sanitizeCsvCell(cell)).toBe(cell);
       });
 
-      it('still quotes a plain cell that needs quoting', () => {
-        expect(sanitizeCsvCell('a,b')).toBe('"a,b"');
+      it.each([
+        ['a,b', '"a,b"'],
+        ['a"b', '"a""b"'],
+        ['a\nb', '"a\nb"'],
+        // csv.writer quotes on either half of its \r\n line terminator; so must this.
+        ['a\rb', '"a\rb"'],
+      ])('still quotes %j, which needs no prefix', (cell, expected) => {
+        expect(sanitizeCsvCell(cell)).toBe(expected);
+      });
+
+      it('prefixes and quote-doubles a cell that needs all three', () => {
+        expect(sanitizeCsvCell('="a"')).toBe('"\'=""a"""');
+      });
+
+      // The numeric exemption is deliberately strict: anything a spreadsheet would not read
+      // as a plain number keeps its tick. "-1,000" also earns quotes for its comma.
+      it.each([
+        ['-1,000', '"\'-1,000"'],
+        ['-inf', "'-inf"],
+      ])('still ticks %j, which is not a plain number', (cell, expected) => {
+        expect(sanitizeCsvCell(cell)).toBe(expected);
       });
     });
   });

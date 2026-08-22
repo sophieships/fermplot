@@ -15,23 +15,30 @@ const NUMERIC = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /**
  * Render one CSV cell so neither a spreadsheet nor a parser can misread it.
  *
- * Mirrors `safe_cell` (`backend/app/services/csv_safety.py`) so this client-side export
- * and the server-side bundle of #184 neutralise the same cells the same way — a run named
- * `=cmd|'/c calc'!A1` must not travel differently depending on which button produced it.
- * The prefix goes on before the quoting, so a cell that needs both gets both.
+ * The escaping half mirrors `safe_cell` (`backend/app/services/csv_safety.py`) so a run
+ * named `=cmd|'/c calc'!A1` does not travel differently depending on which button produced
+ * the file. The quoting half mirrors what `SafeCsvWriter` gets from `csv.writer`'s
+ * QUOTE_MINIMAL, which quotes on the delimiter, the quote character, and either half of
+ * its `\r\n` line terminator. The prefix goes on before the quoting, so a cell that needs
+ * both gets both.
  */
 export function sanitizeCsvCell(cell: string): string {
   // Leading spaces do not stop a spreadsheet from evaluating what follows, so the trigger
-  // is looked for behind them. The numeric exemption is applied to the same text, never to
-  // a strip() of it: "\t-5" leads with a trigger even though the digits behind it look
-  // like a number.
+  // is looked for behind them. Only the leading spaces are ignored, never a strip of the
+  // whole cell: "\t-5" leads with a trigger even though the digits behind it look like a
+  // number. Trailing whitespace is dropped for the numeric test alone, so "-5  " reads as
+  // the number it is.
   const probe = cell.replace(/^ +/, '');
   const escaped =
     FORMULA_TRIGGERS.has(probe.slice(0, 1)) && !NUMERIC.test(probe.trimEnd())
       ? `${ESCAPE_PREFIX}${cell}`
       : cell;
 
-  if (escaped.includes(',') || escaped.includes('"') || escaped.includes('\n')) {
+  // `\r` belongs here as much as `\n`: a bare CR inside an unquoted field ends the record
+  // for RFC 4180 parsers and for Excel, so the row splits and every column after it
+  // shifts. It is already a formula trigger above — leaving it out of the quoting turned
+  // one neutralised cell into a broken table.
+  if (/[,"\n\r]/.test(escaped)) {
     return `"${escaped.replace(/"/g, '""')}"`;
   }
   return escaped;
