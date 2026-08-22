@@ -895,6 +895,14 @@ def _set_cookie_names(response) -> set[str]:
     return {header.split("=", 1)[0] for header in response.headers.get_list("set-cookie")}
 
 
+def _cookie_value(response, name: str) -> str:
+    """Return the value this response sets for one cookie."""
+    for header in response.headers.get_list("set-cookie"):
+        if header.split("=", 1)[0] == name:
+            return header.split("=", 1)[1].split(";", 1)[0]
+    raise AssertionError(f"Response set no {name} cookie")
+
+
 def _cookie_attributes(response, name: str) -> dict[str, str]:
     """Return one Set-Cookie header's attributes, lower-cased and parsed."""
     for header in response.headers.get_list("set-cookie"):
@@ -938,7 +946,7 @@ def test_login_sets_both_session_cookies(
     assert access["max-age"] == str(int(access_ttl().total_seconds()))
     assert refresh["max-age"] == str(int(refresh_ttl().total_seconds()))
 
-    claims = decode_token(auth_client.cookies[JWT_ACCESS_COOKIE], TokenType.ACCESS)
+    claims = decode_token(_cookie_value(response, JWT_ACCESS_COOKIE), TokenType.ACCESS)
     assert claims.subject == user.id
 
 
@@ -956,7 +964,7 @@ def test_login_issues_a_refresh_token_of_the_refresh_type(
     )
 
     assert response.status_code == 200
-    refresh = auth_client.cookies[JWT_REFRESH_COOKIE]
+    refresh = _cookie_value(response, JWT_REFRESH_COOKIE)
     assert decode_token(refresh, TokenType.REFRESH).subject == user.id
     with pytest.raises(InvalidToken):
         decode_token(refresh, TokenType.ACCESS)
@@ -1280,3 +1288,194 @@ def test_logout_refuses_a_cross_origin_browser_request(auth_client: TestClient, 
     )
 
     assert response.status_code == 403
+
+
+def _refresh_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+    """Build a session for the refresh path, which starts at the token subject."""
+    db = _user_db(user, roles)
+    workspace_query = MagicMock()
+    workspace_result = (
+        workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
+    )
+    workspace_result.all.return_value = []
+    user_query, role_query = db.query.side_effect
+    db.query.side_effect = [user_query, role_query, workspace_query]
+    return db
+
+
+def _refresh_cookie(token: str) -> dict[str, str]:
+    """Send one refresh cookie explicitly, bypassing the client's cookie jar.
+
+    The jar keys on name plus domain plus path, so a seeded cookie and the
+    rotated one the server sets collide rather than replace each other.
+    """
+    return {"Cookie": f"{JWT_REFRESH_COOKIE}={token}"}
+
+
+def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
+    """Should mint a new access and refresh token, each with a fresh jti."""
+    user = _make_user()
+    original = issue_refresh_token(user.id)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, roles=["scientist"])
+
+    response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+
+    assert response.status_code == 200
+    assert response.json()["id"] == str(user.id)
+    assert response.json()["roles"] == ["scientist"]
+    rotated = _cookie_value(response, JWT_REFRESH_COOKIE)
+    assert rotated != original
+    assert (
+        decode_token(rotated, TokenType.REFRESH).token_id
+        != decode_token(original, TokenType.REFRESH).token_id
+    )
+    rotated_access = _cookie_value(response, JWT_ACCESS_COOKIE)
+    assert decode_token(rotated_access, TokenType.ACCESS).subject == user.id
+    assert _cookie_attributes(response, JWT_REFRESH_COOKIE)["path"] == "/api/auth"
+
+
+def test_refresh_leaves_the_rotated_token_valid_because_reuse_detection_is_deferred(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should pin the documented gap: rotation alone revokes nothing (#510).
+
+    There is no persisted token store, so a refresh token that has been rotated
+    away still validates until it expires. This asserts the behaviour the
+    docstring describes rather than pretending to a protection that is absent.
+    """
+    user = _make_user()
+    original = issue_refresh_token(user.id)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
+    rotated = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+    assert rotated.status_code == 200
+
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
+    replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+
+    assert replayed.status_code == 200
+
+
+def test_refresh_clears_both_cookies_on_an_expired_token(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should expire the dead session so the client redirects instead of looping."""
+    expired = issue_refresh_token(uuid4(), ttl=timedelta(seconds=-1))
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(expired))
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_refresh_token"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert _cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
+    cleared_refresh = _cookie_attributes(response, JWT_REFRESH_COOKIE)
+    assert cleared_refresh["max-age"] == "0"
+    assert cleared_refresh["path"] == "/api/auth"
+
+
+def test_refresh_refuses_a_request_without_a_refresh_cookie(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should refuse rather than treat a missing cookie as an anonymous refresh."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post("/api/auth/refresh")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_refresh_token"}
+
+
+def test_refresh_refuses_an_access_token(auth_client: TestClient, jwt_mode):
+    """Should reject an access token presented where a refresh token belongs."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_access_token(uuid4())),
+    )
+
+    assert response.status_code == 401
+
+
+def test_login_refuses_a_refresh_token_shaped_password(auth_client: TestClient, jwt_mode):
+    """Should give a refresh token no standing at the sign-in endpoint."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": issue_refresh_token(user.id)},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_credentials"}
+
+
+def test_refresh_refuses_a_deactivated_user(auth_client: TestClient, jwt_mode):
+    """Should stop refreshing a session whose account was deactivated meanwhile."""
+    user = _make_user(is_active=False)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_refresh_token(user.id)),
+    )
+
+    assert response.status_code == 401
+    assert _cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
+
+
+def test_refresh_refuses_a_token_for_an_unknown_user(auth_client: TestClient, jwt_mode):
+    """Should refuse a validly signed token whose subject has no user row."""
+    app.dependency_overrides[get_db] = lambda: _refresh_db(None)
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_refresh_token(uuid4())),
+    )
+
+    assert response.status_code == 401
+
+
+def test_refresh_reports_an_unreadable_identity_store(auth_client: TestClient, jwt_mode):
+    """Should answer 503, not a refusal, when the identity store cannot be read."""
+    db = MagicMock()
+    db.query.side_effect = SQLAlchemyError("connection lost")
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_refresh_token(uuid4())),
+    )
+
+    assert response.status_code == 503
+
+
+def test_refresh_refuses_a_cross_origin_browser_request(auth_client: TestClient, jwt_mode):
+    """Should apply the same origin check as the other unsafe auth methods."""
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers={
+            **_refresh_cookie(issue_refresh_token(uuid4())),
+            "Origin": "https://evil.example",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_refresh_is_unavailable_outside_jwt_mode(
+    auth_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should refuse where session cookies are inert, as sign-in does."""
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post("/api/auth/refresh")
+
+    assert response.status_code == 503

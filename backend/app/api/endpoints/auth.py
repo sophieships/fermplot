@@ -7,13 +7,17 @@ import os
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
     AUTH_SERVICE_UNAVAILABLE_DETAIL,
     JWT_ACCESS_COOKIE,
+    JWT_CHALLENGE,
     AuthMode,
+    InactiveUserError,
+    _load_token_user,
     _resolve_user_principal,
     get_auth_mode,
     get_principal_context,
@@ -28,7 +32,10 @@ from app.core.passwords import (
 )
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.core.tokens import (
+    InvalidToken,
+    TokenType,
     access_ttl,
+    decode_token,
     issue_access_token,
     issue_refresh_token,
     refresh_ttl,
@@ -48,6 +55,7 @@ ACCESS_COOKIE_PATH = "/"
 # not attached to every ordinary API call.
 REFRESH_COOKIE_PATH = "/api/auth"
 INVALID_CREDENTIALS_DETAIL = {"code": "invalid_credentials"}
+INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
 SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
 
 
@@ -93,6 +101,21 @@ def _clear_session_cookies(response: Response) -> None:
             samesite="lax",
             secure=secure,
         )
+
+
+def _refused_refresh() -> JSONResponse:
+    """Return the 401 that also clears both cookies.
+
+    A client whose refresh failed must stop resending it; leaving the dead
+    cookies in place is what turns one expired session into a redirect loop.
+    """
+    response = JSONResponse(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        content={"detail": INVALID_REFRESH_DETAIL},
+        headers=JWT_CHALLENGE,
+    )
+    _clear_session_cookies(response)
+    return response
 
 
 def _require_session_mode() -> None:
@@ -223,3 +246,58 @@ async def logout(request: Request) -> Response:
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_session_cookies(response)
     return response
+
+
+@router.post(
+    "/auth/refresh",
+    response_model=Principal,
+    dependencies=[Depends(require_trusted_origin)],
+)
+@limiter.limit(AUTH_LIMIT)
+async def refresh_session(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> Principal | JSONResponse:
+    """Rotate the session cookies from a valid refresh token.
+
+    Issues a new access *and* refresh token and resets both cookies, returning
+    the refreshed principal.
+
+    **Reuse detection is deliberately not implemented.** Rotation alone does not
+    revoke the copy a thief holds: without a persisted token store there is
+    nothing to compare a presented token against, so a stolen refresh token stays
+    valid until it expires and the previous one keeps working after a rotation.
+    Tracked in GitHub issue #510; do not read rotation here as protection against
+    replay.
+
+    Raises:
+        HTTPException: 503 when session sign-in is not configured for this
+            deployment, or when the identity store cannot be read.
+    """
+    _require_session_mode()
+    raw_token = request.cookies.get(JWT_REFRESH_COOKIE)
+    if not raw_token:
+        logger.warning("Refresh refused: the request carried no refresh cookie")
+        return _refused_refresh()
+
+    try:
+        claims = decode_token(raw_token, TokenType.REFRESH)
+    except InvalidToken as exc:
+        # Opaque to the client, legible to an operator: an expired session and a
+        # replayed access token are one line apart and look identical otherwise.
+        logger.warning("Refresh refused: unusable refresh token (%s)", exc)
+        return _refused_refresh()
+
+    try:
+        user = _load_token_user(db, claims.subject)
+    except InactiveUserError:
+        logger.warning("Refresh refused: user %s is deactivated", claims.subject)
+        return _refused_refresh()
+    if user is None:
+        logger.warning("Refresh refused: token names unknown user %s", claims.subject)
+        return _refused_refresh()
+
+    principal = _resolve_user_principal(db, user)
+    _set_session_cookies(response, user.id)
+    return resolve_workspace_context(db, principal, None)

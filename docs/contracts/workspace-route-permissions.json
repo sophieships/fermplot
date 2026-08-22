@@ -4,6 +4,7 @@
   "GET /api/auth/me": "authenticated",
   "POST /api/auth/login": "public",
   "POST /api/auth/logout": "public",
+  "POST /api/auth/refresh": "public",
   "GET /api/docs/database": "authenticated",
   "GET /api/docs/database/": "authenticated",
   "GET /api/docs/database/{path}": "authenticated",
