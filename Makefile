@@ -182,6 +182,7 @@ publish-images:
 	@docker buildx inspect --bootstrap $(BUILDX_BUILDER) >/dev/null
 	@if [ "$$(docker buildx inspect $(BUILDX_BUILDER) | awk '$$1 == "Driver:" { print $$2 }')" != "docker-container" ]; then \
 		echo "publish-images: builder '$(BUILDX_BUILDER)' is not a docker-container builder; a multi-platform --push would fail mid-build." >&2; \
+		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
 		exit 1; \
 	fi
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
@@ -207,7 +208,7 @@ publish-images:
 	@# to one registry call — no registry updates two tags atomically, so it does not close.
 	@# :latest is what production pulls, so nothing that skipped a guard may claim it.
 	@if [ -n "$(GIT_DIRTY)" ] || [ "$(FORCE)" = "1" ]; then \
-		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced or dirty build must not become what the deploy host pulls." >&2; \
+		echo "publish-images: pushed $(IMAGE_TAG); deliberately NOT moving :latest, because a forced build, or one whose tree could not be verified clean, must not become what the deploy host pulls." >&2; \
 		echo "  To move it anyway, per image: docker buildx imagetools create --tag <image>:latest <image>:$(IMAGE_TAG)" >&2; \
 	else \
 		docker buildx imagetools create --tag $(BACKEND_IMAGE):latest $(BACKEND_IMAGE):$(IMAGE_TAG) || exit 1; \
