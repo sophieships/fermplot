@@ -42,6 +42,9 @@ scan() {
   set -e
   if [ "$status" -gt 1 ]; then
     echo "check-next-public-args: cannot scan ${label} (grep exit ${status})." >&2
+    # Every call site pipes this into sort, so the exit leaves only that
+    # subshell; `set -o pipefail` above is what turns it into a whole-script
+    # failure rather than an empty result. Keep the two together.
     exit 1
   fi
   printf '%s' "$out"
@@ -58,8 +61,11 @@ fail_missing() {
 # Next inlines only a literal process.env.NEXT_PUBLIC_X member expression, so
 # that is what counts as a read. Matching the bare name instead would make a
 # comment or a test's vi.stubEnv demand a build arg for a variable no compiled
-# code can see.
-used="$(scan "$src_dir" -rhoE 'process\.env\.NEXT_PUBLIC_[A-Z0-9_]+' "$src_dir" |
+# code can see. Bracket access, process.env["NEXT_PUBLIC_X"], is not matched
+# here and is not statically inlined either - do not write reads that way.
+# -a because grep silently skips a file it reads as binary - one stray NUL byte
+# in a .ts file would drop its reads from the scan while grep still exits 0.
+used="$(scan "$src_dir" -rhoaE 'process\.env\.NEXT_PUBLIC_[A-Z0-9_]+' "$src_dir" |
   sed 's/^process\.env\.//' | sort -u)"
 if [ -z "$used" ]; then
   echo "check-next-public-args: found no process.env.NEXT_PUBLIC_* reads under ${src_dir}." >&2
@@ -83,18 +89,24 @@ fi
 # implicit, rewording the RUN line would silently widen the scan to the whole
 # stage and let an ARG below the build - which Next never sees - pass as
 # declared.
-if ! grep -qE '^RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)' <<<"$builder_all"; then
+if ! grep -qE '^[[:space:]]*RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)' <<<"$builder_all"; then
   echo "check-next-public-args: no 'next build' invocation in the builder stage of ${dockerfile#"$repo_root"/}." >&2
   echo "The build command was reworded; the ARG position check can no longer verify anything." >&2
   exit 1
 fi
-builder_stage="$(awk '/^RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)/ { exit } { print }' <<<"$builder_all")"
+builder_stage="$(awk '/^[[:space:]]*RUN[[:space:]].*next.*[[:space:]]build([[:space:]]|$)/ { exit } { print }' <<<"$builder_all")"
 
 # Docker allows leading whitespace before an instruction.
 declared="$(scan "the builder stage" -oE '^[[:space:]]*ARG[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$builder_stage" |
   awk '{print $2}' | sort -u)"
 
+# Anchored to the services: block. Matching on indentation alone would happily
+# read a same-shaped `frontend:` under an x-templates: or anchor block instead,
+# and report the decoy's args as forwarded.
 frontend_args="$(awk '
+  /^services:[[:space:]]*$/ { in_services = 1; next }
+  in_services && /^[^[:space:]#]/ { exit }
+  !in_services { next }
   /^  frontend:/ { in_service = 1; next }
   in_service && /^  [^[:space:]]/ { exit }
   in_service && /^      args:[[:space:]]*$/ { in_args = 1; next }
@@ -109,6 +121,31 @@ if [ -z "$frontend_args" ]; then
 fi
 forwarded="$(scan "the frontend build.args block" -oE '^[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+:' - <<<"$frontend_args" |
   tr -d ' :' | sort -u)"
+
+# Each half of the forwarding path names the variable twice - `ENV NAME=$NAME`
+# and `NAME: ${NAME:-}` - and only the left-hand name is compared above. A typo
+# on the right compiles in the wrong value, or an empty one, while every name
+# the guard looks at is present and correct: #491's symptom, one token over.
+mispaired="$(awk '
+  /^[[:space:]]*ENV[[:space:]]+NEXT_PUBLIC_/ || /^[[:space:]]*NEXT_PUBLIC_/ {
+    line = $0
+    sub(/^[[:space:]]*(ENV[[:space:]]+)?/, "", line)
+    key = line
+    sub(/[:=].*$/, "", key)
+    if (match(line, /\$\{?NEXT_PUBLIC_[A-Z0-9_]+/)) {
+      ref = substr(line, RSTART, RLENGTH)
+      sub(/^\$\{?/, "", ref)
+      if (key != ref) print key " <- $" ref
+    }
+  }
+' <<<"$builder_stage
+$frontend_args")"
+if [ -n "$mispaired" ]; then
+  echo "check-next-public-args: build arg wired to a different variable than its own name:" >&2
+  printf '%s\n' "$mispaired" | sed 's/^/  /' >&2
+  echo "The value compiled into the bundle would not be the one that name is set to." >&2
+  exit 1
+fi
 
 # Both gaps are reported before exiting: a name is usually missing from both
 # files at once, and stopping at the first would cost a second round trip.
