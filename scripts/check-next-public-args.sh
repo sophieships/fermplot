@@ -1,36 +1,111 @@
 #!/usr/bin/env bash
 #
-# Fail when a NEXT_PUBLIC_* variable the frontend source reads has no matching
-# ARG in docker/frontend/Dockerfile.
+# Fail when a NEXT_PUBLIC_* variable the frontend source reads is not forwarded
+# into the production image build.
 #
-# Next inlines process.env.NEXT_PUBLIC_* at compile time, so a name the image
-# build does not take as a build arg is baked in with its source default and no
-# deployment can override it - silently, which is what made #491 survive two
-# features that depended on those overrides. Deriving the list from a grep
-# rather than from a hand-kept list is what keeps a newly added variable from
-# being missed.
+# Next inlines process.env.NEXT_PUBLIC_* at compile time, so a name the build
+# does not take as a build arg is compiled in with its source default and no
+# deployment can override it - silently, which is what let #491 survive two
+# features that depended on those overrides. The forwarding path has two
+# hand-kept halves and both are checked, because a name present in one and
+# missing from the other fails exactly as silently:
+#
+#   1. the ARG block in the builder stage of docker/frontend/Dockerfile, which
+#      only counts when it sits inside that stage and ahead of `next build` -
+#      an ARG in another stage is inert and looks correct;
+#   2. the frontend service's build.args block in docker-compose.prod.yml.
 
 set -euo pipefail
+
+# sort and comm have to agree on collation. en_US.UTF-8 and C order '_' against
+# letters differently (NEXT_PUBLIC_AUTH_MODE vs NEXT_PUBLIC_AUTHZ), and when the
+# two disagree comm walks past a genuinely missing name and exits 0.
+export LC_ALL=C
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src_dir="$repo_root/frontend/src"
 dockerfile="$repo_root/docker/frontend/Dockerfile"
+compose="$repo_root/docker-compose.prod.yml"
 
-used="$(grep -rhoE 'NEXT_PUBLIC_[A-Z0-9_]+' "$src_dir" | sort -u)"
+# grep exit 1 means "no matches", which is a result this script has to inspect.
+# Exit 2 or worse means the scan itself broke - an unreadable or moved path -
+# and must never reach the comparison, where it would read as "nothing missing".
+# Plain `x="$(grep ... )"` cannot tell those apart: under set -e both abort the
+# script here, with no message and no clue which file was at fault.
+scan() {
+  local label="$1"
+  shift
+  local out status
+  set +e
+  out="$(grep "$@")"
+  status=$?
+  set -e
+  if [ "$status" -gt 1 ]; then
+    echo "check-next-public-args: cannot scan ${label} (grep exit ${status})." >&2
+    exit 1
+  fi
+  printf '%s' "$out"
+}
+
+fail_missing() {
+  local names="$1" where="$2"
+  [ -n "$names" ] || return 0
+  echo "check-next-public-args: read by frontend/src but not ${where}:" >&2
+  printf '%s\n' "$names" | sed 's/^/  /' >&2
+  return 1
+}
+
+# Next inlines only a literal process.env.NEXT_PUBLIC_X member expression, so
+# that is what counts as a read. Matching the bare name instead would make a
+# comment or a test's vi.stubEnv demand a build arg for a variable no compiled
+# code can see.
+used="$(scan "$src_dir" -rhoE 'process\.env\.NEXT_PUBLIC_[A-Z0-9_]+' "$src_dir" |
+  sed 's/^process\.env\.//' | sort -u)"
 if [ -z "$used" ]; then
-  echo "check-next-public-args: found no NEXT_PUBLIC_* references under $src_dir." >&2
-  echo "That is almost certainly a broken scan rather than a clean result; check the path." >&2
+  echo "check-next-public-args: found no process.env.NEXT_PUBLIC_* reads under ${src_dir}." >&2
+  echo "That is a broken scan rather than a clean result; check the path." >&2
   exit 1
 fi
 
-declared="$(grep -oE '^ARG[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' "$dockerfile" | awk '{print $2}' | sort -u)"
+builder_stage="$(awk '
+  /^FROM[[:space:]]+.*[[:space:]][Aa][Ss][[:space:]]+builder[[:space:]]*$/ { in_builder = 1; next }
+  in_builder && /^FROM[[:space:]]/ { exit }
+  in_builder && /next\/dist\/bin\/next build/ { exit }
+  in_builder
+' "$dockerfile")"
+if [ -z "$builder_stage" ]; then
+  echo "check-next-public-args: no builder stage found ahead of 'next build' in ${dockerfile#"$repo_root"/}." >&2
+  echo "The stage name or the build invocation changed; this check can no longer verify anything." >&2
+  exit 1
+fi
+declared="$(scan "the builder stage" -oE '^ARG[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$builder_stage" |
+  awk '{print $2}' | sort -u)"
 
-missing="$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))"
-if [ -n "$missing" ]; then
-  echo "check-next-public-args: read by frontend/src but not declared as an ARG in ${dockerfile#"$repo_root"/}:" >&2
-  printf '  %s\n' $missing >&2
-  echo "Add an ARG + ENV for each in the builder stage and a matching build arg in docker-compose.prod.yml." >&2
+frontend_args="$(awk '
+  /^  frontend:/ { in_service = 1; next }
+  in_service && /^  [^[:space:]]/ { exit }
+  in_service && /^      args:[[:space:]]*$/ { in_args = 1; next }
+  in_args && /^        [^[:space:]]/ { print; next }
+  in_args { in_args = 0 }
+' "$compose")"
+if [ -z "$frontend_args" ]; then
+  echo "check-next-public-args: no frontend build.args block found in ${compose#"$repo_root"/}." >&2
+  echo "The service or the block moved; this check can no longer verify anything." >&2
+  exit 1
+fi
+forwarded="$(scan "the frontend build.args block" -oE '^[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+:' - <<<"$frontend_args" |
+  tr -d ' :' | sort -u)"
+
+# Both gaps are reported before exiting: a name is usually missing from both
+# files at once, and stopping at the first would cost a second round trip.
+status=0
+fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))" \
+  "declared as a builder-stage ARG in ${dockerfile#"$repo_root"/}" || status=1
+fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$forwarded"))" \
+  "forwarded as a build arg in ${compose#"$repo_root"/}" || status=1
+if [ "$status" -ne 0 ]; then
+  echo "Add an ARG + ENV in the builder stage and a matching build arg in the compose file, then re-run." >&2
   exit 1
 fi
 
-echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared as build args."
+echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage and forwarded by docker-compose.prod.yml."
