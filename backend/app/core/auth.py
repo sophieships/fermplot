@@ -12,6 +12,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.models.domain import (
@@ -34,18 +35,30 @@ PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 DEV_PERSONA_HEADER = "X-Dev-Persona"
 DEV_PERSONA_COOKIE = "fermplot_dev_persona"
 DEFAULT_DEV_PERSONA = "developer"
+JWT_ACCESS_COOKIE = "fermplot_access"
+JWT_CHALLENGE = {"WWW-Authenticate": "Bearer"}
+MISSING_SESSION_TOKEN_DETAIL = "Missing session token"
+INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 
 
 class AuthMode(str, Enum):
-    """Supported authentication modes."""
+    """Supported authentication modes.
+
+    JWT resolves session tokens but nothing issues them yet, so the mode is
+    inert until a sign-in endpoint exists.
+    """
 
     API_KEY = "api_key"
-    JWT = "jwt"  # Future
+    JWT = "jwt"
     DISABLED = "disabled"
 
 
 class InactiveServicePrincipalError(Exception):
     """Raised when a matched service principal has been deactivated."""
+
+
+class InactiveUserError(Exception):
+    """Raised when a session token names a user who has been deactivated."""
 
 
 def get_auth_mode() -> AuthMode:
@@ -128,6 +141,45 @@ def _extract_api_key(
     if authorization and authorization.startswith("Bearer "):
         return authorization[7:]
     return None
+
+
+def _extract_access_token(request: Request, authorization: Optional[str]) -> Optional[str]:
+    """Extract a session token from the access cookie, then from Bearer auth.
+
+    The cookie is the intended browser transport once a sign-in endpoint sets
+    it; the Bearer fallback is for API clients that cannot hold cookies.
+    """
+    cookie_token = request.cookies.get(JWT_ACCESS_COOKIE)
+    if cookie_token:
+        return cookie_token
+    if authorization and authorization.startswith("Bearer "):
+        return authorization[7:]
+    return None
+
+
+def _load_token_user(db: Session, user_id: UUID) -> User | None:
+    """Load the user a validated session token names.
+
+    Returns:
+        The user row, or ``None`` when the token names a user that no longer
+        exists. Callers must treat ``None`` as an authentication failure, or as
+        anonymous only where the endpoint's auth is optional.
+
+    Raises:
+        InactiveUserError: If the user exists but has been deactivated.
+        HTTPException: 503 if the identity store cannot be read.
+    """
+    try:
+        user = db.query(User).filter(User.id == user_id).first()
+    except SQLAlchemyError:
+        logger.exception("Failed to resolve user %s from a session token", user_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    if user is not None and not user.is_active:
+        raise InactiveUserError(f"User {user.id} is inactive")
+    return user
 
 
 def _build_dev_principal() -> Principal:
@@ -427,10 +479,59 @@ async def require_auth(
             ) from None
 
     if auth_mode == AuthMode.JWT:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="JWT authentication not yet implemented",
-        )
+        token = _extract_access_token(request, authorization)
+        if not token:
+            logger.warning(
+                "Authentication failed: missing session token from %s",
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=MISSING_SESSION_TOKEN_DETAIL,
+                headers=JWT_CHALLENGE,
+            )
+        try:
+            claims = decode_token(token, TokenType.ACCESS)
+        except InvalidToken as exc:
+            # The response stays opaque; the log must not be. Expiry, a rotated
+            # secret, and a replayed refresh token are one line apart here and
+            # indistinguishable to an operator otherwise.
+            logger.warning(
+                "Authentication failed: unusable session token from %s (%s)",
+                _request_client_host(request),
+                exc,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=INVALID_SESSION_TOKEN_DETAIL,
+                headers=JWT_CHALLENGE,
+            ) from None
+
+        try:
+            user = _load_token_user(db, claims.subject)
+        except InactiveUserError:
+            logger.warning(
+                "Authentication failed: deactivated user %s from %s",
+                claims.subject,
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=PRINCIPAL_DEACTIVATED_DETAIL,
+                headers=JWT_CHALLENGE,
+            ) from None
+        if user is None:
+            logger.warning(
+                "Authentication failed: session token names unknown user %s from %s",
+                claims.subject,
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=INVALID_SESSION_TOKEN_DETAIL,
+                headers=JWT_CHALLENGE,
+            )
+        return _resolve_user_principal(db, user)
 
     raise HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -471,6 +572,41 @@ async def get_current_actor(
                     detail=PRINCIPAL_DEACTIVATED_DETAIL,
                     headers={"WWW-Authenticate": "X-API-Key"},
                 ) from None
+
+    if auth_mode == AuthMode.JWT:
+        token = _extract_access_token(request, authorization)
+        if token:
+            try:
+                claims = decode_token(token, TokenType.ACCESS)
+            except InvalidToken as exc:
+                logger.warning(
+                    "Authentication downgraded to anonymous: unusable session token "
+                    "from %s (%s)",
+                    _request_client_host(request),
+                    exc,
+                )
+                return _build_anonymous_principal()
+            try:
+                user = _load_token_user(db, claims.subject)
+            except InactiveUserError:
+                logger.warning(
+                    "Authentication failed: deactivated user %s from %s",
+                    claims.subject,
+                    _request_client_host(request),
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail=PRINCIPAL_DEACTIVATED_DETAIL,
+                    headers=JWT_CHALLENGE,
+                ) from None
+            if user is not None:
+                return _resolve_user_principal(db, user)
+            logger.warning(
+                "Authentication downgraded to anonymous: session token names unknown "
+                "user %s from %s",
+                claims.subject,
+                _request_client_host(request),
+            )
 
     return _build_anonymous_principal()
 
