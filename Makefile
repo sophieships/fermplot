@@ -7,7 +7,7 @@ help:
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
-	@echo "  make ci-frontend           Run frontend lint/typecheck/tests/build"
+	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks"
 	@echo "  make ci-security           Run backend dependency audit"
@@ -48,6 +48,7 @@ ci-backend-docs-validate:
 
 # Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend:
+	bash scripts/check-next-public-args.sh
 	cd frontend && bun install --frozen-lockfile
 	cd frontend && bun run lint
 	cd frontend && bun run typecheck
