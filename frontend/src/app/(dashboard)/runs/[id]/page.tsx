@@ -31,6 +31,7 @@ import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banne
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
+import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { useExperiment } from '@/features/runs/hooks/use-experiments';
@@ -539,6 +540,7 @@ function RunDetailContent() {
             <IconChartLine className="h-4 w-4 mr-2" />
             Compare
           </Button>
+          <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu
             run={run}
             onRunUpdated={setRun}

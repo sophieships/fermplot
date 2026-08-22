@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { APIClient } from '../client';
+import { APIClient, filenameFromContentDisposition } from '../client';
 import { APIError, NetworkError, ValidationError } from '../errors';
 
 // Mock fetch
@@ -388,5 +388,72 @@ describe('APIClient', () => {
       );
       expect(result).toEqual({ fileId: '123' });
     });
+  });
+
+  describe('blob download', () => {
+    function zipResponse(disposition?: string): Response {
+      return new Response(new Blob(['PK'], { type: 'application/zip' }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/zip',
+          ...(disposition ? { 'Content-Disposition': disposition } : {}),
+        },
+      });
+    }
+
+    it('sends the workspace header and returns the blob with its filename', async () => {
+      client.setActiveWorkspace('workspace-1');
+      mockFetch.mockResolvedValueOnce(zipResponse('attachment; filename="run-a-1234abcd.zip"'));
+
+      const result = await client.getBlob('/runs/run-a/export', {
+        params: { include: 'metadata,timeseries' },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://api.example.com/runs/run-a/export?include=metadata%2Ctimeseries',
+        expect.objectContaining({ method: 'GET' })
+      );
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      expect(sentHeaders.get('X-Workspace-ID')).toBe('workspace-1');
+      expect(result.filename).toBe('run-a-1234abcd.zip');
+      expect(await result.blob.text()).toBe('PK');
+    });
+
+    it('never reads the archive as JSON', async () => {
+      const response = zipResponse('attachment; filename="run-a.zip"');
+      const json = vi.spyOn(response, 'json');
+      mockFetch.mockResolvedValueOnce(response);
+
+      await client.getBlob('/runs/run-a/export');
+
+      expect(json).not.toHaveBeenCalled();
+    });
+
+    it('surfaces an error status instead of handing back an error page as a file', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'nope' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      await expect(client.getBlob('/runs/run-a/export')).rejects.toThrow(APIError);
+    });
+  });
+});
+
+describe('filenameFromContentDisposition', () => {
+  it.each([
+    ['attachment; filename="run-a.zip"', 'run-a.zip'],
+    ['attachment; filename=run-a.zip', 'run-a.zip'],
+    ["attachment; filename*=UTF-8''run%20a.zip", 'run a.zip'],
+    // The encoded form wins when a server sends both.
+    ['attachment; filename="fallback.zip"; filename*=UTF-8\'\'run%20a.zip', 'run a.zip'],
+    // A server does not get to choose a directory for a file the browser saves.
+    ['attachment; filename="../../etc/passwd"', 'passwd'],
+    ['attachment', null],
+    [null, null],
+  ])('reads %j as %j', (header, expected) => {
+    expect(filenameFromContentDisposition(header)).toBe(expected);
   });
 });

@@ -66,6 +66,24 @@ function runsToJSON(runs: RunView[]): string {
   return JSON.stringify(exportData, null, 2);
 }
 
+/**
+ * Hand a blob to the browser as a download.
+ *
+ * The anchor is appended before it is clicked because a detached one does not fire the
+ * download in every browser, and the object URL is revoked straight after: it pins the
+ * blob in memory until it is, and a run bundle is not a small one.
+ */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export async function exportRuns(runs: RunView[], options: ExportOptions): Promise<void> {
   if (runs.length === 0) {
     throw new Error('No runs to export');
@@ -79,15 +97,7 @@ export async function exportRuns(runs: RunView[], options: ExportOptions): Promi
     const filename = `bioprocess-runs-${timestamp}.${isCSV ? 'csv' : 'json'}`;
     const mimeType = isCSV ? 'text/csv' : 'application/json';
 
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([content], { type: mimeType }), filename);
   } catch (err) {
     logError(err);
     throw err;
