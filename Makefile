@@ -107,6 +107,7 @@ GIT_DIRTY := $(shell git status --porcelain --untracked-files=normal 2>/dev/null
 # keeps a FORCE=1 publish from claiming to be a commit it is not.
 IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-dirty)
 BUILDX_BUILDER ?= fermplot-multiarch
+REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
@@ -166,12 +167,16 @@ publish-images:
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/backend/Dockerfile --target runner \
 		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
+		--label org.opencontainers.image.source=$(REPO_URL) \
+		--label org.opencontainers.image.revision=$(GIT_SHA) \
 		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
 		--push ./backend
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/frontend/Dockerfile --target runner \
 		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
+		--label org.opencontainers.image.source=$(REPO_URL) \
+		--label org.opencontainers.image.revision=$(GIT_SHA) \
 		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
 		--push ./frontend
