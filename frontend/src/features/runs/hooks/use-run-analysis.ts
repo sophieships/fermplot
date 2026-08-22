@@ -8,6 +8,9 @@ import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+// The gate is the role on the *active workspace*, not principal.roles: that is what
+// require_workspace_scientist compares against.
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey (`${principal.id}:${active_workspace.id}`) for the same reason
 // the dashboard and analytics ones do: a workspace switch must not serve the previous
@@ -23,35 +26,6 @@ export const DEFAULT_ANALYSIS_QUALITY: readonly Quality[] = ['good', 'suspect'];
 
 /** Analysis runs the per-run history lists. */
 export const ANALYSIS_RUN_HISTORY_LIMIT = 20;
-
-// Mirrors WORKSPACE_ROLE_LEVEL in backend/app/core/authorization.py:19-24. The gate is the
-// role on the *active workspace*, not principal.roles: that is what require_workspace_scientist
-// compares against.
-const WORKSPACE_ROLE_LEVEL = {
-  viewer: 0,
-  technician: 1,
-  scientist: 2,
-  admin: 3,
-} as const;
-
-/** The ladder position of a workspace role, or undefined for one this map has not heard of. */
-function roleLevel(role: string | undefined): number | undefined {
-  if (role === undefined) return undefined;
-  return (WORKSPACE_ROLE_LEVEL as Record<string, number | undefined>)[role];
-}
-
-/**
- * Whether the server is actually enforcing workspace roles.
- *
- * `require_workspace_role` returns the principal unchecked while enforcement is dormant
- * (`backend/app/core/authorization.py:68-69`), but `/auth/me` resolves workspace context either
- * way (`get_principal_context`, `backend/app/core/auth.py:478-484`), so a role arrives even when
- * it means nothing. Gating on the role alone would disable the writes — and explain the block
- * with a rule the server is not applying — for a technician the API would accept.
- */
-function workspaceEnforcementEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED === 'true';
-}
 
 /**
  * The comma-separated form the `quality` query parameter and request bodies take — the one
@@ -229,8 +203,6 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     onError: onWriteError('recompute'),
   });
 
-  const workspaceRoleLevel = roleLevel(principal?.active_workspace?.role);
-
   return {
     metrics: derivedMetrics.data?.metrics ?? [],
     requestedQualityFilter: derivedMetrics.data?.requested_quality_filter,
@@ -250,15 +222,9 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     refetch: () => {
       void Promise.all([derivedMetrics.refetch(), analysisRuns.refetch()]);
     },
-    // An unresolved role — auth still loading, an unregistered principal, or a workspace
-    // selection still pending across several memberships — and a role this map has not heard of
-    // both permit the attempt: the server decides, and a 403 lands in the error toast. The
-    // unknown-role case is about drift from `authorization.py:19-24`, where a role added
-    // backend-side would otherwise lock out a principal the backend allows.
-    canRunAnalysis:
-      !workspaceEnforcementEnabled() ||
-      workspaceRoleLevel === undefined ||
-      workspaceRoleLevel >= WORKSPACE_ROLE_LEVEL.scientist,
+    // Advisory: the server decides, and a 403 lands in the error toast. See
+    // `permitsWorkspaceWrite` for what an unresolved or unknown role does here.
+    canRunAnalysis: permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist'),
     runAnalysis,
     recompute,
   };

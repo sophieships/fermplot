@@ -4,6 +4,11 @@ export enum RunStatus {
   COMPLETED = 'completed',
   FAILED = 'failed',
   ABORTED = 'aborted',
+  // The status DELETE /runs/{id} sets (`ARCHIVED_RUN_STATUS`,
+  // `backend/app/schemas/runs.py:33`). Without it here every run schema is a
+  // `z.nativeEnum(RunStatus)` that rejects the archived run its own restore banner exists
+  // to show, and `?status=archived` could not be requested at all.
+  ARCHIVED = 'archived',
 }
 
 export interface RunView {
