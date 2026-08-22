@@ -115,7 +115,23 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
 
 ## Production Deployment
 
+### Publishing Images
+
+The images the deploy host pulls are built and pushed from a workstation, not from
+CI:
+
+```bash
+make publish-images
+```
+
+That builds `linux/arm64` and `linux/amd64` and pushes both to
+`ghcr.io/sophieships/fermplot-{backend,frontend}`. `make help` shows the one-time
+GHCR login it needs.
+
 ### Build and Deploy Production
+
+These commands build a production-like stack locally; they do not produce the
+published images.
 
 ```bash
 # Build production images with timestamp
