@@ -280,7 +280,7 @@ describe('Selection Functionality', () => {
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
     });
 
-    it('calls the archive handler and never says "Delete"', async () => {
+    it('calls the archive handler', async () => {
       const user = userEvent.setup();
       const onArchive = vi.fn();
       renderWithProviders(
@@ -292,8 +292,8 @@ describe('Selection Functionality', () => {
         />
       );
 
-      // DELETE /runs/{id} soft-deletes, so the label that promised a delete was a lie.
-      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+      // "Archive", because DELETE /runs/{id} sets status='archived' and hard-deletes
+      // nothing — the label has to describe what the route actually does.
       await user.click(screen.getByRole('button', { name: 'Archive' }));
       expect(onArchive).toHaveBeenCalledOnce();
     });

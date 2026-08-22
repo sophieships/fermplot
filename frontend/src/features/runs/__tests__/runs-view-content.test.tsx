@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { formatDate } from '../components/runs-table';
 import { groupByExperiment } from '../lib/grouping';
@@ -16,6 +16,8 @@ const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }));
+
+const authMocks = vi.hoisted(() => ({ role: 'admin' as string | undefined }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -33,12 +35,14 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// RunsView gates its bulk archive on the workspace role; the gate is dormant here because
-// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, which is the deployed default.
+// RunsView gates its bulk archive on the workspace role. The gate is dormant here because
+// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, and the admin role below permits it
+// either way -- these cases are about the archive flow, not the gate. The gate's own
+// restricting behaviour is pinned separately below.
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'admin' } },
+    principal: { active_workspace: { role: authMocks.role } },
   }),
 }));
 
@@ -192,8 +196,11 @@ describe('RunsViewContent bulk archive', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    authMocks.role = 'admin';
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it('names the selected runs and archives nothing until confirmed', async () => {
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
@@ -243,13 +250,38 @@ describe('RunsViewContent bulk archive', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce(null);
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
+    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
 
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. Failed: Run Two.')
+      // The reason travels with the names: a bare list cannot tell a permission problem
+      // from a dropped connection, and those want opposite responses.
+      expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
     );
     expect(toastMocks.success).not.toHaveBeenCalled();
+    // The list is refetched even though some archives failed: the successful ones already
+    // left it, and rows that no longer exist invite a pointless second attempt.
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
+    );
+    // The failures stay selected so they can be retried without being hunted down again.
+    expect(screen.getByText('1 run selected')).toBeInTheDocument();
+  });
+
+  it('disables archiving for a viewer once enforcement is on', async () => {
+    vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
+    authMocks.role = 'viewer';
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByTestId('row-checkbox-run-0'));
+
+    const button = screen.getByTestId('archive-runs-button');
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText('Archiving runs needs the admin role in this workspace.')
+    ).toBeInTheDocument();
   });
 });
 

@@ -8,8 +8,6 @@ import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-// The gate is the role on the *active workspace*, not principal.roles: that is what
-// require_workspace_scientist compares against.
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey (`${principal.id}:${active_workspace.id}`) for the same reason
@@ -222,8 +220,9 @@ export function useRunAnalysis(runId: string, quality: readonly Quality[]) {
     refetch: () => {
       void Promise.all([derivedMetrics.refetch(), analysisRuns.refetch()]);
     },
-    // Advisory: the server decides, and a 403 lands in the error toast. See
-    // `permitsWorkspaceWrite` for what an unresolved or unknown role does here.
+    // The role on the *active workspace*, not principal.roles: that is what
+    // require_workspace_scientist compares against. Advisory — see `permitsWorkspaceWrite`
+    // for what an unresolved or unknown role does here.
     canRunAnalysis: permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist'),
     runAnalysis,
     recompute,

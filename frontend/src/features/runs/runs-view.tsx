@@ -17,6 +17,7 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runWriteErrorMessage } from './components/run-actions-menu';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
@@ -204,42 +205,56 @@ function RunsViewContent() {
   };
 
   const { principal } = useCurrentUser();
-  // Advisory only — see `permitsWorkspaceWrite`. A denied archive still reaches the summary
-  // toast below, because with enforcement off the server is the only judge.
+  // Advisory only — see `permitsWorkspaceWrite`. With enforcement off this permits
+  // everyone, which is correct: the server checks nothing then, so a client block would
+  // deny a write the API accepts. When enforcement is on, a 403 the gate misses still
+  // reaches the summary toast below.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
   const archiveSelected = useCallback(async () => {
     setArchiving(true);
-    // Sequential, not Promise.all: the route takes a row lock per run and this is a
-    // deliberate bulk write, so a burst of parallel deletes buys nothing worth the
-    // contention. The failures are collected instead of thrown so one rejection cannot
-    // hide the runs that did archive.
-    const failed: string[] = [];
+    // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
+    // `backend/app/core/rate_limit.py:41`), so a parallel burst over a large selection
+    // turns into 429s. The failures are collected instead of thrown so one rejection
+    // cannot hide the runs that did archive.
+    const failed: { id: string; name: string; reason: string }[] = [];
     for (const run of selectedRuns) {
       try {
         await runsAPI.archive(run.id);
       } catch (error) {
         logError(error, { runId: run.id, operation: 'archiveRuns' });
-        failed.push(run.name);
+        failed.push({
+          id: run.id,
+          name: run.name,
+          reason: runWriteErrorMessage(error, ARCHIVE_DENIED),
+        });
       }
     }
     setArchiving(false);
     setArchiveOpen(false);
     const archived = selectedRuns.length - failed.length;
     if (failed.length > 0) {
+      // The reason travels, not just the names: a bare name list cannot tell "you are not
+      // an admin" from "the network dropped", and those want opposite responses from the
+      // user. Capped like the dialog is, so a 50-run selection cannot fill the viewport.
+      const named = failed.slice(0, ARCHIVE_NAMES_SHOWN).map(({ name }) => name);
+      const overflow = failed.length - named.length;
+      const listed = overflow > 0 ? `${named.join(', ')} and ${overflow} more` : named.join(', ');
       toast.error(
-        `Archived ${archived} of ${selectedRuns.length} runs. Failed: ${failed.join(', ')}.`
+        `Archived ${archived} of ${selectedRuns.length} runs. ${failed[0].reason} (${listed})`
       );
     } else {
       toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
     }
-    // Unconditional: a partial success still changed the list, and leaving the archived
-    // rows on screen would invite a second archive of runs that already moved.
-    clearSelection();
+    // The runs that archived leave the selection; the ones that failed stay in it, so the
+    // user can retry them without hunting them down again. (Re-archiving is free anyway —
+    // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
+    // not a double write.)
+    updateSelection(new Set(failed.map(({ id }) => id)));
     await loadData();
-  }, [clearSelection, loadData, selectedRuns]);
+  }, [loadData, selectedRuns, updateSelection]);
 
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 

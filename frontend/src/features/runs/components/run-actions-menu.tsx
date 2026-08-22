@@ -16,6 +16,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -135,27 +136,23 @@ export function RunActionsMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            disabled={!canRename}
-            title={canRename ? undefined : RENAME_DENIED}
-            onSelect={openRename}
-          >
+          <DropdownMenuItem disabled={!canRename} onSelect={openRename}>
             Rename…
           </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!canArchive}
-            title={canArchive ? undefined : ARCHIVE_DENIED}
-            onSelect={() => setArchiveOpen(true)}
-          >
+          <DropdownMenuItem disabled={!canArchive} onSelect={() => setArchiveOpen(true)}>
             Archive…
           </DropdownMenuItem>
           {/* Spelled out rather than hung off the disabled items: a disabled menu item takes
-              no pointer events, so a tooltip on one never opens and the block would have no
-              explanation at all. */}
+              no pointer events, so neither a tooltip nor a `title` on one ever appears, and
+              the block would carry no explanation at all. DropdownMenuLabel rather than a
+              bare <p> so the menu keeps its ARIA shape. */}
           {deniedReasons.map((reason) => (
-            <p key={reason} className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
+            <DropdownMenuLabel
+              key={reason}
+              className="max-w-64 font-normal text-xs text-muted-foreground"
+            >
               {reason}
-            </p>
+            </DropdownMenuLabel>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>

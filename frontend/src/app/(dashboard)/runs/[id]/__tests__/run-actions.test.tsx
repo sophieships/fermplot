@@ -84,8 +84,8 @@ async function openActionsMenu(): Promise<ReturnType<typeof userEvent.setup>> {
 }
 
 beforeEach(() => {
-  // Enforcement on is the only configuration where the role gate is meant to bite; the
-  // rest of the suite leaves it off, which is the deployed default today.
+  // Enforcement on is the only configuration where the role gate is meant to bite, so it
+  // is what these cases run under. The dormant direction is pinned by its own case below.
   vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
   state.role = 'admin';
   state.push.mockReset();
@@ -148,6 +148,22 @@ describe('rename from run detail', () => {
 
     expect(await screen.findByText('Name must not be blank.')).toBeInTheDocument();
     expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it('does not blame permissions for a failure that is not a 403', async () => {
+    // The permission sentence is mapped from the status alone. Widening that condition
+    // would tell a user who already has the role to go ask for it.
+    state.update.mockRejectedValue(new APIError(500, 'Server Error', { detail: 'boom' }));
+    renderPage();
+    const user = await openActionsMenu();
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(state.toastError).toHaveBeenCalled());
+    expect(state.toastError).not.toHaveBeenCalledWith(
+      'Renaming a run needs the scientist role in this workspace.'
+    );
   });
 
   it('explains a 403 rather than reporting a generic failure', async () => {
@@ -215,6 +231,38 @@ describe('restore banner', () => {
     expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument();
   });
 
+  it('keeps the banner and reports the reason when a restore fails', async () => {
+    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+    state.update.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
+    renderPage();
+    const user = userEvent.setup();
+
+    await screen.findByTestId('run-archived-banner');
+    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
+
+    await waitFor(() =>
+      expect(state.toastError).toHaveBeenCalledWith(
+        'Restoring a run needs the scientist role in this workspace.'
+      )
+    );
+    expect(screen.getByTestId('run-archived-banner')).toBeInTheDocument();
+    expect(state.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('disables restore for a viewer and says why', async () => {
+    // Scientist, not admin: restoring is an ordinary PATCH. Gating it at admin would lock
+    // scientists out of the only route back from the archive.
+    state.role = 'viewer';
+    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+    renderPage();
+
+    await screen.findByTestId('run-archived-banner');
+    expect(screen.getByRole('button', { name: 'Restore as completed' })).toBeDisabled();
+    expect(
+      screen.getByText('Restoring a run needs the scientist role in this workspace.')
+    ).toBeInTheDocument();
+  });
+
   it('restores an archived run to completed', async () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
     state.update.mockResolvedValue(run({ status: RunStatus.COMPLETED }));
@@ -222,7 +270,7 @@ describe('restore banner', () => {
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
-    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
 
     await waitFor(() => expect(state.update).toHaveBeenCalledWith(runId, { status: 'completed' }));
     await waitFor(() =>

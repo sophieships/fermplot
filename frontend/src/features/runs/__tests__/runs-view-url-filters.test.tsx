@@ -25,8 +25,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
-// RunsView gates its bulk archive on the workspace role; the gate is dormant here because
-// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, which is the deployed default.
+// RunsView reads the workspace role to gate its bulk archive; these cases are about URL
+// filters, so the role only needs to exist.
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
