@@ -30,6 +30,7 @@ describe('File Upload Schemas', () => {
   describe('FileUploadResponseSchema', () => {
     const baseResponse = {
       file_id: VALID_UUID,
+      data_source_id: VALID_UUID,
       run_id: VALID_UUID,
       filename: 'test.csv',
       status: 'completed',
@@ -69,6 +70,33 @@ describe('File Upload Schemas', () => {
         skipped_measurements: ['Unknown Column'],
       };
       expect(() => FileUploadResponseSchema.parse(responseWithWarnings)).not.toThrow();
+    });
+
+    it('should accept the duplicate short-circuit payload the backend returns', () => {
+      // backend/app/api/endpoints/upload.py builds this shape when the run/checksum dedup
+      // index short-circuits and the data source has no uploaded file behind it.
+      const duplicateResponse = {
+        ...baseResponse,
+        file_id: null,
+        job_id: null,
+        is_duplicate: true,
+        time_ranges: { 'OD 600': [0, 24] },
+      };
+      const parsed = FileUploadResponseSchema.parse(duplicateResponse);
+      expect(parsed.file_id).toBeNull();
+      expect(parsed.run_id).toBe(VALID_UUID);
+      expect(parsed.is_duplicate).toBe(true);
+    });
+
+    it('should default is_duplicate to false when the field is absent', () => {
+      expect(FileUploadResponseSchema.parse(baseResponse).is_duplicate).toBe(false);
+    });
+
+    it('should reject a response missing data_source_id', () => {
+      const withoutDataSource = Object.fromEntries(
+        Object.entries(baseResponse).filter(([key]) => key !== 'data_source_id')
+      );
+      expect(() => FileUploadResponseSchema.parse(withoutDataSource)).toThrow();
     });
 
     it('should reject negative rows_processed', () => {

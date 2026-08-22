@@ -36,6 +36,15 @@ interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
 }
 
+// The backend types time_ranges as `dict[str, list[float]]`, so the pair is a convention
+// of the writer rather than a guarantee of the contract — read it defensively.
+function formatTimeRange(range: number[]): string {
+  if (range.length < 2) {
+    return 'unavailable';
+  }
+  return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
+}
+
 export default function FileUpload({ onUploadComplete }: FileUploadProps): React.ReactElement {
   const router = useRouter();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -317,7 +326,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
                         {variable}:
                       </span>
                       <span className="font-mono text-green-700 dark:text-green-300">
-                        {range[0].toFixed(1)}h - {range[1].toFixed(1)}h
+                        {formatTimeRange(range)}
                       </span>
                     </div>
                   ))}
