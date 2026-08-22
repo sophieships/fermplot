@@ -44,6 +44,8 @@ PRIMARY_NUMERIC_KEYS = {
 def value_unit(
     result_type: str,
     selected_variables: Mapping[str, object] | None,
+    *,
+    analysis_run_id: UUID | None = None,
 ) -> str | None:
     """Label the unit of a derived metric's own value, or ``None`` when unknowable.
 
@@ -62,26 +64,32 @@ def value_unit(
     Args:
         result_type: The metric's analysis output type.
         selected_variables: The parent analysis run's selected-variable snapshot.
+        analysis_run_id: The run that snapshot came from, named in a damage warning.
 
     Returns:
         ``"1/h"`` for a growth rate, whatever the run recorded. For the composed types a
-        display unit, or ``None`` when the run recorded no unit for a role the value
-        divides by. ``None`` for a result type with no scalar value.
+        display unit, or ``None`` when the run recorded no unit for any role the label
+        composes from. ``None`` for a result type with no scalar value.
     """
+    context = {"analysis_run_id": str(analysis_run_id) if analysis_run_id else None}
     if result_type == "growth_rate":
-        # The slope of ln(biomass) against time (`app/core/calculations.py:86,100-101`),
-        # and analysis reads time from `Measurement.time_hours`
+        # The slope of ln(biomass) against time (`app/core/calculations.py`,
+        # `calculate_growth_rate`), and analysis reads time from `Measurement.time_hours`
         # (`app/services/analysis_results.py`, `_group_measurements_by_variable`). Per-hour
         # whatever the biomass unit is, so this branch never consults the snapshot.
         return "1/h"
     if result_type == "productivity":
-        # product_formed / elapsed_time_hours (`app/core/calculations.py:184-188`).
-        product = _role_unit(selected_variables, "product", result_type=result_type)
+        # product_formed / elapsed_time_hours (`app/core/calculations.py`,
+        # `calculate_productivity`).
+        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
         return f"{product}/h" if product else None
     if result_type == "yield":
-        # product_formed / substrate_consumed (`app/core/calculations.py:147-157`).
-        product = _role_unit(selected_variables, "product", result_type=result_type)
-        substrate = _role_unit(selected_variables, "substrate", result_type=result_type)
+        # product_formed / substrate_consumed (`app/core/calculations.py`,
+        # `calculate_yield`).
+        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
+        substrate = _role_unit(
+            selected_variables, "substrate", result_type=result_type, **context
+        )
         if product is None or substrate is None:
             return None
         return f"{product}/{_as_denominator(substrate)}"
@@ -104,9 +112,11 @@ def _role_unit(
     role: str,
     *,
     result_type: str,
+    analysis_run_id: str | None,
 ) -> str | None:
     if not isinstance(selected_variables, Mapping):
         return None
+    context = {"role": role, "result_type": result_type, "analysis_run_id": analysis_run_id}
     if role not in selected_variables:
         # A method records the role it consumed on the same return that emits the result
         # spec (`analysis_methods.py`, YieldMethod/ProductivityMethod), so a metric of this
@@ -115,14 +125,22 @@ def _role_unit(
             "Analysis run has no %s variable for a %s metric",
             role,
             result_type,
-            extra={"role": role, "result_type": result_type},
+            extra=context,
         )
         return None
     snapshot = selected_variables.get(role)
     if not isinstance(snapshot, Mapping):
+        # `analysis_variable_snapshot` always writes an object, so this is the same damage
+        # class as a non-object run snapshot rather than a variable without a unit.
+        logger.warning(
+            "Analysis run %s variable snapshot is not an object",
+            role,
+            extra={**context, "type": type(snapshot).__name__},
+        )
         return None
     unit = snapshot.get("unit")
-    # A blank or absent unit is an honest "the ingest recorded none", not a failure.
+    # `AnalysisVariableSnapshot.unit` is `str | None`, so a null or blank one is an honest
+    # "the ingest recorded none", not a failure.
     if not isinstance(unit, str) or not unit.strip():
         return None
     return unit.strip()
@@ -131,8 +149,9 @@ def _role_unit(
 class _SelectedVariablesCache:
     """Resolve each metric's parent analysis-run variable snapshot at most once.
 
-    A run's latest metrics normally share one analysis run, and every result type of a
-    recompute certainly does, so the per-row lookup collapses to a single fetch.
+    Every metric a recompute writes shares one analysis run, so the rows a later list read
+    returns normally do too and the per-row lookup collapses to a single fetch. (Recompute
+    itself never comes through here: it already holds the run it produced.)
 
     The id is the metric row's own ``analysis_run_id`` FK and only a unit label is read
     from it, so this deliberately does not re-scope by workspace: a derived metric whose
@@ -157,16 +176,23 @@ class _SelectedVariablesCache:
     def _load(self, analysis_run_id: UUID) -> Mapping[str, object] | None:
         analysis_run = self._db.get(AnalysisRun, analysis_run_id)
         if analysis_run is None:
-            # The FK cannot dangle, so this is referential damage rather than a metric
-            # that simply has no unit. Degrade to unlabelled, but say so.
+            # Either the run was deleted between reading these metric rows and this fetch
+            # — benign, the FK would then be nulled — or the reference is damaged. Neither
+            # is "this metric has no unit". Degrade to unlabelled, but say so.
             logger.warning(
-                "Derived metric references a missing analysis run",
+                "Derived metric references an analysis run that is no longer readable",
                 extra={"analysis_run_id": str(analysis_run_id)},
             )
             return None
         snapshot = analysis_run.selected_variables
         if snapshot is None:
-            # Nullable column: a run whose methods all missed their roles records nothing.
+            # `AnalysisService._persist` is the only writer and always stores an object —
+            # `{}` when no method matched a role — so a NULL is a run this service did not
+            # write, and every unit on it is silently lost.
+            logger.warning(
+                "Analysis run recorded no selected_variables snapshot",
+                extra={"analysis_run_id": str(analysis_run_id)},
+            )
             return None
         if not isinstance(snapshot, Mapping):
             logger.warning(
@@ -190,7 +216,7 @@ def _as_denominator(unit: str) -> str:
 
 @dataclass(frozen=True)
 class DerivedMetricRead:
-    """Latest derived metric plus computed freshness state."""
+    """Latest derived metric plus the freshness and unit resolved for it at read time."""
 
     metric: DerivedMetric
     stale: bool
@@ -293,7 +319,11 @@ class DerivedMetricService:
                 current_lineage_hash=current_hash,
                 requested_quality_filter=requested_quality_filter,
                 computed_quality_filter=normalize_quality_filter(row.quality_filter),
-                unit=value_unit(row.result_type, selected_variables.get(row.analysis_run_id)),
+                unit=value_unit(
+                    row.result_type,
+                    selected_variables.get(row.analysis_run_id),
+                    analysis_run_id=row.analysis_run_id,
+                ),
             )
             for row in latest.values()
         ]

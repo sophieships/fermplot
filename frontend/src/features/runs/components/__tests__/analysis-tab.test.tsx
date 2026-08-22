@@ -273,8 +273,9 @@ describe('AnalysisTab', () => {
   });
 
   it('does not claim a row is clean when nothing recorded its warnings', async () => {
-    // `_result_payload` always writes the key, so a payload without it is an older row:
-    // "nobody looked" is not the same claim as "nothing was found".
+    // `value_json` is nullable in the column and in the response schema, so a payload the
+    // client cannot vouch for must not be reported as clean: "nobody looked" is not the
+    // same claim as "nothing was found".
     listDerived.mockResolvedValue(
       derivedResponse([metric({ value_json: { scalar_outputs: { growth_rate: 0.4 } } })])
     );

@@ -94,10 +94,10 @@ class DerivedMetricRead(BaseModel):
         # schema refuses an empty string, so the two contracts have to agree.
         min_length=1,
         description=(
-            "Unit of value_numeric, composed by the server from the parent analysis run's "
-            "selected variables. A growth rate is always 1/h. Null whenever value_numeric "
-            "is null, and for a composed unit whose run recorded no unit for one of its "
-            "roles."
+            "Unit of value_numeric. A growth rate is 1/h whatever the biomass unit is; a "
+            "productivity and a yield are composed from the units the parent analysis run "
+            "recorded for their roles. Null whenever value_numeric is null, and for a "
+            "composed unit whose run recorded no unit for one of its roles."
         ),
     )
     value_numeric: Optional[float] = None

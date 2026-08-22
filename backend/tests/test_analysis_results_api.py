@@ -1251,6 +1251,7 @@ def test_value_unit_returns_none_when_a_role_unit_is_missing():
     # the guard rather than short-circuiting on the result type.
     assert value_unit("productivity", None) is None
     assert value_unit("yield", None) is None
+    # A role present with a non-object snapshot is damage, not a variable without a unit.
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": "not-a-mapping"}) is None
     assert value_unit("productivity", {"product": {"unit": "g"}}) == "g/h"
     # Simple denominators stay bare.
@@ -1340,7 +1341,7 @@ def test_derived_metric_latest_resolves_each_analysis_run_once():
 
 
 def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(caplog):
-    """A missing parent run is reported; a run that recorded nothing is not."""
+    """Both a missing parent run and a NULL snapshot degrade, and both are reported."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
@@ -1373,10 +1374,11 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
         "productivity": None,
         "yield": None,
     }
-    # A NULL snapshot is an expected state; a non-null FK with no row is referential damage.
+    # `AnalysisService._persist` always stores an object, so neither state is reachable
+    # through this service; both are reported rather than absorbed as "no unit".
     messages = [record.message for record in caplog.records]
-    assert any("missing analysis run" in message for message in messages)
-    assert sum("missing analysis run" in message for message in messages) == 1
+    assert sum("no longer readable" in message for message in messages) == 1
+    assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 
 @pytest.mark.asyncio

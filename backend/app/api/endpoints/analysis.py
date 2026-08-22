@@ -394,7 +394,11 @@ async def recompute_run_derived_metrics(
             computed_quality_filter=normalize_quality_filter(metric.quality_filter),
             # The run that just produced these rows is in hand, so the unit comes straight
             # from it rather than through the list read's parent-run lookup.
-            unit=value_unit(metric.result_type, recompute.analysis_run.selected_variables),
+            unit=value_unit(
+                metric.result_type,
+                recompute.analysis_run.selected_variables,
+                analysis_run_id=recompute.analysis_run.id,
+            ),
         )
         for metric in recompute.metrics
     ]

@@ -79,13 +79,14 @@ function unitLabel(metric: DerivedMetricRead): string | null {
 }
 
 /**
- * The diagnostics this metric's own computation recorded, or null when it recorded none.
+ * The diagnostics this metric's own computation recorded, or null if the payload carried none.
  *
  * They ride inside `value_json` rather than in a field of their own
  * (`backend/app/services/derived_metrics.py`, `_result_payload`), and are the row-level
- * counterpart of the warnings the analysis-run history lists. `_result_payload` always writes
- * the key, so a payload without it is a row from before that helper — "nobody looked", which
- * is not the same claim as "nothing was found".
+ * counterpart of the warnings the analysis-run history lists. `_result_payload` has written
+ * the key since derived metrics existed, but the column and the response field are both
+ * nullable, so this is the same external-data guard `unitLabel` applies: a payload the client
+ * cannot vouch for must read "nobody looked", not "nothing was found".
  */
 function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] | null {
   return metric.value_json?.warnings ?? null;
@@ -96,7 +97,15 @@ function warningsCell(
   warnings: readonly AnalysisWarning[] | null,
   idPrefix: string
 ): React.ReactElement {
-  if (warnings === null) return <span className="text-muted-foreground">--</span>;
+  if (warnings === null) {
+    // `--` is the table's "cannot say" everywhere else too, so the reason rides on a title:
+    // this row is not being called clean.
+    return (
+      <span className="text-muted-foreground" title="No diagnostics were recorded for this row">
+        --
+      </span>
+    );
+  }
   if (warnings.length === 0) return <span className="text-muted-foreground">None</span>;
   return <WarningDisclosure warnings={warnings} idPrefix={idPrefix} />;
 }
@@ -139,10 +148,10 @@ function WarningDisclosure({
 /**
  * Analysis-run quality filters that differ from the requested one.
  *
- * `latest_for_run` drops every metric whose computed filter differs from the request
- * (`backend/app/services/derived_metrics.py`, `latest_for_run`), so an empty table is not proof that a
- * run has no analysis — for a dropped row the run history is the only surviving record of the
- * filter it was computed under.
+ * `latest_for_run` (`backend/app/services/derived_metrics.py`) drops every metric whose
+ * computed filter differs from the request, so an empty table is not proof that a run has no
+ * analysis — for a dropped row the run history is the only surviving record of the filter it
+ * was computed under.
  */
 function computedElsewhere(
   requested: readonly Quality[],
@@ -416,7 +425,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
           )}
           {/* Recompute is the write that fills this table: `materialize_analysis_run` has one
-              production caller, `recompute_run` (`backend/app/services/derived_metrics.py`, `recompute_run`),
+              production caller, `recompute_run` (`backend/app/services/derived_metrics.py`),
               while POST /analysis-runs records analysis results alone. */}
           <p className="text-sm text-muted-foreground">
             Requested quality: {filterLabel(requested)}. Recompute materializes a new version of

@@ -29,9 +29,9 @@ export const AnalysisRunListItemSchema = z.object({
   // absent nor empty even though it is only ever displayed.
   method_version: z.string().min(1),
   // The quality values this run was computed over. Needed to explain an empty derived-metric
-  // list: `latest_for_run` drops rows whose filter differs from the requested one
-  // (`backend/app/services/derived_metrics.py`, `latest_for_run`), so for a dropped row the run history
-  // is the only surviving record of the filter it was computed under.
+  // list: `latest_for_run` (`backend/app/services/derived_metrics.py`) drops rows whose filter
+  // differs from the requested one, so for a dropped row the run history is the only
+  // surviving record of the filter it was computed under.
   quality_filter: z.array(QualitySchema).nullable().optional(),
   warnings: z.array(AnalysisWarningSchema).nullable().optional(),
   status: z.string().min(1),
@@ -90,10 +90,10 @@ export const DerivedMetricReadSchema = z.object({
   method_version: z.string().min(1),
   version: z.number().int().positive(),
   stale: z.boolean(),
-  // The unit of `value_numeric`, composed server-side from the parent analysis run's
-  // selected variables (`backend/app/services/derived_metrics.py`, `value_unit`). The row
-  // itself stores no unit, and the tab must never infer one from the variable: a growth rate
-  // off a `g/L` biomass series is `1/h`. Null whenever the server could not name one.
+  // The unit of `value_numeric`, labelled server-side (`backend/app/services/derived_metrics.py`,
+  // `value_unit`). The row itself stores no unit, and the tab must never infer one from the
+  // variable: a growth rate off a `g/L` biomass series is `1/h`. Null whenever `value_numeric`
+  // is null, and whenever the server could not name a unit for the value.
   unit: z.string().min(1).nullable().optional(),
   value_numeric: z.number().nullable().optional(),
   // Shaped only where the tab reads it. `warnings` is the row's own diagnostics list, which
