@@ -280,6 +280,11 @@ def test_analysis_service_persists_run_inputs_and_results():
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
+    # The seam: `value_unit` reads this snapshot, so assert against the one the service
+    # actually wrote rather than a hand-written fixture. Rekeying `selected_variables` or
+    # renaming its `unit` key would otherwise blank every composed unit silently.
+    assert value_unit("yield", execution.analysis_run.selected_variables) == "g/L/(g/L)"
+    assert value_unit("productivity", execution.analysis_run.selected_variables) == "g/L/h"
     assert {result.result_type for result in execution.analysis_run.results} >= {
         "growth_rate",
         "productivity",
@@ -1242,6 +1247,11 @@ def test_value_unit_returns_none_when_a_role_unit_is_missing():
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": None}}) is None
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "  "}}) is None
     assert value_unit("productivity", {}) is None
+    # Unlike growth_rate, the composed types do read the snapshot, so a null one reaches
+    # the guard rather than short-circuiting on the result type.
+    assert value_unit("productivity", None) is None
+    assert value_unit("yield", None) is None
+    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": "not-a-mapping"}) is None
     assert value_unit("productivity", {"product": {"unit": "g"}}) == "g/h"
     # Simple denominators stay bare.
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "g"}}) == "g/g"
@@ -1289,6 +1299,84 @@ def test_derived_metric_latest_labels_units_from_the_parent_analysis_run():
 
     units = {read.metric.variable_code: read.unit for read in reads}
     assert units == {"biomass": "1/h", "product": "g/L/(g/L)", "acetate": None}
+
+
+class CountingGetDB(FakeAnalysisDB):
+    """FakeAnalysisDB that records every primary-key fetch."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.get_calls = []
+
+    def get(self, model, object_id):
+        self.get_calls.append((model, object_id))
+        return super().get(model, object_id)
+
+
+def test_derived_metric_latest_resolves_each_analysis_run_once():
+    """Rows sharing an analysis run must not each pay for their own parent fetch."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
+    analysis_run = _unit_analysis_run(run_id, {"product": {"unit": "g/L"}})
+    metrics = [
+        _derived_metric(
+            run_id,
+            analysis_run_id=analysis_run.id,
+            result_type=result_type,
+            variable_code="product",
+        )
+        for result_type in ("productivity", "yield")
+    ]
+    db = CountingGetDB(
+        derived_metrics=metrics,
+        analysis_runs=[analysis_run],
+        measurements=measurements,
+    )
+
+    DerivedMetricService().latest_for_run(db, run_id=run_id)
+
+    assert db.get_calls == [(AnalysisRun, analysis_run.id)]
+
+
+def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(caplog):
+    """A missing parent run is reported; a run that recorded nothing is not."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
+    empty_run = _unit_analysis_run(run_id, None)
+    missing_run_id = uuid4()
+    unlabelled = _derived_metric(
+        run_id,
+        analysis_run_id=empty_run.id,
+        result_type="productivity",
+        variable_code="product",
+    )
+    dangling = _derived_metric(
+        run_id,
+        analysis_run_id=missing_run_id,
+        result_type="yield",
+        variable_code="product",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.services.derived_metrics"):
+        reads = DerivedMetricService().latest_for_run(
+            FakeAnalysisDB(
+                derived_metrics=[unlabelled, dangling],
+                analysis_runs=[empty_run],
+                measurements=measurements,
+            ),
+            run_id=run_id,
+        )
+
+    assert {read.metric.result_type: read.unit for read in reads} == {
+        "productivity": None,
+        "yield": None,
+    }
+    # A NULL snapshot is an expected state; a non-null FK with no row is referential damage.
+    messages = [record.message for record in caplog.records]
+    assert any("missing analysis run" in message for message in messages)
+    assert sum("missing analysis run" in message for message in messages) == 1
 
 
 @pytest.mark.asyncio
@@ -1425,6 +1513,7 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
                 current_lineage_hash="current-hash",
                 requested_quality_filter=("good", "suspect"),
                 computed_quality_filter=("good", "suspect"),
+                unit=None,
             )
         ],
     )
