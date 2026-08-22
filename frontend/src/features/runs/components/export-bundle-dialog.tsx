@@ -97,10 +97,21 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
   // at an unticked Audit trail among six ticked siblings.
   const included = offered.filter(({ id }) => !excluded.has(id));
 
-  // Reopening starts from the default again: unticking everything, cancelling, and coming
-  // back otherwise showed an empty dialog with Download disabled. Done on the transition
-  // rather than in an effect, so the first painted frame is already reset.
+  /**
+   * The one place the dialog opens or closes.
+   *
+   * Closing is refused while a download runs, because the request carries on either way
+   * and `downloadBlob` would drop a file into Downloads after the user had visibly
+   * dismissed the dialog. Guarded here rather than on `onEscapeKeyDown`/`onInteractOutside`
+   * because `DialogContent` also renders its own close button, which calls `onOpenChange`
+   * directly and would sail past both (`components/ui/dialog.tsx:58`).
+   *
+   * Opening resets the ticks, so unticking everything and cancelling does not come back to
+   * a dialog with Download disabled. Done on the transition rather than in an effect, so
+   * the first painted frame is already reset.
+   */
   function setOpenAndReset(next: boolean) {
+    if (!next && downloading) return;
     if (next) setExcluded(new Set());
     setOpen(next);
   }
@@ -156,17 +167,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
         <IconDownload className="h-4 w-4 mr-2" />
         Export bundle…
       </Button>
-      <DialogContent
-        // Escape and outside-click are held shut while a download runs, to match the
-        // disabled Cancel: the request keeps going either way, so letting the dialog go
-        // would drop a file into Downloads after the user visibly dismissed it.
-        onEscapeKeyDown={(event) => {
-          if (downloading) event.preventDefault();
-        }}
-        onInteractOutside={(event) => {
-          if (downloading) event.preventDefault();
-        }}
-      >
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Export bundle</DialogTitle>
           <DialogDescription>

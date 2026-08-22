@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunStatus } from '@/features/runs/types';
 import { apiClient } from '@/lib/api/client';
-import { APIError } from '@/lib/api/errors';
+import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
 
@@ -240,6 +240,69 @@ describe('export bundle dialog', () => {
         'The audit trail travels only for a workspace admin.'
       )
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Escape', async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'the close button',
+      async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Close' })),
+    ],
+  ])('cannot be dismissed with %s while the bundle is building', async (_name, dismiss) => {
+    // The request carries on either way, so a dismissed dialog would still drop a file into
+    // Downloads. The close button matters on its own: it calls onOpenChange directly and
+    // sails past onEscapeKeyDown/onInteractOutside.
+    let release: (value: { blob: Blob; filename: string | null }) => void = () => {};
+    state.getBlob.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      })
+    );
+    const user = await openDialog();
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+    await screen.findByRole('status');
+
+    await dismiss(user);
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    release({ blob: new Blob(['PK']), filename: 'run-a.zip' });
+    await waitFor(() => expect(state.downloadBlob).toHaveBeenCalled());
+  });
+
+  it('says why Download is disabled with nothing ticked', async () => {
+    const user = await openDialog();
+    const dialog = within(await screen.findByRole('dialog'));
+
+    for (const checkbox of dialog.getAllByRole('checkbox')) {
+      await user.click(checkbox);
+    }
+
+    expect(dialog.getByText('Select at least one component to export.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      new APIError(500, 'Server Error', { detail: '<html>gateway</html>' }),
+      'The server could not build the bundle. Try again shortly.',
+    ],
+    [
+      new NetworkError('Network request failed'),
+      'Could not reach the server. Check your connection and try again.',
+    ],
+    [
+      new TimeoutError('Request timed out after 120000ms', 120_000),
+      'The bundle took too long to build. Try exporting fewer components.',
+    ],
+  ])('turns %s into an actionable sentence', async (error, expected) => {
+    // A 5xx body is read as text, so an unguarded gateway page would reach the toast whole;
+    // and a dropped connection is not a slow build, so it must not suggest fewer components.
+    state.getBlob.mockRejectedValue(error);
+    const user = await openDialog();
+
+    await user.click(await screen.findByRole('button', { name: 'Download' }));
+
+    await waitFor(() => expect(state.toastError).toHaveBeenCalledWith(expected));
   });
 
   it('reports a rejected download instead of saving an error page', async () => {
