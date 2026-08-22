@@ -99,14 +99,20 @@ ci-security:
 # what makes this too expensive to run per merge in CI.
 IMAGE_OWNER ?= sophieships
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null)
-GIT_DIRTY := $(shell git status --porcelain --untracked-files=normal 2>/dev/null | head -c 1)
+# A failing `git status` must not read as "clean". Piping it would hand this the pipe's
+# exit status (always 0), so the result is spelled out instead. Under FORCE=1 this
+# parse-time value is the only dirty signal, because the in-recipe check is skipped.
+GIT_DIRTY := $(shell s="$$(git status --porcelain --untracked-files=normal 2>/dev/null)" || echo unknown; [ -z "$$s" ] || echo dirty)
 # Plain `=`, deliberately not `?=`: IMAGE_TAG is already an environment variable in
 # this repo (.env.example, docker-compose.base.yml, docker/README.md), so `?=` would
 # silently publish under whatever tag the local compose stack last exported. A
-# command-line `make publish-images IMAGE_TAG=...` still overrides. The -dirty suffix
-# keeps a FORCE=1 publish from claiming to be a commit it is not.
-IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-dirty)
-BUILDX_BUILDER ?= fermplot-multiarch
+# command-line `make publish-images IMAGE_TAG=...` still overrides. The -dirty and
+# -unknown suffixes keep a FORCE=1 publish from claiming to be a commit it is not.
+IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
+# `:=`, not `?=`: BUILDX_BUILDER is a documented buildx environment variable, so `?=`
+# would silently hand this target whatever builder a developer's shell exports —
+# including `default`, which cannot build multi-platform at all.
+BUILDX_BUILDER := fermplot-multiarch
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
@@ -142,7 +148,11 @@ publish-images:
 			echo "publish-images: cannot reach origin to check main is current; refusing (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
-		if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse FETCH_HEAD)" ]; then \
+		head_sha="$$(git rev-parse HEAD)" && fetched_sha="$$(git rev-parse FETCH_HEAD)" || { \
+			echo "publish-images: could not resolve HEAD or FETCH_HEAD to compare against origin/main; refusing." >&2; \
+			exit 1; \
+		}; \
+		if [ "$$head_sha" != "$$fetched_sha" ]; then \
 			echo "publish-images: local main is not at origin/main; images must match merged code (FORCE=1 overrides)." >&2; \
 			exit 1; \
 		fi; \
@@ -152,6 +162,10 @@ publish-images:
 	@# It deliberately proves nothing about the credential still being usable: an expired
 	@# token still 403s at push time, which is not a contradiction of this check.
 	@config="$${DOCKER_CONFIG:-$$HOME/.docker}/config.json"; \
+	if [ -e "$$config" ] && [ ! -r "$$config" ]; then \
+		echo "publish-images: $$config exists but is not readable, so the ghcr.io login cannot be checked." >&2; \
+		exit 1; \
+	fi; \
 	if ! grep -qs '"ghcr\.io"' "$$config"; then \
 		echo "publish-images: no ghcr.io entry in $$config; docker has never logged in to ghcr.io. Run:" >&2; \
 		echo "  gh auth refresh -s write:packages,read:packages" >&2; \
@@ -160,12 +174,16 @@ publish-images:
 	fi
 	@# Docker Desktop's default `docker` driver refuses multi-platform builds unless the
 	@# containerd image store is enabled, so use a dedicated docker-container builder
-	@# rather than depending on that setting. The second inspect starts the instance and
-	@# fails here, loudly, instead of mid-build when a stale or wrong-driver builder of
-	@# the same name was left behind or its QEMU/binfmt handlers are missing.
+	@# rather than depending on that setting. --bootstrap proves only that the instance
+	@# starts; the driver assertion is what catches a same-named builder left behind with
+	@# the wrong driver, which otherwise fails deep inside the first build.
 	@docker buildx inspect $(BUILDX_BUILDER) >/dev/null 2>&1 || \
 		docker buildx create --name $(BUILDX_BUILDER) --driver docker-container >/dev/null
 	@docker buildx inspect --bootstrap $(BUILDX_BUILDER) >/dev/null
+	@if [ "$$(docker buildx inspect $(BUILDX_BUILDER) | awk '$$1 == "Driver:" { print $$2 }')" != "docker-container" ]; then \
+		echo "publish-images: builder '$(BUILDX_BUILDER)' is not a docker-container builder; a multi-platform --push would fail mid-build." >&2; \
+		exit 1; \
+	fi
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/backend/Dockerfile --target runner \
 		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
