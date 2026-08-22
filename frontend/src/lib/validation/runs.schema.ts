@@ -67,26 +67,36 @@ export const RunDetailSchema = z.object({
  * Mirrors `RunPatchStatus` (`backend/app/schemas/runs.py:38`), which deliberately omits
  * `archived`: archiving is the admin-gated DELETE, and restoring an archived run is an
  * ordinary PATCH back to one of these. Written as its own enum rather than reusing
- * `RunStatus`, because the two vocabularies are not the same set.
+ * `RunStatus`, because the two vocabularies are not the same set — `RunStatus` is every
+ * status a run may *carry*, this is only the subset a PATCH may *set*.
  */
 export const RunPatchStatusSchema = z.enum(['draft', 'running', 'completed']);
 
 /**
- * The run PATCH body, mirroring `RunUpdate` (`backend/app/schemas/runs.py:86-118`).
+ * The run PATCH body, mirroring `RunUpdate` (`backend/app/schemas/runs.py:86-119`).
  *
- * `.strict()` mirrors the server's `extra: "forbid"`, and the emptiness refinement mirrors
- * its `_require_one_field` validator, so a body the server would 422 never leaves the
- * client. `description` accepts `null` because that is how the server is told to clear it —
- * an empty string would come back as `""` and fail `RunDetailSchema`'s `min(1)`.
+ * `.strict()` mirrors the server's `extra: "forbid"`, and the refinement mirrors its
+ * `_require_one_field` validator. `description` accepts `null` because that is how the
+ * server is told to clear it — an empty string would come back as `""` and fail
+ * `RunDetailSchema`'s `min(1)`.
  */
 export const RunUpdateSchema = z
   .object({
-    name: z.string().trim().min(1).max(255).optional(),
+    // `.max(255)` runs BEFORE `.trim()` so it measures the same string the server does:
+    // pydantic applies `Field(max_length=255)` in core validation, ahead of the
+    // `_normalize_name` after-validator that strips (`backend/app/schemas/runs.py:96-105`).
+    // Trimming first would let 255 characters plus trailing spaces through here and 422
+    // there.
+    name: z.string().max(255).trim().min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     status: RunPatchStatusSchema.optional(),
   })
   .strict()
-  .refine((body) => Object.keys(body).length > 0, {
+  // `Object.values`, not `Object.keys`: zod keeps an explicitly-present-but-undefined key
+  // in its output, while `JSON.stringify` drops it. Counting keys would pass
+  // `{ name: undefined }` — a natural shape for an edit form — and then PATCH the literal
+  // `{}` the server rejects.
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
     message: 'at least one run field must be provided',
   });
 
@@ -393,7 +403,6 @@ export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
 export type RunPatchStatus = z.infer<typeof RunPatchStatusSchema>;
 export type RunUpdate = z.input<typeof RunUpdateSchema>;
-export type ParsedRunUpdate = z.infer<typeof RunUpdateSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;
 export type RunFacetValue = z.infer<typeof RunFacetValueSchema>;
 export type RunFacetBucket = z.infer<typeof RunFacetBucketSchema>;

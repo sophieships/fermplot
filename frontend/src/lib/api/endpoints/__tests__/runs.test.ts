@@ -193,6 +193,35 @@ describe('runsAPI.update', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('rejects a body whose only key is explicitly undefined', async () => {
+    // zod keeps the key, `JSON.stringify` drops it: counting keys instead of values would
+    // send the literal `{}` the server rejects.
+    await expect(runsAPI.update(runAId, { name: undefined })).rejects.toThrow(ValidationError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('measures the name length before trimming, as the server does', async () => {
+    // pydantic checks max_length ahead of its stripping validator, so 255 characters plus
+    // trailing spaces is a 422 there and must be one here.
+    await expect(runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` })).rejects.toThrow(
+      ValidationError
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('accepts a name that is exactly the server limit', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(runDetail), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await runsAPI.update(runAId, { name: 'a'.repeat(255) });
+
+    expect(mockFetch).toHaveBeenCalled();
+  });
+
   it('rejects a blank rename before reaching the network', async () => {
     await expect(runsAPI.update(runAId, { name: '   ' })).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
@@ -211,6 +240,33 @@ describe('runsAPI.update', () => {
       runsAPI.update(runAId, { nickname: 'x' } as unknown as { name: string })
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('runsAPI.get', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it.each(['archived', 'draft'])('parses a run whose status is %s', async (status) => {
+    // RunDetailSchema is a `z.nativeEnum(RunStatus)`; a status the backend writes but the
+    // enum omits fails the parse and takes the whole response with it.
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: runAId,
+          name: 'Run A',
+          status,
+          created_at: '2026-08-01T00:00:00Z',
+          updated_at: '2026-08-01T00:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
   });
 });
 

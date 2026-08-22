@@ -4,10 +4,16 @@ export enum RunStatus {
   COMPLETED = 'completed',
   FAILED = 'failed',
   ABORTED = 'aborted',
-  // The status DELETE /runs/{id} sets (`ARCHIVED_RUN_STATUS`,
-  // `backend/app/schemas/runs.py:33`). Without it here every run schema is a
-  // `z.nativeEnum(RunStatus)` that rejects the archived run its own restore banner exists
-  // to show, and `?status=archived` could not be requested at all.
+  // The two statuses the backend actually writes that this enum did not carry. Every run
+  // schema is a `z.nativeEnum(RunStatus)` (`runs.schema.ts`), so a status missing here is
+  // not a cosmetic gap — it fails the parse and takes the whole response with it.
+  //
+  // `draft` is `runs.status`'s server default (`backend/app/models/domain.py:1420`) and a
+  // status `RunPatchStatusSchema` may set, so a run could carry it and be unreadable.
+  // `archived` is what DELETE /runs/{id} sets (`ARCHIVED_RUN_STATUS`,
+  // `backend/app/schemas/runs.py:33`); without it the restore banner could never render
+  // the run it exists for, and `?status=archived` could not be requested at all.
+  DRAFT = 'draft',
   ARCHIVED = 'archived',
 }
 

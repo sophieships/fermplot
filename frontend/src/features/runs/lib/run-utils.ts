@@ -10,6 +10,13 @@ export function getStatusColor(status: RunStatus | string): string {
       return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
     case RunStatus.ABORTED:
       return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
+    // The runs table reads this copy, and the archived filter this branch added makes
+    // archived rows routinely visible — without these two they wore the grey fallback
+    // here while the detail page showed them amber.
+    case RunStatus.ARCHIVED:
+      return 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900';
+    case RunStatus.DRAFT:
+      return 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800';
     default:
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
   }

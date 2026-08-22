@@ -85,6 +85,8 @@ function getStatusColor(status: RunStatus): string {
       return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
     case RunStatus.ARCHIVED:
       return 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900';
+    case RunStatus.DRAFT:
+      return 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800';
     default: {
       const _exhaustive: never = status;
       return _exhaustive;
