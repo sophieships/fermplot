@@ -669,6 +669,15 @@ retry once on uniqueness collisions. Recompute materialization is audit-logged
 with run id, analysis run id, derived metric ids, method version, quality
 filter, lineage hash, and count.
 
+Each row carries a `unit` describing its own value, composed by the server from the
+parent analysis run's `selected_variables` snapshot: a growth rate is `1/h` whatever
+the biomass unit is, productivity is the product unit per hour, and a yield is the
+product unit over the substrate unit. It is `null` for a result type with no scalar
+value (`peaks`) and for a value whose roles carry no recorded unit. Clients must not
+infer a unit from the source variable. The warnings one metric's computation raised
+travel with the row inside `value_json.warnings`; the analysis run's own warnings stay
+on the run.
+
 Each row carries a lineage hash computed from the curated `Measurement` inputs
 used by the analysis. Reads compare that stored hash with current curated
 measurements for the requested quality filter and return `stale: true` when
