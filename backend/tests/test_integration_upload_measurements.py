@@ -290,6 +290,56 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 
 
 @pytest.mark.integration
+def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """A data source with no uploaded file still short-circuits to a usable 200.
+
+    `file_id` is `Optional[str]` on `FileUploadResponse` precisely because of this path,
+    and `run_id` stays non-null so the client can navigate to the run (#490).
+    """
+    api_key = "test-duplicate-null-file-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+    checksum = hashlib.sha256(csv_content.encode("utf-8")).hexdigest()
+    run_id = _create_run("duplicate-without-uploaded-file")
+
+    with SessionLocal() as db:
+        db.add(
+            DataSource(
+                workspace_id=LEGACY_QUARANTINE_ID,
+                run_id=run_id,
+                uploaded_file_id=None,
+                source_type="csv_upload",
+                source_name="duplicate-null-file.csv",
+                checksum=checksum,
+            )
+        )
+        db.commit()
+
+    response = _post_upload(
+        client,
+        api_key,
+        "duplicate-null-file.csv",
+        csv_content,
+        run_id=run_id,
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["is_duplicate"] is True
+    assert payload["file_id"] is None
+    assert payload["run_id"] == run_id
+    assert payload["data_source_id"]
+
+
+@pytest.mark.integration
 def test_duplicate_upload_persists_missing_run_timezone_backfill(
     requires_postgres, client, monkeypatch, tmp_path
 ):
