@@ -198,6 +198,76 @@ describe('AnalysisTab', () => {
     expect(await screen.findByText('OD 600')).toBeInTheDocument();
   });
 
+  it('labels a scalar value with the unit the API sent', async () => {
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({ unit: '1/h' }),
+        metric({
+          id: 'metric-yield',
+          result_type: 'yield',
+          unit: null,
+          value_numeric: 0.82,
+          value_json: { scalar_outputs: { yield: 0.82 } },
+        }),
+      ])
+    );
+    renderTab();
+
+    const growth = await screen.findByTestId('analysis-metric-metric-1');
+    expect(growth).toHaveTextContent('0.4167');
+    expect(within(growth).getByText('1/h')).toBeInTheDocument();
+    // A row the server could not label shows the number alone rather than a guessed unit.
+    expect(screen.getByTestId('analysis-metric-metric-yield')).toHaveTextContent('0.82');
+    expect(screen.getByTestId('analysis-metric-metric-yield')).not.toHaveTextContent('1/h');
+  });
+
+  it('does not label a series-only row with a unit', async () => {
+    // `series` is not a quantity, so a unit beside it would describe nothing.
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({
+          result_type: 'peaks',
+          unit: 'g/L',
+          value_numeric: null,
+          value_json: { series_outputs: { peak_times: [1, 2] } },
+        }),
+      ])
+    );
+    renderTab();
+
+    const row = await screen.findByTestId('analysis-metric-metric-1');
+    expect(row).toHaveTextContent('series');
+    expect(row).not.toHaveTextContent('g/L');
+  });
+
+  it('marks a metric whose own computation recorded warnings and reveals their text', async () => {
+    listDerived.mockResolvedValue(
+      derivedResponse([
+        metric({
+          value_json: {
+            scalar_outputs: { growth_rate: 0.4166666 },
+            warnings: [
+              { code: 'sparse_data', message: 'growth_rate has too few points.', detail: {} },
+            ],
+          },
+        }),
+        metric({ id: 'metric-clean' }),
+      ])
+    );
+    renderTab();
+
+    const flagged = await screen.findByTestId('analysis-metric-metric-1');
+    const trigger = within(flagged).getByRole('button', { name: '1 warning' });
+    expect(screen.queryByText('growth_rate has too few points.')).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    expect(await screen.findByText('growth_rate has too few points.')).toBeInTheDocument();
+
+    // A metric with no warnings gets no marker at all.
+    const clean = screen.getByTestId('analysis-metric-metric-clean');
+    expect(within(clean).queryByRole('button')).not.toBeInTheDocument();
+    expect(clean).toHaveTextContent('None');
+  });
+
   it('expands the warnings an analysis run recorded', async () => {
     listRuns.mockResolvedValue(
       runsResponse([

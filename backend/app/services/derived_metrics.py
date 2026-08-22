@@ -41,6 +41,97 @@ PRIMARY_NUMERIC_KEYS = {
 }
 
 
+def value_unit(
+    result_type: str,
+    selected_variables: Mapping[str, object] | None,
+) -> str | None:
+    """Label the unit of a derived metric's own value, or ``None`` when unknowable.
+
+    A derived-metric row stores a bare number. The units of the series it was computed
+    from live on the parent analysis run's ``selected_variables`` snapshot, keyed by
+    analysis role (:func:`app.services.audit_snapshots.analysis_variable_snapshot`), so
+    the metrics list alone cannot label its own numbers.
+
+    The label describes the *computed* value, which is not the source variable's unit: a
+    growth rate calculated from a ``g/L`` biomass series is a per-hour slope, not ``g/L``.
+    This composes display labels from units the ingest already recorded and never converts
+    a value, so it is not a second unit framework (``docs/contracts/metric-identity.md:68``).
+
+    Args:
+        result_type: The metric's analysis output type.
+        selected_variables: The parent analysis run's selected-variable snapshot.
+
+    Returns:
+        A display unit, or ``None`` when the result type has no scalar unit or the
+        parent run recorded no unit for the role the value is derived from.
+    """
+    if result_type == "growth_rate":
+        # Slope of ln(biomass) against Measurement.time_hours, so per-hour whatever the
+        # biomass unit is (`app/core/calculations.py:62-63,100-101`).
+        return "1/h"
+    if result_type == "productivity":
+        # product_formed / elapsed_time_hours (`app/core/calculations.py:184-188`).
+        product = _role_unit(selected_variables, "product")
+        return f"{product}/h" if product else None
+    if result_type == "yield":
+        # product_formed / substrate_consumed (`app/core/calculations.py:147-157`).
+        product = _role_unit(selected_variables, "product")
+        substrate = _role_unit(selected_variables, "substrate")
+        if product is None or substrate is None:
+            return None
+        return f"{product}/{_as_denominator(substrate)}"
+    # `peaks` is series-only and records no selected variable at all
+    # (`app/services/analysis_methods.py` PeakMethod), so it has no scalar unit to name.
+    return None
+
+
+def _role_unit(selected_variables: Mapping[str, object] | None, role: str) -> str | None:
+    if not isinstance(selected_variables, Mapping):
+        return None
+    snapshot = selected_variables.get(role)
+    if not isinstance(snapshot, Mapping):
+        return None
+    unit = snapshot.get("unit")
+    if not isinstance(unit, str) or not unit.strip():
+        return None
+    return unit.strip()
+
+
+class _SelectedVariablesCache:
+    """Resolve each metric's parent analysis-run variable snapshot at most once.
+
+    A run's latest metrics normally share one analysis run, and every result type of a
+    recompute certainly does, so the per-row lookup collapses to a single fetch. Reading
+    through ``Session.get`` also serves later rows from the identity map.
+
+    The id is the metric row's own ``analysis_run_id`` FK and only a unit label is read
+    from it, so this deliberately does not re-scope by workspace: same-workspace lineage
+    is enforced in the database (``AGENTS.md`` "Workspace model").
+    """
+
+    def __init__(self, db: Session):
+        self._db = db
+        self._by_analysis_run_id: dict[UUID, Mapping[str, object] | None] = {}
+
+    def get(self, analysis_run_id: UUID | None) -> Mapping[str, object] | None:
+        """Return the selected-variable snapshot for one analysis run, if it has one."""
+        if analysis_run_id is None:
+            return None
+        if analysis_run_id not in self._by_analysis_run_id:
+            analysis_run = self._db.get(AnalysisRun, analysis_run_id)
+            snapshot = getattr(analysis_run, "selected_variables", None)
+            self._by_analysis_run_id[analysis_run_id] = (
+                snapshot if isinstance(snapshot, Mapping) else None
+            )
+        return self._by_analysis_run_id[analysis_run_id]
+
+
+def _as_denominator(unit: str) -> str:
+    # "g/L" under "g/L" has to read as g/L/(g/L); the unparenthesised g/L/g/L divides by g
+    # and multiplies by L. Simple symbols are left bare so the common case stays readable.
+    return f"({unit})" if any(token in unit for token in ("/", " ", "*")) else unit
+
+
 @dataclass(frozen=True)
 class DerivedMetricRead:
     """Latest derived metric plus computed freshness state."""
@@ -50,6 +141,9 @@ class DerivedMetricRead:
     current_lineage_hash: str
     requested_quality_filter: tuple[str, ...]
     computed_quality_filter: tuple[str, ...] | None
+    # Defaulted so a caller that cannot resolve the parent analysis run still reads as
+    # "unit unknown" rather than failing to construct.
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +229,7 @@ class DerivedMetricService:
             key = (row.result_type, row.variable_code, row.method_version)
             if key not in latest:
                 latest[key] = row
+        selected_variables = _SelectedVariablesCache(db)
         return [
             DerivedMetricRead(
                 metric=row,
@@ -142,6 +237,7 @@ class DerivedMetricService:
                 current_lineage_hash=current_hash,
                 requested_quality_filter=requested_quality_filter,
                 computed_quality_filter=normalize_quality_filter(row.quality_filter),
+                unit=value_unit(row.result_type, selected_variables.get(row.analysis_run_id)),
             )
             for row in latest.values()
         ]

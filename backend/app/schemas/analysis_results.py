@@ -88,6 +88,14 @@ class DerivedMetricRead(BaseModel):
     lineage_hash: str
     current_lineage_hash: str
     stale: bool
+    unit: Optional[str] = Field(
+        default=None,
+        description=(
+            "Unit of value_numeric, composed by the server from the parent analysis run's "
+            "selected variables. Null when the result type has no scalar value or the run "
+            "recorded no unit for the role the value derives from."
+        ),
+    )
     value_numeric: Optional[float] = None
     value_json: Optional[dict[str, Any]] = None
     quality_filter: Optional[list[str]] = None

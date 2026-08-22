@@ -90,8 +90,22 @@ export const DerivedMetricReadSchema = z.object({
   method_version: z.string().min(1),
   version: z.number().int().positive(),
   stale: z.boolean(),
+  // The unit of `value_numeric`, composed server-side from the parent analysis run's
+  // selected variables (`backend/app/services/derived_metrics.py`, `value_unit`). The row
+  // itself stores no unit, and the tab must never infer one from the variable: a growth rate
+  // off a `g/L` biomass series is `1/h`. Null whenever the server could not name one.
+  unit: z.string().min(1).nullable().optional(),
   value_numeric: z.number().nullable().optional(),
-  value_json: z.record(z.string(), z.unknown()).nullable().optional(),
+  // Shaped only where the tab reads it. `warnings` is the row's own diagnostics list, which
+  // rides inside this payload rather than in a field of its own
+  // (`backend/app/services/derived_metrics.py`, `_result_payload`); it is parsed as strictly
+  // as the run-history warnings so one malformed entry surfaces instead of vanishing. Every
+  // other key (`scalar_outputs`, `series_outputs`, `window_outputs`) passes through unknown.
+  value_json: z
+    .object({ warnings: z.array(AnalysisWarningSchema).nullable().optional() })
+    .catchall(z.unknown())
+    .nullable()
+    .optional(),
   computed_quality_filter: z.array(QualitySchema).nullable().optional(),
   created_at: z.string(),
 });

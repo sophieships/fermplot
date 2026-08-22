@@ -23,7 +23,7 @@ import {
   DEFAULT_ANALYSIS_QUALITY,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
-import type { DerivedMetricRead } from '@/lib/validation/analysis.schema';
+import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 
 const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
@@ -63,6 +63,64 @@ function metricValue(metric: DerivedMetricRead): string {
     return 'series';
   }
   return '--';
+}
+
+/**
+ * The unit to print beside a row's value, or null when none belongs there.
+ *
+ * Only a scalar gets one: `series` and `--` are not quantities a unit describes. The label is
+ * whatever the server composed for the metric itself (`unit` in `analysis.schema.ts`) and is
+ * never inferred here from the source variable.
+ */
+function unitLabel(metric: DerivedMetricRead): string | null {
+  if (metric.value_numeric == null) return null;
+  return metric.unit ?? null;
+}
+
+/**
+ * The diagnostics this metric's own computation recorded.
+ *
+ * They ride inside `value_json` rather than in a field of their own
+ * (`backend/app/services/derived_metrics.py`, `_result_payload`), and are the row-level
+ * counterpart of the warnings the analysis-run history lists.
+ */
+function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] {
+  return metric.value_json?.warnings ?? [];
+}
+
+/**
+ * A warning count that expands its text in place.
+ *
+ * Index keys: warnings carry no id, and code+message does not identify one either —
+ * YieldMethod and ProductivityMethod both report on the `product` role, so a run with no
+ * product-role variable holds two byte-identical missing_role warnings. The list is an
+ * immutable server snapshot that is never reordered or filtered here, so the index is stable
+ * for as long as the row exists.
+ */
+function WarningDisclosure({
+  warnings,
+  idPrefix,
+}: {
+  warnings: readonly AnalysisWarning[];
+  idPrefix: string;
+}): React.ReactElement {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="text-sm underline underline-offset-4">
+        {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
+          {warnings.map((warning, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: nothing else identifies a warning; the list is an immutable server snapshot (see above)
+            <li key={`${idPrefix}-${index}`}>
+              <span className="font-mono text-xs">{warning.code}</span> {warning.message}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 /**
@@ -198,29 +256,44 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
               <TableHead className="text-right">Version</TableHead>
               <TableHead>Method</TableHead>
               <TableHead>State</TableHead>
+              <TableHead>Warnings</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {metrics.map((metric) => (
-              <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
-                <TableCell className="font-medium">{metric.result_type}</TableCell>
-                <TableCell>
-                  {metric.variable_display_name ?? metric.variable_code ?? '--'}
-                </TableCell>
-                <TableCell>{metricValue(metric)}</TableCell>
-                <TableCell className="text-right">{metric.version}</TableCell>
-                <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
-                <TableCell>
-                  {metric.stale ? (
-                    <Badge variant="outline" title={STALE_EXPLANATION}>
-                      Stale
-                    </Badge>
-                  ) : (
-                    <span className="text-muted-foreground">Current</span>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
+            {metrics.map((metric) => {
+              const unit = unitLabel(metric);
+              const warnings = metricWarnings(metric);
+              return (
+                <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
+                  <TableCell className="font-medium">{metric.result_type}</TableCell>
+                  <TableCell>
+                    {metric.variable_display_name ?? metric.variable_code ?? '--'}
+                  </TableCell>
+                  <TableCell>
+                    {metricValue(metric)}
+                    {unit && <span className="ml-1 text-muted-foreground">{unit}</span>}
+                  </TableCell>
+                  <TableCell className="text-right">{metric.version}</TableCell>
+                  <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
+                  <TableCell>
+                    {metric.stale ? (
+                      <Badge variant="outline" title={STALE_EXPLANATION}>
+                        Stale
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground">Current</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {warnings.length > 0 ? (
+                      <WarningDisclosure warnings={warnings} idPrefix={metric.id} />
+                    ) : (
+                      <span className="text-muted-foreground">None</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>
@@ -261,27 +334,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                 )}
               </div>
               {warnings.length > 0 && (
-                <Collapsible>
-                  <CollapsibleTrigger className="text-sm underline underline-offset-4">
-                    {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
-                      {warnings.map((warning, index) => (
-                        // Index key: warnings carry no id, and code+message does not identify
-                        // one either — YieldMethod and ProductivityMethod both report on the
-                        // `product` role, so a run with no product-role variable holds two
-                        // byte-identical missing_role warnings. The list is an immutable server
-                        // snapshot that is never reordered or filtered here, so the index is
-                        // stable for as long as the row exists.
-                        <li key={`${analysisRun.id}-${index}`}>
-                          <span className="font-mono text-xs">{warning.code}</span>{' '}
-                          {warning.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </CollapsibleContent>
-                </Collapsible>
+                <WarningDisclosure warnings={warnings} idPrefix={analysisRun.id} />
               )}
             </li>
           );

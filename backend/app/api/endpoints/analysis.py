@@ -37,6 +37,7 @@ from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTE
 from app.services.derived_metrics import (
     DerivedMetricRead as ServiceMetricRead,
     DerivedMetricService,
+    value_unit,
 )
 
 router = APIRouter()
@@ -146,6 +147,7 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         lineage_hash=metric.lineage_hash,
         current_lineage_hash=read.current_lineage_hash,
         stale=read.stale,
+        unit=read.unit,
         value_numeric=metric.value_numeric,
         value_json=metric.value_json,
         quality_filter=metric.quality_filter,
@@ -387,6 +389,9 @@ async def recompute_run_derived_metrics(
             current_lineage_hash=recompute.current_lineage_hash,
             requested_quality_filter=recompute.requested_quality_filter,
             computed_quality_filter=normalize_quality_filter(metric.quality_filter),
+            # The run that just produced these rows is in hand, so the unit comes straight
+            # from it rather than through the list read's parent-run lookup.
+            unit=value_unit(metric.result_type, recompute.analysis_run.selected_variables),
         )
         for metric in recompute.metrics
     ]
