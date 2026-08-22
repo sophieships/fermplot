@@ -1,6 +1,7 @@
 """Tests for auth principal resolution and the auth API."""
 
 import hashlib
+import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -23,7 +24,18 @@ from app.core.auth import (
     require_auth,
     _resolve_service_principal,
 )
-from app.core.tokens import issue_access_token, issue_refresh_token
+from app.core.passwords import hash_password, verify_password
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.core.tokens import (
+    InvalidToken,
+    TokenType,
+    access_ttl,
+    decode_token,
+    issue_access_token,
+    issue_refresh_token,
+    refresh_ttl,
+)
+from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import ServicePrincipal, User
@@ -820,3 +832,451 @@ async def test_require_auth_rejects_an_unsigned_token(jwt_mode):
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+
+
+LOGIN_PASSWORD = "correct-horse-battery-staple"
+LOGIN_PASSWORD_HASH = hash_password(LOGIN_PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def _rate_limiter_disabled():
+    """Keep the module's many sign-in calls off the shared per-IP login budget.
+
+    The limiter is global state and this module is not always preceded by the
+    session ``client`` fixture that disables it, so it is pinned here and
+    re-enabled only by the test that measures it.
+    """
+    previous = limiter.enabled
+    limiter.enabled = False
+    yield
+    limiter.enabled = previous
+
+
+def _credentials_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+    """Build a session whose user lookup only matches the address it is given."""
+    db = MagicMock()
+    user_query = MagicMock()
+
+    def user_filter(*criteria):
+        result = MagicMock()
+        matches = user is not None and any(
+            getattr(getattr(criterion, "right", None), "value", None) == user.email
+            for criterion in criteria
+        )
+        result.first.return_value = user if matches else None
+        return result
+
+    user_query.filter.side_effect = user_filter
+    role_query = MagicMock()
+    role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
+        (role_name,) for role_name in (roles or [])
+    ]
+    workspace_query = MagicMock()
+    workspace_result = (
+        workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
+    )
+    workspace_result.all.return_value = []
+    db.query.side_effect = [user_query, role_query, workspace_query]
+    return db
+
+
+def _make_credentialed_user(is_active: bool = True) -> User:
+    return User(
+        id=uuid4(),
+        email="scientist@example.com",
+        display_name="Dr. Ada Scientist",
+        password_hash=LOGIN_PASSWORD_HASH,
+        is_active=is_active,
+    )
+
+
+def _set_cookie_names(response) -> set[str]:
+    """Return the names of the cookies this response sets."""
+    return {header.split("=", 1)[0] for header in response.headers.get_list("set-cookie")}
+
+
+def _cookie_attributes(response, name: str) -> dict[str, str]:
+    """Return one Set-Cookie header's attributes, lower-cased and parsed."""
+    for header in response.headers.get_list("set-cookie"):
+        if header.split("=", 1)[0] != name:
+            continue
+        attributes: dict[str, str] = {}
+        for part in header.split(";")[1:]:
+            key, _, value = part.strip().partition("=")
+            attributes[key.lower()] = value
+        return attributes
+    raise AssertionError(f"Response set no {name} cookie")
+
+
+def test_login_sets_both_session_cookies(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should return the principal and set the access and refresh cookies."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user, roles=["scientist"])
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(user.id)
+    assert body["principal_type"] == "user"
+    assert body["roles"] == ["scientist"]
+    assert "password_hash" not in body
+
+    access = _cookie_attributes(response, JWT_ACCESS_COOKIE)
+    refresh = _cookie_attributes(response, JWT_REFRESH_COOKIE)
+    assert "httponly" in access and "httponly" in refresh
+    assert access["samesite"].lower() == "lax"
+    assert refresh["samesite"].lower() == "lax"
+    assert access["path"] == "/"
+    assert refresh["path"] == "/api/auth"
+    assert access["max-age"] == str(int(access_ttl().total_seconds()))
+    assert refresh["max-age"] == str(int(refresh_ttl().total_seconds()))
+
+    claims = decode_token(auth_client.cookies[JWT_ACCESS_COOKIE], TokenType.ACCESS)
+    assert claims.subject == user.id
+
+
+def test_login_issues_a_refresh_token_of_the_refresh_type(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should put a refresh-typed token in the refresh cookie, not a second access one."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    refresh = auth_client.cookies[JWT_REFRESH_COOKIE]
+    assert decode_token(refresh, TokenType.REFRESH).subject == user.id
+    with pytest.raises(InvalidToken):
+        decode_token(refresh, TokenType.ACCESS)
+
+
+def test_login_answers_a_wrong_password_and_an_unknown_email_identically(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should give one generic refusal so sign-in cannot enumerate accounts."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    wrong_password = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": "not-the-right-password"},
+    )
+
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    unknown_email = auth_client.post(
+        "/api/auth/login",
+        json={"email": "nobody@example.com", "password": LOGIN_PASSWORD},
+    )
+
+    assert wrong_password.status_code == unknown_email.status_code == 401
+    assert wrong_password.json() == unknown_email.json()
+    assert wrong_password.json()["detail"] == {"code": "invalid_credentials"}
+    assert JWT_ACCESS_COOKIE not in _set_cookie_names(wrong_password)
+
+
+def test_login_refuses_a_deactivated_account(auth_client: TestClient, jwt_mode):
+    """Should refuse a deactivated user with the same generic body."""
+    user = _make_credentialed_user(is_active=False)
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_credentials"}
+    assert _set_cookie_names(response) == set()
+
+
+def test_login_matches_the_stored_address_case_insensitively(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should fold the submitted address, since accounts store the lower-case form."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "  Scientist@Example.COM ", "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+
+
+def test_login_marks_the_cookies_secure_outside_development(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should require HTTPS for the session cookies when ENV is not development."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert "secure" in _cookie_attributes(response, JWT_ACCESS_COOKIE)
+    assert "secure" in _cookie_attributes(response, JWT_REFRESH_COOKIE)
+
+
+def test_login_leaves_the_cookies_insecure_in_development(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should omit Secure in development, where the dev server serves plain HTTP."""
+    monkeypatch.setenv("ENV", "development")
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert "secure" not in _cookie_attributes(response, JWT_ACCESS_COOKIE)
+    assert "secure" not in _cookie_attributes(response, JWT_REFRESH_COOKIE)
+
+
+def test_login_upgrades_a_hash_made_with_superseded_parameters(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should rewrite the stored hash on the successful sign-in that detects it."""
+    user = _make_credentialed_user()
+    db = _credentials_db(user)
+    app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    assert user.password_hash != LOGIN_PASSWORD_HASH
+    assert verify_password(LOGIN_PASSWORD, user.password_hash)
+    db.commit.assert_called_once()
+
+
+def test_login_still_succeeds_when_the_hash_upgrade_fails(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should not fail an accepted sign-in because the opportunistic rewrite did."""
+    user = _make_credentialed_user()
+    db = _credentials_db(user)
+    db.commit.side_effect = SQLAlchemyError("write failed")
+    app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
+
+    with caplog.at_level("ERROR"):
+        response = auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": LOGIN_PASSWORD},
+        )
+
+    assert response.status_code == 200
+    assert "Failed to store an upgraded password hash" in caplog.text
+    db.rollback.assert_called_once()
+
+
+def test_login_reports_an_unreadable_identity_store(auth_client: TestClient, jwt_mode):
+    """Should answer 503 rather than a refusal when the user lookup fails."""
+    db = MagicMock()
+    db.query.side_effect = SQLAlchemyError("connection lost")
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 503
+
+
+def test_login_is_unavailable_outside_jwt_mode(
+    auth_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should refuse to mint cookies a deployment in another mode never reads."""
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("ENV", "production")
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == {"code": "session_login_unavailable"}
+
+
+def test_login_rate_limit_trips_before_the_general_auth_budget(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should cut off password guessing at the dedicated per-IP login limit."""
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    assert burst < int(re.match(r"\s*(\d+)", AUTH_LIMIT).group(1))
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    headers = {"X-Forwarded-For": "203.0.113.77"}
+    limiter.enabled = True
+
+    statuses = [
+        auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": "wrong-password-guess"},
+            headers=headers,
+        ).status_code
+        for _ in range(burst + 1)
+    ]
+
+    assert statuses[:burst] == [401] * burst
+    assert statuses[-1] == 429
+
+
+def test_logout_clears_both_cookies(auth_client: TestClient, jwt_mode):
+    """Should expire the access and refresh cookies and answer 204."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    response = auth_client.post("/api/auth/logout")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert _cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
+    cleared_refresh = _cookie_attributes(response, JWT_REFRESH_COOKIE)
+    assert cleared_refresh["max-age"] == "0"
+    assert cleared_refresh["path"] == "/api/auth"
+    assert JWT_ACCESS_COOKIE not in auth_client.cookies
+    assert JWT_REFRESH_COOKIE not in auth_client.cookies
+
+
+def test_logout_succeeds_without_a_session(auth_client: TestClient, jwt_mode):
+    """Should stay idempotent rather than reporting there was nothing to clear."""
+    response = auth_client.post("/api/auth/logout")
+
+    assert response.status_code == 204
+
+
+def test_login_refuses_a_cross_origin_browser_request(auth_client: TestClient, jwt_mode):
+    """Should reject a request a foreign site made with the user's ambient cookies."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"code": "untrusted_origin"}
+    assert _set_cookie_names(response) == set()
+
+
+def test_login_refuses_an_opaque_origin(auth_client: TestClient, jwt_mode):
+    """Should treat a sandboxed frame's ``Origin: null`` as untrusted, not absent."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
+        headers={"Origin": "null"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_login_refuses_a_cross_origin_referer(auth_client: TestClient, jwt_mode):
+    """Should fall back to Referer when a browser omits Origin."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
+        headers={"Referer": "https://evil.example/steal"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_login_accepts_the_deployments_own_origin(auth_client: TestClient, jwt_mode):
+    """Should allow the browser's same-origin request without any CORS entry."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={"Origin": "http://testserver"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_login_accepts_a_configured_cross_origin_frontend(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should allow the origins CORS already lets send credentials."""
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://app.example")
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={"Origin": "https://app.example"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_login_allows_a_client_that_declares_no_origin(auth_client: TestClient, jwt_mode):
+    """Should let a non-browser API client through: it holds no ambient cookie."""
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+
+
+def test_logout_refuses_a_cross_origin_browser_request(auth_client: TestClient, jwt_mode):
+    """Should protect sign-out too: a forced logout is a real nuisance attack."""
+    response = auth_client.post(
+        "/api/auth/logout",
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403

@@ -2,6 +2,8 @@
   "GET /": "public",
   "GET /health": "public",
   "GET /api/auth/me": "authenticated",
+  "POST /api/auth/login": "public",
+  "POST /api/auth/logout": "public",
   "GET /api/docs/database": "authenticated",
   "GET /api/docs/database/": "authenticated",
   "GET /api/docs/database/{path}": "authenticated",

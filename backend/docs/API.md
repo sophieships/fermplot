@@ -66,6 +66,7 @@ Each constant is overridable via an environment variable:
 | `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, and `/api/ingestions` |
 | `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
 | `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`) |
+| `RATE_LIMIT_LOGIN` | `10/minute` | Password sign-in (`POST /api/auth/login`) |
 | `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
 | `RATE_LIMIT_VERIFY` | `2/minute` | Audit log hash-chain verification (`GET /api/audit-logs/verify`) |
 

@@ -29,6 +29,7 @@ from app.api.endpoints import (
     upload,
 )
 from app.core.auth import workspace_enforcement_enabled
+from app.core.origins import allowed_origins
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import AuditContextMiddleware
@@ -98,21 +99,21 @@ app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
 app.add_middleware(AuditContextMiddleware)
 
-# CORS for frontend (configurable via env)
-raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3100")
-allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+# CORS for frontend (configurable via env). The same list is the CSRF check's
+# trusted set, so both read it through one parser.
+cors_origins = allowed_origins()
 env = os.getenv("ENV", "production")
 
 if env == "development":
     cors_config = {
-        "allow_origins": allowed_origins,
+        "allow_origins": cors_origins,
         "allow_credentials": True,
         "allow_methods": ["*"],
         "allow_headers": ["*"],
     }
 else:
     cors_config = {
-        "allow_origins": allowed_origins,
+        "allow_origins": cors_origins,
         "allow_credentials": True,
         "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         "allow_headers": [

@@ -1,0 +1,108 @@
+"""Trusted browser origins, shared by CORS and by the CSRF check on auth routes.
+
+``SameSite=Lax`` already stops a cross-site *form* POST from carrying the session
+cookies, and ``httpOnly`` stops script from reading them. What neither covers is a
+request the browser still treats as same-site — a subdomain a Lax cookie is sent
+to, or a redirect chain — so the unsafe auth methods additionally require the
+request to name an origin this deployment trusts.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request, status
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_ORIGINS_ENV = "ALLOWED_ORIGINS"
+DEFAULT_ALLOWED_ORIGINS = "http://localhost:3100"
+UNTRUSTED_ORIGIN_DETAIL = {"code": "untrusted_origin"}
+
+
+def allowed_origins() -> list[str]:
+    """Return the configured browser origins allowed to send credentials.
+
+    Returns:
+        The parsed ``ALLOWED_ORIGINS`` list, each entry without a trailing slash
+        so it compares equal to the ``Origin`` header a browser actually sends.
+    """
+    raw_value = os.getenv(ALLOWED_ORIGINS_ENV, DEFAULT_ALLOWED_ORIGINS)
+    return [origin.strip().rstrip("/") for origin in raw_value.split(",") if origin.strip()]
+
+
+def _origin_of(url: str) -> str | None:
+    """Return the scheme-and-authority prefix of an absolute URL."""
+    parts = urlsplit(url)
+    if not parts.scheme or not parts.netloc:
+        return None
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _declared_origin(request: Request) -> str | None:
+    """Return the origin the browser attributes this request to, if any.
+
+    ``Referer`` is the fallback because a few browser flows omit ``Origin`` on
+    same-origin requests. Returns ``None`` only when the request claims no
+    browsing context at all.
+    """
+    origin = request.headers.get("origin")
+    if origin:
+        return origin.rstrip("/")
+    referer = request.headers.get("referer")
+    return _origin_of(referer) if referer else None
+
+
+def _self_origin(request: Request) -> str | None:
+    """Return this deployment's own origin as the client sees it.
+
+    The frontend is served from the same host as ``/api`` behind nginx, so a
+    signed-in browser's own origin must be trusted whether or not the operator
+    listed it in ``ALLOWED_ORIGINS`` — a same-origin request never goes through
+    CORS, so that list can legitimately omit it.
+    """
+    host = request.headers.get("host")
+    if not host:
+        return None
+    forwarded_scheme = request.headers.get("x-forwarded-proto")
+    # A chain of proxies appends; the client-facing scheme is the first entry.
+    scheme = forwarded_scheme.split(",")[0].strip() if forwarded_scheme else request.url.scheme
+    if not scheme:
+        return None
+    return f"{scheme}://{host}"
+
+
+async def require_trusted_origin(request: Request) -> None:
+    """Refuse a cross-origin browser request to a cookie-authenticated route.
+
+    A request that declares no origin at all is allowed: that is an API client
+    holding a Bearer token, which carries no ambient cookie another site could
+    ride on. An opaque ``Origin: null`` — a sandboxed frame — is a browser
+    request and is refused like any other untrusted origin.
+
+    Raises:
+        HTTPException: 403 ``untrusted_origin`` when the declared origin is
+            neither this deployment's own nor one of ``ALLOWED_ORIGINS``.
+    """
+    origin = _declared_origin(request)
+    if origin is None:
+        return
+
+    trusted = set(allowed_origins())
+    self_origin = _self_origin(request)
+    if self_origin is not None:
+        trusted.add(self_origin)
+    if origin in trusted:
+        return
+
+    logger.warning(
+        "Refused a cross-origin request to %s from origin %s",
+        request.url.path,
+        origin,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=UNTRUSTED_ORIGIN_DETAIL,
+    )
