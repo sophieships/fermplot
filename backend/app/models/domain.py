@@ -352,6 +352,8 @@ class User(Base):
         id: Primary key UUID, auto-generated.
         email: Unique email address used for identity lookup.
         display_name: Human-readable name shown in UI and audit views.
+        password_hash: Argon2 hash of the sign-in password; NULL for accounts
+            that have never been given one.
         is_active: Whether the user can authenticate and act in the system.
         created_at: Timestamp of record creation.
         updated_at: Timestamp of last modification.
@@ -362,6 +364,7 @@ class User(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     email = Column(String(255), nullable=False, unique=True)
     display_name = Column(String(255), nullable=False)
+    password_hash = Column(String(255), nullable=True)
     is_active = Column(Boolean, nullable=False, server_default="true")
     created_at = Column(
         TIMESTAMP(timezone=True),
