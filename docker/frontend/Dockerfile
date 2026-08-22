@@ -48,6 +48,24 @@ FROM deps AS builder
 ENV NODE_ENV=production
 COPY . .
 
+# Next inlines every process.env.NEXT_PUBLIC_* reference at compile time, so a
+# value supplied to the running container can never reach built client code:
+# each one has to arrive here, as a build arg, before `next build` runs (#491).
+# Unset args resolve to an empty string, which every reader in frontend/src
+# treats as absent. This list must cover every NEXT_PUBLIC_* name the source
+# reads - scripts/check-next-public-args.sh greps for that and fails the
+# frontend gate when one is missing.
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_AUTH_MODE
+ARG NEXT_PUBLIC_DOCS_URL
+ARG NEXT_PUBLIC_SHOW_PLANNED_SURFACES
+ARG NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE \
+    NEXT_PUBLIC_DOCS_URL=$NEXT_PUBLIC_DOCS_URL \
+    NEXT_PUBLIC_SHOW_PLANNED_SURFACES=$NEXT_PUBLIC_SHOW_PLANNED_SURFACES \
+    NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=$NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
+
 # Invoked through Node rather than `bun run build`, which would run the whole
 # compile - the most memory-intensive phase of the pipeline - under Bun.
 RUN node node_modules/next/dist/bin/next build
