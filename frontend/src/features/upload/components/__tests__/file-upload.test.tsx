@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
 import FileUpload from '../file-upload';
 
 const navigationMocks = vi.hoisted(() => ({ push: vi.fn() }));
@@ -20,6 +21,7 @@ import { apiClient } from '@/lib/api';
 
 const uploadResponse = {
   file_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
   filename: 'data.csv',
   status: 'processed',
@@ -96,6 +98,48 @@ describe('FileUpload success routing', () => {
     );
     expect(navigationMocks.push).not.toHaveBeenCalledWith(expect.stringContaining('/analytics'));
   }, 10000);
+
+  it('proceeds to the run when the backend short-circuits a duplicate upload', async () => {
+    // The duplicate short-circuit answers 200 with file_id: null (#490). Feed the response
+    // through the real client schema so a schema that rejects it fails here, not only in
+    // production.
+    const duplicateResponse = FileUploadResponseSchema.parse({
+      ...uploadResponse,
+      file_id: null,
+      job_id: null,
+      is_duplicate: true,
+      time_ranges: { 'OD 600': [0, 24] },
+    });
+    vi.mocked(apiClient.upload).mockResolvedValue(duplicateResponse);
+
+    render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    const link = await screen.findByRole('link', { name: 'View run' });
+    expect(link).toHaveAttribute('href', `/runs/${uploadResponse.run_id}`);
+    await waitFor(
+      () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
+      { timeout: 4000 }
+    );
+  }, 10000);
+
+  it('keeps the summary readable when a time range is not a pair', async () => {
+    // Widening time_ranges to `list[float]` made this reachable: the old tuple schema
+    // guaranteed range[1], and indexing blind would throw mid-render on a short list.
+    vi.mocked(apiClient.upload).mockResolvedValue(
+      FileUploadResponseSchema.parse({ ...uploadResponse, time_ranges: { 'OD 600': [0] } })
+    );
+
+    render(<FileUpload />);
+    selectFile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+
+    expect(await screen.findByText('unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View run' })).toBeInTheDocument();
+  });
 
   it('drops a pending redirect when the upload form unmounts', async () => {
     const { unmount } = render(<FileUpload />);

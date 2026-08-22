@@ -30,6 +30,7 @@ describe('File Upload Schemas', () => {
   describe('FileUploadResponseSchema', () => {
     const baseResponse = {
       file_id: VALID_UUID,
+      data_source_id: VALID_UUID,
       run_id: VALID_UUID,
       filename: 'test.csv',
       status: 'completed',
@@ -69,6 +70,51 @@ describe('File Upload Schemas', () => {
         skipped_measurements: ['Unknown Column'],
       };
       expect(() => FileUploadResponseSchema.parse(responseWithWarnings)).not.toThrow();
+    });
+
+    it('should accept the duplicate short-circuit payload the backend returns', () => {
+      // backend/app/api/endpoints/upload.py builds this shape when the pre-insert duplicate
+      // lookup finds an existing data source for this run + checksum and that data source
+      // has no uploaded file behind it.
+      const duplicateResponse = {
+        ...baseResponse,
+        file_id: null,
+        job_id: null,
+        is_duplicate: true,
+        time_ranges: { 'OD 600': [0, 24] },
+      };
+      const parsed = FileUploadResponseSchema.parse(duplicateResponse);
+      expect(parsed.file_id).toBeNull();
+      expect(parsed.run_id).toBe(VALID_UUID);
+      expect(parsed.is_duplicate).toBe(true);
+    });
+
+    it('should accept a time_ranges entry that is not a pair', () => {
+      // The backend declares `dict[str, list[float]]`; the two-element pair every writer
+      // happens to emit is not part of the contract.
+      expect(() =>
+        FileUploadResponseSchema.parse({ ...baseResponse, time_ranges: { 'OD 600': [0] } })
+      ).not.toThrow();
+    });
+
+    it('should accept the null resolution_status the backend model can emit', () => {
+      // `Optional[ResolutionStatus] = None` serializes as null, not as an absent key.
+      expect(() =>
+        FileUploadResponseSchema.parse({ ...baseResponse, resolution_status: null })
+      ).not.toThrow();
+    });
+
+    // Tolerated for forward-compatibility: consumers read a definite boolean, never
+    // `undefined`, even if a backend ever stops sending the field.
+    it('should default is_duplicate to false when the field is absent', () => {
+      expect(FileUploadResponseSchema.parse(baseResponse).is_duplicate).toBe(false);
+    });
+
+    it('should reject a response missing data_source_id', () => {
+      const withoutDataSource = Object.fromEntries(
+        Object.entries(baseResponse).filter(([key]) => key !== 'data_source_id')
+      );
+      expect(() => FileUploadResponseSchema.parse(withoutDataSource)).toThrow();
     });
 
     it('should reject negative rows_processed', () => {

@@ -290,6 +290,60 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 
 
 @pytest.mark.integration
+def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """A data source with no uploaded file still short-circuits to a usable 200.
+
+    `_build_upload_response` degrades to a null `file_id` here because the deduped data
+    source has no `uploaded_file_id`. The response still carries the `run_id` and the
+    reused `data_source_id`, which is what the client navigates to when there is no file
+    to show (#490).
+    """
+    api_key = "test-duplicate-null-file-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    csv_content = """Time (h),OD 600
+0,0.10
+1,0.25
+"""
+    checksum = hashlib.sha256(csv_content.encode("utf-8")).hexdigest()
+    run_id = _create_run("duplicate-without-uploaded-file")
+
+    with SessionLocal() as db:
+        data_source = DataSource(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
+            uploaded_file_id=None,
+            source_type="csv_upload",
+            source_name="duplicate-null-file.csv",
+            checksum=checksum,
+        )
+        db.add(data_source)
+        db.commit()
+        db.refresh(data_source)
+        data_source_id = str(data_source.id)
+
+    response = _post_upload(
+        client,
+        api_key,
+        "duplicate-null-file.csv",
+        csv_content,
+        run_id=run_id,
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["is_duplicate"] is True
+    assert payload["file_id"] is None
+    assert payload["run_id"] == run_id
+    # Pins the short-circuit itself: a fresh ingest would have created another data source.
+    assert payload["data_source_id"] == data_source_id
+
+
+@pytest.mark.integration
 def test_duplicate_upload_persists_missing_run_timezone_backfill(
     requires_postgres, client, monkeypatch, tmp_path
 ):

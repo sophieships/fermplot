@@ -36,6 +36,16 @@ interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
 }
 
+// A time range is a plain array on the wire, not a pair — see file-upload.schema.ts for
+// why. A malformed one should cost this row of the summary, not blank the success panel
+// after an upload that landed.
+function formatTimeRange(range: number[]): string {
+  if (range.length < 2) {
+    return 'unavailable';
+  }
+  return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
+}
+
 export default function FileUpload({ onUploadComplete }: FileUploadProps): React.ReactElement {
   const router = useRouter();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -317,7 +327,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
                         {variable}:
                       </span>
                       <span className="font-mono text-green-700 dark:text-green-300">
-                        {range[0].toFixed(1)}h - {range[1].toFixed(1)}h
+                        {formatTimeRange(range)}
                       </span>
                     </div>
                   ))}
