@@ -35,6 +35,13 @@ Authentication is API-key based. The key may be supplied via either header:
 Either header resolves to a service principal (see `_extract_api_key` at
 `backend/app/core/auth.py:87`).
 
+When `AUTH_MODE=jwt`, credentials are a signed session token instead: the
+`fermplot_access` cookie, or `Authorization: Bearer <token>` for clients that cannot
+hold cookies. The token resolves to a user principal with the same roles and workspace
+access a dev persona resolves. A missing, expired, tampered, wrong-type, or
+unknown-subject token returns `401` with `WWW-Authenticate: Bearer`. No endpoint issues
+these tokens yet.
+
 CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
 (see `backend/app/main.py`).
 

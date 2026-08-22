@@ -12,12 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import (
     DEV_PRINCIPAL_ID,
+    JWT_ACCESS_COOKIE,
     dev_persona_selection_enabled,
     get_current_actor,
     require_auth,
     resolve_workspace_context,
     workspace_enforcement_enabled,
 )
+from app.core.tokens import issue_access_token
 from app.db.seeds.runner import _require_seed_identity, seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -38,10 +40,10 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 
 
-def _request(persona: str | None = None):
+def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
     return MagicMock(
         headers={"X-Dev-Persona": persona} if persona is not None else {},
-        cookies={},
+        cookies=cookies or {},
         client=MagicMock(host="127.0.0.1"),
     )
 
@@ -640,5 +642,45 @@ def test_development_seed_preflights_all_reserved_membership_ids(
             assert collision is not None
             assert collision.user_id == DEVELOPER_USER_ID
             assert collision.workspace_id == COMPANY_HISTORY_ID
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_session_token_resolves_a_persona_with_roles_and_workspaces(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A JWT-mode cookie must resolve exactly what a dev persona resolves."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("JWT_SECRET", "workspace-session-secret-of-sufficient-length")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            db.commit()
+
+            token = issue_access_token(WORKSPACE_ADMIN_USER_ID)
+            principal = await require_auth(
+                request=_request(cookies={JWT_ACCESS_COOKIE: token}),
+                x_api_key=None,
+                authorization=None,
+                db=db,
+            )
+            context = resolve_workspace_context(db, principal, str(COMPANY_HISTORY_ID))
+
+        assert principal.id == WORKSPACE_ADMIN_USER_ID
+        assert principal.principal_type == "user"
+        assert principal.roles == ["admin"]
+        assert principal.registered is True
+        assert {workspace.id for workspace in context.workspaces} == {
+            DEVELOPMENT_SANDBOX_ID,
+            COMPANY_HISTORY_ID,
+        }
+        assert context.active_workspace is not None
+        assert context.active_workspace.id == COMPANY_HISTORY_ID
     finally:
         engine.dispose()

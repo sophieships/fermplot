@@ -1,6 +1,7 @@
 """Tests for auth principal resolution and the auth API."""
 
 import hashlib
+from datetime import timedelta
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -13,24 +14,34 @@ from starlette.requests import Request
 from app.core.auth import (
     ANONYMOUS_PRINCIPAL_ID,
     DEV_PRINCIPAL_ID,
+    INVALID_SESSION_TOKEN_DETAIL,
+    JWT_ACCESS_COOKIE,
+    MISSING_SESSION_TOKEN_DETAIL,
+    PRINCIPAL_DEACTIVATED_DETAIL,
     get_current_actor,
     require_auth,
     _resolve_service_principal,
 )
+from app.core.tokens import issue_access_token, issue_refresh_token
 from app.db.database import get_db
 from app.main import app
-from app.models.domain import ServicePrincipal
+from app.models.domain import ServicePrincipal, User
 
 
 def _make_request(
     method: str = "GET",
     path: str = "/api/auth/me",
+    cookies: dict[str, str] | None = None,
 ) -> Request:
+    headers = []
+    if cookies:
+        cookie_header = "; ".join(f"{name}={value}" for name, value in cookies.items())
+        headers.append((b"cookie", cookie_header.encode()))
     scope = {
         "type": "http",
         "method": method,
         "path": path,
-        "headers": [],
+        "headers": headers,
         "query_string": b"",
         "client": ("127.0.0.1", 12345),
         "server": ("testserver", 80),
@@ -502,3 +513,242 @@ def test_get_auth_me_requires_auth(
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Missing API key"
+
+
+JWT_TEST_SECRET = "session-token-secret-of-sufficient-length"
+
+
+@pytest.fixture
+def jwt_mode(monkeypatch: pytest.MonkeyPatch):
+    """Configure JWT authentication with a usable signing secret."""
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", JWT_TEST_SECRET)
+
+
+def _make_user(is_active: bool = True) -> User:
+    return User(
+        id=uuid4(),
+        email="scientist@example.com",
+        display_name="Dr. Ada Scientist",
+        is_active=is_active,
+    )
+
+
+def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+    db = MagicMock()
+    user_query = MagicMock()
+    user_query.filter.return_value.first.return_value = user
+    role_query = MagicMock()
+    role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
+        (role_name,) for role_name in (roles or [])
+    ]
+    db.query.side_effect = [user_query, role_query]
+    return db
+
+
+@pytest.mark.asyncio
+async def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
+    """Should resolve the user a session cookie names, with platform roles."""
+    user = _make_user()
+
+    principal = await require_auth(
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+        x_api_key=None,
+        authorization=None,
+        db=_user_db(user, roles=["scientist"]),
+    )
+
+    assert principal.id == user.id
+    assert principal.principal_type == "user"
+    assert principal.email == user.email
+    assert principal.roles == ["scientist"]
+    assert principal.registered is True
+
+
+@pytest.mark.asyncio
+async def test_require_auth_accepts_a_bearer_session_token(jwt_mode):
+    """Should accept a session token from Bearer auth for non-browser clients."""
+    user = _make_user()
+
+    principal = await require_auth(
+        request=_make_request(),
+        x_api_key=None,
+        authorization=f"Bearer {issue_access_token(user.id)}",
+        db=_user_db(user),
+    )
+
+    assert principal.id == user.id
+
+
+@pytest.mark.asyncio
+async def test_require_auth_prefers_the_cookie_over_the_bearer_header(jwt_mode):
+    """Should read the cookie first so a stale header cannot shadow the session."""
+    user = _make_user()
+
+    principal = await require_auth(
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+        x_api_key=None,
+        authorization=f"Bearer {issue_access_token(uuid4())}",
+        db=_user_db(user),
+    )
+
+    assert principal.id == user.id
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_a_missing_session_token(jwt_mode):
+    """Should challenge a request that carries no session token."""
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(),
+            x_api_key=None,
+            authorization=None,
+            db=MagicMock(),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == MISSING_SESSION_TOKEN_DETAIL
+    assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_an_expired_session_token(jwt_mode):
+    """Should refuse a token whose lifetime has run out."""
+    expired = issue_access_token(uuid4(), ttl=timedelta(seconds=-1))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: expired}),
+            x_api_key=None,
+            authorization=None,
+            db=MagicMock(),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+    assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_a_refresh_token_as_an_access_token(jwt_mode):
+    """Should refuse a refresh token presented where an access token belongs."""
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_refresh_token(uuid4())}),
+            x_api_key=None,
+            authorization=None,
+            db=MagicMock(),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
+    """Should refuse a validly signed token whose subject has no user row."""
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
+            x_api_key=None,
+            authorization=None,
+            db=_user_db(None),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_a_deactivated_user(jwt_mode):
+    """Should refuse a session token belonging to a deactivated account."""
+    user = _make_user(is_active=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+            x_api_key=None,
+            authorization=None,
+            db=_user_db(user),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
+    assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.asyncio
+async def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
+    """Should surface a database failure as 503 rather than a failed sign-in."""
+    db = MagicMock()
+    db.query.side_effect = SQLAlchemyError("connection lost")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
+            x_api_key=None,
+            authorization=None,
+            db=db,
+        )
+
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_resolves_a_session_token(jwt_mode):
+    """Should return the token's principal instead of downgrading to anonymous."""
+    user = _make_user()
+
+    principal = await get_current_actor(
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+        x_api_key=None,
+        authorization=None,
+        db=_user_db(user, roles=["viewer"]),
+    )
+
+    assert principal.id == user.id
+    assert principal.roles == ["viewer"]
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
+    """Should fall back to anonymous when the optional token cannot be trusted."""
+    principal = await get_current_actor(
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: "not-a-token"}),
+        x_api_key=None,
+        authorization=None,
+        db=MagicMock(),
+    )
+
+    assert principal.id == ANONYMOUS_PRINCIPAL_ID
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_is_anonymous_without_a_session_token(jwt_mode):
+    """Should stay anonymous when a JWT-mode request carries no token."""
+    principal = await get_current_actor(
+        request=_make_request(),
+        x_api_key=None,
+        authorization=None,
+        db=MagicMock(),
+    )
+
+    assert principal.id == ANONYMOUS_PRINCIPAL_ID
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
+    """Should refuse a deactivated account rather than treating it as anonymous."""
+    user = _make_user(is_active=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_actor(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+            x_api_key=None,
+            authorization=None,
+            db=_user_db(user),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
