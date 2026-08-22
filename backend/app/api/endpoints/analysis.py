@@ -147,7 +147,10 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         lineage_hash=metric.lineage_hash,
         current_lineage_hash=read.current_lineage_hash,
         stale=read.stale,
-        unit=read.unit,
+        # The unit labels `value_numeric`, so a row that produced no number carries none.
+        # `growth_rate` is `1/h` by construction even when the calculation failed, and a
+        # unit beside a null value would invite clients to read it as "dimensionless".
+        unit=read.unit if metric.value_numeric is not None else None,
         value_numeric=metric.value_numeric,
         value_json=metric.value_json,
         quality_filter=metric.quality_filter,

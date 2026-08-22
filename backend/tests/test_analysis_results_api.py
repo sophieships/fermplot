@@ -1461,6 +1461,12 @@ async def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatc
         value_numeric=None,
         value_json={"series_outputs": {"peak_times": [1.0]}, "warnings": []},
     )
+    failed = _derived_metric(
+        run_record.id,
+        result_type="growth_rate",
+        value_numeric=None,
+        value_json={"scalar_outputs": {"error": "Insufficient data points"}, "warnings": []},
+    )
     db = FakeAnalysisDB(run_record=run_record)
     monkeypatch.setattr(
         analysis.derived_metric_service,
@@ -1482,6 +1488,14 @@ async def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatc
                 computed_quality_filter=("good", "suspect"),
                 unit=None,
             ),
+            DerivedMetricRead(
+                metric=failed,
+                stale=False,
+                current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
+                unit="1/h",
+            ),
         ],
     )
 
@@ -1497,6 +1511,10 @@ async def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatc
     assert response.metrics[0].value_json["warnings"] == [warning]
     assert response.metrics[1].unit is None
     assert response.metrics[1].value_json["warnings"] == []
+    # A growth rate is `1/h` by construction even when the calculation produced no number;
+    # the response must not label a null value, which reads as "dimensionless".
+    assert response.metrics[2].value_numeric is None
+    assert response.metrics[2].unit is None
 
 
 @pytest.mark.asyncio

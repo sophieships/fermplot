@@ -90,10 +90,14 @@ class DerivedMetricRead(BaseModel):
     stale: bool
     unit: Optional[str] = Field(
         default=None,
+        # Never emitted empty: the composer strips and rejects blank units, and the client
+        # schema refuses an empty string, so the two contracts have to agree.
+        min_length=1,
         description=(
             "Unit of value_numeric, composed by the server from the parent analysis run's "
-            "selected variables. Null when the result type has no scalar value or the run "
-            "recorded no unit for the role the value derives from."
+            "selected variables. A growth rate is always 1/h. Null whenever value_numeric "
+            "is null, and for a composed unit whose run recorded no unit for one of its "
+            "roles."
         ),
     )
     value_numeric: Optional[float] = None

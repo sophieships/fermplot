@@ -672,9 +672,10 @@ filter, lineage hash, and count.
 Each row carries a `unit` describing its own value, composed by the server from the
 parent analysis run's `selected_variables` snapshot: a growth rate is `1/h` whatever
 the biomass unit is, productivity is the product unit per hour, and a yield is the
-product unit over the substrate unit. It is `null` for a result type with no scalar
-value (`peaks`) and for a value whose roles carry no recorded unit. Clients must not
-infer a unit from the source variable. The warnings one metric's computation raised
+product unit over the substrate unit. It is `null` whenever `value_numeric` is `null`
+— a series-only result type such as `peaks`, and a scalar the calculation could not
+produce — and for a composed unit whose run recorded no unit for one of its roles.
+Clients must not infer a unit from the source variable. The warnings one metric's computation raised
 travel with the row inside `value_json.warnings`; the analysis run's own warnings stay
 on the run.
 
