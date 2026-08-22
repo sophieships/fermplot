@@ -1,10 +1,11 @@
 """Tests for auth principal resolution and the auth API."""
 
 import hashlib
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import jwt
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -536,9 +537,27 @@ def _make_user(is_active: bool = True) -> User:
 
 
 def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+    """Build a session that only returns ``user`` when its own ID is queried.
+
+    A blind mock that returns the user for any filter lets a lookup ignore the
+    token subject entirely and still pass, which is the impersonation bug these
+    tests exist to catch.
+    """
     db = MagicMock()
     user_query = MagicMock()
-    user_query.filter.return_value.first.return_value = user
+
+    def user_filter(*criteria):
+        result = MagicMock()
+        matches = user is not None and any(
+            criterion.right.value == user.id
+            for criterion in criteria
+            if getattr(criterion, "right", None) is not None
+            and getattr(criterion.right, "value", None) is not None
+        )
+        result.first.return_value = user if matches else None
+        return result
+
+    user_query.filter.side_effect = user_filter
     role_query = MagicMock()
     role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
         (role_name,) for role_name in (roles or [])
@@ -752,3 +771,52 @@ async def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
+
+
+@pytest.mark.asyncio
+async def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
+    """Should raise 503 rather than serving anonymous traffic on a database fault.
+
+    The downgrade to anonymous is for credentials that cannot be trusted, not
+    for an identity store that cannot be read.
+    """
+    db = MagicMock()
+    db.query.side_effect = SQLAlchemyError("connection lost")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_actor(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
+            x_api_key=None,
+            authorization=None,
+            db=db,
+        )
+
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_require_auth_rejects_an_unsigned_token(jwt_mode):
+    """Should never accept alg=none, whatever a token claims in its header."""
+    user = _make_user()
+    unsigned = jwt.encode(
+        {
+            "sub": str(user.id),
+            "typ": "access",
+            "iat": datetime.now(UTC),
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+            "jti": "unsigned",
+        },
+        key="",
+        algorithm="none",
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: unsigned}),
+            x_api_key=None,
+            authorization=None,
+            db=_user_db(user),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL

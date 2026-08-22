@@ -483,10 +483,14 @@ async def require_auth(
             )
         try:
             claims = decode_token(token, TokenType.ACCESS)
-        except InvalidToken:
+        except InvalidToken as exc:
+            # The response stays opaque; the log must not be. Expiry, a rotated
+            # secret, and a replayed refresh token are one line apart here and
+            # indistinguishable to an operator otherwise.
             logger.warning(
-                "Authentication failed: unusable session token from %s",
+                "Authentication failed: unusable session token from %s (%s)",
                 _request_client_host(request),
+                exc,
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -498,7 +502,8 @@ async def require_auth(
             user = _load_token_user(db, claims.subject)
         except InactiveUserError:
             logger.warning(
-                "Authentication failed: deactivated user from %s",
+                "Authentication failed: deactivated user %s from %s",
+                claims.subject,
                 _request_client_host(request),
             )
             raise HTTPException(
@@ -508,7 +513,8 @@ async def require_auth(
             ) from None
         if user is None:
             logger.warning(
-                "Authentication failed: session token names an unknown user from %s",
+                "Authentication failed: session token names unknown user %s from %s",
+                claims.subject,
                 _request_client_host(request),
             )
             raise HTTPException(
@@ -563,17 +569,20 @@ async def get_current_actor(
         if token:
             try:
                 claims = decode_token(token, TokenType.ACCESS)
-            except InvalidToken:
+            except InvalidToken as exc:
                 logger.warning(
-                    "Authentication downgraded to anonymous: unusable session token from %s",
+                    "Authentication downgraded to anonymous: unusable session token "
+                    "from %s (%s)",
                     _request_client_host(request),
+                    exc,
                 )
                 return _build_anonymous_principal()
             try:
                 user = _load_token_user(db, claims.subject)
             except InactiveUserError:
                 logger.warning(
-                    "Authentication failed: deactivated user from %s",
+                    "Authentication failed: deactivated user %s from %s",
+                    claims.subject,
                     _request_client_host(request),
                 )
                 raise HTTPException(
@@ -584,8 +593,9 @@ async def get_current_actor(
             if user is not None:
                 return _resolve_user_principal(db, user)
             logger.warning(
-                "Authentication downgraded to anonymous: session token names an unknown "
-                "user from %s",
+                "Authentication downgraded to anonymous: session token names unknown "
+                "user %s from %s",
+                claims.subject,
                 _request_client_host(request),
             )
 
