@@ -61,6 +61,35 @@ export const RunDetailSchema = z.object({
   updated_at: z.string(),
 });
 
+/**
+ * The statuses a run PATCH may set.
+ *
+ * Mirrors `RunPatchStatus` (`backend/app/schemas/runs.py:38`), which deliberately omits
+ * `archived`: archiving is the admin-gated DELETE, and restoring an archived run is an
+ * ordinary PATCH back to one of these. Written as its own enum rather than reusing
+ * `RunStatus`, because the two vocabularies are not the same set.
+ */
+export const RunPatchStatusSchema = z.enum(['draft', 'running', 'completed']);
+
+/**
+ * The run PATCH body, mirroring `RunUpdate` (`backend/app/schemas/runs.py:86-118`).
+ *
+ * `.strict()` mirrors the server's `extra: "forbid"`, and the emptiness refinement mirrors
+ * its `_require_one_field` validator, so a body the server would 422 never leaves the
+ * client. `description` accepts `null` because that is how the server is told to clear it —
+ * an empty string would come back as `""` and fail `RunDetailSchema`'s `min(1)`.
+ */
+export const RunUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(255).optional(),
+    description: z.string().min(1).nullable().optional(),
+    status: RunPatchStatusSchema.optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, {
+    message: 'at least one run field must be provided',
+  });
+
 export const RunListResponseSchema = z.object({
   runs: z.array(RunSummarySchema),
   total: z.number().int().nonnegative(),
@@ -362,6 +391,9 @@ export const RunEventsResponseSchema = z.object({
 // Type exports
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
+export type RunPatchStatus = z.infer<typeof RunPatchStatusSchema>;
+export type RunUpdate = z.input<typeof RunUpdateSchema>;
+export type ParsedRunUpdate = z.infer<typeof RunUpdateSchema>;
 export type RunListResponse = z.infer<typeof RunListResponseSchema>;
 export type RunFacetValue = z.infer<typeof RunFacetValueSchema>;
 export type RunFacetBucket = z.infer<typeof RunFacetBucketSchema>;
