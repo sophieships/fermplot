@@ -35,7 +35,7 @@ describe('SelectionToolbar at phone width', () => {
         onClearSelection={vi.fn()}
         onExport={vi.fn()}
         onCompare={vi.fn()}
-        onDelete={vi.fn()}
+        onArchive={vi.fn()}
       />
     );
   }
@@ -55,7 +55,7 @@ describe('SelectionToolbar at phone width', () => {
   it.each([
     'Export CSV',
     'Export JSON',
-    'Delete',
+    'Archive',
   ])('keeps %s named while its label goes quiet below sm', (name) => {
     renderToolbar();
 

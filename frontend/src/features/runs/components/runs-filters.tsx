@@ -111,6 +111,10 @@ export function RunsFilters({
               <SelectItem value={RunStatus.COMPLETED}>Completed</SelectItem>
               <SelectItem value={RunStatus.FAILED}>Failed</SelectItem>
               <SelectItem value={RunStatus.ABORTED}>Aborted</SelectItem>
+              {/* The list hides archived runs unless this status is asked for by name
+                  (`_apply_run_discovery_filters`, backend/app/api/endpoints/runs.py:280-286),
+                  so without this option an archived run cannot be found to restore. */}
+              <SelectItem value={RunStatus.ARCHIVED}>Archived</SelectItem>
             </SelectContent>
           </Select>
 

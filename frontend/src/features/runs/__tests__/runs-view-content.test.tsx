@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -12,17 +12,34 @@ const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
     facets: vi.fn(),
+    archive: vi.fn(),
   },
 }));
+
+vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
   usePathname: () => '/runs',
   useSearchParams: () => new URLSearchParams(),
+}));
+
+// RunsView gates its bulk archive on the workspace role; the gate is dormant here because
+// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, which is the deployed default.
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: { active_workspace: { role: 'admin' } },
+  }),
 }));
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
@@ -144,6 +161,95 @@ describe('RunsViewContent', () => {
     expect(navigationMocks.push).toHaveBeenCalledWith(
       '/analytics/compare?runs=page-one%2Cpage-two'
     );
+  });
+});
+
+describe('RunsViewContent bulk archive', () => {
+  function listOf(names: string[]) {
+    return {
+      runs: names.map((name, index) => ({
+        id: `run-${index}`,
+        name,
+        status: RunStatus.COMPLETED,
+        created_at: '2026-01-01T00:00:00Z',
+      })),
+      total: names.length,
+      limit: 50,
+      offset: 0,
+    } as never;
+  }
+
+  async function selectAllAndOpenDialog(names: string[]) {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
+    renderWithProviders(<RunsView />);
+    for (const [index] of names.entries()) {
+      await user.click(await screen.findByTestId(`row-checkbox-run-${index}`));
+    }
+    await user.click(screen.getByTestId('archive-runs-button'));
+    return user;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+  });
+
+  it('names the selected runs and archives nothing until confirmed', async () => {
+    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
+
+    // Scoped to the dialog: the same names are on the grid rows behind it.
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Run One')).toBeInTheDocument();
+    expect(within(dialog).getByText('Run Two')).toBeInTheDocument();
+    expect(runsAPI.archive).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Archive runs' }));
+    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
+  });
+
+  it('counts the overflow instead of listing every selected run', async () => {
+    await selectAllAndOpenDialog(Array.from({ length: 12 }, (_, i) => `Run ${i}`));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('and 2 more')).toBeInTheDocument();
+  });
+
+  it('archives each run and refetches the list and its facets', async () => {
+    vi.mocked(runsAPI.archive).mockResolvedValue(null);
+    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
+    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
+    const facetCallsBefore = vi.mocked(runsAPI.facets).mock.calls.length;
+
+    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
+
+    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1');
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
+    );
+    expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(facetCallsBefore);
+    expect(toastMocks.success).toHaveBeenCalledWith('Archived 2 runs.');
+  });
+
+  it('summarises a partial failure rather than reporting nothing', async () => {
+    vi.mocked(runsAPI.archive)
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(null);
+    const user = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
+
+    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. Failed: Run Two.')
+    );
+    expect(toastMocks.success).not.toHaveBeenCalled();
   });
 });
 

@@ -272,6 +272,50 @@ describe('Selection Functionality', () => {
       expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(reason);
     });
 
+    it('offers no archive control until a handler is passed', () => {
+      renderWithProviders(
+        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
+      );
+
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    });
+
+    it('calls the archive handler and never says "Delete"', async () => {
+      const user = userEvent.setup();
+      const onArchive = vi.fn();
+      renderWithProviders(
+        <SelectionToolbar
+          selectedCount={2}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onArchive={onArchive}
+        />
+      );
+
+      // DELETE /runs/{id} soft-deletes, so the label that promised a delete was a lie.
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Archive' }));
+      expect(onArchive).toHaveBeenCalledOnce();
+    });
+
+    it('visibly describes why archiving is disabled', () => {
+      const reason = 'Archiving runs needs the admin role in this workspace.';
+      renderWithProviders(
+        <SelectionToolbar
+          selectedCount={2}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onArchive={vi.fn()}
+          archiveDisabledReason={reason}
+        />
+      );
+
+      const button = screen.getByRole('button', { name: 'Archive' });
+      expect(button).toBeDisabled();
+      expect(screen.getByText(reason)).toBeVisible();
+      expect(button).toHaveAccessibleDescription(reason);
+    });
+
     it('should call export with correct format when export buttons are clicked', async () => {
       const user = userEvent.setup();
       const mockOnExport = vi.fn();

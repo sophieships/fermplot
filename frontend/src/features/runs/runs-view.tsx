@@ -3,10 +3,20 @@
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
 import { RunsPagination } from './components/runs-pagination';
@@ -16,6 +26,7 @@ import { useExperimentNames } from './hooks/use-experiment-names';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsFilterState, RunView } from './types';
 
@@ -26,6 +37,11 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 });
 
 const RUNS_PAGE_SIZE = 50;
+
+/** How many selected run names the archive dialog spells out before it counts the rest. */
+const ARCHIVE_NAMES_SHOWN = 10;
+
+const ARCHIVE_DENIED = 'Archiving runs needs the admin role in this workspace.';
 
 function parseDateOrUndefined(dateStr: string | null | undefined): Date | undefined {
   if (!dateStr) return undefined;
@@ -187,6 +203,44 @@ function RunsViewContent() {
     }
   };
 
+  const { principal } = useCurrentUser();
+  // Advisory only — see `permitsWorkspaceWrite`. A denied archive still reaches the summary
+  // toast below, because with enforcement off the server is the only judge.
+  const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+
+  const archiveSelected = useCallback(async () => {
+    setArchiving(true);
+    // Sequential, not Promise.all: the route takes a row lock per run and this is a
+    // deliberate bulk write, so a burst of parallel deletes buys nothing worth the
+    // contention. The failures are collected instead of thrown so one rejection cannot
+    // hide the runs that did archive.
+    const failed: string[] = [];
+    for (const run of selectedRuns) {
+      try {
+        await runsAPI.archive(run.id);
+      } catch (error) {
+        logError(error, { runId: run.id, operation: 'archiveRuns' });
+        failed.push(run.name);
+      }
+    }
+    setArchiving(false);
+    setArchiveOpen(false);
+    const archived = selectedRuns.length - failed.length;
+    if (failed.length > 0) {
+      toast.error(
+        `Archived ${archived} of ${selectedRuns.length} runs. Failed: ${failed.join(', ')}.`
+      );
+    } else {
+      toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
+    }
+    // Unconditional: a partial success still changed the list, and leaving the archived
+    // rows on screen would invite a second archive of runs that already moved.
+    clearSelection();
+    await loadData();
+  }, [clearSelection, loadData, selectedRuns]);
+
   const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
 
   // Only fetched where a name would actually be shown, so the common case — an unfiltered,
@@ -239,8 +293,44 @@ function RunsViewContent() {
               ? `Select no more than ${MAX_COMPARISON_RUNS} runs to compare`
               : undefined
           }
+          onArchive={() => setArchiveOpen(true)}
+          archiveDisabledReason={canArchive ? undefined : ARCHIVE_DENIED}
         />
       )}
+
+      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Archive {selectionCount} {selectionCount === 1 ? 'run' : 'runs'}?
+            </DialogTitle>
+            <DialogDescription>
+              These runs leave the list. Nothing is deleted — filter by the archived status to find
+              them again and restore them.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-48 list-disc overflow-y-auto pl-5 text-sm">
+            {selectedRuns.slice(0, ARCHIVE_NAMES_SHOWN).map((run) => (
+              <li key={run.id} className="[overflow-wrap:anywhere]">
+                {run.name}
+              </li>
+            ))}
+            {selectedRuns.length > ARCHIVE_NAMES_SHOWN && (
+              <li className="list-none text-muted-foreground">
+                and {selectedRuns.length - ARCHIVE_NAMES_SHOWN} more
+              </li>
+            )}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setArchiveOpen(false)} disabled={archiving}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={archiveSelected} disabled={archiving}>
+              Archive runs
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {runs.length === 0 ? (
         <RunsEmptyState

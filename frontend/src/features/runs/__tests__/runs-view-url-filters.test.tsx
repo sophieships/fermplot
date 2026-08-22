@@ -25,6 +25,15 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
+// RunsView gates its bulk archive on the workspace role; the gate is dormant here because
+// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, which is the deployed default.
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: { active_workspace: { role: 'admin' } },
+  }),
+}));
+
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {

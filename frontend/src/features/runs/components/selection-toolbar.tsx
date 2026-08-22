@@ -1,6 +1,6 @@
 'use client';
 
-import { IconChartLine, IconDownload, IconTrash, IconX } from '@tabler/icons-react';
+import { IconArchive, IconChartLine, IconDownload, IconX } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -10,7 +10,8 @@ interface SelectionToolbarProps {
   onExport: (format: 'csv' | 'json') => void;
   onCompare?: () => void;
   compareDisabledReason?: string;
-  onDelete?: () => void;
+  onArchive?: () => void;
+  archiveDisabledReason?: string;
   className?: string;
 }
 
@@ -20,11 +21,13 @@ export function SelectionToolbar({
   onExport,
   onCompare,
   compareDisabledReason,
-  onDelete,
+  onArchive,
+  archiveDisabledReason,
   className,
 }: SelectionToolbarProps) {
   if (selectedCount === 0) return null;
   const compareReasonId = compareDisabledReason ? 'compare-disabled-reason' : undefined;
+  const archiveReasonId = archiveDisabledReason ? 'archive-disabled-reason' : undefined;
 
   return (
     <div
@@ -82,8 +85,8 @@ export function SelectionToolbar({
             The two exports keep a visible CSV/JSON and shed only the word
             "Export" -- they draw the same download glyph, so going icon-only
             would leave a sighted user two identical buttons and a guess at which
-            format they were about to get. Delete does go icon-only: a lone trash
-            glyph is not mistakable for anything else here.
+            format they were about to get. Archive does go icon-only: a lone
+            archive-box glyph is not mistakable for anything else here.
 
             Each keeps an `aria-label` equal to its full visible label, which is
             the accessible name at every width -- so what a screen reader
@@ -112,17 +115,28 @@ export function SelectionToolbar({
           <span className="hidden sm:inline">{'Export '}</span>JSON
         </Button>
 
-        {onDelete && (
+        {/* "Archive", never "Delete": DELETE /runs/{id} sets status = 'archived' and
+            hard-deletes nothing, so the label has to describe what actually happens. */}
+        {onArchive && (
           <Button
             variant="outline"
             size="sm"
-            onClick={onDelete}
-            aria-label="Delete"
+            onClick={onArchive}
+            disabled={Boolean(archiveDisabledReason)}
+            title={archiveDisabledReason}
+            aria-describedby={archiveReasonId}
+            aria-label="Archive"
             className="border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50"
+            data-testid="archive-runs-button"
           >
-            <IconTrash className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Delete</span>
+            <IconArchive className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Archive</span>
           </Button>
+        )}
+        {archiveDisabledReason && (
+          <span id={archiveReasonId} className="max-w-48 text-xs text-blue-700 dark:text-blue-300">
+            {archiveDisabledReason}
+          </span>
         )}
       </div>
     </div>
