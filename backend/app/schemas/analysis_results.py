@@ -88,6 +88,18 @@ class DerivedMetricRead(BaseModel):
     lineage_hash: str
     current_lineage_hash: str
     stale: bool
+    unit: Optional[str] = Field(
+        default=None,
+        # Never emitted empty: the composer strips and rejects blank units, and the client
+        # schema refuses an empty string, so the two contracts have to agree.
+        min_length=1,
+        description=(
+            "Unit of value_numeric. A growth rate is 1/h whatever the biomass unit is; a "
+            "productivity and a yield are composed from the units the parent analysis run "
+            "recorded for their roles. Null whenever value_numeric is null, and for a "
+            "composed unit whose run recorded no unit for one of its roles."
+        ),
+    )
     value_numeric: Optional[float] = None
     value_json: Optional[dict[str, Any]] = None
     quality_filter: Optional[list[str]] = None

@@ -105,6 +105,52 @@ describe('derived metric schemas', () => {
     expect(parsed.metrics[0].version).toBe(2);
   });
 
+  it('keeps the unit and the row warnings, and passes the rest of value_json through', () => {
+    const parsed = DerivedMetricListResponseSchema.parse({
+      run_id: runId,
+      requested_quality_filter: ['good'],
+      metrics: [
+        {
+          ...derivedMetric,
+          unit: '1/h',
+          value_json: {
+            scalar_outputs: { growth_rate: 0.42 },
+            warnings: [{ code: 'sparse_data', message: 'Too few points.', detail: {} }],
+          },
+        },
+      ],
+      total: 1,
+    });
+
+    expect(parsed.metrics[0].unit).toBe('1/h');
+    expect(parsed.metrics[0].value_json?.warnings?.[0].message).toBe('Too few points.');
+    // The shaped `warnings` key must not cost the tab the rest of the payload.
+    expect(parsed.metrics[0].value_json?.scalar_outputs).toEqual({ growth_rate: 0.42 });
+  });
+
+  it('rejects an empty unit rather than rendering a value with a blank label', () => {
+    const result = DerivedMetricListResponseSchema.safeParse({
+      run_id: runId,
+      requested_quality_filter: ['good'],
+      metrics: [{ ...derivedMetric, unit: '' }],
+      total: 1,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a row warning without the message the tab renders', () => {
+    // Deliberately loud: one malformed diagnostic fails the read instead of vanishing.
+    const result = DerivedMetricListResponseSchema.safeParse({
+      run_id: runId,
+      requested_quality_filter: ['good'],
+      metrics: [{ ...derivedMetric, value_json: { warnings: [{ code: 'sparse_data' }] } }],
+      total: 1,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it('accepts a series-only metric whose value is null', () => {
     const parsed = DerivedMetricListResponseSchema.parse({
       run_id: runId,

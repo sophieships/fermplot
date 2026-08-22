@@ -37,6 +37,7 @@ from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTE
 from app.services.derived_metrics import (
     DerivedMetricRead as ServiceMetricRead,
     DerivedMetricService,
+    value_unit,
 )
 
 router = APIRouter()
@@ -146,6 +147,10 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         lineage_hash=metric.lineage_hash,
         current_lineage_hash=read.current_lineage_hash,
         stale=read.stale,
+        # The unit labels `value_numeric`, so a row that produced no number carries none.
+        # `growth_rate` is `1/h` by construction even when the calculation failed, and a
+        # unit beside a null value would invite clients to read it as "dimensionless".
+        unit=read.unit if metric.value_numeric is not None else None,
         value_numeric=metric.value_numeric,
         value_json=metric.value_json,
         quality_filter=metric.quality_filter,
@@ -387,6 +392,15 @@ async def recompute_run_derived_metrics(
             current_lineage_hash=recompute.current_lineage_hash,
             requested_quality_filter=recompute.requested_quality_filter,
             computed_quality_filter=normalize_quality_filter(metric.quality_filter),
+            # The run that just produced these rows is in hand, so the unit comes straight
+            # from it rather than through the list read's parent-run lookup — and so this
+            # path never exercises that lookup's damage reporting, having just written the
+            # snapshot it reads.
+            unit=value_unit(
+                metric.result_type,
+                recompute.analysis_run.selected_variables,
+                analysis_run_id=recompute.analysis_run.id,
+            ),
         )
         for metric in recompute.metrics
     ]

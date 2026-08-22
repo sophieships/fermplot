@@ -29,6 +29,7 @@ from app.services.derived_metrics import (
     DerivedMetricRead,
     DerivedMetricService,
     _advisory_lock_key,
+    value_unit,
 )
 
 
@@ -279,6 +280,11 @@ def test_analysis_service_persists_run_inputs_and_results():
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
+    # The seam: `value_unit` reads this snapshot, so assert against the one the service
+    # actually wrote rather than a hand-written fixture. Rekeying `selected_variables` or
+    # renaming its `unit` key would otherwise blank every composed unit silently.
+    assert value_unit("yield", execution.analysis_run.selected_variables) == "g/L/(g/L)"
+    assert value_unit("productivity", execution.analysis_run.selected_variables) == "g/L/h"
     assert {result.result_type for result in execution.analysis_run.results} >= {
         "growth_rate",
         "productivity",
@@ -1203,6 +1209,178 @@ def test_derived_metric_latest_hides_legacy_null_quality_filter_rows():
     assert good_reads == []
 
 
+def _unit_analysis_run(run_id, selected_variables):
+    return AnalysisRun(
+        id=uuid4(),
+        run_id=run_id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        quality_filter=["good", "suspect"],
+        selected_variables=selected_variables,
+        warnings=[],
+        status="completed",
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+def test_value_unit_labels_the_computed_value_not_the_source_variable():
+    """Composed units should describe the metric, not the series it was derived from."""
+    selected_variables = {
+        "biomass": {"code": "od_600", "display_name": "OD 600", "unit": "g/L"},
+        "product": {"code": "product", "display_name": "Product", "unit": "g/L"},
+        "substrate": {"code": "glucose", "display_name": "Glucose", "unit": "g/L"},
+    }
+
+    # A growth rate is a per-hour slope whatever the biomass unit is.
+    assert value_unit("growth_rate", selected_variables) == "1/h"
+    assert value_unit("growth_rate", None) == "1/h"
+    assert value_unit("productivity", selected_variables) == "g/L/h"
+    # Parenthesised so the ratio does not read as g/L divided by g and multiplied by L.
+    assert value_unit("yield", selected_variables) == "g/L/(g/L)"
+    # Series-only, and PeakMethod records no selected variable to name a unit from.
+    assert value_unit("peaks", selected_variables) is None
+
+
+def test_value_unit_returns_none_when_a_role_unit_is_missing():
+    """A composed unit needs every role it names; a partial label would be wrong."""
+    assert value_unit("yield", {"product": {"unit": "g"}}) is None
+    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": None}}) is None
+    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "  "}}) is None
+    assert value_unit("productivity", {}) is None
+    # Unlike growth_rate, the composed types do read the snapshot, so a null one reaches
+    # the guard rather than short-circuiting on the result type.
+    assert value_unit("productivity", None) is None
+    assert value_unit("yield", None) is None
+    # A role present with a non-object snapshot is damage, not a variable without a unit.
+    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": "not-a-mapping"}) is None
+    assert value_unit("productivity", {"product": {"unit": "g"}}) == "g/h"
+    # Simple denominators stay bare.
+    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "g"}}) == "g/g"
+
+
+def test_derived_metric_latest_labels_units_from_the_parent_analysis_run():
+    """Latest reads should carry a unit resolved from the run that produced each row."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
+    analysis_run = _unit_analysis_run(
+        run_id,
+        {
+            "product": {"code": "product", "display_name": "Product", "unit": "g/L"},
+            "substrate": {"code": "glucose", "display_name": "Glucose", "unit": "g/L"},
+        },
+    )
+    growth = _derived_metric(
+        run_id,
+        analysis_run_id=analysis_run.id,
+        result_type="growth_rate",
+        variable_code="biomass",
+    )
+    yield_metric = _derived_metric(
+        run_id,
+        analysis_run_id=analysis_run.id,
+        result_type="yield",
+        variable_code="product",
+    )
+    orphaned = _derived_metric(
+        run_id,
+        analysis_run_id=None,
+        result_type="yield",
+        variable_code="acetate",
+    )
+
+    reads = DerivedMetricService().latest_for_run(
+        FakeAnalysisDB(
+            derived_metrics=[growth, yield_metric, orphaned],
+            analysis_runs=[analysis_run],
+            measurements=measurements,
+        ),
+        run_id=run_id,
+    )
+
+    units = {read.metric.variable_code: read.unit for read in reads}
+    assert units == {"biomass": "1/h", "product": "g/L/(g/L)", "acetate": None}
+
+
+class CountingGetDB(FakeAnalysisDB):
+    """FakeAnalysisDB that records every primary-key fetch."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.get_calls = []
+
+    def get(self, model, object_id):
+        self.get_calls.append((model, object_id))
+        return super().get(model, object_id)
+
+
+def test_derived_metric_latest_resolves_each_analysis_run_once():
+    """Rows sharing an analysis run must not each pay for their own parent fetch."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
+    analysis_run = _unit_analysis_run(run_id, {"product": {"unit": "g/L"}})
+    metrics = [
+        _derived_metric(
+            run_id,
+            analysis_run_id=analysis_run.id,
+            result_type=result_type,
+            variable_code="product",
+        )
+        for result_type in ("productivity", "yield")
+    ]
+    db = CountingGetDB(
+        derived_metrics=metrics,
+        analysis_runs=[analysis_run],
+        measurements=measurements,
+    )
+
+    DerivedMetricService().latest_for_run(db, run_id=run_id)
+
+    assert db.get_calls == [(AnalysisRun, analysis_run.id)]
+
+
+def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(caplog):
+    """Both a missing parent run and a NULL snapshot degrade, and both are reported."""
+    run_id = uuid4()
+    metric_id = uuid4()
+    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
+    empty_run = _unit_analysis_run(run_id, None)
+    missing_run_id = uuid4()
+    unlabelled = _derived_metric(
+        run_id,
+        analysis_run_id=empty_run.id,
+        result_type="productivity",
+        variable_code="product",
+    )
+    dangling = _derived_metric(
+        run_id,
+        analysis_run_id=missing_run_id,
+        result_type="yield",
+        variable_code="product",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.services.derived_metrics"):
+        reads = DerivedMetricService().latest_for_run(
+            FakeAnalysisDB(
+                derived_metrics=[unlabelled, dangling],
+                analysis_runs=[empty_run],
+                measurements=measurements,
+            ),
+            run_id=run_id,
+        )
+
+    assert {read.metric.result_type: read.unit for read in reads} == {
+        "productivity": None,
+        "yield": None,
+    }
+    # Neither state is reachable: the FK cannot dangle, and `AnalysisService._persist`
+    # always stores an object. Both are reported rather than absorbed as "no unit".
+    messages = [record.message for record in caplog.records]
+    assert sum("missing analysis run" in message for message in messages) == 1
+    assert sum("recorded no selected_variables" in message for message in messages) == 1
+
+
 @pytest.mark.asyncio
 async def test_create_analysis_run_returns_persisted_results(monkeypatch):
     """Create endpoint should return persisted analysis run details."""
@@ -1337,6 +1515,7 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
                 current_lineage_hash="current-hash",
                 requested_quality_filter=("good", "suspect"),
                 computed_quality_filter=("good", "suspect"),
+                unit=None,
             )
         ],
     )
@@ -1355,6 +1534,124 @@ async def test_list_run_derived_metrics_returns_freshness(monkeypatch):
     assert response.metrics[0].stale is True
     assert response.metrics[0].lineage_hash == "stored-hash"
     assert response.metrics[0].computed_quality_filter == ["good", "suspect"]
+
+
+@pytest.mark.asyncio
+async def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
+    """Each row should carry its own unit and the warnings its computation recorded."""
+    run_record = SimpleNamespace(id=uuid4())
+    warning = {"code": "unit_mismatch", "message": "Yield inputs disagree.", "detail": {}}
+    labelled = _derived_metric(
+        run_record.id,
+        result_type="yield",
+        value_json={"scalar_outputs": {"yield": 0.8}, "warnings": [warning]},
+    )
+    unlabelled = _derived_metric(
+        run_record.id,
+        result_type="peaks",
+        value_numeric=None,
+        value_json={"series_outputs": {"peak_times": [1.0]}, "warnings": []},
+    )
+    failed = _derived_metric(
+        run_record.id,
+        result_type="growth_rate",
+        value_numeric=None,
+        value_json={"scalar_outputs": {"error": "Insufficient data points"}, "warnings": []},
+    )
+    db = FakeAnalysisDB(run_record=run_record)
+    monkeypatch.setattr(
+        analysis.derived_metric_service,
+        "latest_for_run",
+        lambda *args, **kwargs: [
+            DerivedMetricRead(
+                metric=labelled,
+                stale=False,
+                current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
+                unit="g/L/(g/L)",
+            ),
+            DerivedMetricRead(
+                metric=unlabelled,
+                stale=False,
+                current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
+                unit=None,
+            ),
+            DerivedMetricRead(
+                metric=failed,
+                stale=False,
+                current_lineage_hash="current-hash",
+                requested_quality_filter=("good", "suspect"),
+                computed_quality_filter=("good", "suspect"),
+                unit="1/h",
+            ),
+        ],
+    )
+
+    response = await analysis.list_run_derived_metrics(
+        request=_request(f"/api/runs/{run_record.id}/derived-metrics"),
+        run_id=run_record.id,
+        quality=None,
+        actor=_principal(),
+        db=db,
+    )
+
+    assert response.metrics[0].unit == "g/L/(g/L)"
+    assert response.metrics[0].value_json["warnings"] == [warning]
+    assert response.metrics[1].unit is None
+    assert response.metrics[1].value_json["warnings"] == []
+    # A growth rate is `1/h` by construction even when the calculation produced no number;
+    # the response must not label a null value, which reads as "dimensionless".
+    assert response.metrics[2].value_numeric is None
+    assert response.metrics[2].unit is None
+
+
+@pytest.mark.asyncio
+async def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch):
+    """Recompute should label rows from the analysis run it just produced."""
+    run_record = SimpleNamespace(id=uuid4())
+    analysis_run = AnalysisRun(
+        id=uuid4(),
+        run_id=run_record.id,
+        analysis_type="growth_yield_productivity_peak",
+        method_version="bioprocess-calculator:v2",
+        input_measurement_ids=[],
+        quality_filter=["good", "suspect"],
+        selected_variables={"product": {"code": "product", "unit": "g/L"}},
+        warnings=[],
+        status="completed",
+        created_at=datetime.now(timezone.utc),
+        created_by="tester",
+    )
+    metric = _derived_metric(
+        run_record.id,
+        analysis_run_id=analysis_run.id,
+        result_type="productivity",
+        variable_code="product",
+    )
+    db = FakeAnalysisDB(run_record=run_record)
+    monkeypatch.setattr(
+        analysis.derived_metric_service,
+        "recompute_run",
+        lambda *args, **kwargs: SimpleNamespace(
+            analysis_run=analysis_run,
+            metrics=[metric],
+            current_lineage_hash="current-hash",
+            requested_quality_filter=("good", "suspect"),
+        ),
+    )
+
+    response = await analysis.recompute_run_derived_metrics(
+        request=_request(f"/api/runs/{run_record.id}/derived-metrics/recompute"),
+        run_id=run_record.id,
+        payload=DerivedMetricRecomputeRequest(),
+        actor=_principal(),
+        db=db,
+    )
+
+    assert response.metrics[0].unit == "g/L/h"
 
 
 @pytest.mark.asyncio

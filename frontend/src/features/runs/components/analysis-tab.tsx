@@ -23,7 +23,7 @@ import {
   DEFAULT_ANALYSIS_QUALITY,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
-import type { DerivedMetricRead } from '@/lib/validation/analysis.schema';
+import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 
 const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
@@ -48,9 +48,9 @@ function filterLabel(qualities: readonly Quality[]): string {
  * The scalar value, `series` for a result type that materializes no scalar, or `--`.
  *
  * `value_numeric` is null both for series-only result types (`peaks`) and for a scalar the
- * calculation could not produce (`_primary_numeric_value`,
- * `backend/app/services/derived_metrics.py:406-414`), so the payload decides which of the two
- * this row is rather than the null alone.
+ * calculation could not produce (`backend/app/services/derived_metrics.py`,
+ * `_primary_numeric_value`), so the payload decides which of the two this row is rather than
+ * the null alone.
  */
 function metricValue(metric: DerivedMetricRead): string {
   if (metric.value_numeric != null) {
@@ -66,12 +66,96 @@ function metricValue(metric: DerivedMetricRead): string {
 }
 
 /**
+ * The unit to print beside a row's value, or null when none belongs there.
+ *
+ * The label is whatever `value_unit` composed server-side for the metric itself; it is never
+ * inferred here from the source variable, because a growth rate off a `g/L` biomass series is
+ * `1/h`. The value check repeats a guarantee the API already makes: a response is external
+ * data, and a unit printed beside `series` or `--` would describe nothing.
+ */
+function unitLabel(metric: DerivedMetricRead): string | null {
+  if (metric.value_numeric == null) return null;
+  return metric.unit ?? null;
+}
+
+/**
+ * The diagnostics this metric's own computation recorded, or null if none reached the client.
+ *
+ * They ride inside `value_json` rather than in a field of their own
+ * (`backend/app/services/derived_metrics.py`, `_result_payload`), and are the row-level
+ * counterpart of the warnings the analysis-run history lists. `_result_payload` has written
+ * the key since derived metrics existed, but a null payload, an absent key and an explicit
+ * null are all shapes the column and the schema still permit, and none of them is a report
+ * that the computation raised nothing. This is the external-data guard `unitLabel` also
+ * applies: what the client cannot vouch for reads "nobody looked", not "nothing was found".
+ */
+function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] | null {
+  return metric.value_json?.warnings ?? null;
+}
+
+/** The warnings cell: a disclosure, `None` for a clean row, `--` when none were recorded. */
+function warningsCell(
+  warnings: readonly AnalysisWarning[] | null,
+  idPrefix: string
+): React.ReactElement {
+  if (warnings === null) {
+    // `--` is the table's "cannot say" everywhere else too, so the title says which one this
+    // is — the same way the stale badge carries its reason.
+    return (
+      <span
+        className="text-muted-foreground"
+        title="This row's diagnostics did not reach the client"
+      >
+        --
+      </span>
+    );
+  }
+  if (warnings.length === 0) return <span className="text-muted-foreground">None</span>;
+  return <WarningDisclosure warnings={warnings} idPrefix={idPrefix} />;
+}
+
+/**
+ * A warning count that expands its text in place, for a metric row and for the run history.
+ *
+ * Index keys: warnings carry no id, and code+message does not identify one either — on the
+ * run-history side YieldMethod and ProductivityMethod both report on the `product` role, so a
+ * run with no product-role variable holds two byte-identical missing_role warnings. Either
+ * list is an immutable server snapshot that is never reordered or filtered here, so the index
+ * is stable for as long as its row exists.
+ */
+function WarningDisclosure({
+  warnings,
+  idPrefix,
+}: {
+  warnings: readonly AnalysisWarning[];
+  idPrefix: string;
+}): React.ReactElement {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="text-sm underline underline-offset-4">
+        {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
+          {warnings.map((warning, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: nothing else identifies a warning; see WarningDisclosure's docstring
+            <li key={`${idPrefix}-${index}`}>
+              <span className="font-mono text-xs">{warning.code}</span> {warning.message}
+            </li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/**
  * Analysis-run quality filters that differ from the requested one.
  *
- * `latest_for_run` drops every metric whose computed filter differs from the request
- * (`backend/app/services/derived_metrics.py:132-134`), so an empty table is not proof that a
- * run has no analysis — for a dropped row the run history is the only surviving record of the
- * filter it was computed under.
+ * `latest_for_run` (`backend/app/services/derived_metrics.py`) drops every metric whose
+ * computed filter differs from the request, so an empty table is not proof that a run has no
+ * analysis — for a dropped row the run history is the only surviving record of the filter it
+ * was computed under.
  */
 function computedElsewhere(
   requested: readonly Quality[],
@@ -198,29 +282,38 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
               <TableHead className="text-right">Version</TableHead>
               <TableHead>Method</TableHead>
               <TableHead>State</TableHead>
+              <TableHead>Warnings</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {metrics.map((metric) => (
-              <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
-                <TableCell className="font-medium">{metric.result_type}</TableCell>
-                <TableCell>
-                  {metric.variable_display_name ?? metric.variable_code ?? '--'}
-                </TableCell>
-                <TableCell>{metricValue(metric)}</TableCell>
-                <TableCell className="text-right">{metric.version}</TableCell>
-                <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
-                <TableCell>
-                  {metric.stale ? (
-                    <Badge variant="outline" title={STALE_EXPLANATION}>
-                      Stale
-                    </Badge>
-                  ) : (
-                    <span className="text-muted-foreground">Current</span>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
+            {metrics.map((metric) => {
+              const unit = unitLabel(metric);
+              const warnings = metricWarnings(metric);
+              return (
+                <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
+                  <TableCell className="font-medium">{metric.result_type}</TableCell>
+                  <TableCell>
+                    {metric.variable_display_name ?? metric.variable_code ?? '--'}
+                  </TableCell>
+                  <TableCell>
+                    {metricValue(metric)}
+                    {unit && <span className="ml-1 text-muted-foreground">{unit}</span>}
+                  </TableCell>
+                  <TableCell className="text-right">{metric.version}</TableCell>
+                  <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
+                  <TableCell>
+                    {metric.stale ? (
+                      <Badge variant="outline" title={STALE_EXPLANATION}>
+                        Stale
+                      </Badge>
+                    ) : (
+                      <span className="text-muted-foreground">Current</span>
+                    )}
+                  </TableCell>
+                  <TableCell>{warningsCell(warnings, metric.id)}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>
@@ -261,27 +354,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                 )}
               </div>
               {warnings.length > 0 && (
-                <Collapsible>
-                  <CollapsibleTrigger className="text-sm underline underline-offset-4">
-                    {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
-                      {warnings.map((warning, index) => (
-                        // Index key: warnings carry no id, and code+message does not identify
-                        // one either — YieldMethod and ProductivityMethod both report on the
-                        // `product` role, so a run with no product-role variable holds two
-                        // byte-identical missing_role warnings. The list is an immutable server
-                        // snapshot that is never reordered or filtered here, so the index is
-                        // stable for as long as the row exists.
-                        <li key={`${analysisRun.id}-${index}`}>
-                          <span className="font-mono text-xs">{warning.code}</span>{' '}
-                          {warning.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </CollapsibleContent>
-                </Collapsible>
+                <WarningDisclosure warnings={warnings} idPrefix={analysisRun.id} />
               )}
             </li>
           );
@@ -356,7 +429,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
             <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
           )}
           {/* Recompute is the write that fills this table: `materialize_analysis_run` has one
-              production caller, `recompute_run` (`backend/app/services/derived_metrics.py:180`),
+              production caller, `recompute_run` (`backend/app/services/derived_metrics.py`),
               while POST /analysis-runs records analysis results alone. */}
           <p className="text-sm text-muted-foreground">
             Requested quality: {filterLabel(requested)}. Recompute materializes a new version of
