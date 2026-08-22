@@ -12,6 +12,10 @@ frontend/node_modules/
 
 # testing
 coverage/
+# pytest --cov artifacts, written into backend/ by `make ci-backend-unit`. Untracked,
+# they made `make publish-images` refuse as a dirty tree right after the CI gate.
+.coverage
+htmlcov/
 
 # next.js
 .next/
