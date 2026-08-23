@@ -129,6 +129,12 @@ That builds `linux/arm64` and `linux/amd64` and pushes both to
 `ghcr.io/sophieships/fermplot-{backend,frontend}`. `make help` shows the one-time
 GHCR login it needs.
 
+The frontend half needs `.env.publish` (`cp .env.publish.example .env.publish`):
+Next compiles every `NEXT_PUBLIC_*` value into the bundle, so the published image
+takes them from there as build args and nothing on the deploy host can change
+them afterwards. The target refuses to run without the file rather than shipping
+an image full of in-app defaults.
+
 ### Build and Deploy Production
 
 The frontend build reads every `NEXT_PUBLIC_*` value from `.env` in the project

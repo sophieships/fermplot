@@ -21,6 +21,8 @@ help:
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
+	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
+	@echo "                               cp .env.publish.example .env.publish"
 	@echo "                             One-time login for the push credential:"
 	@echo "                               gh auth refresh -s write:packages,read:packages"
 	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
@@ -114,14 +116,26 @@ IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
 # would silently hand this target whatever builder a developer's shell exports —
 # including `default`, which cannot build multi-platform at all.
 BUILDX_BUILDER := fermplot-multiarch
+# Next compiles every NEXT_PUBLIC_* value into the client bundle at build time, so a
+# publish has to pass them as build args - nothing the deploy host sets afterwards can
+# reach built client code (#491). They come from .env.publish, which is read as make
+# syntax (NAME=value, one per line) rather than sourced as shell, so each one expands
+# as $(NAME) in the frontend build below - single-quoted there, so a value carrying a
+# space, `&` or `?` reaches docker whole instead of being cut up by the shell.
+# `-include` keeps every other target working without the file; publish-images itself
+# refuses to run without it, because a missing file would otherwise bake blanks into a
+# production image and say nothing.
+PUBLISH_ENV_FILE ?= .env.publish
+-include $(PUBLISH_ENV_FILE)
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
 # Context, Dockerfile and target mirror docker-build.yml so both paths build the same
 # artifact; tag naming and `latest` ownership deliberately differ.
-# This target forwards no --build-arg. Add one here alongside any new ARG in
-# docker/{backend,frontend}/Dockerfile, or the published image silently misses it.
+# Add a --build-arg here alongside any new ARG in docker/{backend,frontend}/Dockerfile,
+# or the published image silently misses it. scripts/check-next-public-args.sh enforces
+# that for the NEXT_PUBLIC_* names; nothing enforces it for any other ARG.
 # A registry cache export failure is only a buildx WARNING and leaves the build green,
 # so if a publish suddenly takes twenty minutes, check write access to :buildcache.
 publish-images:
@@ -129,6 +143,11 @@ publish-images:
 	@# Docker tag, so buildx would happily push a mutable garbage pointer.
 	@if [ -z "$(GIT_SHA)" ]; then \
 		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(PUBLISH_ENV_FILE)" ]; then \
+		echo "publish-images: $(PUBLISH_ENV_FILE) is missing, so every NEXT_PUBLIC_* build arg below would be blank and the image would ship the in-app defaults. Run:" >&2; \
+		echo "  cp .env.publish.example $(PUBLISH_ENV_FILE)   # then set the production values" >&2; \
 		exit 1; \
 	fi
 	@if [ "$(FORCE)" != "1" ]; then \
@@ -196,6 +215,11 @@ publish-images:
 		--push ./backend
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/frontend/Dockerfile --target runner \
+		--build-arg NEXT_PUBLIC_API_URL='$(NEXT_PUBLIC_API_URL)' \
+		--build-arg NEXT_PUBLIC_AUTH_MODE='$(NEXT_PUBLIC_AUTH_MODE)' \
+		--build-arg NEXT_PUBLIC_DOCS_URL='$(NEXT_PUBLIC_DOCS_URL)' \
+		--build-arg NEXT_PUBLIC_SHOW_PLANNED_SURFACES='$(NEXT_PUBLIC_SHOW_PLANNED_SURFACES)' \
+		--build-arg NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED='$(NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED)' \
 		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
 		--label org.opencontainers.image.source=$(REPO_URL) \
 		--label org.opencontainers.image.revision=$(GIT_SHA) \

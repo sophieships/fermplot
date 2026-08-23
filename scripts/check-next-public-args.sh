@@ -7,13 +7,15 @@
 # does not take as a build arg is compiled in with its source default and no
 # deployment can override it - silently, which is what let #491 survive two
 # features that depended on those overrides. The forwarding path has two
-# hand-kept halves and both are checked, because a name present in one and
-# missing from the other fails exactly as silently:
+# hand-kept halves and all of them are checked, because a name present in one
+# and missing from another fails exactly as silently:
 #
 #   1. the ARG block in the builder stage of docker/frontend/Dockerfile, which
 #      only counts when it sits inside that stage and ahead of `next build` -
 #      an ARG in another stage is inert and looks correct;
-#   2. the frontend service's build.args block in docker-compose.prod.yml.
+#   2. the frontend service's build.args block in docker-compose.prod.yml;
+#   3. the --build-arg list in the Makefile's publish-images recipe, which is
+#      what the images the deploy host pulls are actually built with.
 
 set -euo pipefail
 
@@ -26,6 +28,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src_dir="$repo_root/frontend/src"
 dockerfile="$repo_root/docker/frontend/Dockerfile"
 compose="$repo_root/docker-compose.prod.yml"
+makefile="$repo_root/Makefile"
 
 # grep exit 1 means "no matches", which is a result this script has to inspect.
 # Exit 2 or worse means the scan itself broke - an unreadable or moved path -
@@ -122,8 +125,27 @@ fi
 forwarded="$(scan "the frontend build.args block" -oE '^[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+:' - <<<"$frontend_args" |
   tr -d ' :' | sort -u)"
 
-# Each half of the forwarding path names the variable twice - `ENV NAME=$NAME`
-# and `NAME: ${NAME:-}` - and only the left-hand name is compared above. A wrong
+# A recipe runs to the next line that starts in column 1, so that is where the
+# scan stops. Anchoring on the target line rather than on `--build-arg` keeps a
+# renamed or deleted target from reading as "nothing missing".
+publish_recipe="$(awk '
+  /^publish-images:/ { in_target = 1; next }
+  in_target && /^[^[:space:]#]/ { exit }
+  in_target
+' "$makefile")"
+if [ -z "$publish_recipe" ]; then
+  echo "check-next-public-args: no publish-images recipe found in ${makefile#"$repo_root"/}." >&2
+  echo "The target was renamed or removed; this check can no longer verify anything." >&2
+  exit 1
+fi
+# The pattern is bracketed rather than written as --build-arg because grep reads
+# a leading -- as its own option terminator.
+published="$(scan "the publish-images recipe" -oE '[-][-]build-arg[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$publish_recipe" |
+  awk '{print $2}' | sort -u)"
+
+# Each half of the forwarding path names the variable twice - `ENV NAME=$NAME`,
+# `NAME: ${NAME:-}`, `--build-arg NAME='$(NAME)'` - and only the left-hand name
+# is compared above. A wrong
 # name on the right compiles in the wrong value, or an empty one, while every
 # name the guard looks at is present and correct: #491's symptom, one token
 # over. Dropping the prefix is the likeliest slip, because the lines just above
@@ -137,7 +159,8 @@ mispaired="$(awk '
     gsub(/\$\$/, "", line)                                     # compose spells a literal $ as $$
     sub(/^[[:space:]]+/, "", line)
     sub(/^([Ee][Nn][Vv]|[Aa][Rr][Gg])[[:space:]]+/, "", line)  # instructions are case-insensitive, and an
-    if (line !~ /^NEXT_PUBLIC_/) next                          # ARG default expands earlier args, so it wires too
+    sub(/^--build-arg[[:space:]]+/, "", line)                  # ARG default expands earlier args, so it wires too
+    if (line !~ /^NEXT_PUBLIC_/) next
     sub(/[[:space:]]*\\$/, "", line)
     if (line ~ /^NEXT_PUBLIC_[A-Z0-9_]+[[:space:]]*:/) {       # compose form:  NAME: value
       key = line; sub(/[[:space:]]*:.*$/, "", key)
@@ -159,14 +182,16 @@ mispaired="$(awk '
   }
   # One build arg carries one name. A literal value is fine; a value built from
   # some other variable is not - compose that on the reader side, not here.
+  # $NAME, ${NAME} and the make form $(NAME) all count as a reference.
   function check(key, val,   ref) {
-    if (!match(val, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) return
+    if (!match(val, /\$[({]?[A-Za-z_][A-Za-z0-9_]*/)) return
     ref = substr(val, RSTART, RLENGTH)
-    sub(/^\$\{?/, "", ref)
+    sub(/^\$[({]?/, "", ref)
     if (key != ref) print key " <- $" ref
   }
 ' <<<"$builder_stage
-$frontend_args")"
+$frontend_args
+$publish_recipe")"
 if [ -n "$mispaired" ]; then
   echo "check-next-public-args: build arg wired to a different variable than its own name:" >&2
   printf '%s\n' "$mispaired" | sed 's/^/  /' >&2
@@ -181,9 +206,11 @@ fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))"
   "declared as a builder-stage ARG in ${dockerfile#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$forwarded"))" \
   "forwarded as a build arg in ${compose#"$repo_root"/}" || status=1
+fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$published"))" \
+  "passed as a --build-arg by publish-images in ${makefile#"$repo_root"/}" || status=1
 if [ "$status" -ne 0 ]; then
-  echo "Add an ARG + ENV in the builder stage and a matching build arg in the compose file, then re-run." >&2
+  echo "Add an ARG + ENV in the builder stage, a matching build arg in the compose file, and a --build-arg in the publish-images recipe, then re-run." >&2
   exit 1
 fi
 
-echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage and forwarded by docker-compose.prod.yml."
+echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage, forwarded by docker-compose.prod.yml, and passed by publish-images."
