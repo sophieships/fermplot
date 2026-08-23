@@ -101,10 +101,13 @@ class _WorkspaceAccessQuery:
 class FakeIdentityDB:
     """In-memory stand-in for the identity tables the user surface writes."""
 
-    def __init__(self, users=None, user_roles=None, workspaces=None, memberships=None):
+    def __init__(
+        self, users=None, user_roles=None, workspaces=None, memberships=None, roles=None
+    ):
+        vocabulary = [Role(id=role_id, name=name) for name, role_id in ROLE_IDS.items()]
         self.tables = {
             User: list(users or []),
-            Role: [Role(id=role_id, name=name) for name, role_id in ROLE_IDS.items()],
+            Role: vocabulary if roles is None else list(roles),
             UserRole: list(user_roles or []),
             Workspace: list(workspaces or []),
             WorkspaceMembership: list(memberships or []),
@@ -605,19 +608,32 @@ def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
     assert response.json()["detail"] == {"code": "platform_admin_required"}
 
 
+@pytest.mark.parametrize(
+    "caller",
+    [
+        pytest.param(lambda: _principal(["scientist"]), id="registered-non-admin"),
+        pytest.param(lambda: _principal(["admin"], registered=False), id="unregistered-admin"),
+    ],
+)
 def test_a_non_admin_is_refused_while_enforcement_is_disabled(
     users_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    caller,
 ):
     """Should not wait for the staged rollout flag to protect the user directory.
 
     ``require_platform_admin`` returns any principal untouched while
     ``WORKSPACE_ENFORCEMENT_ENABLED`` is false, which is the default until Wave
     3. This is the test that would catch the directory being wide open there.
+
+    The unregistered case is the one the `registered` half of the check exists
+    for — the fixed dev principal claims the `admin` role name with no user row
+    behind it — and with the flag on, the staged dependency refuses first, so
+    this is the only place that half is actually exercised.
     """
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
-    app.dependency_overrides[require_auth] = lambda: _principal(["scientist"])
+    app.dependency_overrides[require_auth] = caller
 
     response = users_client.get("/api/users")
 
@@ -945,3 +961,47 @@ def test_deactivating_an_account_is_recorded(
     assert response.status_code == 200
     assert f"Updated user {user.id}" in caplog.text
     assert "is_active=False" in caplog.text
+
+
+def test_create_user_reports_a_role_the_database_does_not_have(users_client: TestClient):
+    """Should answer 422 unknown_role, not 500, on a partly seeded database.
+
+    Distinct from the schema-level rejection of a name outside `ROLE_NAMES`:
+    this is a name the vocabulary allows but the `roles` table does not hold,
+    which is what a half-migrated deployment looks like.
+    """
+    db = FakeIdentityDB(roles=[])
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "platform_roles": ["scientist"],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unknown_role"
+    assert db.tables[User] == []
+
+
+def test_assign_membership_reports_a_role_the_database_does_not_have(
+    users_client: TestClient,
+):
+    """Should answer 422 unknown_role for the membership path too."""
+    workspace = _workspace()
+    user = _user()
+    db = FakeIdentityDB(users=[user], workspaces=[workspace], roles=[])
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "viewer"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unknown_role"
+    assert db.tables[WorkspaceMembership] == []
