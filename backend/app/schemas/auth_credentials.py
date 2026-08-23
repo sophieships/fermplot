@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.passwords import MAX_PASSWORD_LENGTH
 
 
 class LoginRequest(BaseModel):
     """Email and password submitted to the sign-in endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
 
     email: str = Field(..., min_length=3, max_length=255)
     # The policy floor lives at the hashing boundary, not here: rejecting a

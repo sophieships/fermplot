@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
@@ -47,8 +47,8 @@ class UserRead(BaseModel):
     email: str
     display_name: str
     is_active: bool
-    platform_roles: list[str] = Field(default_factory=list)
-    memberships: list[UserMembershipRead] = Field(default_factory=list)
+    platform_roles: list[str]
+    memberships: list[UserMembershipRead]
 
 
 class UserListResponse(BaseModel):
@@ -60,6 +60,11 @@ class UserListResponse(BaseModel):
 
 class UserCreateRequest(BaseModel):
     """A new account, with the password an admin sets for it."""
+
+    # Unknown keys are refused rather than dropped. This surface grants
+    # privileges, and silently ignoring a field an admin sent is the failure
+    # mode that ends with someone believing a role was assigned.
+    model_config = ConfigDict(extra="forbid")
 
     email: str = Field(..., min_length=3, max_length=255)
     display_name: str = Field(..., min_length=1, max_length=255)
@@ -83,7 +88,13 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    """Editable account fields, including an administrative password set."""
+    """Editable account fields, including an administrative password set.
+
+    ``platform_roles`` is deliberately not here — role changes are not
+    implemented — so sending it is a 422 rather than a silently ignored key.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     is_active: bool | None = None
@@ -95,14 +106,26 @@ class UserUpdateRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_empty_update(self) -> Self:
-        """Refuse a request that would change nothing."""
+        """Refuse a request that would change nothing.
+
+        An explicit ``null`` is refused as well as an absent field. No field
+        here is semantically nullable — there is no "clear the display name"
+        operation — so ``None`` reaching the writer can only mean "untouched",
+        and accepting ``{"password": null}`` would answer 200 to a password
+        that was never set.
+        """
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided")
+        nulled = sorted(name for name in self.model_fields_set if getattr(self, name) is None)
+        if nulled:
+            raise ValueError(f"Field(s) may not be null: {', '.join(nulled)}")
         return self
 
 
 class MembershipAssignRequest(BaseModel):
     """A workspace membership to grant or re-grant."""
+
+    model_config = ConfigDict(extra="forbid")
 
     workspace_id: UUID
     role: str

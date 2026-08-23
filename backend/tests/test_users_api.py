@@ -657,3 +657,59 @@ def test_an_unregistered_principal_is_refused(users_client: TestClient):
     response = users_client.get("/api/users")
 
     assert response.status_code == 403
+
+
+def test_patch_rejects_an_explicit_null(users_client: TestClient):
+    """Should refuse a null rather than answering 200 to a change it did not make.
+
+    No field here is nullable — there is no "clear the display name" operation —
+    so a null can only be a client mistake, and `{"password": null}` answering
+    200 would report a password set that never happened.
+    """
+    user = _user()
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"password": None})
+
+    assert response.status_code == 422
+    assert user.password_hash is None
+    assert db.committed == 0
+
+
+def test_patch_refuses_a_field_it_does_not_implement(users_client: TestClient):
+    """Should refuse `platform_roles` rather than silently ignoring it.
+
+    Role changes are not implemented here. Dropping the key would answer 200
+    with a body showing the old roles, which reads as "the change was applied".
+    """
+    user = _user()
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
+
+    response = users_client.patch(
+        f"/api/users/{user.id}",
+        json={"display_name": "Renamed", "platform_roles": ["admin"]},
+    )
+
+    assert response.status_code == 422
+    assert user.display_name == "Existing Member"
+
+
+def test_create_user_refuses_an_unknown_field(users_client: TestClient):
+    """Should refuse an unrecognised key on a surface that grants privileges."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "is_platform_admin": True,
+        },
+    )
+
+    assert response.status_code == 422
+    assert db.tables[User] == []
