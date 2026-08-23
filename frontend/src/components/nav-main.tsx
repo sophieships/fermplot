@@ -8,6 +8,7 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -21,6 +22,14 @@ interface NavMainItem {
   icon?: Icon;
   isActive?: boolean;
   items?: { title: string; url: string }[];
+  /** A count to show beside a leaf item; nothing is rendered for 0 or null. */
+  badge?: number | null;
+}
+
+const BADGE_CAP = 99;
+
+function formatBadge(count: number): string {
+  return count > BADGE_CAP ? `${BADGE_CAP}+` : String(count);
 }
 
 export function NavMain({ items }: { items: NavMainItem[] }): React.ReactElement {
@@ -67,6 +76,15 @@ export function NavMain({ items }: { items: NavMainItem[] }): React.ReactElement
                     <span>{item.title}</span>
                   </Link>
                 </SidebarMenuButton>
+                {item.badge ? (
+                  <SidebarMenuBadge
+                    role="status"
+                    aria-label={`${item.badge} pending`}
+                    className="bg-primary text-primary-foreground"
+                  >
+                    {formatBadge(item.badge)}
+                  </SidebarMenuBadge>
+                ) : null}
               </SidebarMenuItem>
             )
           )}

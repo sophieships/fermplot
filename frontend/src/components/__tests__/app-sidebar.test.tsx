@@ -6,6 +6,10 @@ import { AppSidebar } from '../app-sidebar';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
+const accessRequestMocks = vi.hoisted(() => ({
+  pendingCount: null as number | null,
+  usePendingAccessRequestCount: vi.fn(),
+}));
 
 vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   useKeyboardShortcuts: () => ({ openModal: shortcutMocks.openModal }),
@@ -17,12 +21,20 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
+vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
+  usePendingAccessRequestCount: (options: { enabled: boolean }) => {
+    accessRequestMocks.usePendingAccessRequestCount(options);
+    return accessRequestMocks.pendingCount;
+  },
+}));
+
 vi.mock('@/components/nav-main', () => ({
-  NavMain: ({ items }: { items: { title: string; url: string }[] }) => (
+  NavMain: ({ items }: { items: { title: string; url: string; badge?: number | null }[] }) => (
     <nav>
       {items.map((item) => (
         <a key={item.url} href={item.url}>
           {item.title}
+          {item.badge ? <span data-testid="badge">{item.badge}</span> : null}
         </a>
       ))}
     </nav>
@@ -44,6 +56,7 @@ describe('AppSidebar secondary navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.platformRoles = [];
+    accessRequestMocks.pendingCount = null;
   });
 
   it('shows the Access requests link only to platform admins', () => {
@@ -59,6 +72,31 @@ describe('AppSidebar secondary navigation', () => {
       'href',
       '/admin/access-requests'
     );
+  });
+
+  it('asks for the pending count only on behalf of platform admins', () => {
+    renderSidebar();
+    expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenCalledWith({
+      enabled: false,
+    });
+
+    authMocks.platformRoles = ['admin'];
+    renderSidebar();
+    expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenLastCalledWith({
+      enabled: true,
+    });
+  });
+
+  it('shows the pending count beside Access requests, and nothing when it is unknown', () => {
+    authMocks.platformRoles = ['admin'];
+    accessRequestMocks.pendingCount = 3;
+    const { unmount } = renderSidebar();
+    expect(screen.getByTestId('badge')).toHaveTextContent('3');
+    unmount();
+
+    accessRequestMocks.pendingCount = null;
+    renderSidebar();
+    expect(screen.queryByTestId('badge')).not.toBeInTheDocument();
   });
 
   it('opens the help dialog through the shared modal state', async () => {
