@@ -13,6 +13,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
+import { isAuthRoute, loginHref, sessionAuthEnabled } from '@/lib/api/auth-session';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
@@ -38,6 +40,10 @@ interface CurrentUser {
   hasRole: (role: UserRole) => boolean;
   selectDevPersona: (personaKey: DevPersonaKey) => Promise<void>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
+  /** Seed the provider with a principal the sign-in or invite flow just received. */
+  signIn: (principal: Principal) => void;
+  /** End the session: clear the cookies server-side and every local trace, then go to /login. */
+  signOut: () => Promise<void>;
   retry: () => void;
   error: Error | null;
 }
@@ -147,6 +153,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const scopeTransitionControllerRef = useRef<AbortController | null>(null);
   const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
   const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
+  // Read through a ref inside the identity-load effect so that effect keeps its
+  // original dependency list: a router whose identity changes per render (as
+  // some test doubles do) must not re-run the identity load.
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  // The mount-time identity load, so signIn can cancel it: on /login that load
+  // 401s, and its rejection must not land after a sign-in has seeded the
+  // session and wipe the principal back out.
+  const identityLoadControllerRef = useRef<AbortController | null>(null);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
@@ -273,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    identityLoadControllerRef.current = controller;
     apiClient.setActiveWorkspace(null);
     setIsLoading(true);
     setError(null);
@@ -286,6 +302,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         apiClient.setActiveWorkspace(null);
         setPrincipal(null);
         if (isAPIError(loadError) && loadError.status === 401) {
+          // Under cookie sessions a 401 here means "not signed in", and the
+          // only useful thing to do with that on a workspace route is to go and
+          // sign in — leaving a blank "Not signed in" shell was the pre-login
+          // behaviour. The API client usually gets there first with a hard
+          // navigation after a refused refresh; this covers the case where it
+          // did not. Other modes keep the quiet unauthenticated state.
+          const route = currentRouteRef.current;
+          if (sessionAuthEnabled() && !isAuthRoute(route.pathname)) {
+            routerRef.current.replace(loginHref(route.href));
+          }
           return;
         }
         const normalizedError =
@@ -304,8 +330,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (identityLoadControllerRef.current === controller) {
+        identityLoadControllerRef.current = null;
+      }
+    };
   }, [applyPrincipal, reloadToken, resolvePrincipal]);
+
+  const signIn = useCallback(
+    (nextPrincipal: Principal) => {
+      // No /auth/me round trip: login and accept-invite already return the
+      // resolved principal, and the cookies they set are what the next request
+      // will carry.
+      identityLoadControllerRef.current?.abort(
+        new DOMException('Superseded by sign-in', 'AbortError')
+      );
+      identityLoadControllerRef.current = null;
+      setError(null);
+      applyPrincipal(nextPrincipal);
+      setIsLoading(false);
+    },
+    [applyPrincipal]
+  );
+
+  const signOut = useCallback(async () => {
+    const previousPrincipal = principal;
+    try {
+      await authAPI.logout();
+    } catch (logoutError) {
+      // Keep the session. Clearing local state while the cookies survive would
+      // leave the person "signed out" in the UI but signed in to the server —
+      // the next navigation would carry the cookie straight back in.
+      logError(logoutError, { context: 'auth', operation: 'signOut' });
+      toast.error("Couldn't sign out — try again.");
+      return;
+    }
+    apiClient.setActiveWorkspace(null);
+    if (previousPrincipal) {
+      forgetRememberedWorkspace(previousPrincipal.id);
+    }
+    await queryClient.cancelQueries();
+    queryClient.removeQueries();
+    setPrincipal(null);
+    setError(null);
+    router.replace('/login');
+  }, [principal, queryClient, router]);
 
   const selectWorkspace = useCallback(
     async (workspaceId: string) => {
@@ -426,10 +496,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       selectDevPersona,
       selectWorkspace,
+      signIn,
+      signOut,
       retry,
       error,
     }),
-    [principal, isLoading, isSwitching, selectDevPersona, selectWorkspace, retry, error]
+    [
+      principal,
+      isLoading,
+      isSwitching,
+      selectDevPersona,
+      selectWorkspace,
+      signIn,
+      signOut,
+      retry,
+      error,
+    ]
   );
 
   return (

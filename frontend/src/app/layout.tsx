@@ -4,7 +4,6 @@ import './globals.css';
 import { QueryProvider } from '@/components/query-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
-import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 import { AuthProvider } from '@/providers/auth-provider';
 
 const geistSans = Geist({
@@ -41,10 +40,11 @@ export default function RootLayout({
         >
           <QueryProvider>
             <AuthProvider>
-              <WorkspaceAppShell>{children}</WorkspaceAppShell>
+              {children}
               {/* The host every toast() renders into — including the 403 explanation in
-                  use-run-analysis. A sibling of the shell, not a descendant, so the shell's
-                  early-return states cannot unmount it. */}
+                  use-run-analysis. The shell lives in (dashboard)/layout.tsx, so the toaster
+                  is its sibling by construction and none of the shell's early-return states
+                  can unmount it. */}
               <Toaster />
             </AuthProvider>
           </QueryProvider>

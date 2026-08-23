@@ -1,3 +1,4 @@
+import { redirectToLogin, refreshSession, shouldAttemptRefresh } from './auth-session';
 import { APIError, NetworkError, TimeoutError, ValidationError } from './errors';
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
@@ -241,6 +242,42 @@ class APIClient {
   }
 
   /**
+   * One attempt, plus a single refresh-and-retry when the session cookie has expired.
+   *
+   * Lives here rather than in an error interceptor because the interceptor manager can
+   * only transform an error, not re-issue the request. A 401 on a refreshable endpoint
+   * triggers one shared `refreshSession()`; success retries the original request once,
+   * and a 401 on that retry — or a refused refresh — sends the browser to /login. The
+   * retry is not counted against `retry.times`: the default `shouldRetry` already
+   * declines 401, so this is the only actor that ever re-sends after one.
+   */
+  private async attemptWithSessionRefresh(
+    url: string,
+    config: RequestInit,
+    timeout: number
+  ): Promise<Response> {
+    try {
+      return await this.attemptRequest(url, config, timeout);
+    } catch (error) {
+      if (!(error instanceof APIError) || error.status !== 401 || !shouldAttemptRefresh(url)) {
+        throw error;
+      }
+      if (!(await refreshSession())) {
+        redirectToLogin();
+        throw error;
+      }
+      try {
+        return await this.attemptRequest(url, config, timeout);
+      } catch (retryError) {
+        if (retryError instanceof APIError && retryError.status === 401) {
+          redirectToLogin();
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  /**
    * Run one request through the retry loop and hand the response to `readBody`.
    *
    * `readBody` runs inside the loop, not after it, so the workspace-request tracking still
@@ -305,7 +342,7 @@ class APIClient {
             await waitForRetry(backoffDelay + jitter, requestSignal);
           }
 
-          const response = await this.attemptRequest(url, capturedConfig, timeout);
+          const response = await this.attemptWithSessionRefresh(url, capturedConfig, timeout);
 
           return await readBody(response);
         } catch (error) {

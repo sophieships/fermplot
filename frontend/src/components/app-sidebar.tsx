@@ -13,6 +13,7 @@ import {
   IconSearch,
   IconSettings,
   IconUpload,
+  IconUserPlus,
   IconUsers,
 } from '@tabler/icons-react';
 import Image from 'next/image';
@@ -34,6 +35,7 @@ import {
 } from '@/components/ui/sidebar';
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { SettingsModal } from './modals/settings-modal';
 
 interface NavSecondaryItem {
@@ -173,8 +175,21 @@ const data = {
   ],
 };
 
+// Operator surfaces. Shown only to platform admins: the API refuses everyone
+// else anyway, and a link that 403s is just a confusing link.
+const adminNav = [
+  {
+    title: 'Access requests',
+    url: '/admin/access-requests',
+    icon: IconUserPlus,
+  },
+];
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.ReactElement {
   const { openModal } = useKeyboardShortcuts();
+  const { principal } = useCurrentUser();
+  const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
+  const navMain = isPlatformAdmin ? [...data.navMain, ...adminNav] : data.navMain;
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
@@ -197,7 +212,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
+        <NavMain items={navMain} />
         <NavData items={data.data} />
         <SidebarMenu className="mt-auto">
           {data.navSecondary.map((item: NavSecondaryItem) => (
