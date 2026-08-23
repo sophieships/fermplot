@@ -118,15 +118,19 @@ IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
 BUILDX_BUILDER := fermplot-multiarch
 # Next compiles every NEXT_PUBLIC_* value into the client bundle at build time, so a
 # publish has to pass them as build args - nothing the deploy host sets afterwards can
-# reach built client code (#491). They come from .env.publish, which is read as make
-# syntax (NAME=value, one per line) rather than sourced as shell, so each one expands
-# as $(NAME) in the frontend build below - single-quoted there, so a value carrying a
-# space, `&` or `?` reaches docker whole instead of being cut up by the shell.
-# `-include` keeps every other target working without the file; publish-images itself
-# refuses to run without it, because a missing file would otherwise bake blanks into a
-# production image and say nothing.
+# reach built client code (#491). They come from .env.publish (repo-relative), which
+# the recipe *sources into its own shell* rather than pulling in with make's
+# `-include`. An include is Makefile-wide and takes precedence over the assignments
+# above it, so one stray IMAGE_TAG or IMAGE_OWNER line in that file - a plausible slip,
+# since .env.prod.example carries an IMAGE_TAG line - would silently redirect what gets
+# pushed and where. Sourcing also keeps a `#` inside a value and drops trailing
+# whitespace, both of which make gets wrong in a way no reader would see.
+#
+# Every name here must be *set* in the file. Blank is a deliberate value; absent is a
+# mistake that would ship the in-app default, which is #491 one file over.
 PUBLISH_ENV_FILE ?= .env.publish
--include $(PUBLISH_ENV_FILE)
+PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL \
+	NEXT_PUBLIC_SHOW_PLANNED_SURFACES NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
@@ -135,7 +139,8 @@ FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 # artifact; tag naming and `latest` ownership deliberately differ.
 # Add a --build-arg here alongside any new ARG in docker/{backend,frontend}/Dockerfile,
 # or the published image silently misses it. scripts/check-next-public-args.sh enforces
-# that for the NEXT_PUBLIC_* names; nothing enforces it for any other ARG.
+# that for the NEXT_PUBLIC_* names, across the Dockerfile, this recipe and
+# .env.publish.example; nothing enforces it for any other ARG.
 # A registry cache export failure is only a buildx WARNING and leaves the build green,
 # so if a publish suddenly takes twenty minutes, check write access to :buildcache.
 publish-images:
@@ -145,11 +150,23 @@ publish-images:
 		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
 		exit 1; \
 	fi
-	@if [ ! -f "$(PUBLISH_ENV_FILE)" ]; then \
-		echo "publish-images: $(PUBLISH_ENV_FILE) is missing, so every NEXT_PUBLIC_* build arg below would be blank and the image would ship the in-app defaults. Run:" >&2; \
+	@# -r, not -f: an unreadable file makes `.` fail with a message nobody reads as
+	@# "the bundle shipped defaults", so refuse here with the fix instead.
+	@if [ ! -r "$(PUBLISH_ENV_FILE)" ]; then \
+		echo "publish-images: cannot read $(PUBLISH_ENV_FILE), so every NEXT_PUBLIC_* build arg below would be blank and the image would ship the in-app defaults. Run:" >&2; \
 		echo "  cp .env.publish.example $(PUBLISH_ENV_FILE)   # then set the production values" >&2; \
 		exit 1; \
 	fi
+	@# Checked here rather than at the frontend build below, so a file missing a name
+	@# costs nothing instead of failing after the backend image has been pushed.
+	@set -a; . "./$(PUBLISH_ENV_FILE)"; set +a; \
+	for v in $(PUBLISH_ENV_VARS); do \
+		eval "value=\$${$$v+set}"; \
+		[ "$$value" = set ] || { \
+			echo "publish-images: $$v is not set in $(PUBLISH_ENV_FILE); the published bundle would compile in the in-app default instead. Copy its line from .env.publish.example." >&2; \
+			exit 1; \
+		}; \
+	done
 	@if [ "$(FORCE)" != "1" ]; then \
 		if ! dirty="$$(git status --porcelain --untracked-files=normal)"; then \
 			echo "publish-images: 'git status' failed, so the tree cannot be verified clean; refusing." >&2; \
@@ -213,13 +230,19 @@ publish-images:
 		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
 		--push ./backend
+	@# Sourced again because every recipe line gets a fresh shell. The values are
+	@# exported into this one and read back by the bare `--build-arg NAME` form, which
+	@# takes NAME from the environment: nothing has to be re-quoted on its way through
+	@# make, and a build arg cannot be paired with the wrong variable because there is
+	@# no right-hand side to get wrong.
+	set -a; . "./$(PUBLISH_ENV_FILE)"; set +a; \
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/frontend/Dockerfile --target runner \
-		--build-arg NEXT_PUBLIC_API_URL='$(NEXT_PUBLIC_API_URL)' \
-		--build-arg NEXT_PUBLIC_AUTH_MODE='$(NEXT_PUBLIC_AUTH_MODE)' \
-		--build-arg NEXT_PUBLIC_DOCS_URL='$(NEXT_PUBLIC_DOCS_URL)' \
-		--build-arg NEXT_PUBLIC_SHOW_PLANNED_SURFACES='$(NEXT_PUBLIC_SHOW_PLANNED_SURFACES)' \
-		--build-arg NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED='$(NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED)' \
+		--build-arg NEXT_PUBLIC_API_URL \
+		--build-arg NEXT_PUBLIC_AUTH_MODE \
+		--build-arg NEXT_PUBLIC_DOCS_URL \
+		--build-arg NEXT_PUBLIC_SHOW_PLANNED_SURFACES \
+		--build-arg NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED \
 		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
 		--label org.opencontainers.image.source=$(REPO_URL) \
 		--label org.opencontainers.image.revision=$(GIT_SHA) \
