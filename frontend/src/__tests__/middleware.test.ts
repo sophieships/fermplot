@@ -40,8 +40,11 @@ describe('middleware', () => {
     expect(redirectTarget('/', { cookie: true })).toBeNull();
   });
 
-  it('sends a signed-in visitor on /login to /runs', () => {
-    expect(redirectTarget('/login', { cookie: true })).toBe('/runs');
+  it('leaves a visitor with a cookie on /login alone (the page handles it)', () => {
+    // A dead cookie plus a middleware bounce to /runs would loop with the
+    // login page; the page itself moves a live session on and keeps ?next=.
+    expect(redirectTarget('/login', { cookie: true })).toBeNull();
+    expect(redirectTarget('/login?next=%2Fruns', { cookie: true })).toBeNull();
   });
 
   it('leaves the public routes alone with or without the cookie', () => {
@@ -69,7 +72,6 @@ describe('middleware', () => {
   it('is inert outside jwt mode', () => {
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
     expect(redirectTarget('/runs')).toBeNull();
-    expect(redirectTarget('/login', { cookie: true })).toBeNull();
 
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', '');
     expect(redirectTarget('/runs')).toBeNull();

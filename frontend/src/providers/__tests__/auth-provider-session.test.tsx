@@ -15,6 +15,9 @@ vi.mock('@/lib/api/endpoints/auth', () => ({
   },
 }));
 
+const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('sonner', () => ({ toast: toastMocks }));
+
 const navigationMocks = vi.hoisted(() => ({
   pathname: '/runs',
   search: '',
@@ -126,17 +129,46 @@ describe('AuthProvider sessions', () => {
     expect(navigationMocks.replace).toHaveBeenCalledWith('/login');
   });
 
-  it('still clears local state when logout fails', async () => {
+  it('keeps the session and says so when logout fails', async () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());
     vi.mocked(authAPI.logout).mockRejectedValue(new APIError(503, 'Unavailable'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    renderProvider();
+    const { queryClient } = renderProvider();
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
-    await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
-    expect(navigationMocks.replace).toHaveBeenCalledWith('/login');
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/couldn't sign out/i))
+    );
+    expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['runs'])).toEqual([{ id: 'cached' }]);
+    expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
+  });
+
+  it('drops a late identity-load rejection that lands after signIn', async () => {
+    let rejectLoad: (error: Error) => void = () => undefined;
+    vi.mocked(authAPI.me).mockImplementation(
+      (_workspaceId, config) =>
+        new Promise((_resolve, reject) => {
+          rejectLoad = reject;
+          config?.signal?.addEventListener('abort', () => reject(config.signal?.reason));
+        })
+    );
+    navigationMocks.pathname = '/login';
+    renderProvider();
+    expect(await screen.findByText('loading')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Seed' }));
+    expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
+
+    // The mount-time load now fails, late — as a refused /auth/me on /login does.
+    rejectLoad(new APIError(401, 'Unauthorized'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
   });
 
   it('routes a 401 on a workspace route to /login under jwt mode', async () => {

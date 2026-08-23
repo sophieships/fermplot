@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -39,8 +39,14 @@ function messageForError(error: unknown): string {
 export function LoginForm(): React.ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { signIn } = useCurrentUser();
+  const { signIn, isAuthenticated } = useCurrentUser();
   const next = safeNextPath(searchParams.get('next'));
+
+  // The provider still resolves identity on /login; a visitor whose session
+  // is alive has nothing to type here, so carry them to where they were going.
+  useEffect(() => {
+    if (isAuthenticated) router.replace(next);
+  }, [isAuthenticated, next, router]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

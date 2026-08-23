@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { toast } from 'sonner';
 import { isAuthRoute, loginHref, sessionAuthEnabled } from '@/lib/api/auth-session';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
@@ -157,6 +158,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // some test doubles do) must not re-run the identity load.
   const routerRef = useRef(router);
   routerRef.current = router;
+  // The mount-time identity load, so signIn can cancel it: on /login that load
+  // 401s, and its rejection must not land after a sign-in has seeded the
+  // session and wipe the principal back out.
+  const identityLoadControllerRef = useRef<AbortController | null>(null);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
@@ -283,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    identityLoadControllerRef.current = controller;
     apiClient.setActiveWorkspace(null);
     setIsLoading(true);
     setError(null);
@@ -324,7 +330,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (identityLoadControllerRef.current === controller) {
+        identityLoadControllerRef.current = null;
+      }
+    };
   }, [applyPrincipal, reloadToken, resolvePrincipal]);
 
   const signIn = useCallback(
@@ -332,6 +343,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // No /auth/me round trip: login and accept-invite already return the
       // resolved principal, and the cookies they set are what the next request
       // will carry.
+      identityLoadControllerRef.current?.abort(
+        new DOMException('Superseded by sign-in', 'AbortError')
+      );
+      identityLoadControllerRef.current = null;
       setError(null);
       applyPrincipal(nextPrincipal);
       setIsLoading(false);
@@ -344,10 +359,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authAPI.logout();
     } catch (logoutError) {
-      // The cookie may already be gone (expired, or cleared by a refused
-      // refresh), in which case the server has nothing to clear. Local state
-      // is cleared regardless: the person asked to leave.
+      // Keep the session. Clearing local state while the cookies survive would
+      // leave the person "signed out" in the UI but signed in to the server —
+      // the next navigation would carry the cookie straight back in.
       logError(logoutError, { context: 'auth', operation: 'signOut' });
+      toast.error("Couldn't sign out — try again.");
+      return;
     }
     apiClient.setActiveWorkspace(null);
     if (previousPrincipal) {

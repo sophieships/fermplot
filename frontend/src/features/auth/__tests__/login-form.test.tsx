@@ -49,9 +49,10 @@ describe('LoginForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigation.search = '';
-    vi.mocked(useCurrentUser).mockReturnValue({ signIn } as unknown as ReturnType<
-      typeof useCurrentUser
-    >);
+    vi.mocked(useCurrentUser).mockReturnValue({
+      signIn,
+      isAuthenticated: false,
+    } as unknown as ReturnType<typeof useCurrentUser>);
   });
 
   afterEach(() => {
@@ -123,6 +124,18 @@ describe('LoginForm', () => {
     await fillAndSubmit();
 
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+  });
+
+  it('sends an already-signed-in visitor on to next', async () => {
+    navigation.search = 'next=%2Fanalytics';
+    vi.mocked(useCurrentUser).mockReturnValue({
+      signIn,
+      isAuthenticated: true,
+    } as unknown as ReturnType<typeof useCurrentUser>);
+    render(<LoginForm />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/analytics'));
+    expect(authAPI.login).not.toHaveBeenCalled();
   });
 
   it('binds labels to inputs and links to the access request form', () => {

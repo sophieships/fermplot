@@ -40,13 +40,12 @@ export function middleware(request: NextRequest): NextResponse {
   if (!sessionAuthEnabled()) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
-  const hasSession = request.cookies.has(ACCESS_COOKIE);
-
-  if (pathname === '/login' && hasSession) {
-    return NextResponse.redirect(new URL('/runs', request.url));
-  }
+  // No /login -> /runs bounce for a visitor who carries a cookie: the cookie
+  // may be dead, and a dead cookie plus that bounce is a loop with the login
+  // page. The login page itself sends an already-signed-in visitor on, and
+  // keeps ?next= while doing so.
   if (isPublicPath(pathname)) return NextResponse.next();
-  if (hasSession) return NextResponse.next();
+  if (request.cookies.has(ACCESS_COOKIE)) return NextResponse.next();
 
   const loginUrl = new URL('/login', request.url);
   loginUrl.searchParams.set('next', `${pathname}${search}`);
