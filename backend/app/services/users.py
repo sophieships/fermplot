@@ -227,8 +227,8 @@ def update_user(
 ) -> User:
     """Apply the account fields an admin may change, including a password set.
 
-    Only fields passed as non-``None`` are touched; the caller decides which of
-    those the request actually set.
+    Only fields passed as non-``None`` are touched. The request schema refuses an
+    explicit null, so ``None`` here always means "absent", never "clear it".
     """
     if display_name is not None:
         user.display_name = display_name

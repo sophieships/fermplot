@@ -256,9 +256,16 @@ async def login(
 async def logout(request: Request) -> Response:
     """Clear both session cookies.
 
-    Succeeds whether or not the caller held a session: signing out must be
-    idempotent, and reporting that there was nothing to clear would tell an
-    unauthenticated caller something it has no business learning.
+    Succeeds whether or not the caller held a session, and in every
+    ``AUTH_MODE``: signing out must be idempotent, and reporting that there was
+    nothing to clear would tell an unauthenticated caller something it has no
+    business learning.
+
+    **This clears the browser's cookies; it does not revoke the tokens.** There
+    is no server-side session store (GitHub issue #510), so a copy of the access
+    token already taken stays valid for its TTL and a copy of the refresh token
+    until its own expiry. To cut an account off immediately, deactivate it —
+    principal resolution re-reads ``is_active`` on every request.
     """
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_session_cookies(response)
