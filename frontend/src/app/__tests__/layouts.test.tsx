@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AuthLayout from '@/app/(auth)/layout';
 import DashboardLayout from '@/app/(dashboard)/layout';
+import NotFound from '@/app/not-found';
 
 vi.mock('@/components/workspace-app-shell', () => ({
   WorkspaceAppShell: ({ children }: { children: React.ReactNode }) => (
@@ -30,6 +33,21 @@ describe('route group layouts', () => {
 
     expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     expect(screen.getByText('Runs content')).toBeInTheDocument();
+  });
+
+  it('keeps the / dashboard inside the (dashboard) group', () => {
+    // The dashboard page must sit under (dashboard)/ to get the shell and the
+    // auth gate; at the app root it would render bare and query anonymously.
+    const appDir = path.resolve(__dirname, '..');
+    expect(existsSync(path.join(appDir, '(dashboard)', 'page.tsx'))).toBe(true);
+    expect(existsSync(path.join(appDir, 'page.tsx'))).toBe(false);
+  });
+
+  it('renders the root not-found inside the shell', () => {
+    render(<NotFound />);
+
+    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
+    expect(screen.getByText('Page Not Found')).toBeInTheDocument();
   });
 
   it('renders auth routes without the sidebar', () => {

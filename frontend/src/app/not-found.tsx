@@ -4,8 +4,20 @@ import { IconArrowLeft, IconHome } from '@tabler/icons-react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
+import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 
+// The root not-found must live at the app root to catch unmatched URLs, which
+// puts it outside the (dashboard) group; wrapping it in the shell here keeps
+// the sidebar around the 404, as it was when the root layout owned the shell.
 export default function NotFound() {
+  return (
+    <WorkspaceAppShell>
+      <NotFoundContent />
+    </WorkspaceAppShell>
+  );
+}
+
+function NotFoundContent() {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-6 text-center">
       <div className="space-y-2">
