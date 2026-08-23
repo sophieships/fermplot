@@ -54,6 +54,12 @@ http {
     location /api/ {
       # If adding SSE endpoints (e.g., /api/events), disable gzip to prevent buffering:
       # location /api/events { gzip off; proxy_pass http://backend; }
+      #
+      # Longer than the server-level 60s above: the export bundle is assembled
+      # while it streams (GET /api/runs/{id}/export), and this is the hop that
+      # would cut it off first - the host vhost allowing 300s cannot help if the
+      # inner proxy gives up at 60.
+      proxy_read_timeout 300s;
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

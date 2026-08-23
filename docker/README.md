@@ -375,7 +375,7 @@ docker exec fermplot-backend df -h
 
 Enable gzip in Nginx to reduce payload size for text assets (HTML, JS, CSS, JSON, SVG) and improve load times:
 
-Already configured in `docker/nginx/nginx.conf`:
+Already configured in `docker/nginx/nginx.conf.template`, which the nginx container renders at start:
 - `gzip on;`
 - `gzip_comp_level 2;`
 - `gzip_min_length 1024;`
