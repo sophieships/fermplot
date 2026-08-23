@@ -713,3 +713,37 @@ def test_create_user_refuses_an_unknown_field(users_client: TestClient):
 
     assert response.status_code == 422
     assert db.tables[User] == []
+
+
+def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
+    """Should keep the submitted plaintext out of the 422 body.
+
+    Pydantic reports the rejected value under `input`. For a password that puts
+    the plaintext in an HTTP response body, which is exactly what proxy error
+    capture and frontend error reporting collect.
+    """
+    _as_admin(FakeIdentityDB())
+    # Not a substring of any pydantic error type or message.
+    weak = "Tr0ub4dor"
+
+    response = users_client.post(
+        "/api/users",
+        json={"email": "new@example.com", "display_name": "New Person", "password": weak},
+    )
+
+    assert response.status_code == 422
+    assert weak not in response.text
+    assert "password" in response.text
+
+
+def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClient):
+    """Should keep the ordinary validation detail that makes a 422 actionable."""
+    _as_admin(FakeIdentityDB())
+
+    response = users_client.post(
+        "/api/users",
+        json={"email": "no-at-sign", "display_name": "New Person", "password": ADMIN_PASSWORD},
+    )
+
+    assert response.status_code == 422
+    assert "no-at-sign" in response.text

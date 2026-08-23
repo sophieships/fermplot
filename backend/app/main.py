@@ -3,7 +3,9 @@
 import logging
 import os
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
@@ -66,6 +68,26 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
     )
 
 
+# Pydantic reports the rejected value back to the sender. For a password that
+# means the plaintext leaves the server in an HTTP body and lands wherever
+# bodies land — proxy error capture, HAR files, frontend error reporting.
+SECRET_REQUEST_FIELDS = frozenset({"password"})
+
+
+def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Return FastAPI's validation detail with any secret value removed."""
+    errors = []
+    for error in exc.errors():
+        redacted = dict(error)
+        if any(str(part) in SECRET_REQUEST_FIELDS for part in redacted.get("loc", ())):
+            redacted.pop("input", None)
+        errors.append(redacted)
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content=jsonable_encoder({"detail": errors}),
+    )
+
+
 def _curation_error_handler(request: Request, exc: CurationError) -> JSONResponse:
     """Translate typed curation errors into stable HTTP responses."""
     if isinstance(exc, RemapMetricError):
@@ -97,6 +119,7 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
 # Rate limiting
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
+app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
 app.add_middleware(AuditContextMiddleware)
 
