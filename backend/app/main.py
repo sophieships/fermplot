@@ -36,6 +36,7 @@ from app.api.endpoints import (
 )
 from app.core.auth import workspace_enforcement_enabled
 from app.core.origins import allowed_origins
+from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
@@ -51,7 +52,15 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Prepare anything whose first use would otherwise be observably slower."""
+    """Warm slow first uses, and refuse a mail configuration that would fail later.
+
+    Raises:
+        RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first
+            send runs as a background task after a 202 has gone out, so a typo
+            found there loses the notification with no one watching; here it
+            stops the process with the variable named.
+    """
+    email_backend()
     warm_password_hasher()
     yield
 

@@ -52,6 +52,30 @@ def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch):
         email_backend()
 
 
+def test_send_with_an_unknown_backend_is_reported_not_raised(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """Should log and return False from a background task, never raise out of it."""
+    monkeypatch.setenv("EMAIL_BACKEND", "sess")
+    caplog.set_level(logging.ERROR, logger="app.core.mail")
+
+    assert send_email(to="person@example.com", subject="Hello", text="body") is False
+    assert "backend=sess" in caplog.text
+
+
+def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.MonkeyPatch):
+    """Should fail at start-up naming EMAIL_BACKEND, not on the first background send."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setenv("EMAIL_BACKEND", "sess")
+
+    with pytest.raises(RuntimeError, match="EMAIL_BACKEND='sess'"):
+        with TestClient(app):
+            pass
+
+
 def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) -> list[dict]:
     calls: list[dict] = []
 

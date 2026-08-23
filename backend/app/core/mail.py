@@ -124,8 +124,13 @@ def send_email(*, to: str, subject: str, text: str) -> bool:
         or not the notification got out. The failure is logged with the
         recipient and subject so an operator can resend by hand.
     """
-    backend = email_backend()
+    # The backend lookup sits inside the guard too: this runs as a background
+    # task after the response has gone out, so a configuration fault raised
+    # here would surface nowhere at all. Start-up validates the name so this
+    # path is belt and braces, not the first line of defence.
+    backend = os.getenv(BACKEND_ENV) or DEFAULT_BACKEND
     try:
+        backend = email_backend()
         return _SENDERS[backend](to=to, subject=subject, text=text)
     except Exception:  # noqa: BLE001 - every backend failure is reported the same way
         logger.exception(
