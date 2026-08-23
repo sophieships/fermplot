@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.authorization import require_platform_admin_strict
+from app.core.origins import require_trusted_origin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.users import (
@@ -40,7 +41,15 @@ logger = logging.getLogger(__name__)
 # Every route on this router is platform-admin only, unconditionally: the
 # staged require_platform_admin no-ops until the Wave 3 flag flip, and a user
 # directory must not be readable in the meantime.
-router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
+#
+# The origin check applies here for the same reason it applies to sign-in, and
+# with more at stake: these routes mint platform admins and set arbitrary
+# passwords on the caller's ambient session cookie. `SameSite=Lax` does not
+# cover the case origins.py exists for — a request the browser still treats as
+# same-site, from a sibling subdomain or through a redirect chain.
+router = APIRouter(
+    dependencies=[Depends(require_trusted_origin), Depends(require_platform_admin_strict)]
+)
 
 
 def _serialize(profile: UserProfile) -> UserRead:

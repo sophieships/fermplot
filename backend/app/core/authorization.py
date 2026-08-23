@@ -115,6 +115,13 @@ async def require_platform_admin_strict(
     classified ``platform_admin`` still resolves ``require_platform_admin`` in
     its dependency tree, which is what the route contract test looks for.
 
+    "Unconditionally" is about the rollout flag, not about every deployment: in
+    development with ``AUTH_MODE=disabled`` and the flag on, the seeded
+    ``workspace-administrator`` persona is a registered platform admin, so an
+    ``X-Dev-Persona`` header alone satisfies this check. ``get_auth_mode``
+    refuses ``disabled`` outside development and personas are seeded only there,
+    so that combination cannot exist in production.
+
     Raises:
         HTTPException: 403 ``platform_admin_required`` for any principal that is
             not a registered platform admin.

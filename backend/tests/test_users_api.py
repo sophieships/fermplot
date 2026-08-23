@@ -893,3 +893,39 @@ def test_re_roling_one_account_does_not_re_role_another(
     assert by_user[bob.id].role_id == ROLE_IDS["admin"]
     assert by_user[alice.id].role_id == ROLE_IDS["technician"]
     assert len(db.tables[WorkspaceMembership]) == 2
+
+
+def test_account_management_refuses_a_cross_origin_browser_request(users_client: TestClient):
+    """Should apply the origin check to the writes with the most at stake.
+
+    These routes mint platform admins and set arbitrary passwords on whatever
+    session cookie the browser attaches. A JSON body forces a CORS preflight, so
+    this is defence in depth rather than a live hole — but it is exactly the
+    same-site-different-origin case `app/core/origins.py` exists for.
+    """
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+        },
+        headers={"Origin": "https://evil.example"},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"code": "untrusted_origin"}
+    assert db.tables[User] == []
+
+
+def test_account_management_allows_the_deployments_own_origin(users_client: TestClient):
+    """Should not lock the admin UI out of its own host."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.get("/api/users", headers={"Origin": "http://testserver"})
+
+    assert response.status_code == 200
