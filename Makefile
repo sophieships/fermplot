@@ -1,15 +1,18 @@
-.PHONY: help acceptance ci ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
+.PHONY: help acceptance ci ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
-	@echo "  make ci                    Run local CI without services"
+	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow):"
+	@echo "                             backend unit+style+docs, frontend, Sphinx, integration, security"
+	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-docs               Build Sphinx docs"
-	@echo "  make ci-integration        Run Postgres-backed backend checks"
+	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
+	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
@@ -27,7 +30,15 @@ help:
 	@echo "                               gh auth refresh -s write:packages,read:packages"
 	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
 
-ci: ci-backend ci-frontend ci-docs
+# The whole gate, in the same order ci.yml runs it. Unit tests first and the
+# integration lane last: backend/tests/conftest.py decides at import time whether
+# a session is an integration session by looking for TEST_DATABASE_URL, so the
+# unit lane must never see it (see ci-backend-unit).
+ci: ci-backend ci-frontend ci-docs ci-integration ci-security
+
+# What `ci` was before the integration and security lanes joined it: everything
+# that runs without a database or the network.
+ci-fast: ci-backend ci-frontend ci-docs
 
 acceptance:
 	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
@@ -37,9 +48,12 @@ acceptance:
 
 ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 
+# `env -u` strips the integration DSNs so a shell that exported them for
+# ci-integration cannot silently switch this lane into integration mode (that
+# is what the CI workflow's step ordering protects against).
 ci-backend-unit:
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
 
 ci-backend-docstyle:
 	cd backend && uvx ruff check app/
@@ -66,9 +80,24 @@ ci-docs:
 	test -f backend/docs/sphinx/_build/html/database/index.html
 	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.png
 
-ci-integration:
+# Defaults point at the compose database (`docker compose -f docker-compose.dev.yml
+# up -d db`, published on 5532); override both to use another one. `?=` so an
+# exported pair wins, and the two are kept in lockstep by naming the second from
+# the first. app.db.test_database refuses anything that is not a test-named
+# database, so the default cannot reach the development data.
+TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
+TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
+export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
+# Same shape as the workflow's "Export integration database environment" step:
+# the application URLs alias the test one, and the two tightest limits are
+# raised so the suite's deliberately bursty upload/verify cases do not 429.
+INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
+
+ci-integration: test-db-check
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database create
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
 test-db-check:
 	cd backend && uv run python -m app.db.test_database check
@@ -91,9 +120,16 @@ db-inventory:
 db-backup:
 	cd backend && uv run python -m app.db.operator_database backup
 
+# Mirrors the workflow's "Audit dependencies" step, including its guard: an
+# export that produced (almost) nothing would make pip-audit pass vacuously.
+# pip-audit runs on the backend's own interpreter version: left to itself uvx
+# picks the newest Python on the machine, which may be one the tool cannot
+# bootstrap on yet.
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o /tmp/fermplot-redesign-requirements.txt
-	uvx pip-audit -r /tmp/fermplot-redesign-requirements.txt
+	@count=$$(grep -cve '^\s*#' -e '^\s*$$' /tmp/fermplot-redesign-requirements.txt || true); \
+	if [ "$$count" -lt 5 ]; then echo "uv export produced only $$count non-trivial lines; expected production dependencies" >&2; head -20 /tmp/fermplot-redesign-requirements.txt; exit 1; fi
+	uvx --python "$$(cat backend/.python-version)" pip-audit -r /tmp/fermplot-redesign-requirements.txt
 
 # Images are published from a workstation so that merging to main never spends the
 # shared GitHub Actions minute cap; .github/workflows/docker-build.yml is kept only
