@@ -6,11 +6,21 @@ import logging
 import os
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core import mail
 from app.core.auth import (
     AUTH_SERVICE_UNAVAILABLE_DETAIL,
     JWT_ACCESS_COOKIE,
@@ -31,7 +41,13 @@ from app.core.passwords import (
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
+from app.core.rate_limit import (
+    ACCESS_REQUEST_LIMIT,
+    AUTH_LIMIT,
+    LOGIN_LIMIT,
+    _get_client_ip,
+    limiter,
+)
 from app.core.tokens import (
     InvalidToken,
     TokenType,
@@ -43,8 +59,19 @@ from app.core.tokens import (
 )
 from app.db.database import get_db
 from app.models.domain import User
+from app.schemas.access_requests import (
+    AcceptInviteRequest,
+    AccessRequestReceived,
+    AccessRequestSubmit,
+    InvitePreview,
+)
 from app.schemas.auth import Principal
 from app.schemas.auth_credentials import LoginRequest
+from app.services.access_requests import (
+    InvalidInviteError,
+    resolve_invite,
+    submit_access_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +85,7 @@ REFRESH_COOKIE_PATH = "/api/auth"
 INVALID_CREDENTIALS_DETAIL = {"code": "invalid_credentials"}
 INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
 SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
+INVALID_INVITE_DETAIL = {"code": "invalid_invite"}
 
 
 def _cookies_require_https() -> bool:
@@ -324,4 +352,135 @@ async def refresh_session(
 
     principal = _resolve_user_principal(db, user)
     _set_session_cookies(response, user.id)
+    return resolve_workspace_context(db, principal, None)
+
+
+@router.post(
+    "/auth/request-access",
+    response_model=AccessRequestReceived,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_trusted_origin)],
+)
+@limiter.limit(ACCESS_REQUEST_LIMIT)
+async def request_access(
+    request: Request,
+    payload: AccessRequestSubmit,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> AccessRequestReceived:
+    """Record a sign-up request and tell an administrator about it.
+
+    Answers ``202 received`` for every well-formed body — when a request was
+    recorded, when the address already has a pending one, and when it already
+    has an account — so the form cannot be used to learn which addresses are
+    known. The notification goes out after the response and its failure is
+    logged, never surfaced: the row is the record, the mail is a courtesy.
+
+    Raises:
+        HTTPException: 503 if the identity store cannot be written.
+    """
+    try:
+        access_request = submit_access_request(
+            db,
+            email=payload.email,
+            display_name=payload.display_name,
+            organization=payload.organization,
+            reason=payload.reason,
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to record an access request")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+
+    if access_request is not None:
+        # Rendered now, with plain values: the task runs after this session is
+        # closed and must not read the ORM row then.
+        subject, text = mail.access_request_notification(
+            display_name=access_request.display_name,
+            email=access_request.email,
+            organization=access_request.organization,
+            reason=access_request.reason,
+            requested_at=access_request.created_at,
+        )
+        background_tasks.add_task(
+            mail.send_email,
+            to=mail.access_request_notify_to(),
+            subject=subject,
+            text=text,
+        )
+        logger.info(
+            "Recorded access request %s from %s", access_request.id, _get_client_ip(request)
+        )
+    return AccessRequestReceived()
+
+
+@router.get("/auth/invite", response_model=InvitePreview)
+@limiter.limit(AUTH_LIMIT)
+async def preview_invite(
+    request: Request,
+    token: str = Query(..., min_length=1, max_length=4096),
+    db: Session = Depends(get_db),
+) -> InvitePreview:
+    """Say who an invite is for, so the password form can show it before asking.
+
+    Raises:
+        HTTPException: 400 ``invalid_invite`` — identically for an expired,
+            tampered, already-used, or unknown-account token.
+    """
+    _require_session_mode()
+    try:
+        user = resolve_invite(db, token)
+    except InvalidInviteError as exc:
+        logger.info("Invite preview refused from %s (%s)", _get_client_ip(request), exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=INVALID_INVITE_DETAIL,
+        ) from None
+    return InvitePreview(email=user.email, display_name=user.display_name)
+
+
+@router.post(
+    "/auth/accept-invite",
+    response_model=Principal,
+    dependencies=[Depends(require_trusted_origin)],
+)
+@limiter.limit(LOGIN_LIMIT)
+async def accept_invite(
+    request: Request,
+    response: Response,
+    payload: AcceptInviteRequest,
+    db: Session = Depends(get_db),
+) -> Principal:
+    """Set the password an invite allows and start a session with it.
+
+    Raises:
+        HTTPException: 400 ``invalid_invite`` for a token the account can no
+            longer honour; 422 ``password_policy`` when the chosen password is
+            below the floor; 503 when session sign-in is not configured.
+    """
+    _require_session_mode()
+    try:
+        user = resolve_invite(db, payload.token)
+    except InvalidInviteError as exc:
+        logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=INVALID_INVITE_DETAIL,
+        ) from None
+    try:
+        user.password_hash = hash_password(payload.password)
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "password_policy", "message": str(exc)},
+        ) from None
+    db.commit()
+
+    principal = _resolve_user_principal(db, user)
+    _set_session_cookies(response, user.id)
+    logger.info("Accepted invite and signed in user %s", user.id)
     return resolve_workspace_context(db, principal, None)

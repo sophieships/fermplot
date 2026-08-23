@@ -712,3 +712,45 @@ The legacy container was stopped in 4.0. What remains:
 
 Do not edit the legacy vhosts before that nod. They are the only thing holding
 port 443 while `beta` is being proven.
+
+---
+
+## (m) Access requests and invites
+
+The public sign-up form (`/request-access` → `POST /api/auth/request-access`)
+writes an `access_requests` row and emails `ACCESS_REQUEST_NOTIFY_TO`
+(`sophie@fermplot.com`). Approval happens signed in, on
+`/admin/access-requests` (`POST /api/access-requests/{id}/approve`), never from
+a link in the mail: a link that approves on GET is one prefetcher or one
+forwarded message away from approving by accident. Approval creates the
+account, a workspace it administers, optional Demo Lab access and optional
+platform admin, then emails the requester a single-use invite link
+(`/invite/accept?token=…`) that sets their password and signs them in.
+
+**Mail goes through Amazon SES with the instance profile's credentials** —
+`EMAIL_BACKEND=ses` in `.env.prod`, no AWS keys on the box. The instance role
+needs `ses:SendEmail` on the `fermplot.com` identity, and the sender
+(`EMAIL_FROM`) must be on that verified domain.
+
+**While the SES account is in the sandbox, only recipients on a verified
+identity receive mail.** `fermplot.com` is verified, so the notification to
+`sophie@fermplot.com` is delivered; an invite to a requester on any other domain
+is accepted by SES and then dropped. That is why the approve response always
+carries `invite_url` and `invite_expires_at`, and why the review page shows the
+link after approving: forward it by hand until production access is granted
+(`aws sesv2 put-account-details --production-access-enabled` submits the request;
+AWS answers within a day or so).
+
+To re-send an invite — or to give any existing account a set-password link,
+which is the only password-reset path there is — call
+`POST /api/users/{user_id}/invite` as a platform admin. It returns the link and
+emails it. Issuing a new link does not retire an older unused one; setting the
+password does (the token is bound to the password hash at issue time).
+
+Nothing here changes the rollback or backup story. The `access_requests` table
+arrived with a baseline bump (`pre_user_20260823_01`), so the first deploy that
+carries it is not a plain `pull && up -d`: a database stamped with the previous
+revision id fails `alembic upgrade head` (the old id no longer exists). Take a
+backup (i), stop the stack, move `/srv/fermplot/pgdata` aside, `up -d` to build
+the new baseline, then re-run (e) — bootstrap admin and demo corpus — since the
+data is reproducible by construction while the pre-user policy holds.

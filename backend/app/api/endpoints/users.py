@@ -5,14 +5,17 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.api.invites import invite_response, queue_invite_email
 from app.core.authorization import require_platform_admin_strict
 from app.core.origins import require_trusted_origin
 from app.models.domain import User
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.schemas.access_requests import InviteIssued
+from app.services.access_requests import issue_invite
 from app.schemas.users import (
     MembershipAssignRequest,
     UserCreateRequest,
@@ -175,6 +178,37 @@ async def update_user_account(
         payload.password is not None,
     )
     return _serialize(load_user_profile(db, user))
+
+
+@router.post("/users/{user_id}/invite", response_model=InviteIssued)
+@limiter.limit(WRITE_LIMIT)
+async def invite_user(
+    request: Request,
+    user_id: UUID,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> InviteIssued:
+    """Email an account a fresh link to set its password, and return that link.
+
+    Works whether or not the account already has a password, which makes this
+    the administrative "send them a reset link" as well as the re-send for an
+    invite that never arrived. Issuing a new link does not retire an older
+    unused one; setting the password does.
+
+    Raises:
+        HTTPException: 404 ``user_not_found``; 409 ``user_inactive`` for a
+            deactivated account, whose invite would be refused on acceptance.
+    """
+    user = _load_user_or_404(db, user_id)
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "user_inactive"},
+        )
+    invite = issue_invite(user)
+    queue_invite_email(background_tasks, user, invite)
+    logger.info("Issued an invite link for user %s", user.id)
+    return invite_response(invite)
 
 
 @router.post("/users/{user_id}/memberships", response_model=UserRead)

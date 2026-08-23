@@ -33,6 +33,18 @@ services:
       # never sets it gets workspace isolation rather than an open box.
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
+      # Outbound email defaults to the backend production actually uses, for
+      # the same reason AUTH_MODE does: a deploy that forgets `--env-file` must
+      # not land on the console backend, where the administrator's only notice
+      # of a sign-up is a log line nobody reads. SES takes its credentials from
+      # the instance profile, so nothing secret is named here. The sender and
+      # the public URL are named so `compose config` shows where mail comes
+      # from and where its links point.
+      - EMAIL_BACKEND=${EMAIL_BACKEND:-ses}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - EMAIL_FROM=${EMAIL_FROM:-FermPlot <noreply@fermplot.com>}
+      - ACCESS_REQUEST_NOTIFY_TO=${ACCESS_REQUEST_NOTIFY_TO:-sophie@fermplot.com}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://beta.fermplot.com}
       # Defaulted on, unlike everywhere else, because production is the one place
       # nothing else creates the least-privilege role. docker/db/init-app-role.sql
       # runs from Postgres's initdb hook, and only docker-compose.dev.yml mounts it

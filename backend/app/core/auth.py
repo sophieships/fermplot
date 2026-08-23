@@ -235,7 +235,18 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
 
 
 def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
-    """Preserve compatibility until the workspace rollout flag is enabled."""
+    """Resolve the development identity for ``AUTH_MODE=disabled``.
+
+    Raises:
+        RuntimeError: If reached outside ``ENV=development``. ``get_auth_mode``
+            already refuses the disabled mode there, so this cannot fire today;
+            it exists so that a future change to that check cannot quietly
+            turn production into a box that trusts whoever reaches it.
+    """
+    if os.getenv("ENV", "production") != "development":
+        raise RuntimeError(
+            "AUTH_MODE=disabled principal resolution was reached outside ENV=development"
+        )
     if not dev_persona_selection_enabled():
         return _build_dev_principal()
     return _resolve_dev_persona(db, request)

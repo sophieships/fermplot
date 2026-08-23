@@ -84,7 +84,8 @@ Each constant is overridable via an environment variable:
 | `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, `/api/ingestions`, and `/api/users` |
 | `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, accounts and memberships under `/api/users`, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
 | `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`), plus `/api/auth/logout` and `/api/auth/refresh` |
-| `RATE_LIMIT_LOGIN` | `10/minute` | Password sign-in (`POST /api/auth/login`) |
+| `RATE_LIMIT_LOGIN` | `10/minute` | Password sign-in (`POST /api/auth/login`) and invite acceptance (`POST /api/auth/accept-invite`) |
+| `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | The public sign-up form (`POST /api/auth/request-access`) |
 | `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
 | `RATE_LIMIT_VERIFY` | `2/minute` | Audit log hash-chain verification (`GET /api/audit-logs/verify`) |
 

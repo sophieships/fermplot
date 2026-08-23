@@ -8,6 +8,7 @@ healthy and fails every authenticated request with a 500.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -19,8 +20,12 @@ import jwt
 ALGORITHM = "HS256"
 DEFAULT_ACCESS_TTL = timedelta(minutes=15)
 DEFAULT_REFRESH_TTL = timedelta(days=14)
+DEFAULT_INVITE_TTL = timedelta(days=7)
 ACCESS_TTL_ENV = "JWT_ACCESS_TTL_SECONDS"
 REFRESH_TTL_ENV = "JWT_REFRESH_TTL_SECONDS"
+INVITE_TTL_ENV = "JWT_INVITE_TTL_SECONDS"
+# The claim an invite token binds to the account's credential at issue time.
+PASSWORD_FINGERPRINT_CLAIM = "pwf"
 SECRET_ENV = "JWT_SECRET"
 # RFC 7518 §3.2: an HMAC-SHA256 key must be at least as long as the digest.
 MIN_SECRET_LENGTH = 32
@@ -32,6 +37,9 @@ class TokenType(str, Enum):
 
     ACCESS = "access"
     REFRESH = "refresh"
+    # Sent by email to set a first (or replacement) password. Not a session:
+    # it is exchanged for one at /auth/accept-invite and nowhere else.
+    INVITE = "invite"
 
 
 class InvalidToken(Exception):
@@ -53,6 +61,9 @@ class TokenClaims:
         issued_at: When the token was signed.
         expires_at: When the token stops being accepted.
         token_id: The ``jti`` claim — unique per issued token.
+        password_fingerprint: For invite tokens, the fingerprint of the
+            account's password hash when the invite was issued; ``None`` for
+            session tokens.
     """
 
     subject: UUID
@@ -60,6 +71,7 @@ class TokenClaims:
     issued_at: datetime
     expires_at: datetime
     token_id: str
+    password_fingerprint: str | None = None
 
 
 def _secret() -> str:
@@ -119,7 +131,32 @@ def refresh_ttl() -> timedelta:
     return _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL)
 
 
-def _issue(principal_id: UUID, token_type: TokenType, ttl: timedelta) -> str:
+def invite_ttl() -> timedelta:
+    """Return the configured invite-link lifetime.
+
+    Returns:
+        ``JWT_INVITE_TTL_SECONDS`` or the 7-day default.
+    """
+    return _ttl(INVITE_TTL_ENV, DEFAULT_INVITE_TTL)
+
+
+def password_fingerprint(password_hash: str | None) -> str:
+    """Reduce a stored password hash to the short value an invite token carries.
+
+    An invite is single-use without a token store because accepting it changes
+    the hash: the fingerprint it was issued with no longer matches, so the same
+    link cannot set a second password. A never-set credential fingerprints the
+    empty string, which is what makes a first invite valid at all.
+    """
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
+def _issue(
+    principal_id: UUID,
+    token_type: TokenType,
+    ttl: timedelta,
+    extra_claims: dict[str, str] | None = None,
+) -> str:
     """Sign one token for a principal."""
     issued_at = datetime.now(UTC)
     payload = {
@@ -128,6 +165,7 @@ def _issue(principal_id: UUID, token_type: TokenType, ttl: timedelta) -> str:
         "iat": issued_at,
         "exp": issued_at + ttl,
         "jti": uuid4().hex,
+        **(extra_claims or {}),
     }
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM)
 
@@ -163,6 +201,32 @@ def issue_refresh_token(principal_id: UUID, *, ttl: timedelta | None = None) -> 
         principal_id,
         TokenType.REFRESH,
         ttl if ttl is not None else refresh_ttl(),
+    )
+
+
+def issue_invite_token(
+    principal_id: UUID,
+    *,
+    password_fingerprint: str,
+    ttl: timedelta | None = None,
+) -> str:
+    """Issue a token that lets its holder set the account's password once.
+
+    Args:
+        principal_id: The account the invite is for.
+        password_fingerprint: ``password_fingerprint()`` of the account's
+            current hash, bound into the token so it dies when the password
+            changes.
+        ttl: Lifetime override; defaults to ``JWT_INVITE_TTL_SECONDS`` or 7 days.
+
+    Returns:
+        The encoded JWT.
+    """
+    return _issue(
+        principal_id,
+        TokenType.INVITE,
+        ttl if ttl is not None else invite_ttl(),
+        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint},
     )
 
 
@@ -204,12 +268,19 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
     except (AttributeError, TypeError, ValueError) as exc:
         raise InvalidToken("Token subject is not a principal ID") from exc
 
+    fingerprint: str | None = None
+    if expected_type is TokenType.INVITE:
+        fingerprint = payload.get(PASSWORD_FINGERPRINT_CLAIM)
+        if not isinstance(fingerprint, str) or not fingerprint:
+            raise InvalidToken("Invite token carries no password fingerprint")
+
     return TokenClaims(
         subject=subject,
         token_type=expected_type,
         issued_at=datetime.fromtimestamp(payload["iat"], UTC),
         expires_at=datetime.fromtimestamp(payload["exp"], UTC),
         token_id=payload["jti"],
+        password_fingerprint=fingerprint,
     )
 
 
@@ -221,3 +292,4 @@ if os.getenv("AUTH_MODE") == "jwt":
     _secret()
     access_ttl()
     refresh_ttl()
+    invite_ttl()

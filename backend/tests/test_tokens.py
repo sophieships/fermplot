@@ -17,7 +17,9 @@ from app.core.tokens import (
     TokenType,
     decode_token,
     issue_access_token,
+    issue_invite_token,
     issue_refresh_token,
+    password_fingerprint,
 )
 
 SECRET = "test-signing-secret-of-sufficient-length"
@@ -219,3 +221,74 @@ def test_importing_in_jwt_mode_refuses_an_unusable_configuration(
 
     assert completed.returncode != 0
     assert expected in completed.stderr
+
+
+def test_invite_token_round_trip_carries_the_password_fingerprint():
+    """Should return the subject and the fingerprint it was issued with."""
+    principal_id = uuid4()
+    fingerprint = password_fingerprint(None)
+
+    claims = decode_token(
+        issue_invite_token(principal_id, password_fingerprint=fingerprint),
+        TokenType.INVITE,
+    )
+
+    assert claims.subject == principal_id
+    assert claims.token_type is TokenType.INVITE
+    assert claims.password_fingerprint == fingerprint
+    assert claims.expires_at - claims.issued_at == timedelta(days=7)
+
+
+def test_invite_token_is_not_a_session_token():
+    """Should refuse an invite token where an access or refresh token is expected."""
+    token = issue_invite_token(uuid4(), password_fingerprint=password_fingerprint(None))
+
+    with pytest.raises(InvalidToken):
+        decode_token(token, TokenType.ACCESS)
+    with pytest.raises(InvalidToken):
+        decode_token(token, TokenType.REFRESH)
+
+
+def test_session_token_is_not_an_invite():
+    """Should refuse an access token where an invite is expected."""
+    with pytest.raises(InvalidToken):
+        decode_token(issue_access_token(uuid4()), TokenType.INVITE)
+
+
+def test_invite_without_a_fingerprint_claim_is_rejected():
+    """Should refuse an invite-typed token that carries no fingerprint.
+
+    Such a token can only come from outside this module; accepting it would
+    let a signed-but-unbound invite bypass the single-use check.
+    """
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(uuid4()),
+        "typ": TokenType.INVITE.value,
+        "iat": now,
+        "exp": now + timedelta(hours=1),
+        "jti": "x",
+    }
+    token = jwt.encode(payload, SECRET, algorithm=ALGORITHM)
+
+    with pytest.raises(InvalidToken):
+        decode_token(token, TokenType.INVITE)
+
+
+def test_password_fingerprint_changes_with_the_hash():
+    """Should fingerprint a never-set credential differently from a set one."""
+    assert password_fingerprint(None) == password_fingerprint("")
+    assert password_fingerprint(None) != password_fingerprint("$argon2id$stored")
+    assert len(password_fingerprint("$argon2id$stored")) == 16
+
+
+def test_invite_ttl_is_configurable(monkeypatch: pytest.MonkeyPatch):
+    """Should honour JWT_INVITE_TTL_SECONDS."""
+    monkeypatch.setenv("JWT_INVITE_TTL_SECONDS", "60")
+
+    claims = decode_token(
+        issue_invite_token(uuid4(), password_fingerprint=password_fingerprint(None)),
+        TokenType.INVITE,
+    )
+
+    assert claims.expires_at - claims.issued_at == timedelta(seconds=60)
