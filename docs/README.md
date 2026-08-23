@@ -11,6 +11,8 @@ This directory is intentionally small.
   orphan recovery, and baseline rebuild.
 - `v0-2-comparison-grid.md` - Overlay and small-multiples comparison views and their verification.
 - `pre-v0-1-migration-policy.md` - Rolling pre-user schema policy and the freeze trigger that ends it.
+- `ops/deploy-production.md` - The deployment authority for `beta.fermplot.com`: topology,
+  host prep, image publishing, first and routine deploys, TLS, rollback, backups, cost checklist.
 - `ops/audit-partitions.md` - Audit partition maintenance: current shape and operational procedures.
 - `performance/run-discovery-explain.md` - Measured query plans for run discovery at 1,000 runs.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
@@ -27,6 +29,6 @@ This directory is intentionally small.
 - `../backend/README.md` - Backend setup, commands, database policy, and API examples.
 - `../backend/docs/API.md` - Backend API documentation.
 - `../backend/docs/DATABASE.md` - Database schema overview and the rolling pre-user baseline.
-- `../docker/README.md` - Docker operations.
+- `../docker/README.md` - Local Docker operations (development and prod-like); points at `ops/deploy-production.md` for the deploy host.
 
 When in doubt, prefer current source and `bash scripts/discover.sh` over historical notes.
