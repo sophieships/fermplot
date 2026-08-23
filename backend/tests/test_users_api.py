@@ -11,10 +11,12 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
 from app.db.bootstrap_admin import bootstrap_admin
+from app.services.users import DuplicateEmailError, create_user
 from app.core.passwords import verify_password
 from app.core.rate_limit import limiter
 from app.db.database import get_db
@@ -27,7 +29,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal
-from tests.identity_doubles import FakeQuery, matches_criterion
+from tests.identity_doubles import FakeQuery, JoinedRow, matches_criterion
 
 ADMIN_PASSWORD = "administrator-set-password"
 ROLE_IDS = {
@@ -70,21 +72,25 @@ class _RoleNameQuery:
 
 
 class _WorkspaceAccessQuery:
-    """Stands in for the membership join that builds a principal's workspaces."""
+    """Stands in for the membership join that builds a principal's workspaces.
+
+    Evaluates the query's own criteria rather than re-implementing them. The
+    earlier version read only the `user_id` value and then hard-coded the
+    `is_active` and `status == "active"` filters itself — so dropping either
+    from the production query changed nothing here, and a revoked membership or
+    an archived workspace could start granting access with the suite still
+    green.
+    """
 
     def __init__(self, db):
         self.db = db
-        self.user_id = None
+        self.criteria = []
 
     def join(self, *_args, **_kwargs):
         return self
 
     def filter(self, *criteria):
-        for criterion in criteria:
-            key = getattr(getattr(criterion, "left", None), "key", None)
-            value = getattr(getattr(criterion, "right", None), "value", None)
-            if key == "user_id" and value is not None:
-                self.user_id = value
+        self.criteria.extend(criteria)
         return self
 
     def order_by(self, *_args):
@@ -93,10 +99,15 @@ class _WorkspaceAccessQuery:
     def all(self):
         rows = []
         for membership in self.db.tables[WorkspaceMembership]:
-            if membership.user_id != self.user_id or not membership.is_active:
-                continue
             workspace = self.db.get(Workspace, membership.workspace_id)
-            if workspace is None or workspace.status != "active":
+            if workspace is None:
+                # The join itself drops a membership with no workspace row.
+                continue
+            candidate = JoinedRow(
+                workspace_memberships=membership,
+                workspaces=workspace,
+            )
+            if not all(matches_criterion(candidate, c) for c in self.criteria):
                 continue
             rows.append((workspace, self.db.role_name(membership.role_id)))
         return rows
@@ -106,7 +117,13 @@ class FakeIdentityDB:
     """In-memory stand-in for the identity tables the user surface writes."""
 
     def __init__(
-        self, users=None, user_roles=None, workspaces=None, memberships=None, roles=None
+        self,
+        users=None,
+        user_roles=None,
+        workspaces=None,
+        memberships=None,
+        roles=None,
+        flush_error=None,
     ):
         vocabulary = [Role(id=role_id, name=name) for name, role_id in ROLE_IDS.items()]
         self.tables = {
@@ -117,6 +134,7 @@ class FakeIdentityDB:
             WorkspaceMembership: list(memberships or []),
         }
         self._pending = []
+        self.flush_error = flush_error
         self.committed = 0
         self.rolled_back = 0
 
@@ -141,6 +159,9 @@ class FakeIdentityDB:
         self._pending.append(obj)
 
     def flush(self):
+        if self.flush_error is not None:
+            error, self.flush_error = self.flush_error, None
+            raise error
         for obj in self._pending:
             if hasattr(type(obj), "id") and getattr(obj, "id", None) is None:
                 obj.id = uuid4()
@@ -1220,3 +1241,154 @@ def test_masking_leaves_ordinary_field_names_alone(users_client: TestClient):
 
     assert response.status_code == 422
     assert "not-an-address" in response.text
+
+
+def _as_member(user: User) -> None:
+    """Answer as the member themselves, so /auth/me resolves their own access."""
+    app.dependency_overrides[require_auth] = lambda: Principal(
+        id=user.id,
+        display_name=user.display_name,
+        principal_type="user",
+        roles=[],
+        platform_roles=[],
+    )
+
+
+def test_a_revoked_membership_grants_no_workspace_access(users_client: TestClient):
+    """Should keep a deactivated membership out of the principal's workspaces.
+
+    Revocation is a soft delete, so `is_active` is the *only* thing standing
+    between a revoked member and the workspace's data.
+    """
+    workspace = _workspace()
+    user = _user()
+    db = FakeIdentityDB(
+        users=[user],
+        workspaces=[workspace],
+        memberships=[
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=workspace.id,
+                user_id=user.id,
+                role_id=ROLE_IDS["scientist"],
+                is_active=False,
+            )
+        ],
+    )
+    app.dependency_overrides[get_db] = lambda: db
+    _as_member(user)
+
+    response = users_client.get("/api/auth/me")
+
+    assert response.status_code == 200
+    assert response.json()["workspaces"] == []
+    assert response.json()["active_workspace"] is None
+
+
+@pytest.mark.parametrize("status", ["archived", "quarantined"])
+def test_a_workspace_that_is_not_active_grants_no_access(
+    users_client: TestClient,
+    status: str,
+):
+    """Should exclude a workspace whose lifecycle state has been closed off."""
+    workspace = _workspace()
+    workspace.status = status
+    user = _user()
+    db = FakeIdentityDB(
+        users=[user],
+        workspaces=[workspace],
+        memberships=[
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=workspace.id,
+                user_id=user.id,
+                role_id=ROLE_IDS["scientist"],
+                is_active=True,
+            )
+        ],
+    )
+    app.dependency_overrides[get_db] = lambda: db
+    _as_member(user)
+
+    response = users_client.get("/api/auth/me")
+
+    assert response.status_code == 200
+    assert response.json()["workspaces"] == []
+
+
+def test_a_principal_sees_only_its_own_memberships(users_client: TestClient, two_accounts):
+    """Should not hand one account the workspaces another account belongs to."""
+    db, alice, bob, lab, annex = two_accounts
+    db.tables[WorkspaceMembership].append(
+        WorkspaceMembership(
+            id=uuid4(),
+            workspace_id=annex.id,
+            user_id=alice.id,
+            role_id=ROLE_IDS["admin"],
+            is_active=True,
+        )
+    )
+    app.dependency_overrides[get_db] = lambda: db
+    # Bob is the second account, so a lookup that ignores the principal and
+    # takes whatever comes first would hand back Alice's two workspaces.
+    _as_member(bob)
+
+    response = users_client.get("/api/auth/me")
+
+    assert response.status_code == 200
+    assert [entry["slug"] for entry in response.json()["workspaces"]] == ["lab"]
+    assert response.json()["active_workspace"]["role"] == "viewer"
+
+
+class _Diagnostic:
+    """Stands in for psycopg's error diagnostics."""
+
+    def __init__(self, constraint_name):
+        self.constraint_name = constraint_name
+
+
+class _DriverError(Exception):
+    """Stands in for the driver exception SQLAlchemy wraps."""
+
+    def __init__(self, constraint_name):
+        super().__init__(constraint_name)
+        self.diag = _Diagnostic(constraint_name)
+
+
+def _integrity_error(constraint_name: str) -> IntegrityError:
+    return IntegrityError("INSERT INTO users ...", {}, _DriverError(constraint_name))
+
+
+def test_a_uniqueness_violation_on_the_address_is_a_duplicate():
+    """Should translate the constraint that actually means "email taken"."""
+    db = FakeIdentityDB(flush_error=_integrity_error("users_email_key"))
+
+    with pytest.raises(DuplicateEmailError):
+        create_user(
+            db,
+            email="new@example.com",
+            display_name="New Person",
+            password=ADMIN_PASSWORD,
+            platform_roles=[],
+        )
+
+
+@pytest.mark.parametrize("constraint", ["user_roles_role_id_fkey", "", None])
+def test_any_other_integrity_violation_is_re_raised(constraint):
+    """Should not report an unrelated constraint failure as a duplicate address.
+
+    Relabelling every violation sends an admin hunting for an account that does
+    not exist. An unidentifiable constraint counts as *not* the address
+    conflict, so it fails loudly rather than answering a confident 409 about the
+    wrong thing.
+    """
+    db = FakeIdentityDB(flush_error=_integrity_error(constraint))
+
+    with pytest.raises(IntegrityError):
+        create_user(
+            db,
+            email="new@example.com",
+            display_name="New Person",
+            password=ADMIN_PASSWORD,
+            platform_roles=[],
+        )

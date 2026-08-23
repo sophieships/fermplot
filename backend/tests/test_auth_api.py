@@ -38,6 +38,7 @@ from app.core.tokens import (
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from tests.identity_doubles import matches_criterion
 from app.db.database import get_db
+from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
 from app.models.domain import ServicePrincipal, User, Workspace
 
@@ -556,20 +557,18 @@ def _make_user(is_active: bool = True) -> User:
 def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
     """Build a session that only returns ``user`` when its own ID is queried.
 
-    A blind mock that returns the user for any filter lets a lookup ignore the
-    token subject entirely and still pass, which is the impersonation bug these
-    tests exist to catch.
+    Evaluates every criterion with its real operator, and requires all of them.
+    Comparing the bound value alone let ``User.id != user_id`` pass — a session
+    cookie resolving to somebody else's account — which is the impersonation bug
+    these tests exist to catch, one lookup over from the sign-in one.
     """
     db = MagicMock()
     user_query = MagicMock()
 
     def user_filter(*criteria):
         result = MagicMock()
-        matches = user is not None and any(
-            criterion.right.value == user.id
-            for criterion in criteria
-            if getattr(criterion, "right", None) is not None
-            and getattr(criterion.right, "value", None) is not None
+        matches = user is not None and all(
+            matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
         return result
@@ -1823,7 +1822,11 @@ def test_a_form_encoded_sign_in_does_not_echo_the_password(auth_client: TestClie
 
 
 def test_a_list_shaped_body_does_not_echo_the_password(auth_client: TestClient, jwt_mode):
-    """Should recurse into a list body rather than passing it through whole."""
+    """Should mask by key inside a list body.
+
+    Note this does *not* exercise the `whole_body` propagation — these items are
+    dicts, so key masking does the work. The sibling test covers that branch.
+    """
     app.dependency_overrides[get_db] = lambda: MagicMock()
     secret = "Correct-Horse-Battery-Staple"
 
@@ -1831,6 +1834,51 @@ def test_a_list_shaped_body_does_not_echo_the_password(auth_client: TestClient, 
         "/api/auth/login",
         json=[{"email": "scientist@example.com", "password": secret}],
     )
+
+    assert response.status_code == 422
+    assert secret not in response.text
+
+
+@pytest.mark.asyncio
+async def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch):
+    """Should refuse a seeded persona whose account has been deactivated.
+
+    The persona lookup filters on `is_active` as well as the ID. Without a test
+    for the deactivated case, dropping that filter changed nothing observable.
+    """
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    persona = PERSONAS_BY_KEY["developer"]
+    deactivated = User(
+        id=persona.id,
+        email=persona.email,
+        display_name=persona.display_name,
+        is_active=False,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await require_auth(
+            request=_make_request(),
+            x_api_key=None,
+            authorization=None,
+            db=_user_db(deactivated),
+        )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == {"code": "development_persona_unavailable"}
+
+
+def test_a_list_of_bare_strings_is_not_echoed(auth_client: TestClient, jwt_mode):
+    """Should redact a top-level array whose items are raw strings.
+
+    The dict-in-a-list case is masked by key, so it never reaches the branch
+    that carries `whole_body` down into a list. This is the shape that does.
+    """
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    secret = "Correct-Horse-Battery-Staple"
+
+    response = auth_client.post("/api/auth/login", json=[secret])
 
     assert response.status_code == 422
     assert secret not in response.text

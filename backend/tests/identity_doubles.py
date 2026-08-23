@@ -8,7 +8,10 @@ rewriting the sign-in lookup to ``User.email != email`` — which hands an
 attacker a session for somebody else's account — left the whole suite green.
 
 So `matches_criterion` evaluates the real operator against the real column, and
-raises on anything it cannot evaluate rather than quietly dropping it.
+raises on anything it cannot evaluate rather than quietly dropping it. A double
+that re-implements a filter on behalf of the code under test cannot fail when
+the code stops filtering, which is why `JoinedRow` exists too: a join's criteria
+are evaluated, not reproduced.
 """
 
 from __future__ import annotations
@@ -16,17 +19,61 @@ from __future__ import annotations
 import operator
 from typing import Any
 
+from sqlalchemy.sql import operators as sql_operators
+from sqlalchemy.sql.elements import BindParameter, False_, Null, True_
+
+# `col.is_(True)` and `col == True` mean the same thing to a row in memory; what
+# matters is that the double notices when the production code stops asking.
 _SUPPORTED_OPERATORS = {
     operator.eq: operator.eq,
     operator.ne: operator.ne,
+    sql_operators.is_: operator.eq,
+    sql_operators.is_not: operator.ne,
 }
+
+
+class JoinedRow:
+    """One row of a join, addressed by the table each column belongs to.
+
+    Lets a criterion naming ``workspace_memberships.is_active`` and one naming
+    ``workspaces.status`` be evaluated against the same candidate row without
+    the double having to know which filters the query will apply.
+    """
+
+    def __init__(self, **entities_by_table: Any):
+        self._by_table = entities_by_table
+
+    def value_for(self, table_name: str, key: str) -> Any:
+        """Return one column's value from the side of the join that owns it."""
+        if table_name not in self._by_table:
+            raise AssertionError(
+                f"Join double has no {table_name!r} side; it holds "
+                f"{sorted(self._by_table)}. Extend the double rather than "
+                "loosening the code under test."
+            )
+        return getattr(self._by_table[table_name], key, None)
+
+
+def _expected_value(bind: Any) -> Any:
+    """Return the literal a criterion compares against."""
+    if isinstance(bind, BindParameter):
+        return bind.value
+    if isinstance(bind, True_):
+        return True
+    if isinstance(bind, False_):
+        return False
+    if isinstance(bind, Null):
+        return None
+    raise AssertionError(
+        f"Query double cannot read the right-hand side {bind!r} of a criterion."
+    )
 
 
 def matches_criterion(row: Any, criterion: Any) -> bool:
     """Evaluate one SQLAlchemy binary criterion against an in-memory row.
 
     Args:
-        row: The candidate object.
+        row: The candidate object, or a ``JoinedRow`` for a multi-table query.
         criterion: A ``Column <op> value`` expression.
 
     Returns:
@@ -43,7 +90,7 @@ def matches_criterion(row: Any, criterion: Any) -> bool:
     key = getattr(column, "key", None)
     comparison = getattr(criterion, "operator", None)
 
-    if key is None or not hasattr(bind, "value"):
+    if key is None or bind is None:
         raise AssertionError(
             f"Query double cannot evaluate {criterion!r}: it is not a "
             "column-to-value comparison. Extend the double rather than "
@@ -54,7 +101,17 @@ def matches_criterion(row: Any, criterion: Any) -> bool:
             f"Query double does not implement operator {comparison!r} on column "
             f"{key!r}. Add it here so the criterion is actually evaluated."
         )
-    return _SUPPORTED_OPERATORS[comparison](getattr(row, key, None), bind.value)
+
+    if isinstance(row, JoinedRow):
+        table = getattr(column, "table", None)
+        table_name = getattr(table, "name", None)
+        if table_name is None:
+            raise AssertionError(f"Cannot tell which table {key!r} belongs to")
+        actual = row.value_for(table_name, key)
+    else:
+        actual = getattr(row, key, None)
+
+    return _SUPPORTED_OPERATORS[comparison](actual, _expected_value(bind))
 
 
 class FakeQuery:

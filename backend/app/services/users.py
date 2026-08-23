@@ -103,11 +103,15 @@ def _role_by_name(db: Session, name: str) -> Role:
 def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
     """Resolve platform roles and memberships for a set of accounts.
 
-    Role IDs are indexed rather than looked up with a default. Neither column can
-    hold an ID the vocabulary lacks: ``workspace_memberships.role_id`` is
-    ``ON DELETE RESTRICT``, and ``user_roles.role_id`` is ``ON DELETE CASCADE``,
-    which takes the grant with the role. So a miss means corrupt data — and
-    reporting it as a role named "unknown" would be a lie no client could detect.
+    Role and workspace IDs are indexed rather than looked up with a default.
+    None of those columns can hold an ID its parent table lacks:
+    ``workspace_memberships.role_id`` is ``ON DELETE RESTRICT``, while
+    ``user_roles.role_id`` and ``workspace_memberships.workspace_id`` are
+    ``ON DELETE CASCADE``, which take the row with the parent. So a miss means
+    corrupt data. Reporting it — as a role named "unknown", or as a membership
+    quietly dropped from the list — would be a lie no client could detect, and
+    the omission is the more dangerous of the two: it reads as "this person has
+    no access there".
     """
     if not users:
         return []
@@ -122,12 +126,11 @@ def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
 
     memberships: dict[UUID, list[MembershipProfile]] = {user.id: [] for user in users}
     for membership in db.query(WorkspaceMembership).all():
-        workspace = workspaces.get(membership.workspace_id)
-        if membership.user_id not in wanted or workspace is None:
+        if membership.user_id not in wanted:
             continue
         memberships[membership.user_id].append(
             MembershipProfile(
-                workspace=workspace,
+                workspace=workspaces[membership.workspace_id],
                 role_name=role_names[membership.role_id],
                 is_active=bool(membership.is_active),
             )
