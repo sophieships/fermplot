@@ -18,6 +18,7 @@ from app.core.tokens import (
     decode_token,
     issue_access_token,
     issue_invite_token,
+    issue_password_reset_token,
     issue_refresh_token,
     password_fingerprint,
 )
@@ -292,3 +293,63 @@ def test_invite_ttl_is_configurable(monkeypatch: pytest.MonkeyPatch):
     )
 
     assert claims.expires_at - claims.issued_at == timedelta(seconds=60)
+
+
+def test_password_reset_token_round_trip_carries_the_password_fingerprint():
+    """Should return the subject, the fingerprint, and the one-hour default lifetime."""
+    principal_id = uuid4()
+    fingerprint = password_fingerprint("$argon2id$stored")
+
+    claims = decode_token(
+        issue_password_reset_token(principal_id, password_fingerprint=fingerprint),
+        TokenType.PASSWORD_RESET,
+    )
+
+    assert claims.subject == principal_id
+    assert claims.token_type is TokenType.PASSWORD_RESET
+    assert claims.password_fingerprint == fingerprint
+    assert claims.expires_at - claims.issued_at == timedelta(hours=1)
+
+
+def test_password_reset_token_is_neither_a_session_nor_an_invite():
+    """Should refuse a reset token everywhere else: a reset link must not accept an invite."""
+    token = issue_password_reset_token(
+        uuid4(), password_fingerprint=password_fingerprint("$argon2id$stored")
+    )
+
+    for other in (TokenType.ACCESS, TokenType.REFRESH, TokenType.INVITE):
+        with pytest.raises(InvalidToken):
+            decode_token(token, other)
+    with pytest.raises(InvalidToken):
+        decode_token(
+            issue_invite_token(uuid4(), password_fingerprint=password_fingerprint(None)),
+            TokenType.PASSWORD_RESET,
+        )
+
+
+def test_password_reset_without_a_fingerprint_claim_is_rejected():
+    """Should refuse a reset-typed token that carries no fingerprint, like an invite."""
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(uuid4()),
+        "typ": TokenType.PASSWORD_RESET.value,
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "jti": "x",
+    }
+    token = jwt.encode(payload, SECRET, algorithm=ALGORITHM)
+
+    with pytest.raises(InvalidToken):
+        decode_token(token, TokenType.PASSWORD_RESET)
+
+
+def test_password_reset_ttl_is_configurable(monkeypatch: pytest.MonkeyPatch):
+    """Should honour JWT_PASSWORD_RESET_TTL_SECONDS."""
+    monkeypatch.setenv("JWT_PASSWORD_RESET_TTL_SECONDS", "120")
+
+    claims = decode_token(
+        issue_password_reset_token(uuid4(), password_fingerprint=password_fingerprint(None)),
+        TokenType.PASSWORD_RESET,
+    )
+
+    assert claims.expires_at - claims.issued_at == timedelta(seconds=120)
