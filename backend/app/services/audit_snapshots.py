@@ -131,6 +131,7 @@ class AnalysisVariableState(TypedDict):
     measurement_ids: list[str]
     display_name: str
     unit: str | None
+    units: list[str]
     method: str | None
     basis: str | None
     qualities: list[str]

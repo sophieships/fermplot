@@ -475,6 +475,55 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
     ]
 
 
+def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
+    """Every metric consuming a mixed-unit role should warn and omit its unit label."""
+    product = _metric("product", "Product", "product", basis="mass")
+    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    run_id = uuid4()
+    rows = [
+        (_measurement(product, 0.0, 0.0, unit="g/L"), product),
+        (_measurement(product, 2.0, 2_000.0, unit="mg/L"), product),
+        (_measurement(substrate, 0.0, 10.0, unit="g/L"), substrate),
+        (_measurement(substrate, 2.0, 5.0, unit="g/L"), substrate),
+    ]
+    for measurement, _ in rows:
+        measurement.run_id = run_id
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=rows),
+            FakeQuery(items=[]),
+            FakeQuery(items=[product]),
+            FakeQuery(items=[substrate]),
+            FakeQuery(items=[]),
+        ]
+    )
+
+    execution = AnalysisService().run_run_analysis(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=execution.analysis_run,
+        lineage_hash="current-hash",
+    )
+    metrics_by_type = {metric.result_type: metric for metric in metrics}
+
+    assert execution.analysis_run.selected_variables["product"]["unit"] is None
+    assert value_unit("yield", execution.analysis_run.selected_variables) is None
+    assert value_unit("productivity", execution.analysis_run.selected_variables) is None
+    for result_type in ("yield", "productivity"):
+        assert any(
+            warning["code"] == "unit_mismatch"
+            and warning["detail"]["role"] == "product"
+            and warning["detail"]["units"] == ["g/L", "mg/L"]
+            for warning in metrics_by_type[result_type].value_json["warnings"]
+        )
+
+
 def test_analysis_service_can_run_against_run_input():
     """Service should support run-centric analysis inputs."""
     biomass = _metric("biomass", "Biomass", "biomass")
