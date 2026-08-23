@@ -137,7 +137,7 @@ local development target from scratch. Undoing workspace ownership on an
 existing database is a guarded rebuild, never a reversal.
 
 All constraints and duties here are installed by rolling baseline
-`pre_user_20260822_01`; see `docs/pre-v0-1-migration-policy.md`.
+`pre_user_20260823_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Metric Identity Amendment
 

@@ -565,6 +565,59 @@ class WorkspaceMembership(Base):
     )
 
 
+class AccessRequest(Base):
+    """A sign-up request awaiting a platform administrator's decision.
+
+    The public request form writes one of these; approving it creates the
+    account (``user_id``) and records who decided. Declined and approved rows
+    are kept, so a person may apply again and the history stays readable.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        email: Normalized address the requester signed up with.
+        display_name: Name the requester gave.
+        organization: Optional lab or company name.
+        reason: Optional free-text note from the requester.
+        status: ``pending``, ``approved``, or ``declined``.
+        created_at: When the request was submitted.
+        decided_at: When it was approved or declined; NULL while pending.
+        decided_by_user_id: The administrator who decided; NULL while pending.
+        user_id: The account approval created; NULL unless approved.
+    """
+
+    __tablename__ = "access_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'declined')",
+            name="chk_access_requests_status",
+        ),
+        Index("idx_access_requests_status_created", "status", "created_at"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    email = Column(String(255), nullable=False)
+    display_name = Column(String(255), nullable=False)
+    organization = Column(String(255), nullable=True)
+    reason = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, server_default="pending")
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    decided_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    decided_by_user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
 class MetricHierarchy(Base):
     """Parent-child relationships between metrics with priority ordering.
 
