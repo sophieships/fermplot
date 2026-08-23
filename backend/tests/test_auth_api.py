@@ -1755,3 +1755,37 @@ def test_a_refused_sign_in_names_the_client_and_the_account_state(
     # The account was found, so it is named by ID rather than by address.
     assert str(user.id) in caplog.text
     assert user.email not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({"Referer": "/dashboard"}, id="relative-referer"),
+        pytest.param({"Referer": "about:client"}, id="non-http-referer"),
+        pytest.param({"Referer": "not a url at all"}, id="unparseable-referer"),
+    ],
+)
+def test_login_refuses_a_browsing_context_with_no_readable_origin(
+    auth_client: TestClient,
+    jwt_mode,
+    headers: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should refuse, not admit, when a declared origin cannot be parsed.
+
+    An unreadable `Referer` is a browsing context whose origin we could not
+    read, not the absence of one. Treating it as absent made the only CSRF
+    control fail open — silently, on an input the sender chooses.
+    """
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    with caplog.at_level("WARNING"):
+        response = auth_client.post(
+            "/api/auth/login",
+            json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
+            headers=headers,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == {"code": "untrusted_origin"}
+    assert "no readable origin" in caplog.text

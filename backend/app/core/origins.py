@@ -42,17 +42,26 @@ def _origin_of(url: str) -> str | None:
 
 
 def _declared_origin(request: Request) -> str | None:
-    """Return the origin the browser attributes this request to, if any.
+    """Return the origin the browser attributes this request to.
 
     ``Referer`` is the fallback because a few browser flows omit ``Origin`` on
-    same-origin requests. Returns ``None`` only when the request claims no
-    browsing context at all.
+    same-origin requests.
+
+    Returns:
+        The declared origin, or ``None`` when a header was present but could not
+        be read as one. Callers must not treat that ``None`` as "no browsing
+        context" — use ``_declares_a_browsing_context`` for that question.
     """
     origin = request.headers.get("origin")
     if origin:
         return origin.rstrip("/")
     referer = request.headers.get("referer")
     return _origin_of(referer) if referer else None
+
+
+def _declares_a_browsing_context(request: Request) -> bool:
+    """Return whether the request claims to come from a page at all."""
+    return request.headers.get("origin") is not None or request.headers.get("referer") is not None
 
 
 def _self_origin(request: Request) -> str | None:
@@ -79,16 +88,34 @@ async def require_trusted_origin(request: Request) -> None:
 
     A request that declares no origin at all is allowed: that is an API client
     holding a Bearer token, which carries no ambient cookie another site could
-    ride on. An opaque ``Origin: null`` — a sandboxed frame — is a browser
-    request and is refused like any other untrusted origin.
+    ride on. Anything that *does* declare a browsing context must produce a
+    trusted origin — including an opaque ``Origin: null`` from a sandboxed
+    frame, and a ``Referer`` too malformed to parse.
 
     Raises:
         HTTPException: 403 ``untrusted_origin`` when the declared origin is
             neither this deployment's own nor one of ``ALLOWED_ORIGINS``.
     """
+    if not _declares_a_browsing_context(request):
+        return
+
     origin = _declared_origin(request)
     if origin is None:
-        return
+        # A header was sent and could not be parsed. That is a browsing context
+        # whose origin is unreadable, not the absence of one — admitting it
+        # would make the deployment's only CSRF control fail open, silently, on
+        # the one input an attacker chooses.
+        logger.warning(
+            "Refused a request to %s: it declared a browsing context with no "
+            "readable origin (origin=%r, referer=%r)",
+            request.url.path,
+            request.headers.get("origin"),
+            request.headers.get("referer"),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=UNTRUSTED_ORIGIN_DETAIL,
+        )
 
     trusted = set(allowed_origins())
     self_origin = _self_origin(request)
