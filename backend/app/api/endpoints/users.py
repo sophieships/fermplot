@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import require_platform_admin_strict
 from app.core.origins import require_trusted_origin
+from app.models.domain import User
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.users import (
@@ -73,7 +74,7 @@ def _serialize(profile: UserProfile) -> UserRead:
     )
 
 
-def _load_user_or_404(db: Session, user_id: UUID):
+def _load_user_or_404(db: Session, user_id: UUID) -> User:
     """Load one account or raise the 404 the endpoints share.
 
     Raises:
@@ -161,8 +162,18 @@ async def update_user_account(
         password=payload.password,
     )
     db.commit()
-    if payload.password is not None:
-        logger.info("Set a new password for user %s", user.id)
+    # Logged unconditionally and before the read-back. Deactivation — the one
+    # change here that can lock a person out — was the only write on this router
+    # that recorded nothing; and the profile read runs after the commit, so a
+    # failure there returns 500 for a change that already landed. Without this
+    # line that leaves no trace at all.
+    logger.info(
+        "Updated user %s (display_name=%s, is_active=%s, password_set=%s)",
+        user.id,
+        payload.display_name is not None,
+        payload.is_active,
+        payload.password is not None,
+    )
     return _serialize(load_user_profile(db, user))
 
 

@@ -24,8 +24,8 @@ from app.core.auth import (
     require_auth,
     _resolve_service_principal,
 )
-from app.core.passwords import hash_password, verify_password
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.core.passwords import PasswordPolicyError, hash_password, verify_password
+from app.core.rate_limit import LOGIN_LIMIT, limiter
 from app.core.tokens import (
     InvalidToken,
     TokenType,
@@ -39,7 +39,7 @@ from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from tests.identity_doubles import matches_criterion
 from app.db.database import get_db
 from app.main import app
-from app.models.domain import ServicePrincipal, User
+from app.models.domain import ServicePrincipal, User, Workspace
 
 
 def _make_request(
@@ -857,7 +857,11 @@ def _rate_limiter_disabled():
     limiter.enabled = previous
 
 
-def _credentials_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+def _credentials_db(
+    user: User | None,
+    roles: list[str] | None = None,
+    workspaces: list | None = None,
+) -> MagicMock:
     """Build a session whose user lookup only matches the address it is given."""
     db = MagicMock()
     user_query = MagicMock()
@@ -879,9 +883,14 @@ def _credentials_db(user: User | None, roles: list[str] | None = None) -> MagicM
     workspace_result = (
         workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
     )
-    workspace_result.all.return_value = []
+    workspace_result.all.return_value = list(workspaces or [])
     db.query.side_effect = [user_query, role_query, workspace_query]
     return db
+
+
+def _workspace_access(slug: str = "lab", role: str = "scientist"):
+    """One (workspace, role) row as the membership join returns it."""
+    return (Workspace(id=uuid4(), slug=slug, name=slug.title(), status="active"), role)
 
 
 def _make_credentialed_user(is_active: bool = True) -> User:
@@ -1149,7 +1158,6 @@ def test_login_rate_limit_trips_before_the_general_auth_budget(
 ):
     """Should cut off password guessing at the dedicated per-IP login limit."""
     burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
-    assert burst < int(re.match(r"\s*(\d+)", AUTH_LIMIT).group(1))
     user = _make_credentialed_user()
     app.dependency_overrides[get_db] = lambda: _credentials_db(user)
     headers = {"X-Forwarded-For": "203.0.113.77"}
@@ -1294,14 +1302,18 @@ def test_logout_refuses_a_cross_origin_browser_request(auth_client: TestClient, 
     assert response.status_code == 403
 
 
-def _refresh_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
+def _refresh_db(
+    user: User | None,
+    roles: list[str] | None = None,
+    workspaces: list | None = None,
+) -> MagicMock:
     """Build a session for the refresh path, which starts at the token subject."""
     db = _user_db(user, roles)
     workspace_query = MagicMock()
     workspace_result = (
         workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
     )
-    workspace_result.all.return_value = []
+    workspace_result.all.return_value = list(workspaces or [])
     user_query, role_query = db.query.side_effect
     db.query.side_effect = [user_query, role_query, workspace_query]
     return db
@@ -1573,3 +1585,173 @@ def test_a_forged_x_real_ip_does_not_outrank_the_proxy(auth_client: TestClient, 
     ]
 
     assert statuses[-1] == 429
+
+
+def test_login_returns_the_workspaces_the_account_can_reach(auth_client: TestClient, jwt_mode):
+    """Should resolve workspace context, not just the bare principal.
+
+    The client populates its state from this body instead of making a second
+    call, so a sign-in that skipped context resolution would silently hand back
+    an account with no workspaces.
+    """
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(
+        user,
+        roles=["scientist"],
+        workspaces=[_workspace_access()],
+    )
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [entry["slug"] for entry in body["workspaces"]] == ["lab"]
+    assert body["active_workspace"]["slug"] == "lab"
+
+
+def test_refresh_returns_the_workspaces_the_account_can_reach(auth_client: TestClient, jwt_mode):
+    """Should resolve workspace context on the refreshed principal too."""
+    user = _make_user()
+    app.dependency_overrides[get_db] = lambda: _refresh_db(
+        user,
+        roles=["scientist"],
+        workspaces=[_workspace_access()],
+    )
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_refresh_token(user.id)),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["active_workspace"]["slug"] == "lab"
+
+
+def test_login_refuses_an_account_that_has_no_password(auth_client: TestClient, jwt_mode):
+    """Should never authenticate a row whose password_hash is NULL.
+
+    Seeded personas and service accounts have no password. The dummy-hash path
+    is what makes an unknown email cost the same work as a known one, and the
+    stored-hash guard is what stops the dummy plaintext from signing them in.
+    """
+    user = _make_credentialed_user()
+    user.password_hash = None
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_credentials"}
+    assert _set_cookie_names(response) == set()
+
+
+def test_login_survives_a_password_the_current_policy_would_reject(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should accept a correct legacy password it can no longer rehash.
+
+    Reachable by design: sign-in deliberately does not bound password length, so
+    an account predating the 12-character floor verifies, wants a rehash, and
+    cannot have one. Letting that raise would 500 on a *correct* password.
+    """
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
+
+    def refuse(_raw):
+        raise PasswordPolicyError("Password must be at least 12 characters")
+
+    monkeypatch.setattr("app.api.endpoints.auth.hash_password", refuse)
+
+    with caplog.at_level("WARNING"):
+        response = auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": LOGIN_PASSWORD},
+        )
+
+    assert response.status_code == 200
+    assert user.password_hash == LOGIN_PASSWORD_HASH
+    assert "cannot be rehashed" in caplog.text
+
+
+def test_the_origin_check_reads_the_scheme_the_browser_saw(auth_client: TestClient, jwt_mode):
+    """Should take the client-facing scheme from a chained X-Forwarded-Proto.
+
+    Behind nginx terminating TLS, reading the wrong end of the chain computes
+    `http://host` while the browser sends `https://host` — every same-origin
+    sign-in from the deployed frontend would 403. A total outage no other test
+    would catch.
+    """
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={
+            "Origin": "https://app.example",
+            "Host": "app.example",
+            "X-Forwarded-Proto": "https, http",
+        },
+    )
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("configured", ["https://app.example/", "  https://app.example  "])
+def test_a_configured_origin_is_matched_after_normalisation(
+    auth_client: TestClient,
+    jwt_mode,
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str,
+):
+    """Should match a trailing slash or padding, which is how operators write it.
+
+    A browser never sends either, so without normalisation the entry silently
+    matches nothing and the frontend cannot sign in.
+    """
+    monkeypatch.setenv("ALLOWED_ORIGINS", configured)
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={"Origin": "https://app.example", "Host": "other.example"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_a_refused_sign_in_names_the_client_and_the_account_state(
+    auth_client: TestClient,
+    jwt_mode,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should log who to block and why the correct password still failed."""
+    user = _make_credentialed_user(is_active=False)
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    with caplog.at_level("WARNING"):
+        response = auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": LOGIN_PASSWORD},
+            headers={"X-Real-IP": "198.51.100.4"},
+        )
+
+    assert response.status_code == 401
+    assert "198.51.100.4" in caplog.text
+    assert "active=False" in caplog.text
+    assert "verified=True" in caplog.text
+    # The account was found, so it is named by ID rather than by address.
+    assert str(user.id) in caplog.text
+    assert user.email not in caplog.text

@@ -929,3 +929,19 @@ def test_account_management_allows_the_deployments_own_origin(users_client: Test
     response = users_client.get("/api/users", headers={"Origin": "http://testserver"})
 
     assert response.status_code == 200
+
+
+def test_deactivating_an_account_is_recorded(
+    users_client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+):
+    """Should record the one change on this router that can lock a person out."""
+    user = _user()
+    _as_admin(FakeIdentityDB(users=[user]))
+
+    with caplog.at_level("INFO"):
+        response = users_client.patch(f"/api/users/{user.id}", json={"is_active": False})
+
+    assert response.status_code == 200
+    assert f"Updated user {user.id}" in caplog.text
+    assert "is_active=False" in caplog.text

@@ -25,12 +25,13 @@ from app.core.auth import (
 )
 from app.core.origins import require_trusted_origin
 from app.core.passwords import (
+    MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
     hash_password,
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
 from app.core.tokens import (
     InvalidToken,
     TokenType,
@@ -162,9 +163,15 @@ def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> No
         db.commit()
     except PasswordPolicyError:
         db.rollback()
+        # Permanent and recurring, not a one-off: this fires on every sign-in
+        # for that account until someone changes the password, so the log has to
+        # name the remedy.
         logger.warning(
-            "Kept the existing hash for user %s: the password it accepts is outside "
-            "the current length policy",
+            "Kept the existing hash for user %s: its password is below the current "
+            "%d-character floor, so it cannot be rehashed. This recurs on every "
+            "sign-in until an admin sets a new password via PATCH /api/users/%s",
+            user.id,
+            MIN_PASSWORD_LENGTH,
             user.id,
         )
     except SQLAlchemyError:
@@ -211,11 +218,21 @@ async def login(
     # against a dummy hash, so response timing does not reveal which emails exist.
     verified = verify_password(credentials.password, user.password_hash if user else None)
     if user is None or not verified or not user.is_active:
+        # Names the client using the limiter's own key, not the socket peer:
+        # behind nginx every request has the same peer, so the log would say
+        # nothing about who to block, and it would not agree with the entity the
+        # login limit actually throttles. The account is identified by ID once
+        # one is found, and the submitted address echoed only when none is —
+        # the case where an operator needs to see what was typed. `active`
+        # separates "correct password, deactivated account" from a wrong
+        # password, which the deliberately opaque 401 cannot.
         logger.warning(
-            "Sign-in refused for %s (account_found=%s, verified=%s)",
-            credentials.email,
+            "Sign-in refused from %s for %s (account_found=%s, verified=%s, active=%s)",
+            _get_client_ip(request),
+            user.id if user is not None else credentials.email,
             user is not None,
             verified,
+            user.is_active if user is not None else None,
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
