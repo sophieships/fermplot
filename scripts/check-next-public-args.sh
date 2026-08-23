@@ -129,7 +129,12 @@ fi
 # across backslashes.
 publish_vars="$(awk '
   /^PUBLISH_ENV_VARS[[:space:]]*:?=/ { collecting = 1 }
-  collecting { print; if ($0 !~ /\\$/) exit }
+  collecting {
+    line = $0
+    sub(/#.*/, "", line)          # make drops the comment, and with it any line
+    print line                    # continuation the comment swallowed, so the
+    if (line !~ /\\$/) exit       # assignment ends exactly where make ends it
+  }
 ' "$makefile")"
 if [ -z "$publish_vars" ]; then
   echo "check-next-public-args: no PUBLISH_ENV_VARS assignment in ${makefile#"$repo_root"/}." >&2
@@ -142,6 +147,23 @@ published="$(scan "PUBLISH_ENV_VARS" -oE 'NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$publish
 # commented-out `--build-arg` line reads exactly like a live one. The spelling varies
 # (`#`, `@#`, `@ #`), and the recipe's own explanatory comments mention the flag too.
 publish_code="$(grep -v '^[[:space:]]*@\?[[:space:]]*#' <<<"$publish_recipe")"
+
+# The pre-flight command is what turns a name missing from the env file into a
+# refusal, and the unset is what makes it a question about the file rather than
+# about whatever the operator shell exports. Delete either and a publish goes back
+# to compiling in source defaults without a word.
+preflight="$(awk '
+  { cmd = cmd $0 "\n" }
+  /\\$/ { next }
+  cmd ~ /for v in/ { printf "%s", cmd; exit }
+  { cmd = "" }
+' <<<"$publish_code")"
+for required in 'unset $(PUBLISH_ENV_VARS)' 'for v in $(PUBLISH_ENV_VARS)'; do
+  grep -qF "$required" <<<"$preflight" && continue
+  echo "check-next-public-args: the publish-images recipe no longer runs \`$required\`." >&2
+  echo "Without it a $(basename "$publish_env_example" .example) missing a name publishes the source default instead of refusing." >&2
+  exit 1
+done
 
 # Recipe lines are joined into the logical command they form, so what follows is
 # asserted about the shell that actually runs buildx: a `set -a; . .env.publish` on
