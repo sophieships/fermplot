@@ -13,7 +13,9 @@ from sqlalchemy.orm import Session
 from app.core.auth import (
     DEV_PRINCIPAL_ID,
     JWT_ACCESS_COOKIE,
+    _resolve_disabled_principal,
     dev_persona_selection_enabled,
+    get_auth_mode,
     get_current_actor,
     require_auth,
     resolve_workspace_context,
@@ -279,6 +281,32 @@ async def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
 
     assert exc_info.value.status_code == 422
     assert exc_info.value.detail == {"code": "invalid_dev_persona"}
+
+
+def test_disabled_auth_mode_is_refused_outside_development(monkeypatch: pytest.MonkeyPatch):
+    """The mode itself is rejected before any principal is resolved."""
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+
+    with pytest.raises(RuntimeError, match="AUTH_MODE=disabled"):
+        get_auth_mode()
+
+
+@pytest.mark.parametrize("env", ["production", "staging", ""])
+def test_disabled_principal_resolver_refuses_outside_development(
+    monkeypatch: pytest.MonkeyPatch, env: str
+):
+    """The resolver is its own last line: reached outside development, it raises.
+
+    ``get_auth_mode`` makes this unreachable today; the guard pins that as an
+    invariant rather than an emergent property of a check elsewhere.
+    """
+    monkeypatch.setenv("ENV", env)
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+    with pytest.raises(RuntimeError, match="outside ENV=development"):
+        _resolve_disabled_principal(MagicMock(), _request())
 
 
 def test_single_membership_becomes_default_context():
