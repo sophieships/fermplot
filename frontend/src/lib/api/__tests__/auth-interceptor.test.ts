@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  isAuthRoute,
+  loginHref,
+  resetSessionRefreshForTests,
+  safeNextPath,
+  shouldAttemptRefresh,
+} from '../auth-session';
+import { apiClient } from '../client';
+import { APIError } from '../errors';
+
+const fetchMock = vi.fn();
+global.fetch = fetchMock;
+
+const assign = vi.fn();
+const location = {
+  origin: 'http://localhost:3100',
+  pathname: '/runs/abc',
+  search: '?tab=data',
+  assign,
+};
+Object.defineProperty(window, 'location', { value: location, writable: true });
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function unauthorized(): Response {
+  return json({ detail: { code: 'missing_session_token' } }, 401);
+}
+
+function calledUrls(): string[] {
+  return fetchMock.mock.calls.map(([url]) => String(url));
+}
+
+beforeEach(() => {
+  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  fetchMock.mockReset();
+  assign.mockReset();
+  location.pathname = '/runs/abc';
+  location.search = '?tab=data';
+  resetSessionRefreshForTests();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('refresh-once-on-401', () => {
+  it('refreshes once and retries the original request on success', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(json({ id: 'principal' }))
+      .mockResolvedValueOnce(json({ ok: true }));
+
+    const result = await apiClient.get<{ ok: boolean }>('/runs');
+
+    expect(result).toEqual({ ok: true });
+    expect(calledUrls()).toEqual([
+      'http://localhost:3100/api/runs',
+      '/api/auth/refresh',
+      'http://localhost:3100/api/runs',
+    ]);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('redirects to /login with the current location when the refresh is refused', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(json({ detail: { code: 'invalid_refresh_token' } }, 401));
+
+    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
+
+    expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
+  });
+
+  it('shares one refresh across concurrent 401s', async () => {
+    let resolveRefresh: (response: Response) => void = () => undefined;
+    const refreshGate = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).endsWith('/auth/refresh')) return refreshGate;
+      return Promise.resolve(
+        fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/api/runs')).length > 3
+          ? json({ ok: true })
+          : unauthorized()
+      );
+    });
+
+    const pending = Promise.all([
+      apiClient.get('/runs'),
+      apiClient.get('/runs'),
+      apiClient.get('/runs'),
+    ]);
+    // Let all three first attempts fail and queue on the refresh.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    resolveRefresh(json({ id: 'principal' }));
+    await pending;
+
+    expect(calledUrls().filter((url) => url.endsWith('/auth/refresh'))).toHaveLength(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('passes a 401 from /auth/login through without refreshing', async () => {
+    fetchMock.mockResolvedValueOnce(json({ detail: { code: 'invalid_credentials' } }, 401));
+
+    await expect(
+      apiClient.post('/auth/login', { email: 'a@b.co', password: 'x' })
+    ).rejects.toMatchObject({ status: 401 });
+
+    expect(calledUrls()).toEqual(['http://localhost:3100/api/auth/login']);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('does not loop when the retried request is refused again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(json({ id: 'principal' }))
+      .mockResolvedValueOnce(unauthorized());
+
+    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
+
+    expect(calledUrls().filter((url) => url.endsWith('/auth/refresh'))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
+  });
+
+  it('never redirects away from an auth route', async () => {
+    location.pathname = '/login';
+    location.search = '';
+    fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized());
+
+    await expect(apiClient.get('/auth/me')).rejects.toBeInstanceOf(APIError);
+
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('leaves 401s alone outside jwt mode', async () => {
+    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    fetchMock.mockResolvedValueOnce(unauthorized());
+
+    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('auth-session helpers', () => {
+  it('classifies refreshable endpoints', () => {
+    expect(shouldAttemptRefresh('http://localhost:3100/api/runs')).toBe(true);
+    expect(shouldAttemptRefresh('/api/auth/me')).toBe(true);
+    expect(shouldAttemptRefresh('/api/auth/refresh')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/logout')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/accept-invite')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/request-access')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/invite?token=x')).toBe(false);
+  });
+
+  it('recognises the auth route group', () => {
+    expect(isAuthRoute('/login')).toBe(true);
+    expect(isAuthRoute('/invite/accept')).toBe(true);
+    expect(isAuthRoute('/request-access')).toBe(true);
+    expect(isAuthRoute('/runs')).toBe(false);
+    expect(isAuthRoute('/loginator')).toBe(false);
+  });
+
+  it('builds a login href that remembers where the user was', () => {
+    expect(loginHref('/runs/abc?x=1')).toBe('/login?next=%2Fruns%2Fabc%3Fx%3D1');
+    expect(loginHref(null)).toBe('/login');
+    expect(loginHref('/login')).toBe('/login');
+  });
+
+  it('accepts only same-origin relative next paths', () => {
+    expect(safeNextPath('/runs/abc')).toBe('/runs/abc');
+    expect(safeNextPath('/analytics?x=1')).toBe('/analytics?x=1');
+    expect(safeNextPath('https://evil.example')).toBe('/runs');
+    expect(safeNextPath('//evil.example')).toBe('/runs');
+    expect(safeNextPath('/\\evil.example')).toBe('/runs');
+    expect(safeNextPath('/login')).toBe('/runs');
+    expect(safeNextPath(null)).toBe('/runs');
+    expect(safeNextPath('')).toBe('/runs');
+  });
+});
