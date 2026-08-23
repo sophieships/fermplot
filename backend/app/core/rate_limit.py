@@ -19,17 +19,29 @@ def _validate_rate_limit(value: str) -> None:
 
 
 def _get_client_ip(request: Request) -> str:
-    """Extract client IP, checking X-Forwarded-For for proxy setups.
+    """Return the peer address to charge a request to, behind a proxy or not.
 
-    Uses the FIRST IP in X-Forwarded-For (the original client),
-    not the last (which would be the most recent proxy).
+    Every value here is a request header, so the only question that matters is
+    which one the deployment's own proxy overwrites. nginx sets
+    ``X-Real-IP $remote_addr`` (``docker/nginx/nginx.conf``), which *replaces*
+    anything the client sent, so it is preferred.
+
+    ``X-Forwarded-For`` is the fallback, and the LAST entry is the one to use —
+    not the first. nginx forwards it as ``$proxy_add_x_forwarded_for``, which
+    appends the real peer to whatever the client supplied, so the first entry is
+    attacker-chosen. Keying on it let a single host rotate the header and buy
+    itself an unbounded password-guessing budget against ``/api/auth/login``.
+    With more than one proxy in front, the last entry over-aggregates onto the
+    nearest hop, which throttles too much rather than too little.
     """
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip and real_ip.strip():
+        return real_ip.strip()
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
-        # Get the first IP (original client), strip whitespace
-        first_ip = forwarded.split(",")[0].strip()
-        if first_ip:
-            return first_ip
+        nearest_hop = forwarded.split(",")[-1].strip()
+        if nearest_hop:
+            return nearest_hop
     return get_remote_address(request)
 
 

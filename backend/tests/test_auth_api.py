@@ -1520,3 +1520,56 @@ def test_login_refuses_an_unknown_field(auth_client: TestClient, jwt_mode):
     )
 
     assert response.status_code == 422
+
+
+def test_the_login_limit_cannot_be_shed_by_rotating_x_forwarded_for(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should charge guesses to the peer, not to a header the guesser chooses.
+
+    nginx forwards `X-Forwarded-For` as `$proxy_add_x_forwarded_for`, which
+    appends the real peer to whatever the client sent — so the first entry is
+    attacker-controlled. Keying on it made this limit, the only brute-force
+    control on sign-in, free to bypass.
+    """
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    limiter.enabled = True
+
+    statuses = [
+        auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": "wrong-password-guess"},
+            headers={"X-Forwarded-For": f"198.51.100.{attempt}, 203.0.113.9"},
+        ).status_code
+        for attempt in range(burst + 1)
+    ]
+
+    assert statuses[-1] == 429
+
+
+def test_a_forged_x_real_ip_does_not_outrank_the_proxy(auth_client: TestClient, jwt_mode):
+    """Should still throttle when the client invents X-Real-IP.
+
+    nginx overwrites X-Real-IP with the real peer, so a client value only ever
+    reaches the app on a deployment with no proxy — where it is the client's own
+    address either way. What must not happen is a *rotating* value shedding the
+    limit, which is what this pins.
+    """
+    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+    limiter.enabled = True
+
+    statuses = [
+        auth_client.post(
+            "/api/auth/login",
+            json={"email": user.email, "password": "wrong-password-guess"},
+            headers={"X-Real-IP": "198.51.100.42", "X-Forwarded-For": f"10.0.0.{attempt}"},
+        ).status_code
+        for attempt in range(burst + 1)
+    ]
+
+    assert statuses[-1] == 429
