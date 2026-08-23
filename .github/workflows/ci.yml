@@ -20,6 +20,9 @@ on:
       - 'docker/backend/**'
       - 'frontend/**'
       - 'docker/frontend/**'
+      - 'scripts/**'
+      - 'docker-compose.prod.yml'
+      - 'Makefile'
       - '.github/workflows/**'
   workflow_dispatch:
     inputs:
@@ -134,7 +137,11 @@ jobs:
                   docs_models=true
                   docs_build=true
                   ;;
-                frontend/*|docker/frontend/*)
+                frontend/*|docker/frontend/*|scripts/*|docker-compose.prod.yml|Makefile)
+                  # The last three are the frontend build-arg guard's own
+                  # inputs: the script, the compose build.args it checks, and
+                  # the target that runs it. Editing one without running it is
+                  # how the guard would go quietly dead.
                   frontend=true
                   ;;
                 backend/app/models/*)
@@ -329,6 +336,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      # Ahead of the slow steps, and from the repo root rather than the job's
+      # frontend/ default: the script resolves its own paths from its location.
+      # This job is what blocks a merge, so a NEXT_PUBLIC_* variable that no
+      # image build forwards has to fail here, not only under `make ci-frontend`.
+      - name: Frontend build-arg guard
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/check-next-public-args.sh
 
       # Bun installs and runs the JS gates; Node runs the build. This mirrors
       # docker/frontend/Dockerfile, where bun is copied into a node:22 base for

@@ -25,6 +25,17 @@ services:
     image: fermplot-frontend:prod
     build:
       target: runner
+      # NEXT_PUBLIC_* values are compiled into the client bundle, so they have
+      # to be build args - putting them under `environment` below would leave
+      # them inert. Compose interpolates them from the shell or from .env in the
+      # project directory, not from the `env_file:` entries the other services
+      # load, which only reach a running container.
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+        NEXT_PUBLIC_AUTH_MODE: ${NEXT_PUBLIC_AUTH_MODE:-}
+        NEXT_PUBLIC_DOCS_URL: ${NEXT_PUBLIC_DOCS_URL:-}
+        NEXT_PUBLIC_SHOW_PLANNED_SURFACES: ${NEXT_PUBLIC_SHOW_PLANNED_SURFACES:-}
+        NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED: ${NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED:-}
     environment:
       - NODE_ENV=production
     restart: unless-stopped
