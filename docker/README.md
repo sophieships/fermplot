@@ -31,17 +31,23 @@ skipped.
 
 ```bash
 # Build and start production-like environment
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Access via Nginx
 # Frontend: http://localhost:8080
 # Backend: Internal only (proxied by Nginx)
 ```
 
-`--build` matters here: the prod overlay names the published GHCR images, so
-without it compose pulls them instead of building your working tree. The nginx
-container publishes on `127.0.0.1:8080` only, because on the deploy host a host
-nginx owns ports 80 and 443 and terminates TLS in front of it
+Two things this mode now needs. `--build` forces a build of your working tree:
+the prod overlay names the published GHCR images, so without it compose reuses
+whatever is already tagged locally, or pulls the published image. And
+`--env-file .env.prod` is what feeds the `${...}` values in the overlay -
+`env_file:` populates containers but is never read for interpolation, so without
+the flag `DATABASE_URL` and the `POSTGRES_*` values resolve to empty strings that
+override the ones in `.env.prod`. Copy `.env.prod.example` to `.env.prod` first.
+
+The nginx container publishes on `127.0.0.1:8080` only, because on the deploy
+host a host nginx owns ports 80 and 443 and terminates TLS in front of it
 (`docker/nginx/app-vhost.example.conf`).
 
 ## Development Operations
@@ -92,7 +98,7 @@ Always preview merged configurations before deployment:
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml config > merged-dev.yml
 
 # Preview production configuration  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
 ```
 
 ### Status and Logs
@@ -116,7 +122,7 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml logs -f
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down
 
 # Stop and remove production containers
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml down
 ```
 
 ## Production Deployment
@@ -156,18 +162,23 @@ args, so it compiles the in-app defaults. A published image gets those values
 from `.env.publish` — see *Publishing Images* above.
 
 ```bash
-# Build the local prod-like images under the tag the overlay names
-IMAGE_TAG=prod-$(date +%s) \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
+# One exported tag for both commands: a command-prefix assignment would not
+# survive to the second one, and `up` would then run :latest from the registry
+# instead of what was just built.
+export IMAGE_TAG=prod-$(date +%s)
 
-# Deploy production environment
-IMAGE_TAG=$IMAGE_TAG \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
-On the deploy host the same overlay is used with a published tag and no build
-step: `IMAGE_TAG=sha-<short>` (or nothing, for `:latest`), then
-`docker compose … pull && docker compose … up -d`.
+On the deploy host the same overlay runs with a published tag and no build step.
+`IMAGE_TAG` there comes from `.env.prod` via `--env-file` (empty = `:latest`,
+a `sha-<short>` tag = a pinned rollback), then:
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+```
 
 ### Access Points
 
@@ -326,9 +337,9 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-c
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 
 # Production environment clean rebuild  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache  
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
 ### Performance Tuning
@@ -382,7 +393,7 @@ After starting the prod-like stack:
 
 ```bash
 # Start production-like
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Check homepage is gzipped
 curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/ | grep -i 'content-encoding\|vary'

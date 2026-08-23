@@ -1,9 +1,12 @@
 services:
   backend:
-    # The deploy host pulls these images; it never builds them - a 2 GB arm64 box
-    # should not be compiling Next. docker-compose.base.yml still carries the
-    # build: stanzas, so a local prod-like `up --build` works and just tags its
-    # results under these names.
+    # The deploy host is expected to pull these images rather than build them - a
+    # 2 GB arm64 box should not be compiling Next - but nothing here enforces
+    # that: docker-compose.base.yml still carries the build: stanzas, which is
+    # what keeps a local prod-like `up --build` working (it just tags its results
+    # under these names). Those stanzas name no target, so they build the last
+    # stage of each Dockerfile; that is `runner` today, and a reordered Dockerfile
+    # would quietly turn local prod-like builds into something else.
     image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
     depends_on:
       db:
@@ -16,10 +19,13 @@ services:
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
       - AUTH_MODE=${AUTH_MODE:-api_key}
-      # Both are also readable from .env.prod, but naming them here is what makes
-      # the deploy's answer visible in `compose config` instead of implied. The
-      # enforcement default is deliberately the strict one: an operator who never
-      # sets it gets workspace isolation rather than an open box.
+      # Named here so `compose config` shows what the box runs instead of leaving
+      # it to a code default. Note that this overrides `.env.prod` rather than
+      # supplementing it - an `environment:` entry outranks `env_file:` - so the
+      # value that lands is the interpolated one, which means the deploy has to
+      # pass `--env-file .env.prod` for an operator's setting to win. The
+      # enforcement fallback is deliberately the strict one: an operator who
+      # never sets it gets workspace isolation rather than an open box.
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
     volumes:
