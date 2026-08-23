@@ -25,6 +25,7 @@ from app.schemas.access_requests import (
 )
 from app.schemas.auth import Principal
 from app.services.access_requests import (
+    PLATFORM_ADMIN_ROLE,
     AccessRequestNotFoundError,
     AccessRequestNotPendingError,
     approve_access_request,
@@ -32,6 +33,12 @@ from app.services.access_requests import (
     get_access_request,
     issue_invite,
     list_access_requests,
+)
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import (
+    record_access_request_decided,
+    record_invite_issued,
+    record_user_created,
 )
 from app.services.users import DuplicateEmailError, UnknownRoleError, load_user_profile
 
@@ -147,6 +154,30 @@ async def approve_request(
     # disabled-mode deployment, say) cannot leave an approved account behind
     # with no way to reach it.
     invite = issue_invite(result.user)
+    # Staged before the commit so an unauditable approval (AUDIT_STRICT) rolls
+    # the whole decision back rather than leaving an account with no record of
+    # who let it in.
+    ctx = AuditContext.from_request(request, principal)
+    record_user_created(
+        db,
+        ctx,
+        result.user,
+        platform_roles=[PLATFORM_ADMIN_ROLE] if options.platform_admin else [],
+        via="access_request_approval",
+    )
+    record_access_request_decided(
+        db,
+        ctx,
+        access_request,
+        details={
+            "user_id": str(result.user.id),
+            "workspace_id": str(result.workspace.id),
+            "workspace_slug": result.workspace.slug,
+            "platform_admin": options.platform_admin,
+            "demo_workspace": result.demo_workspace is not None,
+        },
+    )
+    record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at)
     db.commit()
 
     queue_invite_email(background_tasks, result.user, invite)
@@ -187,6 +218,9 @@ async def decline_request(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "access_request_not_pending"},
         ) from None
+    record_access_request_decided(
+        db, AuditContext.from_request(request, principal), access_request
+    )
     db.commit()
     logger.info("Declined access request %s", access_request.id)
     return AccessRequestDecided(request=serialize_request(access_request))

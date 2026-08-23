@@ -78,6 +78,8 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
@@ -485,6 +487,8 @@ async def accept_invite(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
+    # The actor is the account itself: nobody else can know this password.
+    record_invite_accepted(db, AuditContext.from_request(request, user), user)
     db.commit()
 
     principal = _resolve_user_principal(db, user)
@@ -610,6 +614,8 @@ async def reset_password(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
+    # The actor is the account itself: only the holder of the mailbox got here.
+    record_password_reset(db, AuditContext.from_request(request, user), user)
     db.commit()
 
     principal = _resolve_user_principal(db, user)

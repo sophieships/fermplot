@@ -284,6 +284,16 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
     assert body["active_workspace"]["slug"] == "lab"
     assert JWT_ACCESS_COOKIE in response.cookies
     assert JWT_REFRESH_COOKIE in response.cookies
+    # Recorded in the audit chain, by the person who did it, hash never included.
+    [row] = db.audit_rows
+    assert row["actor"] == "Ada Lovelace"
+    assert (row["action"], row["target_type"], row["target_id"]) == (
+        "update",
+        "user",
+        str(user.id),
+    )
+    assert row["after_json"]["event"] == "password_reset"
+    assert "password_hash" not in row["after_json"]
 
     # The same link is dead now: the password it was bound to is gone.
     replay = client.post(

@@ -14,7 +14,16 @@ from app.models.domain import User
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.access_requests import InviteIssued
+from app.schemas.auth import Principal
 from app.services.access_requests import issue_invite
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import (
+    record_invite_issued,
+    record_membership_changed,
+    record_user_created,
+    record_user_updated,
+    user_snapshot,
+)
 from app.schemas.users import (
     MembershipAssignRequest,
     UserCreateRequest,
@@ -104,6 +113,7 @@ async def create_user_account(
     request: Request,
     payload: UserCreateRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin_strict),
 ) -> UserRead:
     """Create an account with a password and its platform role grants.
 
@@ -133,6 +143,13 @@ async def create_user_account(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "unknown_role", "message": str(exc)},
         ) from None
+    record_user_created(
+        db,
+        AuditContext.from_request(request, principal),
+        user,
+        platform_roles=list(payload.platform_roles),
+        via="admin_create",
+    )
     db.commit()
     logger.info("Created user %s", user.id)
     return _serialize(load_user_profile(db, user))
@@ -145,6 +162,7 @@ async def update_user_account(
     user_id: UUID,
     payload: UserUpdateRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin_strict),
 ) -> UserRead:
     """Rename an account, activate or deactivate it, or set its password.
 
@@ -152,6 +170,7 @@ async def update_user_account(
         HTTPException: 404 ``user_not_found``.
     """
     user = _load_user_or_404(db, user_id)
+    before = user_snapshot(user)
     update_user(
         db,
         user,
@@ -159,6 +178,7 @@ async def update_user_account(
         is_active=payload.is_active,
         password=payload.password,
     )
+    record_user_updated(db, AuditContext.from_request(request, principal), user, before=before)
     db.commit()
     # Logged unconditionally and before the read-back. Deactivation — the one
     # change here that can lock a person out — was the only write on this router
@@ -182,6 +202,7 @@ async def invite_user(
     user_id: UUID,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin_strict),
 ) -> InviteIssued:
     """Email an account a fresh link to set its password, and return that link.
 
@@ -201,6 +222,12 @@ async def invite_user(
             detail={"code": "user_inactive"},
         )
     invite = issue_invite(user)
+    # The only write this route makes is the audit row, and it needs a commit
+    # of its own: a link that can set a password is worth a line in the chain.
+    record_invite_issued(
+        db, AuditContext.from_request(request, principal), user, expires_at=invite.expires_at
+    )
+    db.commit()
     queue_invite_email(background_tasks, user, invite)
     logger.info("Issued an invite link for user %s", user.id)
     return invite_response(invite)
@@ -213,6 +240,7 @@ async def assign_user_membership(
     user_id: UUID,
     payload: MembershipAssignRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin_strict),
 ) -> UserRead:
     """Grant or re-role one workspace membership.
 
@@ -238,6 +266,14 @@ async def assign_user_membership(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "unknown_role", "message": str(exc)},
         ) from None
+    record_membership_changed(
+        db,
+        AuditContext.from_request(request, principal),
+        user,
+        event="membership_assigned",
+        workspace_id=payload.workspace_id,
+        role=payload.role,
+    )
     db.commit()
     logger.info("Granted user %s membership in workspace %s", user.id, payload.workspace_id)
     return _serialize(load_user_profile(db, user))
@@ -250,6 +286,7 @@ async def revoke_user_membership(
     user_id: UUID,
     workspace_id: UUID,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin_strict),
 ) -> UserRead:
     """Revoke one workspace membership by deactivating it.
 
@@ -264,6 +301,14 @@ async def revoke_user_membership(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "membership_not_found"},
         ) from None
+    record_membership_changed(
+        db,
+        AuditContext.from_request(request, principal),
+        user,
+        event="membership_revoked",
+        workspace_id=workspace_id,
+        role=None,
+    )
     db.commit()
     logger.info("Revoked user %s membership in workspace %s", user.id, workspace_id)
     return _serialize(load_user_profile(db, user))

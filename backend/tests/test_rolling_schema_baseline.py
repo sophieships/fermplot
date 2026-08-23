@@ -39,7 +39,7 @@ def _config(database_url: str) -> Config:
 def test_repository_has_one_rolling_schema_revision():
     revisions = sorted(VERSIONS.glob("[0-9]*.py"))
     assert [revision.name for revision in revisions] == ["0001_pre_user_baseline.py"]
-    assert REQUIRED_REVISION == "pre_user_20260823_01"
+    assert REQUIRED_REVISION == "pre_user_20260824_01"
 
 
 def test_seeded_unit_symbols_fit_the_modelled_column():

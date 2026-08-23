@@ -26,7 +26,7 @@ CREATE TABLE public.audit_logs (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 )
 PARTITION BY RANGE (event_time);
 
@@ -59,7 +59,7 @@ CREATE TABLE public.audit_logs_2026_05 (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 );
 
 CREATE TABLE public.audit_logs_2026_06 (
@@ -82,7 +82,7 @@ CREATE TABLE public.audit_logs_2026_06 (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 );
 
 CREATE TABLE public.audit_logs_2026_07 (
@@ -105,7 +105,7 @@ CREATE TABLE public.audit_logs_2026_07 (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 );
 
 CREATE TABLE public.audit_logs_2026_08 (
@@ -128,7 +128,7 @@ CREATE TABLE public.audit_logs_2026_08 (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 );
 
 CREATE TABLE public.audit_logs_default (
@@ -151,7 +151,7 @@ CREATE TABLE public.audit_logs_default (
     CONSTRAINT audit_logs_hash_version_check CHECK ((hash_version = 2)),
     CONSTRAINT audit_logs_prev_hash_check CHECK (((prev_hash IS NULL) OR (char_length((prev_hash)::text) = 64))),
     CONSTRAINT audit_logs_row_hash_check CHECK ((char_length((row_hash)::text) = 64)),
-    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying])::text[])))
+    CONSTRAINT audit_logs_target_type_check CHECK (((target_type)::text = ANY ((ARRAY['access_request'::character varying, 'assay_result'::character varying, 'curation_action'::character varying, 'data_source'::character varying, 'derived_metric'::character varying, 'ingestion_job'::character varying, 'measurement'::character varying, 'metric'::character varying, 'metric_quality_rules'::character varying, 'metric_mapping'::character varying, 'process_phase'::character varying, 'run'::character varying, 'run_event'::character varying, 'sample'::character varying, 'upload'::character varying, 'user'::character varying])::text[])))
 );
 
 ALTER TABLE ONLY public.audit_logs ATTACH PARTITION public.audit_logs_2026_05 FOR VALUES FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00');

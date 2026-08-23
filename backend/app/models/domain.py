@@ -64,8 +64,13 @@ class AuditAction(StrEnum):
 
 
 class TargetType(StrEnum):
-    """Allowed audit target identifiers used by log_event and API schemas."""
+    """Allowed audit target identifiers used by log_event and API schemas.
 
+    The identity targets (``access_request``, ``user``) are global events:
+    their rows carry no ``workspace_id`` even when the event created one.
+    """
+
+    ACCESS_REQUEST = "access_request"
     ASSAY_RESULT = "assay_result"
     CURATION_ACTION = "curation_action"
     DATA_SOURCE = "data_source"
@@ -80,6 +85,7 @@ class TargetType(StrEnum):
     RUN_EVENT = "run_event"
     SAMPLE = "sample"
     UPLOAD = "upload"
+    USER = "user"
 
 
 class Unit(Base):
