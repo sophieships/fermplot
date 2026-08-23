@@ -8,8 +8,12 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 
 ## Gates (run these, not raw sub-commands)
 
-- `make ci` — backend unit + ruff + model-docstring validation, frontend
-  lint/typecheck/test/build, Sphinx docs. No services required.
+- `make ci` — the whole gate, identical to `.github/workflows/ci.yml`: backend unit +
+  ruff + model-docstring validation, frontend lint/typecheck/test/build, Sphinx docs,
+  then the Postgres integration lane and the dependency audit. Needs the compose
+  database (`docker compose -f docker-compose.dev.yml up -d db`, port 5532) and
+  the network; `make ci-fast` is the no-services subset. A green `make ci` is the
+  merge evidence when the hosted run cannot be bought (spending limit).
 - `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
 - `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
   the Makefile is the contract.
@@ -46,7 +50,10 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 
 - Both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are required. There is no
   fallback to ambient `DATABASE_URL` (`backend/app/db/test_database.py:99-105`,
-  raising through `_required` at `:276-282`).
+  raising through `_required` at `:276-282`). The Makefile supplies the compose
+  database (`…@localhost:5532/fermplot_test`) as the default for both when neither
+  is exported — a test-named target, never the development one — and strips them
+  from the unit lane so an exported pair cannot flip it into integration mode.
 - They must target the same host/port/database, and that target must not collide with
   a configured `DEVELOPMENT_DATABASE_URL` or `DEMO_DATABASE_URL`
   (`backend/app/db/test_database.py:111-122`).

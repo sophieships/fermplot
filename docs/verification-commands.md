@@ -16,8 +16,9 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend unit tests | `frontend` | `bun run test:run` | Vitest tests in CI mode |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | Next.js production build |
 | Frontend Biome check | `frontend` | `bun run check` | Repo-wide Biome formatting and lint checks |
-| Local CI | repo root | `make ci` | Backend unit/style/doc checks, frontend checks, and docs build |
-| Local integration CI | repo root | `make ci-integration` | Migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
+| Local CI | repo root | `make ci` | The whole gate, same lanes as `ci.yml`: backend unit/style/doc checks, frontend checks, docs build, Postgres integration lane, dependency audit |
+| Local CI, no services | repo root | `make ci-fast` | The subset of `make ci` that needs neither a database nor the network |
+| Local integration CI | repo root | `make ci-integration` | Create the test database if absent, migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
 | Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
 | Test DB validation | repo root | `make test-db-check` | Validate `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` without connecting |
 | Development DB rebuild | repo root | `make dev-db-rebuild` | Validate, recreate, migrate, seed, and profile-load only the explicit local development target |
@@ -45,15 +46,19 @@ always-running `CI success` job aggregates them into the one required status che
 
 Any change under `.github/workflows/` runs every job.
 
-From the repo root, `make ci` runs the local equivalents that do not require a
-service container. Integration commands never use `DATABASE_URL` as a fallback.
-Set both explicit test URLs before running them:
+From the repo root, `make ci` runs every lane `ci.yml` runs, in the same order;
+`make ci-fast` is the subset that needs no service container. The integration lane
+needs the compose database up (`docker compose -f docker-compose.dev.yml up -d db`,
+published on `localhost:5532`) and the audit lane needs the network. Integration
+commands never use `DATABASE_URL` as a fallback: the Makefile defaults both test
+URLs to the compose database's `fermplot_test`, and an exported pair overrides
+that default:
 
 ```bash
-export TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test'
-export TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
-make test-db-check
-make ci-integration
+make ci                                   # the whole gate
+make ci-integration                       # just the Postgres lane, default DSNs
+TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
+  make ci-integration                     # a private test database (name must start with test/fermplot_test)
 ```
 
 The target database name must begin with `test` or `fermplot_test` and contain
