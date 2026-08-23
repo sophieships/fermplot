@@ -13,11 +13,16 @@
 #   1. the ARG block in the builder stage of docker/frontend/Dockerfile, which
 #      only counts when it sits inside that stage and ahead of `next build` -
 #      an ARG in another stage is inert and looks correct;
-#   2. the --build-arg list in the Makefile's publish-images recipe, which is
-#      what the images the deploy host pulls are actually built with;
+#   2. PUBLISH_ENV_VARS in the Makefile, the one list the publish-images recipe
+#      turns into --build-arg flags for the images the deploy host pulls;
 #   3. .env.publish.example, the file an operator copies to supply the values -
 #      a name the recipe passes but that file never mentions reaches the build
 #      unset, and the publish then refuses on a workstation rather than here.
+#
+# The recipe passes each name with the bare `--build-arg NAME` form, which takes
+# the value from the shell it sourced .env.publish into. buildx says nothing when
+# such a name is unset - it just applies the ARG default - so the two lines that
+# make that work are asserted below rather than assumed.
 
 set -euo pipefail
 
@@ -118,14 +123,50 @@ if [ -z "$publish_recipe" ]; then
   echo "The target was renamed or removed; this check can no longer verify anything." >&2
   exit 1
 fi
-# Commented-out recipe lines are dropped first. `@# --build-arg NEXT_PUBLIC_X \`
-# passes a grep that only looks for the flag, and because the comment swallows the
-# line continuation it also eats the build arg on the next line - two names gone,
-# guard still green. The pattern is bracketed rather than written as --build-arg
-# because grep reads a leading -- as its own option terminator.
-published="$(scan "the publish-images recipe" -oE '[-][-]build-arg[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - \
-  <<<"$(grep -v '^[[:space:]]*@\?#' <<<"$publish_recipe")" |
-  awk '{print $2}' | sort -u)"
+# The recipe's flags are generated from PUBLISH_ENV_VARS, so that assignment is the
+# list to compare - the expanded flags are not in the file text, and a second
+# hand-written list is the drift this check exists to catch. The assignment continues
+# across backslashes.
+publish_vars="$(awk '
+  /^PUBLISH_ENV_VARS[[:space:]]*:?=/ { collecting = 1 }
+  collecting { print; if ($0 !~ /\\$/) exit }
+' "$makefile")"
+if [ -z "$publish_vars" ]; then
+  echo "check-next-public-args: no PUBLISH_ENV_VARS assignment in ${makefile#"$repo_root"/}." >&2
+  echo "The list was renamed or removed; this check can no longer verify anything." >&2
+  exit 1
+fi
+published="$(scan "PUBLISH_ENV_VARS" -oE 'NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$publish_vars" | sort -u)"
+
+# Comment lines are dropped before anything looks at the build: they never run, and a
+# commented-out `--build-arg` line reads exactly like a live one. The spelling varies
+# (`#`, `@#`, `@ #`), and the recipe's own explanatory comments mention the flag too.
+publish_code="$(grep -v '^[[:space:]]*@\?[[:space:]]*#' <<<"$publish_recipe")"
+
+# Recipe lines are joined into the logical command they form, so what follows is
+# asserted about the shell that actually runs buildx: a `set -a; . .env.publish` on
+# some other recipe line would export nothing into this one.
+frontend_build="$(awk '
+  { cmd = cmd $0 "\n" }
+  /\\$/ { next }
+  cmd ~ /--build-arg/ { printf "%s", cmd; exit }
+  { cmd = "" }
+' <<<"$publish_code")"
+if [ -z "$frontend_build" ]; then
+  echo "check-next-public-args: no --build-arg invocation in the publish-images recipe." >&2
+  echo "The frontend build was reworded; this check can no longer verify anything." >&2
+  exit 1
+fi
+if ! grep -qF 'foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v)' <<<"$frontend_build"; then
+  echo "check-next-public-args: the frontend build no longer turns PUBLISH_ENV_VARS into --build-arg flags." >&2
+  echo "Whatever it passes instead is unchecked; restore the generated flags or teach this script the new shape." >&2
+  exit 1
+fi
+if ! grep -qF 'set -a; . "./$(PUBLISH_ENV_FILE)"' <<<"$frontend_build"; then
+  echo "check-next-public-args: the frontend build no longer exports the publish env file into its own shell." >&2
+  echo "A bare --build-arg NAME then falls back to the ARG default without a word - the failure this script exists to prevent." >&2
+  exit 1
+fi
 
 # Values, not names: the recipe passes `--build-arg NAME` and takes NAME from the
 # shell it sourced .env.publish into, so a name absent from the example file is a
@@ -183,12 +224,12 @@ status=0
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))" \
   "declared as a builder-stage ARG in ${dockerfile#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$published"))" \
-  "passed as a --build-arg by publish-images in ${makefile#"$repo_root"/}" || status=1
+  "listed in PUBLISH_ENV_VARS in ${makefile#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$supplied"))" \
   "given a value to copy in ${publish_env_example#"$repo_root"/}" || status=1
 if [ "$status" -ne 0 ]; then
-  echo "Add an ARG + ENV in the builder stage, a --build-arg in the publish-images recipe, and a line in .env.publish.example, then re-run." >&2
+  echo "Add an ARG + ENV in the builder stage, the name to PUBLISH_ENV_VARS, and a line in .env.publish.example, then re-run." >&2
   exit 1
 fi
 
-echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage, passed by publish-images, and present in .env.publish.example."
+echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage, listed in PUBLISH_ENV_VARS, and present in .env.publish.example."

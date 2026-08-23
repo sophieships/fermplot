@@ -173,7 +173,9 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 
 On the deploy host the same overlay runs with a published tag and no build step.
 `IMAGE_TAG` there comes from `.env.prod` via `--env-file` (empty = `:latest`,
-a `sha-<short>` tag = a pinned rollback), then:
+a `sha-<short>` tag = a pinned rollback). Do not export `IMAGE_TAG` in that
+shell: an exported value outranks `--env-file`, so a pinned rollback in
+`.env.prod` would be ignored without a word.
 
 ```bash
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
@@ -238,8 +240,8 @@ MIGRATION_DATABASE_URL=postgresql+psycopg://${DB_OWNER}:${DB_OWNER_PASSWORD}@db:
 # Development corpus: none | minimal | demo | scale
 DEV_DATA_PROFILE=minimal
 
-# File uploads
-UPLOAD_STORAGE_DIR=./storage/uploads
+# File uploads (absolute: the volume is mounted at this path in the container)
+UPLOAD_STORAGE_DIR=/app/storage/uploads
 
 # CORS (comma-separated origins)
 ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com

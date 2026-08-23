@@ -126,8 +126,13 @@ BUILDX_BUILDER := fermplot-multiarch
 # pushed and where. Sourcing also keeps a `#` inside a value and drops trailing
 # whitespace, both of which make gets wrong in a way no reader would see.
 #
-# Every name here must be *set* in the file. Blank is a deliberate value; absent is a
-# mistake that would ship the in-app default, which is #491 one file over.
+# PUBLISH_ENV_VARS is the single list: the --build-arg flags below are generated from
+# it, and scripts/check-next-public-args.sh checks it against what frontend/src reads,
+# the builder-stage ARGs, and .env.publish.example. A hand-written second list would
+# be the drift this guards against. The file has to carry a line for every name -
+# blank is a decision, absence is an oversight, and only the file may decide, so the
+# names are unset before it is sourced or an exported NEXT_PUBLIC_* from the operator
+# shell (.env.example ships development values for all five) would answer for it.
 PUBLISH_ENV_FILE ?= .env.publish
 PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL \
 	NEXT_PUBLIC_SHOW_PLANNED_SURFACES NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
@@ -138,9 +143,9 @@ FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 # Context, Dockerfile and target mirror docker-build.yml so both paths build the same
 # artifact; tag naming and `latest` ownership deliberately differ.
 # Add a --build-arg here alongside any new ARG in docker/{backend,frontend}/Dockerfile,
-# or the published image silently misses it. scripts/check-next-public-args.sh enforces
-# that for the NEXT_PUBLIC_* names, across the Dockerfile, this recipe and
-# .env.publish.example; nothing enforces it for any other ARG.
+# or the published image silently misses it. For a NEXT_PUBLIC_* name that means adding
+# it to PUBLISH_ENV_VARS above, which scripts/check-next-public-args.sh keeps matched to
+# the Dockerfile and .env.publish.example; nothing enforces it for any other ARG.
 # A registry cache export failure is only a buildx WARNING and leaves the build green,
 # so if a publish suddenly takes twenty minutes, check write access to :buildcache.
 publish-images:
@@ -152,18 +157,22 @@ publish-images:
 	fi
 	@# -r, not -f: an unreadable file makes `.` fail with a message nobody reads as
 	@# "the bundle shipped defaults", so refuse here with the fix instead.
-	@if [ ! -r "$(PUBLISH_ENV_FILE)" ]; then \
+	@if [ ! -r "./$(PUBLISH_ENV_FILE)" ]; then \
 		echo "publish-images: cannot read $(PUBLISH_ENV_FILE), so every NEXT_PUBLIC_* build arg below would be blank and the image would ship the in-app defaults. Run:" >&2; \
 		echo "  cp .env.publish.example $(PUBLISH_ENV_FILE)   # then set the production values" >&2; \
 		exit 1; \
 	fi
 	@# Checked here rather than at the frontend build below, so a file missing a name
-	@# costs nothing instead of failing after the backend image has been pushed.
-	@set -a; . "./$(PUBLISH_ENV_FILE)"; set +a; \
+	@# costs nothing instead of failing after the backend image has been pushed. The
+	@# unset is what makes this a test of the file rather than of whatever the calling
+	@# shell exports, and `|| exit 1` is what makes a syntax error in the file stop the
+	@# publish: bash returns non-zero from `.` but keeps going.
+	@unset $(PUBLISH_ENV_VARS); \
+	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
 	for v in $(PUBLISH_ENV_VARS); do \
 		eval "value=\$${$$v+set}"; \
 		[ "$$value" = set ] || { \
-			echo "publish-images: $$v is not set in $(PUBLISH_ENV_FILE); the published bundle would compile in the in-app default instead. Copy its line from .env.publish.example." >&2; \
+			echo "publish-images: $(PUBLISH_ENV_FILE) has no line for $$v, so the published bundle would compile in whatever the source defaults to. Copy its line from .env.publish.example and decide the value (blank is a decision)." >&2; \
 			exit 1; \
 		}; \
 	done
@@ -230,19 +239,18 @@ publish-images:
 		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
 		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
 		--push ./backend
-	@# Sourced again because every recipe line gets a fresh shell. The values are
-	@# exported into this one and read back by the bare `--build-arg NAME` form, which
-	@# takes NAME from the environment: nothing has to be re-quoted on its way through
-	@# make, and a build arg cannot be paired with the wrong variable because there is
-	@# no right-hand side to get wrong.
-	set -a; . "./$(PUBLISH_ENV_FILE)"; set +a; \
+	@# Sourced again because every recipe line gets a fresh shell, and unset first for
+	@# the same reason as above. The values are exported into this one and read back by
+	@# the bare `--build-arg NAME` form, which takes NAME from the environment: nothing
+	@# has to be re-quoted on its way through make, and a build arg cannot be paired
+	@# with the wrong variable because there is no right-hand side to get wrong. The
+	@# flip side is that buildx says nothing when a name is unset - it just uses the
+	@# ARG default - so the sourcing line is load-bearing and the guard asserts it.
+	unset $(PUBLISH_ENV_VARS); \
+	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
 	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
 		--file docker/frontend/Dockerfile --target runner \
-		--build-arg NEXT_PUBLIC_API_URL \
-		--build-arg NEXT_PUBLIC_AUTH_MODE \
-		--build-arg NEXT_PUBLIC_DOCS_URL \
-		--build-arg NEXT_PUBLIC_SHOW_PLANNED_SURFACES \
-		--build-arg NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED \
+		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )\
 		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
 		--label org.opencontainers.image.source=$(REPO_URL) \
 		--label org.opencontainers.image.revision=$(GIT_SHA) \
