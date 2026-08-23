@@ -361,7 +361,7 @@ def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
 
 
 def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
-    """Should refuse a role name outside the fixed vocabulary."""
+    """Should refuse an unknown role at the schema, before the endpoint runs."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -409,7 +409,7 @@ def test_patch_sets_a_new_password(users_client: TestClient):
 
 
 def test_patch_deactivates_without_touching_other_fields(users_client: TestClient):
-    """Should change only what the request set."""
+    """Should leave the display name and password untouched when only the flag is sent."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -423,7 +423,7 @@ def test_patch_deactivates_without_touching_other_fields(users_client: TestClien
 
 
 def test_patch_rejects_an_empty_update(users_client: TestClient):
-    """Should refuse a request that would change nothing."""
+    """Should refuse an empty body rather than committing a no-op transaction."""
     user = _user()
     _as_admin(FakeIdentityDB(users=[user]))
 
@@ -524,7 +524,7 @@ def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
 
 
 def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient):
-    """Should answer 404 rather than writing a membership with a dangling owner."""
+    """Should answer 404 for a workspace that does not exist, before any write."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -540,7 +540,7 @@ def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient
 
 
 def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestClient):
-    """Should refuse a workspace role name the ladder does not define."""
+    """Should refuse a role outside the ladder at the schema, before any write."""
     workspace = _workspace()
     user = _user()
     _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
@@ -648,8 +648,8 @@ def test_a_non_admin_is_refused_while_enforcement_is_disabled(
 def test_an_unregistered_principal_is_refused(users_client: TestClient):
     """Should refuse a synthetic principal that carries an admin role name.
 
-    The fixed dev principal and the legacy API-key principal both claim
-    ``admin`` without a user row behind them.
+    The fixed dev principal is exactly this: ``roles=["admin"]`` with
+    ``registered=False`` and no user row behind it.
     """
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
     app.dependency_overrides[require_auth] = lambda: _principal(["admin"], registered=False)

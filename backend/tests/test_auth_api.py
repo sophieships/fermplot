@@ -917,7 +917,10 @@ def _cookie_value(response, name: str) -> str:
 
 
 def _cookie_attributes(response, name: str) -> dict[str, str]:
-    """Return one Set-Cookie header's attributes, lower-cased and parsed."""
+    """Return one Set-Cookie header's attributes, keyed by lower-cased name.
+
+    Values are kept verbatim — Starlette's casing for them is not the contract.
+    """
     for header in response.headers.get_list("set-cookie"):
         if header.split("=", 1)[0] != name:
             continue
@@ -1329,7 +1332,11 @@ def _refresh_cookie(token: str) -> dict[str, str]:
 
 
 def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
-    """Should mint a new access and refresh token, each with a fresh jti."""
+    """Should mint a new access and refresh token, the refresh one with a fresh jti.
+
+    Only the refresh token has a predecessor to compare against here; the access
+    token is checked for its subject.
+    """
     user = _make_user()
     original = issue_refresh_token(user.id)
     app.dependency_overrides[get_db] = lambda: _refresh_db(user, roles=["scientist"])
@@ -1417,7 +1424,12 @@ def test_refresh_refuses_an_access_token(auth_client: TestClient, jwt_mode):
 
 
 def test_login_refuses_a_refresh_token_shaped_password(auth_client: TestClient, jwt_mode):
-    """Should give a refresh token no standing at the sign-in endpoint."""
+    """Should treat a refresh token submitted as a password as simply wrong.
+
+    There is no token-type check at sign-in and there should not be: the string
+    goes to `verify_password` like any other. This pins that holding a refresh
+    token buys nothing here.
+    """
     user = _make_credentialed_user()
     app.dependency_overrides[get_db] = lambda: _credentials_db(user)
 

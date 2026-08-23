@@ -29,7 +29,11 @@ ADMIN_ROLE_ID = UUID("6da0341e-a3d1-4327-9f4d-2469943bfb29")
 
 
 class FakeBootstrapDB:
-    """In-memory stand-in for the identity tables the bootstrap writes."""
+    """In-memory stand-in for the identity tables the bootstrap reads and writes.
+
+    The role vocabulary is read-only here — the command never creates a role —
+    which is what the unmigrated-database test relies on.
+    """
 
     def __init__(self, users=None, workspaces=None, roles=None, user_roles=None, memberships=None):
         default_roles = [Role(id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME)]
