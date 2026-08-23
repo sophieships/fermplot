@@ -729,17 +729,52 @@ platform admin, then emails the requester a single-use invite link
 
 **Mail goes through Amazon SES with the instance profile's credentials** —
 `EMAIL_BACKEND=ses` in `.env.prod`, no AWS keys on the box. The instance role
-needs `ses:SendEmail` on the `fermplot.com` identity, and the sender
-(`EMAIL_FROM`) must be on that verified domain.
+needs `ses:SendEmail` on the `fermplot.com` identity **and** on the
+configuration set below, and the sender (`EMAIL_FROM`) must be on that
+verified domain.
+
+**Bounces and complaints are reported, not dropped.** Every send goes through
+the SES configuration set `fermplot-beta` — the `fermplot.com` identity has it
+as its default, and `EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod`
+names it explicitly so a future identity does not silently lose it. Its event
+destination publishes `BOUNCE`, `COMPLAINT`, `REJECT`, `RENDERING_FAILURE` and
+`DELIVERY_DELAY` events to the SNS topic
+`arn:aws:sns:us-east-1:695259538164:fermplot-ses-events`, which mails
+`sophie@fermplot.com` (an email subscription; it is live only once the
+"AWS Notification - Subscription Confirmation" mail has been confirmed).
+A hard bounce on an invite therefore reaches the administrator even though
+the API answered 202 and the log line is on the box. This is also what
+AWS reviews first when deciding production access: a sender with no
+bounce handling is refused. Verify the wiring from the Mac:
+
+```bash
+aws sesv2 get-configuration-set-event-destinations --configuration-set-name fermplot-beta \
+  --query 'EventDestinations[].{name:Name,enabled:Enabled,types:MatchingEventTypes}'
+aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+  --query 'Subscriptions[].{endpoint:Endpoint,arn:SubscriptionArn}'   # "PendingConfirmation" until confirmed
+aws iam get-role-policy --role-name fermplot-beta-backup --policy-name fermplot-ses-send \
+  --query PolicyDocument.Statement[0].Resource        # both ARNs: the identity and the configuration set
+```
+
+The role policy must list the configuration-set ARN: SES authorises
+`SendEmail` against every resource the call names, and a send that is
+routed through a set the role may not use is refused with
+`AccessDeniedException`, which the mail module logs and swallows like any
+other delivery failure. SES sandbox-to-verified-recipient sends go through
+the set too, so the bounce topic can be exercised with
+`bounce@simulator.amazonses.com` as an approved request's address.
 
 **While the SES account is in the sandbox, only recipients on a verified
 identity receive mail.** `fermplot.com` is verified, so the notification to
 `sophie@fermplot.com` is delivered; an invite to a requester on any other domain
 is accepted by SES and then dropped. That is why the approve response always
 carries `invite_url` and `invite_expires_at`, and why the review page shows the
-link after approving: forward it by hand until production access is granted
-(`aws sesv2 put-account-details --production-access-enabled` submits the request;
-AWS answers within a day or so).
+link after approving: forward it by hand until production access is granted.
+`aws sesv2 put-account-details --production-access-enabled` submits the request
+and `aws sesv2 get-account --query Details.ReviewDetails.Status` reports it;
+the first request (case 178746847800447, 2026-08-23) came back `DENIED`, so a
+re-application has to describe the sending use case, the volume, and the
+bounce/complaint handling above.
 
 To re-send an invite — or to give any existing account a set-password link,
 which is the only password-reset path there is — call
