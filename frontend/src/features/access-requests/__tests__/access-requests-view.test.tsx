@@ -1,0 +1,166 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
+import { usersAPI } from '@/lib/api/endpoints/users';
+import type { AccessRequest } from '@/lib/validation/access-request.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import AccessRequestsView from '../access-requests-view';
+
+vi.mock('@/lib/api/endpoints/access-requests', () => ({
+  accessRequestsAPI: { list: vi.fn(), approve: vi.fn(), decline: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/users', () => ({
+  usersAPI: { invite: vi.fn() },
+}));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+const pending: AccessRequest = {
+  id: '11111111-1111-1111-1111-111111111111',
+  email: 'new@example.com',
+  display_name: 'New Person',
+  organization: 'Acme Bio',
+  reason: 'Compare runs',
+  status: 'pending',
+  created_at: '2026-08-23T10:00:00Z',
+  decided_at: null,
+  decided_by_user_id: null,
+  user_id: null,
+};
+
+const approved: AccessRequest = {
+  ...pending,
+  id: '22222222-2222-2222-2222-222222222222',
+  email: 'done@example.com',
+  display_name: 'Done Person',
+  status: 'approved',
+  decided_at: '2026-08-23T11:00:00Z',
+  user_id: '33333333-3333-3333-3333-333333333333',
+};
+
+function currentUser(platformRoles: string[], isLoading = false) {
+  return {
+    principal: { platform_roles: platformRoles },
+    isLoading,
+  } as unknown as ReturnType<typeof useCurrentUser>;
+}
+
+function renderView() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AccessRequestsView />
+    </QueryClientProvider>
+  );
+}
+
+describe('AccessRequestsView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser(['admin']));
+    vi.mocked(accessRequestsAPI.list).mockImplementation(async (status) => ({
+      requests: status === 'approved' ? [approved] : status === 'pending' ? [pending] : [],
+      total: 1,
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('refuses non-admins without calling the API', () => {
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser([]));
+    renderView();
+
+    expect(screen.getByText('Platform administrators only')).toBeInTheDocument();
+    expect(accessRequestsAPI.list).not.toHaveBeenCalled();
+  });
+
+  it('lists pending requests and approves one, then shows the invite link', async () => {
+    vi.mocked(accessRequestsAPI.approve).mockResolvedValue({
+      request: { ...pending, status: 'approved', user_id: approved.user_id },
+      user: {
+        id: approved.user_id as string,
+        email: pending.email,
+        display_name: pending.display_name,
+        is_active: true,
+        platform_roles: [],
+        memberships: [],
+      },
+      invite_url: 'https://beta.fermplot.com/invite/accept?token=abc',
+      invite_expires_at: '2026-08-30T10:00:00Z',
+    });
+    const user = userEvent.setup();
+    renderView();
+
+    expect(await screen.findByText('New Person')).toBeInTheDocument();
+    expect(screen.getByText('Acme Bio')).toBeInTheDocument();
+    expect(screen.getByText('Compare runs')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Workspace name')).toHaveValue('Acme Bio');
+    expect(within(dialog).getByLabelText(/Add to Demo Lab workspace/)).toBeChecked();
+    expect(within(dialog).getByLabelText(/Also grant platform admin/)).not.toBeChecked();
+
+    await user.click(within(dialog).getByLabelText(/Also grant platform admin/));
+    await user.click(within(dialog).getByRole('button', { name: 'Approve and create account' }));
+
+    await waitFor(() =>
+      expect(accessRequestsAPI.approve).toHaveBeenCalledWith(pending.id, {
+        workspace_name: 'Acme Bio',
+        grant_demo_workspace: true,
+        platform_admin: true,
+      })
+    );
+    expect(await screen.findByLabelText('Invite link')).toHaveValue(
+      'https://beta.fermplot.com/invite/accept?token=abc'
+    );
+    expect(screen.getByText(/forward this link if it doesn't arrive/i)).toBeInTheDocument();
+  });
+
+  it('declines after confirmation', async () => {
+    vi.mocked(accessRequestsAPI.decline).mockResolvedValue({
+      request: { ...pending, status: 'declined' },
+    });
+    const user = userEvent.setup();
+    renderView();
+
+    await screen.findByText('New Person');
+    await user.click(screen.getByRole('button', { name: 'Decline' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Decline' }));
+
+    await waitFor(() => expect(accessRequestsAPI.decline).toHaveBeenCalledWith(pending.id));
+  });
+
+  it('re-issues an invite from the approved tab', async () => {
+    vi.mocked(usersAPI.invite).mockResolvedValue({
+      invite_url: 'https://beta.fermplot.com/invite/accept?token=fresh',
+      invite_expires_at: '2026-08-30T10:00:00Z',
+    });
+    const user = userEvent.setup();
+    renderView();
+
+    await screen.findByText('New Person');
+    await user.click(screen.getByRole('tab', { name: 'Approved' }));
+    await screen.findByText('Done Person');
+    await user.click(screen.getByRole('button', { name: 'Resend invite' }));
+
+    await waitFor(() => expect(usersAPI.invite).toHaveBeenCalledWith(approved.user_id));
+    expect(await screen.findByLabelText('Invite link')).toHaveValue(
+      'https://beta.fermplot.com/invite/accept?token=fresh'
+    );
+  });
+});
