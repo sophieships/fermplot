@@ -321,9 +321,10 @@ docker logs --tail 20 fermplot-backend | grep 'Sign-in refused'
 
 ## (e) First administrator, then the demo corpus
 
-Sophie runs this herself and types the password; nothing is emailed, and there is
-no password-reset flow yet (deferred — an admin sets passwords through
-`PATCH /api/users/{id}`). `-t` is required: the command prompts.
+Sophie runs this herself and types the password; nothing is emailed. (Once the
+stack is up, `/forgot-password` is the self-service reset, and an admin can
+still set a password through `PATCH /api/users/{id}`.) `-t` is required: the
+command prompts.
 
 ```bash
 ssh -t fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.bootstrap_admin'
@@ -776,11 +777,14 @@ the first request (case 178746847800447, 2026-08-23) came back `DENIED`, so a
 re-application has to describe the sending use case, the volume, and the
 bounce/complaint handling above.
 
-To re-send an invite — or to give any existing account a set-password link,
-which is the only password-reset path there is — call
-`POST /api/users/{user_id}/invite` as a platform admin. It returns the link and
-emails it. Issuing a new link does not retire an older unused one; setting the
-password does (the token is bound to the password hash at issue time).
+To re-send an invite — or to give any existing account a set-password link by
+hand — call `POST /api/users/{user_id}/invite` as a platform admin. It returns
+the link and emails it. People also reset their own password: `/forgot-password`
+(`POST /api/auth/forgot-password`, always 202) mails a one-hour, single-use link
+to `/reset-password?token=…`, which sets the password and signs them in. Both
+links are bound to the password hash at issue time, so issuing a new one does
+not retire an older unused one; setting the password does. In the SES sandbox
+the reset mail, like the invite, only reaches `@fermplot.com` addresses.
 
 Nothing here changes the rollback or backup story. The `access_requests` table
 arrived with a baseline bump (`pre_user_20260823_01`), so the first deploy that
