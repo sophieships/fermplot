@@ -179,7 +179,7 @@ uploaded_files (1) ←--→ (∞) measurements
 ### Rolling Pre-user Migration Baseline
 
 New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`,
-revision `pre_user_20260824_01`. Models own ordinary relational schema;
+revision `pre_user_20260824_02`. Models own ordinary relational schema;
 `app/db/current_schema/` owns partitioning, functions, triggers, specialized
 foreign keys, and structural rows that SQLAlchemy cannot accurately emit.
 

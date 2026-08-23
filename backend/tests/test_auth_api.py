@@ -36,6 +36,7 @@ from app.core.tokens import (
     refresh_ttl,
 )
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
+from app.services.sessions import ROTATION_GRACE
 from tests.identity_doubles import FakeQuery, matches_criterion
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
@@ -1541,6 +1542,8 @@ def test_refresh_refuses_a_rotated_away_token_and_revokes_the_family(
     rotated = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
     assert rotated.status_code == 200
     current = _cookie_value(rotated, JWT_REFRESH_COOKIE)
+    # Past the two-tabs grace: this replay is a leak, not a race.
+    session.last_rotated_at -= ROTATION_GRACE + timedelta(seconds=1)
 
     replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
 
@@ -1554,6 +1557,59 @@ def test_refresh_refuses_a_rotated_away_token_and_revokes_the_family(
     after = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(current))
     assert after.status_code == 401
     assert after.json()["detail"] == {"code": "invalid_refresh_token"}
+
+
+def test_refresh_tolerates_the_just_rotated_token_within_the_grace(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should answer a second tab's racing refresh with the current token, not a revocation.
+
+    Two tabs send the same refresh token before either has seen the new cookie;
+    the second one arrives with the ``jti`` the family just retired. That is
+    the rotation grace, not a leak: the family keeps one current token and
+    the late tab is handed it.
+    """
+    user = _make_user()
+    session = _session_for(user.id)
+    original = _current_refresh_token(session)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
+    first = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+    assert first.status_code == 200
+    current = decode_token(_cookie_value(first, JWT_REFRESH_COOKIE), TokenType.REFRESH)
+
+    second = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+
+    assert second.status_code == 200
+    late = decode_token(_cookie_value(second, JWT_REFRESH_COOKIE), TokenType.REFRESH)
+    assert late.token_id == current.token_id == session.current_token_id
+    assert session.revoked_at is None
+
+    # The current token still rotates normally afterwards.
+    third = auth_client.post(
+        "/api/auth/refresh", headers=_refresh_cookie(_cookie_value(second, JWT_REFRESH_COOKIE))
+    )
+    assert third.status_code == 200
+    assert session.current_token_id != current.token_id
+    assert session.previous_token_id == current.token_id
+
+
+def test_refresh_grace_covers_only_the_most_recent_rotation(auth_client: TestClient, jwt_mode):
+    """Should revoke the family for a token two rotations back, however fresh the rotation."""
+    user = _make_user()
+    session = _session_for(user.id)
+    original = _current_refresh_token(session)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
+    first = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+    second = auth_client.post(
+        "/api/auth/refresh", headers=_refresh_cookie(_cookie_value(first, JWT_REFRESH_COOKIE))
+    )
+    assert second.status_code == 200
+
+    replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
+
+    assert replayed.status_code == 401
+    assert session.revoked_reason == "reuse_detected"
 
 
 def test_refresh_refuses_a_revoked_session(auth_client: TestClient, jwt_mode):

@@ -8,6 +8,16 @@ presenting any other ``jti`` from the same family is the signal that the token
 leaked, and the answer is to revoke the whole family — the legitimate holder is
 signed out too, because a leak must not leave the thief signed in.
 
+One token back is tolerated for a moment. A browser with two tabs open can send
+two refreshes with the same token before either response's ``Set-Cookie`` has
+landed; the second arrives with a ``jti`` the family has just moved past. That
+is not a leak, and reading it as one would sign people out for opening a second
+tab. So the most recently retired ``jti`` is honoured for ``ROTATION_GRACE``
+after the rotation, and answered with the *current* token rather than a new
+one — the family still has exactly one current ``jti``. A thief who replays
+inside that window gets the same current token the victim holds, so the window
+is short; outside it, or two rotations back, a replay revokes the family.
+
 These helpers flush but never commit; the endpoint owns the transaction. They
 are also deliberately free of ``UPDATE ... WHERE`` bulk statements: the rows per
 user are few, and attribute writes are what the unit suite's in-memory doubles
@@ -17,7 +27,7 @@ can evaluate with real operators.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -34,6 +44,11 @@ from app.core.tokens import (
 from app.models.domain import User, UserSession
 
 logger = logging.getLogger(__name__)
+
+# How long the token a rotation just retired is still answered with the current
+# one. Long enough to cover two tabs racing the same refresh; short enough that
+# a replayed copy is useless minutes later.
+ROTATION_GRACE = timedelta(seconds=60)
 
 MAX_USER_AGENT_LENGTH = 255
 MAX_IP_LENGTH = 45
@@ -107,7 +122,13 @@ def _mint_for(session: UserSession) -> str:
     The row's value is written first and the token signed to match it, so the
     two can never disagree by a crash between them in the wrong order.
     """
+    session.previous_token_id = session.current_token_id
     session.current_token_id = uuid4().hex
+    return _sign_current(session)
+
+
+def _sign_current(session: UserSession) -> str:
+    """Sign a refresh token carrying the family's current ``jti``."""
     return issue_refresh_token(
         session.user_id, session_id=session.id, token_id=session.current_token_id
     )
@@ -125,15 +146,19 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
         claims: The decoded refresh token.
 
     Returns:
-        The new encoded refresh token; the presented one is now dead.
+        The family's next encoded refresh token; the presented one is now dead.
+        When the presented token is the one retired by a rotation within
+        ``ROTATION_GRACE`` (two tabs racing), the *current* token is returned
+        instead and nothing rotates — see the module docstring.
 
     Raises:
         SessionUnknownError: If no row matches ``claims.session_id`` and the
             token's subject.
         SessionRevokedError: If the family was revoked before this call.
-        SessionReuseError: If the presented ``jti`` is not the family's current
-            one. The family is revoked before this is raised — the next holder
-            of the current token is refused too.
+        SessionReuseError: If the presented ``jti`` is neither the family's
+            current one nor the just-retired one inside the grace. The family
+            is revoked before this is raised — the next holder of the current
+            token is refused too.
     """
     session = _load_session(db, claims.session_id) if claims.session_id else None
     if session is None or session.user_id != claims.subject:
@@ -142,6 +167,16 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
         raise SessionRevokedError(
             f"Session {session.id} was revoked ({session.revoked_reason})"
         )
+    if (
+        claims.token_id != session.current_token_id
+        and claims.token_id == session.previous_token_id
+        and _now() - session.last_rotated_at <= ROTATION_GRACE
+    ):
+        logger.info(
+            "Refresh within the rotation grace for session %s; answering with the current token",
+            session.id,
+        )
+        return _sign_current(session)
     if session.current_token_id != claims.token_id:
         session.revoked_at = _now()
         session.revoked_reason = REASON_REUSE

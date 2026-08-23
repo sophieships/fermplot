@@ -639,7 +639,11 @@ class UserSession(Base):
             into the first refresh token before the row is flushed.
         user_id: The account the session belongs to; cascades on delete.
         current_token_id: ``jti`` of the refresh token most recently issued for
-            this family — the only one ``/auth/refresh`` accepts.
+            this family — the one ``/auth/refresh`` rotates.
+        previous_token_id: ``jti`` the family rotated away from most recently.
+            Honoured for a short grace after ``last_rotated_at`` so two tabs
+            that refreshed at the same moment are not read as a leak; NULL
+            before the first rotation.
         created_at: When the session started (sign-in or invite acceptance).
         last_rotated_at: When the refresh token was last rotated.
         revoked_at: When the family was revoked; NULL while live.
@@ -660,6 +664,7 @@ class UserSession(Base):
         nullable=False,
     )
     current_token_id = Column(String(32), nullable=False)
+    previous_token_id = Column(String(32), nullable=True)
     created_at = Column(
         TIMESTAMP(timezone=True),
         nullable=False,
