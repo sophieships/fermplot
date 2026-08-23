@@ -22,9 +22,14 @@ def _get_client_ip(request: Request) -> str:
     """Return the peer address to charge a request to, behind a proxy or not.
 
     Every value here is a request header, so the only question that matters is
-    which one the deployment's own proxy overwrites. nginx sets
-    ``X-Real-IP $remote_addr`` (``docker/nginx/nginx.conf``), which *replaces*
-    anything the client sent, so it is preferred.
+    which one the deployment's own proxy overwrites. Both nginx hops set
+    ``X-Real-IP $remote_addr``, which *replaces* anything the client sent, so it
+    is preferred. Production runs two of them: the host vhost
+    (``docker/nginx/app-vhost.example.conf``) resolves ``$remote_addr`` to the
+    address Cloudflare vouched for, and the compose nginx
+    (``docker/nginx/nginx.conf.template``) trusts that hop's ``X-Real-IP``
+    through ``set_real_ip_from`` rather than overwriting it with the docker
+    gateway address, which would charge every visitor to one bucket.
 
     ``X-Forwarded-For`` is the fallback, and the LAST entry is the one to use —
     not the first. nginx forwards it as ``$proxy_add_x_forwarded_for``, which
