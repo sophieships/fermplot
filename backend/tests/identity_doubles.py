@@ -18,9 +18,15 @@ from __future__ import annotations
 
 import operator
 from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy.sql import operators as sql_operators
 from sqlalchemy.sql.elements import BindParameter, False_, Null, True_
+
+from app.models.domain import Role, User, UserRole, Workspace, WorkspaceMembership
+
+ADMIN_ROLE_NAME = "admin"
+ADMIN_ROLE_ID = UUID("6da0341e-a3d1-4327-9f4d-2469943bfb29")
 
 # `col.is_(True)` and `col == True` mean the same thing to a row in memory; what
 # matters is that the double notices when the production code stops asking.
@@ -137,3 +143,45 @@ class FakeQuery:
 
     def first(self):
         return self._rows[0] if self._rows else None
+
+
+class FakeIdentityDB:
+    """In-memory stand-in for the identity tables the operator commands write.
+
+    The role vocabulary is read-only here — no command creates a role — which is
+    what the unmigrated-database tests rely on.
+    """
+
+    def __init__(self, users=None, workspaces=None, roles=None, user_roles=None, memberships=None):
+        default_roles = [Role(id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME)]
+        self.tables = {
+            User: list(users or []),
+            Workspace: list(workspaces or []),
+            Role: default_roles if roles is None else list(roles),
+            UserRole: list(user_roles or []),
+            WorkspaceMembership: list(memberships or []),
+        }
+        self._pending = []
+        self.committed = 0
+        self.rolled_back = 0
+
+    def query(self, entity):
+        return FakeQuery(self.tables[entity])
+
+    def add(self, obj):
+        self._pending.append(obj)
+
+    def flush(self):
+        for obj in self._pending:
+            if hasattr(type(obj), "id") and getattr(obj, "id", None) is None:
+                obj.id = uuid4()
+            self.tables[type(obj)].append(obj)
+        self._pending = []
+
+    def commit(self):
+        self.flush()
+        self.committed += 1
+
+    def rollback(self):
+        self._pending = []
+        self.rolled_back += 1
