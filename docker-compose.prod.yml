@@ -33,9 +33,45 @@ services:
       # never sets it gets workspace isolation rather than an open box.
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
+      # Defaulted on, unlike everywhere else, because production is the one place
+      # nothing else creates the least-privilege role. docker/db/init-app-role.sql
+      # runs from Postgres's initdb hook, and only docker-compose.dev.yml mounts it
+      # there - so on this box `fermplot_app`, which DATABASE_URL names, does not
+      # exist until the entrypoint runs `python -m app.db.app_role`
+      # (backend/docker-entrypoint.sh:87-90). Without it the first `up -d` fails in
+      # the readiness check with a password-authentication error for a role that was
+      # never created.
+      #
+      # The repair is idempotent and runs after migrations: it creates or re-ALTERs
+      # the role with exactly the password in DATABASE_URL, using
+      # MIGRATION_DATABASE_URL's owner role to do it, then re-grants the runtime
+      # privileges. Both DSNs must therefore be set, which the entrypoint also
+      # requires before it will run this at all.
+      - REPAIR_APP_DB_ROLE=${REPAIR_APP_DB_ROLE:-1}
     volumes:
-      - fermplot_data:/app/data
-      - fermplot_uploads:/app/storage/uploads
+      # Bind mounts, not the named volumes docker-compose.base.yml declares: on the
+      # deploy host these three paths live on a separate EBS volume mounted at
+      # /srv/fermplot, so `docker compose down -v` or an instance replacement cannot
+      # take the database and the uploads with it. Docker's local-driver named
+      # volumes sit under /var/lib/docker on the root volume and would.
+      #
+      # Written as a service-level bind rather than a top-level volume with
+      # `driver_opts: {type: none, o: bind, device: ...}` because that form refuses to
+      # start when the device path is missing, while this one creates it - which is
+      # what keeps a workstation prod-like bring-up working with no host preparation.
+      # The cost is that a created directory is root-owned; see FERMPLOT_DATA_ROOT.
+      #
+      # FERMPLOT_DATA_ROOT defaults to the deploy host's mount point, because this
+      # overlay's job is that host. A prod-like run on a workstation sets it to
+      # something writable (FERMPLOT_DATA_ROOT=./.data in .env.prod) - macOS will not
+      # share /srv with Docker Desktop.
+      #
+      # The backend image runs as appuser, uid 999 (docker/backend/Dockerfile), and
+      # cannot chown a root-owned mount, so these two directories must be
+      # `chown 999:999` on the host before the first `up`. Postgres is different: its
+      # entrypoint starts as root and chowns PGDATA to uid 70 itself.
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/backend-data:/app/data
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
     entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
@@ -80,7 +116,12 @@ services:
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
-      - fermplot_pgdata:/var/lib/postgresql/data
+      # Same EBS-backed bind as the backend's two paths above, and the reason this
+      # overlay exists: a named volume puts the production database on the root
+      # volume, where a `down -v` deletes it. Compose keys a service's volume list by
+      # container path, so this entry replaces docker-compose.base.yml's
+      # `fermplot_pgdata:` mount rather than adding a second mount at the same target.
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s

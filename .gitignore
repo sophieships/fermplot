@@ -91,3 +91,6 @@ scripts/performance/results/
 frontend/scripts/performance/results/
 
 # Archived documentation (tracked for reference)
+
+# local prod-like data root (FERMPLOT_DATA_ROOT in docker-compose.prod.yml)
+.data/
