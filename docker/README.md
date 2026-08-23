@@ -140,6 +140,14 @@ takes them from there as build args and nothing on the deploy host can change
 them afterwards. The target refuses to run without the file rather than shipping
 an image full of in-app defaults.
 
+### Host TLS
+
+`docker/nginx/app-vhost.example.conf` is the host-nginx server block for
+`beta.fermplot.com`: it terminates TLS with a Cloudflare Origin CA certificate,
+restores the visitor IP from `CF-Connecting-IP`, and proxies to the compose nginx
+on `127.0.0.1:8080`. Its header comment carries the install steps. The container
+nginx stays plaintext on loopback and terminates nothing.
+
 ### Build and Deploy Production
 
 These commands build a production-like stack locally; they do not produce the
