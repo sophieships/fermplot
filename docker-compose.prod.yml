@@ -48,13 +48,9 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
-    env_file:
-      - .env.prod
     ports:
       - "80:80"
       - "3100:80"
-    environment:
-      - API_KEY=${API_KEY:-}
     volumes:
       - ./docker/nginx/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
       - ./docker/nginx/entrypoint.sh:/docker-entrypoint.sh:ro
