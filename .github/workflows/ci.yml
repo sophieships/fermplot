@@ -138,10 +138,12 @@ jobs:
                   docs_build=true
                   ;;
                 frontend/*|docker/frontend/*|scripts/*|docker-compose.prod.yml|Makefile)
-                  # The last three are the frontend build-arg guard's own
-                  # inputs: the script, the compose build.args it checks, and
-                  # the target that runs it. Editing one without running it is
-                  # how the guard would go quietly dead.
+                  # scripts/* and Makefile are the frontend build-arg guard's own
+                  # inputs: the script, and the publish-images build args it
+                  # checks alongside the target that runs it. Editing one without
+                  # running it is how the guard would go quietly dead.
+                  # docker-compose.prod.yml is here because it is the file that
+                  # names the frontend image the deploy host runs.
                   frontend=true
                   ;;
                 backend/app/models/*)

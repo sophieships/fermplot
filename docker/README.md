@@ -30,13 +30,19 @@ skipped.
 ### Production-like Mode
 
 ```bash
-# Build and start production-like environment  
+# Build and start production-like environment
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Access via Nginx
-# Frontend: http://localhost or http://localhost:3100
+# Frontend: http://localhost:8080
 # Backend: Internal only (proxied by Nginx)
 ```
+
+`--build` matters here: the prod overlay names the published GHCR images, so
+without it compose pulls them instead of building your working tree. The nginx
+container publishes on `127.0.0.1:8080` only, because on the deploy host a host
+nginx owns ports 80 and 443 and terminates TLS in front of it
+(`docker/nginx/app-vhost.example.conf`).
 
 ## Development Operations
 
@@ -117,9 +123,8 @@ docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
 
 ### Publishing Images
 
-The images intended for the deploy host are built and pushed from a workstation,
-not from CI. Nothing in this repository pulls them yet — `docker-compose.prod.yml`
-still builds local `:prod` tags:
+The images the deploy host runs are built and pushed from a workstation, not from
+CI. `docker-compose.prod.yml` names them, so the host pulls rather than builds:
 
 ```bash
 make publish-images
@@ -137,17 +142,13 @@ an image full of in-app defaults.
 
 ### Build and Deploy Production
 
-The frontend build reads every `NEXT_PUBLIC_*` value from `.env` in the project
-directory and compiles it into the client bundle. `.env.prod` is too late and
-wrong-shaped for these: it is loaded into running containers, and the values have
-to exist at build time. Set them in `.env` before building, or the image ships the
-in-app defaults. See `.env.example`.
-
 These commands build a production-like stack locally; they do not produce the
-published images.
+published images, and the local frontend build passes no `NEXT_PUBLIC_*` build
+args, so it compiles the in-app defaults. A published image gets those values
+from `.env.publish` — see *Publishing Images* above.
 
 ```bash
-# Build production images with timestamp
+# Build the local prod-like images under the tag the overlay names
 IMAGE_TAG=prod-$(date +%s) \
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
 
@@ -156,9 +157,13 @@ IMAGE_TAG=$IMAGE_TAG \
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
+On the deploy host the same overlay is used with a published tag and no build
+step: `IMAGE_TAG=sha-<short>` (or nothing, for `:latest`), then
+`docker compose … pull && docker compose … up -d`.
+
 ### Access Points
 
-- **Frontend**: `http://localhost` or `http://localhost:3100`
+- **Frontend**: `http://127.0.0.1:8080` (behind the host nginx in production)
 - **Backend**: Internal only (proxied through Nginx at `/api/*`)
 
 ## Health Checks and Monitoring
@@ -372,13 +377,13 @@ After starting the prod-like stack:
 docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Check homepage is gzipped
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/ | grep -i 'content-encoding\|vary'
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/ | grep -i 'content-encoding\|vary'
 
 # Check a static Next.js chunk is gzipped (adjust path as needed)
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/_next/static/ | head -n 20
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/_next/static/ | head -n 20
 
 # Check public API JSON is gzipped
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/api/metrics | grep -i 'content-encoding\|vary'
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/api/metrics | grep -i 'content-encoding\|vary'
 ```
 
 Expect `Content-Encoding: gzip` and `Vary: Accept-Encoding` for text responses.

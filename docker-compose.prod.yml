@@ -1,8 +1,10 @@
 services:
   backend:
-    image: fermplot-backend:prod
-    build:
-      target: runner
+    # The deploy host pulls these images; it never builds them - a 2 GB arm64 box
+    # should not be compiling Next. docker-compose.base.yml still carries the
+    # build: stanzas, so a local prod-like `up --build` works and just tags its
+    # results under these names.
+    image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
     depends_on:
       db:
         condition: service_healthy
@@ -14,6 +16,12 @@ services:
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
       - AUTH_MODE=${AUTH_MODE:-api_key}
+      # Both are also readable from .env.prod, but naming them here is what makes
+      # the deploy's answer visible in `compose config` instead of implied. The
+      # enforcement default is deliberately the strict one: an operator who never
+      # sets it gets workspace isolation rather than an open box.
+      - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
+      - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
     volumes:
       - fermplot_data:/app/data
       - fermplot_uploads:/app/storage/uploads
@@ -22,20 +30,10 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: fermplot-frontend:prod
-    build:
-      target: runner
-      # NEXT_PUBLIC_* values are compiled into the client bundle, so they have
-      # to be build args - putting them under `environment` below would leave
-      # them inert. Compose interpolates them from the shell or from .env in the
-      # project directory, not from the `env_file:` entries the other services
-      # load, which only reach a running container.
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
-        NEXT_PUBLIC_AUTH_MODE: ${NEXT_PUBLIC_AUTH_MODE:-}
-        NEXT_PUBLIC_DOCS_URL: ${NEXT_PUBLIC_DOCS_URL:-}
-        NEXT_PUBLIC_SHOW_PLANNED_SURFACES: ${NEXT_PUBLIC_SHOW_PLANNED_SURFACES:-}
-        NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED: ${NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED:-}
+    # Pulled, like the backend. The NEXT_PUBLIC_* values this bundle was compiled
+    # with came from .env.publish when `make publish-images` built it; nothing
+    # under `environment:` can change them after the fact.
+    image: ghcr.io/sophieships/fermplot-frontend:${IMAGE_TAG:-latest}
     environment:
       - NODE_ENV=production
     restart: unless-stopped
@@ -48,9 +46,11 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
+    # Loopback only: the host nginx owns 80/443 and terminates TLS in front of
+    # this one (docker/nginx/app-vhost.example.conf). A 0.0.0.0 publish would
+    # serve the whole app in plaintext straight past it.
     ports:
-      - "80:80"
-      - "3100:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./docker/nginx/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
       - ./docker/nginx/entrypoint.sh:/docker-entrypoint.sh:ro
