@@ -67,6 +67,34 @@ describe('FileUpload file-kind selector', () => {
   });
 });
 
+describe('FileUpload default timezone failure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.get).mockRejectedValue(new Error('settings unavailable'));
+    vi.mocked(apiClient.upload).mockResolvedValue(uploadResponse);
+  });
+
+  it('requires an explicit timezone choice instead of silently uploading as UTC', async () => {
+    render(<FileUpload />);
+    selectFile();
+
+    expect(
+      await screen.findByText(/workspace default timezone could not be loaded/i)
+    ).toBeInTheDocument();
+    const uploadButton = screen.getByRole('button', { name: 'Upload' });
+    expect(uploadButton).toBeDisabled();
+    expect(apiClient.upload).not.toHaveBeenCalled();
+
+    await userEvent.selectOptions(screen.getByLabelText('Data Timezone'), 'UTC');
+    expect(uploadButton).toBeEnabled();
+    await userEvent.click(uploadButton);
+
+    await waitFor(() => expect(apiClient.upload).toHaveBeenCalledTimes(1));
+    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    expect(formData.get('timezone')).toBe('UTC');
+  });
+});
+
 describe('FileUpload success routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -55,6 +55,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
+  const [timezoneStatus, setTimezoneStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [fileKind, setFileKind] = useState<FileKind>('timeseries');
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -69,15 +70,30 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
 
   // Fetch default timezone from server settings
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchDefaultTimezone() {
       try {
         const data = await apiClient.get<{ timezone: string }>('/settings/timezone/default');
-        setSelectedTimezone(data.timezone || 'UTC');
-      } catch (error) {
-        console.warn('Failed to fetch default timezone, using UTC:', error);
+        const timezone = data.timezone?.trim();
+        if (!timezone) throw new Error('Default timezone response was empty');
+        if (cancelled) return;
+        setSelectedTimezone(timezone);
+        setTimezoneStatus('ready');
+      } catch (error: unknown) {
+        logError(error, { operation: 'fetchDefaultTimezone' });
+        if (cancelled) return;
+        // UTC is a valid choice, but it is not a safe implicit fallback. Clearing the
+        // field makes the user choose it (or another timezone) before upload can proceed.
+        setSelectedTimezone('');
+        setTimezoneStatus('error');
       }
     }
     fetchDefaultTimezone();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
@@ -153,6 +169,14 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   async function handleUpload(): Promise<void> {
     if (selectedFiles.length === 0) {
       setUploadMessage('Please select a file to upload.');
+      return;
+    }
+    if (timezoneStatus === 'loading') {
+      setUploadMessage('Wait for the default timezone to finish loading.');
+      return;
+    }
+    if (!selectedTimezone) {
+      setUploadMessage('Select a data timezone before uploading.');
       return;
     }
     await uploadFile(selectedFiles[0]);
@@ -260,24 +284,51 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
               id="timezone-select"
               value={selectedTimezone}
               onChange={(e) => setSelectedTimezone(e.target.value)}
+              disabled={timezoneStatus === 'loading'}
+              aria-describedby={
+                timezoneStatus === 'error' ? 'timezone-help timezone-status' : 'timezone-help'
+              }
               className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             >
+              {!selectedTimezone && (
+                <option value="" disabled>
+                  Select a timezone
+                </option>
+              )}
               {COMMON_TIMEZONES.map((tz) => (
                 <option key={tz.value} value={tz.value}>
                   {tz.label}
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Select the timezone for datetime values in your data
+            <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
+              {timezoneStatus === 'loading'
+                ? 'Loading the workspace default timezone...'
+                : 'Select the timezone for datetime values in your data'}
             </p>
+            {timezoneStatus === 'error' && (
+              <p
+                id="timezone-status"
+                role="alert"
+                className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200"
+              >
+                {selectedTimezone
+                  ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
+                  : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
+              </p>
+            )}
           </div>
           <div className="text-center">
             <button
               type="button"
               onClick={handleUpload}
               className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={isUploading || selectedFiles.length === 0}
+              disabled={
+                isUploading ||
+                selectedFiles.length === 0 ||
+                timezoneStatus === 'loading' ||
+                !selectedTimezone
+              }
             >
               Upload
             </button>
