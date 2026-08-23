@@ -6,9 +6,9 @@
 # Next inlines process.env.NEXT_PUBLIC_* at compile time, so a name the build
 # does not take as a build arg is compiled in with its source default and no
 # deployment can override it - silently, which is what let #491 survive two
-# features that depended on those overrides. The forwarding path has two
-# hand-kept halves and both are checked, because a name present in one and
-# missing from the other fails exactly as silently:
+# features that depended on those overrides. The forwarding path has three
+# hand-kept parts and each is checked, because a name present in one and missing
+# from another fails exactly as silently:
 #
 #   1. the ARG block in the builder stage of docker/frontend/Dockerfile, which
 #      only counts when it sits inside that stage and ahead of `next build` -
@@ -190,9 +190,9 @@ if ! grep -qF 'set -a; . "./$(PUBLISH_ENV_FILE)"' <<<"$frontend_build"; then
   exit 1
 fi
 
-# Values, not names: the recipe passes `--build-arg NAME` and takes NAME from the
-# shell it sourced .env.publish into, so a name absent from the example file is a
-# name the operator never learns to set.
+# The recipe passes `--build-arg NAME` and takes NAME from the shell it sourced
+# .env.publish into, so a name absent from the example file is a name the operator
+# never learns to set.
 supplied="$(scan "${publish_env_example#"$repo_root"/}" -oE '^NEXT_PUBLIC_[A-Z0-9_]+=' "$publish_env_example" |
   tr -d '=' | sort -u)"
 

@@ -57,8 +57,9 @@ COPY . .
 # use `||` or an equality test against the wanted literal, never `??` and never
 # `in process.env`, both of which would see "" as a real value and skip the
 # default. scripts/check-next-public-args.sh keeps this list matched to what
-# frontend/src reads, and to the --build-arg list in the Makefile's
-# publish-images recipe, which builds the images the deploy host pulls.
+# frontend/src reads, to PUBLISH_ENV_VARS in the Makefile (the names
+# publish-images passes when it builds the images the deploy host pulls), and to
+# .env.publish.example.
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_AUTH_MODE
 ARG NEXT_PUBLIC_DOCS_URL

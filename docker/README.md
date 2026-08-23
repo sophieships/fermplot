@@ -42,9 +42,11 @@ Two things this mode now needs. `--build` forces a build of your working tree:
 the prod overlay names the published GHCR images, so without it compose reuses
 whatever is already tagged locally, or pulls the published image. And
 `--env-file .env.prod` is what feeds the `${...}` values in the overlay -
-`env_file:` populates containers but is never read for interpolation, so without
-the flag `DATABASE_URL` and the `POSTGRES_*` values resolve to empty strings that
-override the ones in `.env.prod`. Copy `.env.prod.example` to `.env.prod` first.
+`env_file:` populates containers but is never read for interpolation. Without the
+flag compose interpolates from `.env` instead, so `DATABASE_URL` and the
+`POSTGRES_*` values become the development ones, or empty strings if there is no
+`.env`, and either way they override what `.env.prod` sets. Copy
+`.env.prod.example` to `.env.prod` first.
 
 The nginx container publishes on `127.0.0.1:8080` only, because on the deploy
 host a host nginx owns ports 80 and 443 and terminates TLS in front of it
@@ -377,7 +379,7 @@ docker exec fermplot-backend df -h
 
 Enable gzip in Nginx to reduce payload size for text assets (HTML, JS, CSS, JSON, SVG) and improve load times:
 
-Already configured in `docker/nginx/nginx.conf.template`, which the nginx container renders at start:
+Already configured in `docker/nginx/nginx.conf.template`, which the nginx container copies into place at start:
 - `gzip on;`
 - `gzip_comp_level 2;`
 - `gzip_min_length 1024;`

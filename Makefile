@@ -132,7 +132,7 @@ BUILDX_BUILDER := fermplot-multiarch
 # be the drift this guards against. The file has to carry a line for every name -
 # blank is a decision, absence is an oversight, and only the file may decide, so the
 # names are unset before it is sourced or an exported NEXT_PUBLIC_* from the operator
-# shell (.env.example ships development values for all five) would answer for it.
+# shell (.env.example carries a line for all five) would answer for it.
 PUBLISH_ENV_FILE ?= .env.publish
 PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL \
 	NEXT_PUBLIC_SHOW_PLANNED_SURFACES NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED
@@ -140,8 +140,9 @@ REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
-# Context, Dockerfile and target mirror docker-build.yml so both paths build the same
-# artifact; tag naming and `latest` ownership deliberately differ.
+# Context, Dockerfile and target mirror docker-build.yml, but only this path passes the
+# NEXT_PUBLIC_* build args, so a frontend image built by that workflow carries the
+# in-app defaults. It is a manual fallback for version tags; deploys come from here.
 # Add a --build-arg here alongside any new ARG in docker/{backend,frontend}/Dockerfile,
 # or the published image silently misses it. For a NEXT_PUBLIC_* name that means adding
 # it to PUBLISH_ENV_VARS above, which scripts/check-next-public-args.sh keeps matched to
@@ -172,7 +173,7 @@ publish-images:
 	@# costs nothing instead of failing after the backend image has been pushed. The
 	@# unset is what makes this a test of the file rather than of whatever the calling
 	@# shell exports, and `|| exit 1` is what makes a syntax error in the file stop the
-	@# publish: bash returns non-zero from `.` but keeps going.
+	@# publish: the shell returns non-zero from `.` but carries on to the next command.
 	@unset $(PUBLISH_ENV_VARS); \
 	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
 	for v in $(PUBLISH_ENV_VARS); do \
