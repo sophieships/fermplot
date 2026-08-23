@@ -33,7 +33,6 @@ from app.core.auth import (
     get_principal_context,
     resolve_workspace_context,
 )
-from app.core.origins import require_trusted_origin
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
@@ -233,7 +232,6 @@ async def get_current_principal(
 @router.post(
     "/auth/login",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def login(
@@ -291,7 +289,6 @@ async def login(
     "/auth/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(AUTH_LIMIT)
 async def logout(request: Request) -> Response:
@@ -316,7 +313,6 @@ async def logout(request: Request) -> Response:
 @router.post(
     "/auth/refresh",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(AUTH_LIMIT)
 async def refresh_session(
@@ -372,7 +368,6 @@ async def refresh_session(
     "/auth/request-access",
     response_model=AccessRequestReceived,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(ACCESS_REQUEST_LIMIT)
 async def request_access(
@@ -459,7 +454,6 @@ async def preview_invite(
 @router.post(
     "/auth/accept-invite",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def accept_invite(
@@ -503,7 +497,6 @@ async def accept_invite(
     "/auth/forgot-password",
     response_model=ForgotPasswordReceived,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(PASSWORD_RESET_LIMIT)
 async def forgot_password(
@@ -582,7 +575,6 @@ async def preview_password_reset(
 @router.post(
     "/auth/password-reset",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def reset_password(

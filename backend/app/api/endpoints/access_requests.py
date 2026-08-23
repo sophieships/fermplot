@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
 from app.core.authorization import require_platform_admin_strict
-from app.core.origins import require_trusted_origin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AccessRequest
@@ -40,11 +39,9 @@ logger = logging.getLogger(__name__)
 
 # Same posture as the users router, for the same reason: these routes create
 # accounts and can grant platform admin, so they are platform-admin only
-# regardless of the rollout flag, and origin-checked against the caller's
-# ambient session cookie.
-router = APIRouter(
-    dependencies=[Depends(require_trusted_origin), Depends(require_platform_admin_strict)]
-)
+# regardless of the rollout flag. The browser-origin check on their writes is
+# TrustedOriginMiddleware's, applied to every unsafe method.
+router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
 
 
 def serialize_request(request: AccessRequest) -> AccessRequestRead:
