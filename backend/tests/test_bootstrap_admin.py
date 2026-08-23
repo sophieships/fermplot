@@ -282,3 +282,44 @@ def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(
         directory = client.get("/api/users")
         assert directory.status_code == 200, directory.text
         assert "password_hash" not in directory.text
+
+
+def test_bootstrap_refuses_to_promote_an_existing_account():
+    """Should refuse to grant admin to an address that already has an account.
+
+    The refusal used to be nested inside the create branch, so a supplied
+    address that collided with an ordinary user skipped it entirely and that
+    person was silently granted platform admin on a live database.
+    """
+    ordinary = User(id=uuid4(), email=ADMIN_EMAIL, display_name="Ordinary Person")
+    db = FakeBootstrapDB(users=[ordinary])
+
+    with pytest.raises(BootstrapAdminError, match="will not promote an existing account"):
+        bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
+
+    assert db.tables[UserRole] == []
+    assert db.tables[WorkspaceMembership] == []
+    assert db.committed == 0
+
+
+def test_force_add_promotes_an_existing_account_without_touching_its_password():
+    """Should promote only when the operator says so, and never reset the password."""
+    ordinary = User(
+        id=uuid4(),
+        email=ADMIN_EMAIL,
+        display_name="Ordinary Person",
+        password_hash="$argon2id$v=19$m=65536,t=3,p=4$their-own-hash",
+    )
+    db = FakeBootstrapDB(users=[ordinary])
+
+    result = bootstrap_admin(
+        db,
+        email=ADMIN_EMAIL,
+        password_provider=_refusing_password,
+        force_add=True,
+    )
+
+    assert result.created_user is False
+    assert ordinary.password_hash == "$argon2id$v=19$m=65536,t=3,p=4$their-own-hash"
+    assert [grant.role_id for grant in db.tables[UserRole]] == [ADMIN_ROLE_ID]
+    assert db.tables[WorkspaceMembership][0].is_active is True

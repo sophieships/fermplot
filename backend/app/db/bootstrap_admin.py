@@ -126,22 +126,43 @@ def bootstrap_admin(
         What was found and what was written.
 
     Raises:
-        BootstrapAdminError: If other accounts already exist and ``force_add``
-            is not set, if the password is unusable, or if the role vocabulary
-            is missing.
+        BootstrapAdminError: If the run would grant administrator access on a
+            database that already holds accounts and ``force_add`` is not set,
+            if the password is unusable, or if the role vocabulary is missing.
     """
     normalized = _account_email(email)
     changes: list[str] = []
+    role = _admin_role(db)
 
     user = db.query(User).filter(User.email == normalized).first()
+    platform_grant = (
+        None
+        if user is None
+        else db.query(UserRole)
+        .filter(UserRole.user_id == user.id, UserRole.role_id == role.id)
+        .first()
+    )
+    # The guard is on "would this run grant administrator access", not on
+    # "would it create a user". Gating on creation let a supplied address that
+    # collided with an ordinary account silently promote that person to platform
+    # admin on a live database — the exact outcome the refusal exists to prevent.
+    # A re-run for an account that is already an administrator is the idempotent
+    # case and passes through.
+    if not force_add and platform_grant is None and db.query(User).first() is not None:
+        detail = (
+            "This database already has user accounts. Bootstrapping is for an "
+            "empty deployment."
+            if user is None
+            else f"{normalized} already has an account and is not a platform "
+            "administrator. Bootstrapping will not promote an existing account."
+        )
+        raise BootstrapAdminError(
+            f"{detail} Pass --force-add to do it anyway. Existing passwords are "
+            "never touched either way."
+        )
+
     created_user = user is None
     if user is None:
-        if db.query(User).first() is not None and not force_add:
-            raise BootstrapAdminError(
-                "This database already has user accounts. Bootstrapping is for an "
-                "empty deployment; pass --force-add to add another administrator "
-                "anyway. Existing passwords are never touched either way."
-            )
         try:
             password_hash = hash_password(password_provider())
         except PasswordPolicyError as exc:
@@ -163,12 +184,6 @@ def bootstrap_admin(
         db.flush()
         changes.append(f"workspace {workspace_slug}")
 
-    role = _admin_role(db)
-    platform_grant = (
-        db.query(UserRole)
-        .filter(UserRole.user_id == user.id, UserRole.role_id == role.id)
-        .first()
-    )
     if platform_grant is None:
         db.add(UserRole(user_id=user.id, role_id=role.id))
         changes.append("platform admin role")
