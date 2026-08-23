@@ -150,6 +150,7 @@ RATE_LIMIT_DATA=100/minute
 RATE_LIMIT_WRITE=30/minute
 RATE_LIMIT_AUTH=60/minute
 RATE_LIMIT_LOGIN=10/minute
+RATE_LIMIT_ACCESS_REQUEST=5/minute
 RATE_LIMIT_QUERY=20/minute
 RATE_LIMIT_VERIFY=2/minute
 ```
@@ -163,6 +164,7 @@ All API rate limits are configured in [`app/core/rate_limit.py`](./app/core/rate
 - `RATE_LIMIT_WRITE`: mutating endpoints such as create, update, delete, and reprocess
 - `RATE_LIMIT_AUTH`: authentication identity endpoints such as `GET /api/auth/me`
 - `RATE_LIMIT_LOGIN`: password sign-in (`POST /api/auth/login`), where every request is a guess
+- `RATE_LIMIT_ACCESS_REQUEST`: the public sign-up form (`POST /api/auth/request-access`), where every request writes a row and mails an administrator
 - `RATE_LIMIT_QUERY`: heavier compute/query endpoints such as `POST /api/analyze/{file_id}`
 - `RATE_LIMIT_VERIFY`: audit hash-chain verification endpoint
 
