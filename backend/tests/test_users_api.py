@@ -5,12 +5,16 @@ behave the same either way; the one test that asserts the flag is irrelevant
 turns it off explicitly.
 """
 
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.db.bootstrap_admin import bootstrap_admin
 from app.core.passwords import verify_password
 from app.core.rate_limit import limiter
 from app.db.database import get_db
@@ -1005,3 +1009,131 @@ def test_assign_membership_reports_a_role_the_database_does_not_have(
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "unknown_role"
     assert db.tables[WorkspaceMembership] == []
+
+
+@pytest.mark.integration
+def test_the_write_surface_against_a_real_database(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Drive create, patch, grant, and revoke against real Postgres.
+
+    Everything else in this module runs on a session double, which cannot
+    exercise what only a database does: the unique constraint behind the
+    duplicate-address 409, `flush()` populating a server-default primary key
+    before the role grant references it, and the membership check constraints.
+    """
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    # development so the session cookies are not Secure — the TestClient speaks
+    # plain HTTP and would never send them back otherwise.
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("JWT_SECRET", "users-integration-secret-of-enough-length")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        with Session(engine) as db:
+            admin = bootstrap_admin(
+                db,
+                email="operator@example.com",
+                password_provider=lambda: "first-administrator-password",
+            )
+    finally:
+        engine.dispose()
+
+    member_password = "member-initial-password"
+    with TestClient(app) as client:
+        signed_in = client.post(
+            "/api/auth/login",
+            json={"email": "operator@example.com", "password": "first-administrator-password"},
+        )
+        assert signed_in.status_code == 200, signed_in.text
+
+        created = client.post(
+            "/api/users",
+            json={
+                "email": "Member@Example.com",
+                "display_name": "New Member",
+                "password": member_password,
+                "platform_roles": ["scientist"],
+            },
+        )
+        assert created.status_code == 201, created.text
+        member_id = created.json()["id"]
+        assert created.json()["email"] == "member@example.com"
+        assert created.json()["platform_roles"] == ["scientist"]
+        assert "password_hash" not in created.text
+
+        duplicate = client.post(
+            "/api/users",
+            json={
+                "email": "member@example.com",
+                "display_name": "Impostor",
+                "password": member_password,
+            },
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"] == {"code": "email_already_exists"}
+
+        # Skip the pre-check so the flush reaches the real unique index. That is
+        # the only branch that catches a genuinely concurrent create, and a
+        # double can never raise the IntegrityError that drives it. Scoped with
+        # `patch` rather than monkeypatch: `monkeypatch.undo()` would also revert
+        # the environment this test set up.
+        with patch("app.services.users._address_taken", return_value=False):
+            raced = client.post(
+                "/api/users",
+                json={
+                    "email": "member@example.com",
+                    "display_name": "Racer",
+                    "password": member_password,
+                },
+            )
+        assert raced.status_code == 409, raced.text
+        assert raced.json()["detail"] == {"code": "email_already_exists"}
+
+        granted = client.post(
+            f"/api/users/{member_id}/memberships",
+            json={"workspace_id": str(admin.workspace_id), "role": "technician"},
+        )
+        assert granted.status_code == 200, granted.text
+        assert [m["role"] for m in granted.json()["memberships"]] == ["technician"]
+
+        renamed = client.patch(
+            f"/api/users/{member_id}",
+            json={"display_name": "Renamed Member", "password": "member-rotated-password"},
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["display_name"] == "Renamed Member"
+
+        directory = client.get("/api/users")
+        assert directory.status_code == 200
+        assert "password_hash" not in directory.text
+        assert {entry["email"] for entry in directory.json()["users"]} == {
+            "operator@example.com",
+            "member@example.com",
+        }
+
+        revoked = client.delete(
+            f"/api/users/{member_id}/memberships/{admin.workspace_id}"
+        )
+        assert revoked.status_code == 200, revoked.text
+        assert revoked.json()["memberships"][0]["is_active"] is False
+
+    # A fresh client, so the admin's cookies do not answer for the member.
+    with TestClient(app) as member_client:
+        stale = member_client.post(
+            "/api/auth/login",
+            json={"email": "member@example.com", "password": member_password},
+        )
+        assert stale.status_code == 401, "the replaced password must stop working"
+
+        member = member_client.post(
+            "/api/auth/login",
+            json={"email": "member@example.com", "password": "member-rotated-password"},
+        )
+        assert member.status_code == 200, member.text
+        assert member.json()["display_name"] == "Renamed Member"
+        assert member.json()["workspaces"] == [], "a revoked membership grants nothing"
+
+        assert member_client.get("/api/users").status_code == 403

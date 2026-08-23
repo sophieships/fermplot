@@ -164,6 +164,11 @@ def get_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+def _address_taken(db: Session, email: str) -> bool:
+    """Return whether an account already holds this address."""
+    return db.query(User).filter(User.email == email).first() is not None
+
+
 def create_user(
     db: Session,
     *,
@@ -183,7 +188,7 @@ def create_user(
         UnknownRoleError: If a requested role has no vocabulary row.
         IntegrityError: Re-raised unchanged for any other constraint violation.
     """
-    if db.query(User).filter(User.email == email).first() is not None:
+    if _address_taken(db, email):
         raise DuplicateEmailError(email)
 
     roles = [_role_by_name(db, name) for name in platform_roles]
