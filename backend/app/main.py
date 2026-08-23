@@ -81,7 +81,19 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
 # Pydantic reports the rejected value back to the sender. For a password that
 # means the plaintext leaves the server in an HTTP body and lands wherever
 # bodies land — proxy error capture, HAR files, frontend error reporting.
-SECRET_REQUEST_FIELDS = frozenset({"password"})
+#
+# Matched as substrings, not exact names: the request schemas refuse unknown
+# keys, so a client that posts `confirm_password` alongside `password` gets a
+# 422 that quotes the confirmation field — a value identical to the password.
+# `password` and `password_hash` are the only names anywhere in the schema and
+# model surface that contain any of these, so nothing legitimate is masked.
+SECRET_FIELD_NEEDLES = ("password", "passwd", "pwd", "secret", "credential")
+
+
+def _is_secret_field(name: object) -> bool:
+    """Return whether a request field name looks like it carries a credential."""
+    folded = str(name).lower()
+    return any(needle in folded for needle in SECRET_FIELD_NEEDLES)
 
 
 REDACTED = "<redacted>"
@@ -101,9 +113,7 @@ def _redacted_input(value: object, *, whole_body: bool) -> object:
     if isinstance(value, dict):
         return {
             key: (
-                REDACTED
-                if str(key).lower() in SECRET_REQUEST_FIELDS
-                else _redacted_input(item, whole_body=False)
+                REDACTED if _is_secret_field(key) else _redacted_input(item, whole_body=False)
             )
             for key, item in value.items()
         }
@@ -120,7 +130,7 @@ def _validation_error_handler(request: Request, exc: RequestValidationError) -> 
     for error in exc.errors():
         redacted = dict(error)
         location = tuple(redacted.get("loc", ()))
-        if any(str(part).lower() in SECRET_REQUEST_FIELDS for part in location):
+        if any(_is_secret_field(part) for part in location):
             redacted.pop("input", None)
         elif "input" in redacted:
             redacted["input"] = _redacted_input(

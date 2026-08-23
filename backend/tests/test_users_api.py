@@ -1164,3 +1164,59 @@ def test_no_validation_error_echoes_a_password(users_client: TestClient, body: d
 
     assert response.status_code == 422
     assert "Tr0ub4dorHorse" not in response.text
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "confirm_password",
+        "password_confirmation",
+        "new_password",
+        "current_password",
+        "passwordConfirm",
+        "passwd",
+        "pwd",
+    ],
+)
+def test_a_credential_under_a_neighbouring_name_is_not_echoed(
+    users_client: TestClient,
+    field: str,
+):
+    """Should mask a credential whatever field name carries it.
+
+    The request schemas refuse unknown keys, so a client that posts a
+    confirmation field alongside the password gets a 422 quoting it — a value
+    identical to the password. Exact-name matching missed every one of these.
+    """
+    _as_admin(FakeIdentityDB())
+    secret = "Tr0ub4dorHorse-CORRECT"
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            field: secret,
+        },
+    )
+
+    assert response.status_code == 422
+    assert secret not in response.text
+
+
+def test_masking_leaves_ordinary_field_names_alone(users_client: TestClient):
+    """Should not over-mask: no other field name in the schema matches a needle."""
+    _as_admin(FakeIdentityDB())
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "not-an-address",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 422
+    assert "not-an-address" in response.text
