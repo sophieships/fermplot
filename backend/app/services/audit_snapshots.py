@@ -156,6 +156,7 @@ class AnalysisWarningCode(StrEnum):
     MISSING_PHASE = "missing_phase"
     UNSAFE_CONVERSION = "unsafe_conversion"
     SPARSE_DATA = "sparse_data"
+    NON_POSITIVE_SUBSTRATE_CONSUMPTION = "non_positive_substrate_consumption"
     LOW_QUALITY_DATA = "low_quality_data"
     LEGACY_METRIC_IDENTITY = "legacy_metric_identity"
     SERIES_DOWNSAMPLED = "series_downsampled"

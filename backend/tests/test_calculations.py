@@ -89,8 +89,8 @@ def test_yield_calculation_with_different_time_points():
     assert abs(result["product_formed"] - expected_product_formed) < 0.01
 
 
-def test_yield_calculation_no_substrate_consumption():
-    """Test yield calculation when substrate doesn't decrease"""
+def test_yield_calculation_reports_zero_substrate_consumption():
+    """A flat substrate series should produce a diagnostic, not a numeric zero."""
     product_time = [0, 4, 8, 12]
     product = [0, 0.1, 0.2, 0.3]  # Product increases
     substrate = [10.0, 10.0, 10.0, 10.0]  # Substrate stays constant
@@ -98,9 +98,25 @@ def test_yield_calculation_no_substrate_consumption():
     calc = BioprocessCalculator()
     result = calc.calculate_yield(product, substrate, product_time)
 
-    # Should return yield of 0 when no substrate consumed
-    assert result["yield"] == 0
+    assert result["yield"] is None
     assert result["substrate_consumed"] == 0
+    assert result["error_code"] == "non_positive_substrate_consumption"
+    assert result["error"] == "Substrate consumption must be positive"
+
+
+def test_yield_calculation_reports_negative_substrate_consumption():
+    """A rising substrate series should preserve its negative diagnostic context."""
+    calc = BioprocessCalculator()
+    result = calc.calculate_yield(
+        product=[0.0, 0.3],
+        substrate=[10.0, 12.0],
+        time=[0.0, 4.0],
+    )
+
+    assert result["yield"] is None
+    assert result["substrate_consumed"] == -2.0
+    assert result["error_code"] == "non_positive_substrate_consumption"
+    assert result["error"] == "Substrate consumption must be positive"
 
 
 def test_yield_calculation_with_none_values():
