@@ -21,7 +21,7 @@ on:
       - 'frontend/**'
       - 'docker/frontend/**'
       - 'scripts/**'
-      - 'docker-compose.prod.yml'
+      - '.env.publish.example'
       - 'Makefile'
       - '.github/workflows/**'
   workflow_dispatch:
@@ -137,11 +137,12 @@ jobs:
                   docs_models=true
                   docs_build=true
                   ;;
-                frontend/*|docker/frontend/*|scripts/*|docker-compose.prod.yml|Makefile)
-                  # The last three are the frontend build-arg guard's own
-                  # inputs: the script, the compose build.args it checks, and
-                  # the target that runs it. Editing one without running it is
-                  # how the guard would go quietly dead.
+                frontend/*|docker/frontend/*|scripts/*|.env.publish.example|Makefile)
+                  # The last three are the frontend build-arg guard's own inputs:
+                  # the script, the file that supplies the values, and the
+                  # publish-images build args it checks (in the same file as the
+                  # target that runs it). Editing one without running it is how
+                  # the guard would go quietly dead.
                   frontend=true
                   ;;
                 backend/app/models/*)

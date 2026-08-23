@@ -30,13 +30,27 @@ skipped.
 ### Production-like Mode
 
 ```bash
-# Build and start production-like environment  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+# Build and start production-like environment
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Access via Nginx
-# Frontend: http://localhost or http://localhost:3100
+# Frontend: http://localhost:8080
 # Backend: Internal only (proxied by Nginx)
 ```
+
+Two things this mode now needs. `--build` forces a build of your working tree:
+the prod overlay names the published GHCR images, so without it compose reuses
+whatever is already tagged locally, or pulls the published image. And
+`--env-file .env.prod` is what feeds the `${...}` values in the overlay -
+`env_file:` populates containers but is never read for interpolation. Without the
+flag compose interpolates from `.env` instead, so `DATABASE_URL` and the
+`POSTGRES_*` values become the development ones, or empty strings if there is no
+`.env`, and either way they override what `.env.prod` sets. Copy
+`.env.prod.example` to `.env.prod` first.
+
+The nginx container publishes on `127.0.0.1:8080` only, because on the deploy
+host a host nginx owns ports 80 and 443 and terminates TLS in front of it
+(`docker/nginx/app-vhost.example.conf`).
 
 ## Development Operations
 
@@ -86,7 +100,7 @@ Always preview merged configurations before deployment:
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml config > merged-dev.yml
 
 # Preview production configuration  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml config > merged-prod.yml
 ```
 
 ### Status and Logs
@@ -110,16 +124,15 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml logs -f
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down
 
 # Stop and remove production containers
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml down
 ```
 
 ## Production Deployment
 
 ### Publishing Images
 
-The images intended for the deploy host are built and pushed from a workstation,
-not from CI. Nothing in this repository pulls them yet — `docker-compose.prod.yml`
-still builds local `:prod` tags:
+The images the deploy host runs are built and pushed from a workstation, not from
+CI. `docker-compose.prod.yml` names them, so the host pulls rather than builds:
 
 ```bash
 make publish-images
@@ -129,30 +142,51 @@ That builds `linux/arm64` and `linux/amd64` and pushes both to
 `ghcr.io/sophieships/fermplot-{backend,frontend}`. `make help` shows the one-time
 GHCR login it needs.
 
+The frontend half needs `.env.publish` (`cp .env.publish.example .env.publish`):
+Next compiles every `NEXT_PUBLIC_*` value into the bundle, so the published image
+takes them from there as build args and nothing on the deploy host can change
+them afterwards. The target refuses to run without the file rather than shipping
+an image full of in-app defaults.
+
+### Host TLS
+
+`docker/nginx/app-vhost.example.conf` is the host-nginx server block for
+`beta.fermplot.com`: it terminates TLS with a Cloudflare Origin CA certificate,
+restores the visitor IP from `CF-Connecting-IP`, and proxies to the compose nginx
+on `127.0.0.1:8080`. Its header comment carries the install steps. The container
+nginx stays plaintext on loopback and terminates nothing.
+
 ### Build and Deploy Production
 
-The frontend build reads every `NEXT_PUBLIC_*` value from `.env` in the project
-directory and compiles it into the client bundle. `.env.prod` is too late and
-wrong-shaped for these: it is loaded into running containers, and the values have
-to exist at build time. Set them in `.env` before building, or the image ships the
-in-app defaults. See `.env.example`.
-
 These commands build a production-like stack locally; they do not produce the
-published images.
+published images, and the local frontend build passes no `NEXT_PUBLIC_*` build
+args, so it compiles the in-app defaults. A published image gets those values
+from `.env.publish` — see *Publishing Images* above.
 
 ```bash
-# Build production images with timestamp
-IMAGE_TAG=prod-$(date +%s) \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
+# One exported tag for both commands: a command-prefix assignment would not
+# survive to the second one, and `up` would then run :latest from the registry
+# instead of what was just built.
+export IMAGE_TAG=prod-$(date +%s)
 
-# Deploy production environment
-IMAGE_TAG=$IMAGE_TAG \
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+```
+
+On the deploy host the same overlay runs with a published tag and no build step.
+`IMAGE_TAG` there comes from `.env.prod` via `--env-file` (empty = `:latest`,
+a `sha-<short>` tag = a pinned rollback). Do not export `IMAGE_TAG` in that
+shell: an exported value outranks `--env-file`, so a pinned rollback in
+`.env.prod` would be ignored without a word.
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
 ### Access Points
 
-- **Frontend**: `http://localhost` or `http://localhost:3100`
+- **Frontend**: `http://127.0.0.1:8080` (behind the host nginx in production)
 - **Backend**: Internal only (proxied through Nginx at `/api/*`)
 
 ## Health Checks and Monitoring
@@ -208,8 +242,8 @@ MIGRATION_DATABASE_URL=postgresql+psycopg://${DB_OWNER}:${DB_OWNER_PASSWORD}@db:
 # Development corpus: none | minimal | demo | scale
 DEV_DATA_PROFILE=minimal
 
-# File uploads
-UPLOAD_STORAGE_DIR=./storage/uploads
+# File uploads (absolute: the volume is mounted at this path in the container)
+UPLOAD_STORAGE_DIR=/app/storage/uploads
 
 # CORS (comma-separated origins)
 ALLOWED_ORIGINS=http://localhost:3100,https://fermplot.com
@@ -307,9 +341,9 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-c
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 
 # Production environment clean rebuild  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache  
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml down -v --remove-orphans
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache  
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
 ### Performance Tuning
@@ -345,7 +379,7 @@ docker exec fermplot-backend df -h
 
 Enable gzip in Nginx to reduce payload size for text assets (HTML, JS, CSS, JSON, SVG) and improve load times:
 
-Already configured in `docker/nginx/nginx.conf`:
+Already configured in `docker/nginx/nginx.conf.template`, which the nginx container copies into place at start:
 - `gzip on;`
 - `gzip_comp_level 2;`
 - `gzip_min_length 1024;`
@@ -363,16 +397,16 @@ After starting the prod-like stack:
 
 ```bash
 # Start production-like
-docker compose -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d --build
 
 # Check homepage is gzipped
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/ | grep -i 'content-encoding\|vary'
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/ | grep -i 'content-encoding\|vary'
 
 # Check a static Next.js chunk is gzipped (adjust path as needed)
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/_next/static/ | head -n 20
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/_next/static/ | head -n 20
 
 # Check public API JSON is gzipped
-curl -sI -H 'Accept-Encoding: gzip' http://localhost/api/metrics | grep -i 'content-encoding\|vary'
+curl -sI -H 'Accept-Encoding: gzip' http://localhost:8080/api/metrics | grep -i 'content-encoding\|vary'
 ```
 
 Expect `Content-Encoding: gzip` and `Vary: Accept-Encoding` for text responses.
