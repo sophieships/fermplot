@@ -112,12 +112,15 @@ async def create_user_account(
             platform_roles=payload.platform_roles,
         )
     except DuplicateEmailError:
+        # The rollback lives here, not in the service: the service documents
+        # that the endpoint owns the transaction, and a rollback inside it would
+        # silently discard a future caller's other writes.
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "email_already_exists"},
         ) from None
     except UnknownRoleError as exc:
-        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "unknown_role", "message": str(exc)},

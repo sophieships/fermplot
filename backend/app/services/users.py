@@ -11,6 +11,7 @@ account per person — and flat loads keep the shape a caller has to reason abou
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -25,6 +26,8 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class UserServiceError(Exception):
@@ -69,6 +72,17 @@ class UserProfile:
     memberships: list[MembershipProfile]
 
 
+def _is_address_conflict(exc: IntegrityError) -> bool:
+    """Return whether an integrity error is the account-address uniqueness one.
+
+    An error whose constraint cannot be identified counts as *not* the address
+    conflict, so it is re-raised loudly rather than answered with a confident
+    409 about the wrong thing.
+    """
+    diagnostic = getattr(getattr(exc, "orig", None), "diag", None)
+    return "email" in (getattr(diagnostic, "constraint_name", None) or "")
+
+
 def _role_names_by_id(db: Session) -> dict[UUID, str]:
     """Return the whole role vocabulary keyed by ID."""
     return {role.id: role.name for role in db.query(Role).all()}
@@ -87,7 +101,13 @@ def _role_by_name(db: Session, name: str) -> Role:
 
 
 def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
-    """Resolve platform roles and memberships for a set of accounts."""
+    """Resolve platform roles and memberships for a set of accounts.
+
+    Role IDs are indexed rather than looked up with a default. Both columns are
+    non-null foreign keys with ``ON DELETE RESTRICT``, so a miss means corrupt
+    data — and reporting it as a role named "unknown" would be a lie no client
+    could detect.
+    """
     if not users:
         return []
     role_names = _role_names_by_id(db)
@@ -96,7 +116,7 @@ def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
 
     platform_roles: dict[UUID, list[str]] = {user.id: [] for user in users}
     for assignment in db.query(UserRole).all():
-        if assignment.user_id in wanted and assignment.role_id in role_names:
+        if assignment.user_id in wanted:
             platform_roles[assignment.user_id].append(role_names[assignment.role_id])
 
     memberships: dict[UUID, list[MembershipProfile]] = {user.id: [] for user in users}
@@ -107,7 +127,7 @@ def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
         memberships[membership.user_id].append(
             MembershipProfile(
                 workspace=workspace,
-                role_name=role_names.get(membership.role_id, "unknown"),
+                role_name=role_names[membership.role_id],
                 is_active=bool(membership.is_active),
             )
         )
@@ -161,6 +181,7 @@ def create_user(
             for a clean answer and again on the unique-constraint violation,
             which is the only thing that catches a concurrent create.
         UnknownRoleError: If a requested role has no vocabulary row.
+        IntegrityError: Re-raised unchanged for any other constraint violation.
     """
     if db.query(User).filter(User.email == email).first() is not None:
         raise DuplicateEmailError(email)
@@ -176,7 +197,13 @@ def create_user(
     try:
         db.flush()
     except IntegrityError as exc:
-        db.rollback()
+        if not _is_address_conflict(exc):
+            # Relabelling every integrity violation as a duplicate address sends
+            # an admin hunting for an account that does not exist, with nothing
+            # in the log to escalate.
+            logger.exception("Unexpected integrity violation while creating an account")
+            raise
+        logger.info("Lost a concurrent create race for an account address")
         raise DuplicateEmailError(email) from exc
 
     for role in roles:
