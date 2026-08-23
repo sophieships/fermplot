@@ -36,6 +36,7 @@ from app.core.tokens import (
     refresh_ttl,
 )
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
+from tests.identity_doubles import matches_criterion
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import ServicePrincipal, User
@@ -863,9 +864,8 @@ def _credentials_db(user: User | None, roles: list[str] | None = None) -> MagicM
 
     def user_filter(*criteria):
         result = MagicMock()
-        matches = user is not None and any(
-            getattr(getattr(criterion, "right", None), "value", None) == user.email
-            for criterion in criteria
+        matches = user is not None and all(
+            matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
         return result

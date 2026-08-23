@@ -23,6 +23,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal
+from tests.identity_doubles import FakeQuery, matches_criterion
 
 ADMIN_PASSWORD = "administrator-set-password"
 ROLE_IDS = {
@@ -33,33 +34,11 @@ ROLE_IDS = {
 }
 
 
-class FakeQuery:
-    """Chainable query double over one in-memory table."""
+class _Probe:
+    """Row stand-in used to assert a criterion really is the equality it looks like."""
 
-    def __init__(self, rows):
-        self._rows = list(rows)
-
-    def filter(self, *criteria):
-        rows = self._rows
-        for criterion in criteria:
-            key = getattr(getattr(criterion, "left", None), "key", None)
-            value = getattr(getattr(criterion, "right", None), "value", None)
-            if key is None or value is None:
-                continue
-            rows = [row for row in rows if getattr(row, key, None) == value]
-        return FakeQuery(rows)
-
-    def join(self, *_args, **_kwargs):
-        return self
-
-    def order_by(self, *_args):
-        return self
-
-    def all(self):
-        return list(self._rows)
-
-    def first(self):
-        return self._rows[0] if self._rows else None
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
 
 
 class _RoleNameQuery:
@@ -75,6 +54,7 @@ class _RoleNameQuery:
     def filter(self, *criteria):
         for criterion in criteria:
             if getattr(getattr(criterion, "left", None), "key", None) == "user_id":
+                assert matches_criterion(_Probe(user_id=criterion.right.value), criterion)
                 self.user_id = criterion.right.value
         return self
 
@@ -747,3 +727,169 @@ def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClie
 
     assert response.status_code == 422
     assert "no-at-sign" in response.text
+
+
+@pytest.fixture
+def two_accounts():
+    """Two users in two workspaces.
+
+    Every other test in this module has a single user, which is what let a
+    whole class of identity-confusion defects pass: a writer that drops its
+    `user_id` filter, or a reader that files every role under every account,
+    is indistinguishable from a correct one when there is only one row.
+    """
+    alice, bob = _user("alice@example.com"), _user("bob@example.com")
+    lab, annex = _workspace("lab"), _workspace("annex")
+    db = FakeIdentityDB(
+        users=[alice, bob],
+        user_roles=[
+            UserRole(user_id=alice.id, role_id=ROLE_IDS["scientist"]),
+            UserRole(user_id=bob.id, role_id=ROLE_IDS["viewer"]),
+        ],
+        workspaces=[lab, annex],
+        memberships=[
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=lab.id,
+                user_id=alice.id,
+                role_id=ROLE_IDS["technician"],
+                is_active=True,
+            ),
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=lab.id,
+                user_id=bob.id,
+                role_id=ROLE_IDS["viewer"],
+                is_active=True,
+            ),
+        ],
+    )
+    return db, alice, bob, lab, annex
+
+
+def test_the_directory_keeps_each_account_to_its_own_roles(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should not attribute one account's platform roles to another."""
+    db, alice, bob, _lab, _annex = two_accounts
+    _as_admin(db)
+
+    body = users_client.get("/api/users").json()
+
+    by_email = {entry["email"]: entry for entry in body["users"]}
+    assert by_email[alice.email]["platform_roles"] == ["scientist"]
+    assert by_email[bob.email]["platform_roles"] == ["viewer"]
+
+
+def test_the_directory_keeps_each_account_to_its_own_memberships(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should file each membership under the account that actually holds it."""
+    db, alice, bob, lab, _annex = two_accounts
+    _as_admin(db)
+
+    body = users_client.get("/api/users").json()
+
+    by_email = {entry["email"]: entry for entry in body["users"]}
+    assert [m["role"] for m in by_email[alice.email]["memberships"]] == ["technician"]
+    assert [m["role"] for m in by_email[bob.email]["memberships"]] == ["viewer"]
+    assert {m["workspace_id"] for m in by_email[alice.email]["memberships"]} == {str(lab.id)}
+
+
+def test_revoking_one_membership_leaves_the_other_account_alone(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should revoke only the named account's access to that workspace.
+
+    Acts on the *second* account deliberately. Both hold a membership in the
+    same workspace, so a writer that dropped its `user_id` filter and took the
+    first matching row would revoke Alice instead — which is invisible if the
+    test targets Alice.
+    """
+    db, alice, bob, lab, _annex = two_accounts
+    _as_admin(db)
+
+    response = users_client.delete(f"/api/users/{bob.id}/memberships/{lab.id}")
+
+    assert response.status_code == 200
+    by_user = {m.user_id: m for m in db.tables[WorkspaceMembership]}
+    assert by_user[bob.id].is_active is False
+    assert by_user[alice.id].is_active is True
+
+
+def test_patching_one_account_leaves_the_other_alone(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should load the account named in the path, not an arbitrary one.
+
+    Targets the second account so that a lookup which ignores the path ID and
+    returns whatever row comes first sets the password on Alice — the defect
+    that matters here — instead of coincidentally being right.
+    """
+    db, alice, bob, _lab, _annex = two_accounts
+    _as_admin(db)
+
+    response = users_client.patch(
+        f"/api/users/{bob.id}",
+        json={"password": "a-brand-new-password"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == str(bob.id)
+    assert verify_password("a-brand-new-password", bob.password_hash)
+    assert alice.password_hash is None
+
+
+def test_assigning_a_membership_targets_only_the_named_account(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should grant to the account in the path and not touch anyone else's row.
+
+    Targets the second account for the same reason the sibling tests do.
+    """
+    db, alice, bob, _lab, annex = two_accounts
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{bob.id}/memberships",
+        json={"workspace_id": str(annex.id), "role": "admin"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == str(bob.id)
+    annex_members = [
+        m for m in db.tables[WorkspaceMembership] if m.workspace_id == annex.id
+    ]
+    assert [m.user_id for m in annex_members] == [bob.id]
+    assert {m["workspace_slug"] for m in response.json()["memberships"]} == {"lab", "annex"}
+    assert alice.id not in {m.user_id for m in annex_members}
+
+
+def test_re_roling_one_account_does_not_re_role_another(
+    users_client: TestClient,
+    two_accounts,
+):
+    """Should update the named account's membership row, not a co-member's.
+
+    Both accounts already hold a membership in this workspace, so a writer that
+    matched on `workspace_id` alone and took the first row would promote Alice
+    while reporting success for Bob.
+    """
+    db, alice, bob, lab, _annex = two_accounts
+    _as_admin(db)
+
+    response = users_client.post(
+        f"/api/users/{bob.id}/memberships",
+        json={"workspace_id": str(lab.id), "role": "admin"},
+    )
+
+    assert response.status_code == 200
+    by_user = {m.user_id: m for m in db.tables[WorkspaceMembership]}
+    assert by_user[bob.id].role_id == ROLE_IDS["admin"]
+    assert by_user[alice.id].role_id == ROLE_IDS["technician"]
+    assert len(db.tables[WorkspaceMembership]) == 2

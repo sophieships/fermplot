@@ -14,6 +14,7 @@ from app.db.bootstrap_admin import (
     bootstrap_admin,
 )
 from app.main import app
+from tests.identity_doubles import FakeQuery
 from app.models.domain import (
     Role,
     User,
@@ -25,29 +26,6 @@ from app.models.domain import (
 ADMIN_EMAIL = "operator@example.com"
 ADMIN_PASSWORD = "first-administrator-password"
 ADMIN_ROLE_ID = UUID("6da0341e-a3d1-4327-9f4d-2469943bfb29")
-
-
-class FakeQuery:
-    """Chainable query double over one in-memory table."""
-
-    def __init__(self, rows):
-        self._rows = list(rows)
-
-    def filter(self, *criteria):
-        rows = self._rows
-        for criterion in criteria:
-            key = getattr(getattr(criterion, "left", None), "key", None)
-            value = getattr(getattr(criterion, "right", None), "value", None)
-            if key is None or value is None:
-                continue
-            rows = [row for row in rows if getattr(row, key, None) == value]
-        return FakeQuery(rows)
-
-    def all(self):
-        return list(self._rows)
-
-    def first(self):
-        return self._rows[0] if self._rows else None
 
 
 class FakeBootstrapDB:
