@@ -47,7 +47,7 @@ def test_refresh_token_round_trip():
     """Should issue refresh tokens that decode as refresh tokens."""
     principal_id = uuid4()
 
-    claims = decode_token(issue_refresh_token(principal_id), TokenType.REFRESH)
+    claims = decode_token(issue_refresh_token(principal_id, session_id=uuid4()), TokenType.REFRESH)
 
     assert claims.subject == principal_id
     assert claims.token_type is TokenType.REFRESH
@@ -68,7 +68,7 @@ def test_default_ttls_apply():
     principal_id = uuid4()
 
     access = decode_token(issue_access_token(principal_id), TokenType.ACCESS)
-    refresh = decode_token(issue_refresh_token(principal_id), TokenType.REFRESH)
+    refresh = decode_token(issue_refresh_token(principal_id, session_id=uuid4()), TokenType.REFRESH)
 
     assert access.expires_at - access.issued_at == timedelta(minutes=15)
     assert refresh.expires_at - refresh.issued_at == timedelta(days=14)
@@ -81,7 +81,7 @@ def test_ttls_are_overridable_by_environment(monkeypatch: pytest.MonkeyPatch):
     principal_id = uuid4()
 
     access = decode_token(issue_access_token(principal_id), TokenType.ACCESS)
-    refresh = decode_token(issue_refresh_token(principal_id), TokenType.REFRESH)
+    refresh = decode_token(issue_refresh_token(principal_id, session_id=uuid4()), TokenType.REFRESH)
 
     assert access.expires_at - access.issued_at == timedelta(seconds=60)
     assert refresh.expires_at - refresh.issued_at == timedelta(seconds=120)
@@ -353,3 +353,43 @@ def test_password_reset_ttl_is_configurable(monkeypatch: pytest.MonkeyPatch):
     )
 
     assert claims.expires_at - claims.issued_at == timedelta(seconds=120)
+
+
+def test_refresh_tokens_carry_their_session_family():
+    """Should sign the session id in and hand it back on decode."""
+    principal_id = uuid4()
+    session_id = uuid4()
+
+    claims = decode_token(
+        issue_refresh_token(principal_id, session_id=session_id, token_id="abc123"),
+        TokenType.REFRESH,
+    )
+
+    assert claims.session_id == session_id
+    assert claims.token_id == "abc123"
+
+
+def test_a_refresh_token_without_a_session_is_refused():
+    """Should refuse a pre-session-family refresh token: it cannot be checked for reuse."""
+    issued_at = datetime.now(UTC)
+    legacy = jwt.encode(
+        {
+            "sub": str(uuid4()),
+            "typ": "refresh",
+            "iat": issued_at,
+            "exp": issued_at + timedelta(days=1),
+            "jti": uuid4().hex,
+        },
+        tokens._secret(),
+        algorithm=tokens.ALGORITHM,
+    )
+
+    with pytest.raises(InvalidToken, match="names no session"):
+        decode_token(legacy, TokenType.REFRESH)
+
+
+def test_access_tokens_carry_no_session():
+    """Should keep access tokens stateless: no family, nothing to look up per request."""
+    claims = decode_token(issue_access_token(uuid4()), TokenType.ACCESS)
+
+    assert claims.session_id is None

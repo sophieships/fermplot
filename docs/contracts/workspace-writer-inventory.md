@@ -72,7 +72,7 @@ command is the only supported full-corpus loader.
   same way.
 
 All constraints and duties here are installed by rolling baseline
-`pre_user_20260823_01`; see `docs/pre-v0-1-migration-policy.md`.
+`pre_user_20260824_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Run rename and archive amendment (2026-08-17)
 

@@ -12,7 +12,13 @@ from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE, require_auth
 from app.core.passwords import verify_password
 from app.core.rate_limit import limiter
-from app.core.tokens import issue_access_token, issue_invite_token, password_fingerprint
+from app.core.tokens import (
+    TokenType,
+    decode_token,
+    issue_access_token,
+    issue_invite_token,
+    password_fingerprint,
+)
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 from app.main import app
@@ -20,6 +26,7 @@ from app.models.domain import (
     AccessRequest,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -388,6 +395,29 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestCli
     assert body["request"]["status"] == "approved"
     assert body["user"]["email"] == "ada@example.com"
     assert body["user"]["platform_roles"] == []
+    # Three lines in the audit chain, all global, all by the deciding admin:
+    # the account, the decision, and the link that can set its password.
+    created, decided, invited = db.audit_rows
+    assert {row["actor"] for row in db.audit_rows} == {"caller"}
+    assert {row["workspace_id"] for row in db.audit_rows} == {None}
+    assert (created["action"], created["target_type"], created["target_id"]) == (
+        "create",
+        "user",
+        str(user.id),
+    )
+    assert created["after_json"]["via"] == "access_request_approval"
+    assert created["after_json"]["password_set"] is False
+    assert (decided["action"], decided["target_type"], decided["target_id"]) == (
+        "review",
+        "access_request",
+        str(pending.id),
+    )
+    assert decided["after_json"]["status"] == "approved"
+    assert decided["after_json"]["user_id"] == str(user.id)
+    assert decided["after_json"]["workspace_slug"] == "analytical-engines"
+    assert decided["after_json"]["demo_workspace"] is True
+    assert invited["after_json"]["event"] == "invite_issued"
+    assert invited["target_id"] == str(user.id)
     assert {m["workspace_slug"] for m in body["user"]["memberships"]} == {
         "analytical-engines",
         DEMO_WORKSPACE_SLUG,
@@ -622,6 +652,15 @@ def test_decline_marks_the_request_and_tells_no_one(client: TestClient):
     assert db.tables[User] == []
     assert db.committed == 1
     send.assert_not_called()
+    [row] = db.audit_rows
+    assert (row["action"], row["target_type"], row["target_id"]) == (
+        "review",
+        "access_request",
+        str(pending.id),
+    )
+    assert row["before_json"] == {"status": "pending"}
+    assert row["after_json"]["status"] == "declined"
+    assert row["after_json"]["email"] == "ada@example.com"
 
 
 def test_decline_refuses_a_request_already_decided(client: TestClient):
@@ -755,6 +794,16 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     assert response.status_code == 200, response.text
     assert verify_password(PASSWORD, user.password_hash)
     assert db.committed == 1
+    # The person who set the password is the actor; there is no one else.
+    [row] = db.audit_rows
+    assert row["actor"] == "Ada Lovelace"
+    assert (row["action"], row["target_type"], row["target_id"]) == (
+        "update",
+        "user",
+        str(user.id),
+    )
+    assert row["after_json"]["event"] == "invite_accepted"
+    assert row["after_json"]["password_set"] is True
     body = response.json()
     assert body["id"] == str(user.id)
     assert body["email"] == "ada@example.com"
@@ -769,6 +818,30 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     )
     assert second.status_code == 400
     assert second.json()["detail"] == {"code": "invalid_invite"}
+
+
+def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestClient):
+    """Should open one refresh family for the new password and revoke every earlier one."""
+    user = _user()
+    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [stale]
+    _as_public(db)
+    invite = issue_invite(user)
+
+    response = client.post(
+        "/api/auth/accept-invite",
+        json={"token": invite.token, "password": PASSWORD},
+    )
+
+    assert response.status_code == 200, response.text
+    assert stale.revoked_reason == "password_changed"
+    live = [s for s in db.tables[UserSession] if s.revoked_at is None]
+    [session] = live
+    assert session.user_id == user.id
+    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
+    assert claims.session_id == session.id
+    assert claims.token_id == session.current_token_id
 
 
 def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(client: TestClient):
@@ -843,6 +916,13 @@ def test_users_invite_reissues_and_mails_a_link(client: TestClient):
     assert resolve_invite(db, token) is user
     send.assert_called_once()
     assert send.call_args.kwargs["to"] == "ada@example.com"
+    # A link that can set a password is recorded, and committed, even though
+    # nothing else on this route writes.
+    [row] = db.audit_rows
+    assert row["after_json"]["event"] == "invite_issued"
+    assert row["after_json"]["expires_at"] is not None
+    assert row["target_id"] == str(user.id)
+    assert db.committed == 1
 
 
 def test_users_invite_refuses_an_inactive_account(client: TestClient):

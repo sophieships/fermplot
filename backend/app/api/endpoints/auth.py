@@ -33,7 +33,6 @@ from app.core.auth import (
     get_principal_context,
     resolve_workspace_context,
 )
-from app.core.origins import require_trusted_origin
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
@@ -55,7 +54,6 @@ from app.core.tokens import (
     access_ttl,
     decode_token,
     issue_access_token,
-    issue_refresh_token,
     refresh_ttl,
 )
 from app.db.database import get_db
@@ -79,10 +77,22 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
     resolve_password_reset,
+)
+from app.services.sessions import (
+    REASON_LOGOUT,
+    REASON_PASSWORD_CHANGED,
+    SessionError,
+    revoke_all_sessions_for_user,
+    revoke_session,
+    rotate_session,
+    session_from_refresh_cookie,
+    start_session,
 )
 
 logger = logging.getLogger(__name__)
@@ -106,8 +116,13 @@ def _cookies_require_https() -> bool:
     return os.getenv("ENV", "production") != "development"
 
 
-def _set_session_cookies(response: Response, user_id: UUID) -> None:
-    """Issue a fresh access/refresh pair and attach both as httpOnly cookies."""
+def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) -> None:
+    """Issue a fresh access token and attach it and ``refresh_token`` as httpOnly cookies.
+
+    The refresh token is minted by the session service, not here: it has to
+    carry the ``jti`` its ``user_sessions`` row records as current, or the next
+    refresh would read as a replay.
+    """
     secure = _cookies_require_https()
     response.set_cookie(
         JWT_ACCESS_COOKIE,
@@ -120,7 +135,7 @@ def _set_session_cookies(response: Response, user_id: UUID) -> None:
     )
     response.set_cookie(
         JWT_REFRESH_COOKIE,
-        issue_refresh_token(user_id),
+        refresh_token,
         max_age=int(refresh_ttl().total_seconds()),
         path=REFRESH_COOKIE_PATH,
         httponly=True,
@@ -233,7 +248,6 @@ async def get_current_principal(
 @router.post(
     "/auth/login",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def login(
@@ -282,8 +296,21 @@ async def login(
 
     _rehash_password_if_needed(db, user, credentials.password)
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id)
-    logger.info("Signed in user %s", user.id)
+    try:
+        session, refresh_token = start_session(db, user, request=request)
+        db.commit()
+    except SQLAlchemyError:
+        # A refresh token whose family was never written would be refused on
+        # its first refresh; say so now rather than hand out cookies that die
+        # in fifteen minutes.
+        db.rollback()
+        logger.exception("Failed to persist a session for user %s", user.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+    _set_session_cookies(response, user.id, refresh_token)
+    logger.info("Signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
 
@@ -291,32 +318,42 @@ async def login(
     "/auth/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(AUTH_LIMIT)
-async def logout(request: Request) -> Response:
-    """Clear both session cookies.
+async def logout(request: Request, db: Session = Depends(get_db)) -> Response:
+    """Clear both session cookies and revoke the refresh-token family behind them.
 
     Succeeds whether or not the caller held a session, and in every
     ``AUTH_MODE``: signing out must be idempotent, and reporting that there was
     nothing to clear would tell an unauthenticated caller something it has no
-    business learning.
+    business learning. The revoke is best effort for the same reason — a dead
+    or missing refresh cookie simply has no family to close.
 
-    **This clears the browser's cookies; it does not revoke the tokens.** There
-    is no server-side session store (GitHub issue #510), so a copy of the access
-    token already taken stays valid for its TTL and a copy of the refresh token
-    until its own expiry. To cut an account off immediately, deactivate it —
+    What this does and does not revoke: the refresh token's family is closed,
+    so no copy of it can be renewed again. A copy of the *access* token already
+    taken stays valid for its short TTL (15 minutes by default) — access tokens
+    are deliberately stateless. To cut an account off at once, deactivate it:
     principal resolution re-reads ``is_active`` on every request.
     """
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_session_cookies(response)
+    claims = session_from_refresh_cookie(request.cookies.get(JWT_REFRESH_COOKIE))
+    if claims is not None and claims.session_id is not None:
+        try:
+            if revoke_session(db, claims.session_id, user_id=claims.subject, reason=REASON_LOGOUT):
+                db.commit()
+                logger.info("Signed out user %s (session %s)", claims.subject, claims.session_id)
+        except SQLAlchemyError:
+            # The cookies are cleared either way; a store that cannot be written
+            # must not turn a sign-out into an error the person has to retry.
+            db.rollback()
+            logger.exception("Failed to revoke session %s on logout", claims.session_id)
     return response
 
 
 @router.post(
     "/auth/refresh",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(AUTH_LIMIT)
 async def refresh_session(
@@ -329,12 +366,12 @@ async def refresh_session(
     Issues a new access *and* refresh token and resets both cookies, returning
     the refreshed principal.
 
-    **Reuse detection is deliberately not implemented.** Rotation alone does not
-    revoke the copy a thief holds: without a persisted token store there is
-    nothing to compare a presented token against, so a stolen refresh token stays
-    valid until it expires and the previous one keeps working after a rotation.
-    Tracked in GitHub issue #510; do not read rotation here as protection against
-    replay.
+    Rotation is checked against the persisted ``user_sessions`` family (GitHub
+    issue #510): only the family's *current* refresh token is honoured. A
+    token that was rotated away and is presented again is a replay — the thief
+    or the victim holds a copy — and the whole family is revoked, so the holder
+    of the current token is signed out as well. Every refusal is the same
+    opaque 401; the operator log says which it was.
 
     Raises:
         HTTPException: 503 when session sign-in is not configured for this
@@ -355,6 +392,24 @@ async def refresh_session(
         return _refused_refresh()
 
     try:
+        refresh_token = rotate_session(db, claims)
+        # Committed now, before the user lookup below can fail: a detected
+        # reuse must stay revoked, and a rotation must stay rotated, whatever
+        # else this request goes on to do.
+        db.commit()
+    except SessionError as exc:
+        db.commit()
+        logger.warning("Refresh refused for user %s: %s", claims.subject, exc)
+        return _refused_refresh()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to rotate session %s", claims.session_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
+        ) from None
+
+    try:
         user = _load_token_user(db, claims.subject)
     except InactiveUserError:
         logger.warning("Refresh refused: user %s is deactivated", claims.subject)
@@ -364,7 +419,7 @@ async def refresh_session(
         return _refused_refresh()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id)
+    _set_session_cookies(response, user.id, refresh_token)
     return resolve_workspace_context(db, principal, None)
 
 
@@ -372,7 +427,6 @@ async def refresh_session(
     "/auth/request-access",
     response_model=AccessRequestReceived,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(ACCESS_REQUEST_LIMIT)
 async def request_access(
@@ -459,7 +513,6 @@ async def preview_invite(
 @router.post(
     "/auth/accept-invite",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def accept_invite(
@@ -491,11 +544,17 @@ async def accept_invite(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
+    # The actor is the account itself: nobody else can know this password.
+    record_invite_accepted(db, AuditContext.from_request(request, user), user)
+    # A new password ends every session that was opened under the old one —
+    # including, for an invite, any session a leaked earlier token started.
+    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+    session, refresh_token = start_session(db, user, request=request)
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id)
-    logger.info("Accepted invite and signed in user %s", user.id)
+    _set_session_cookies(response, user.id, refresh_token)
+    logger.info("Accepted invite and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
 
@@ -503,7 +562,6 @@ async def accept_invite(
     "/auth/forgot-password",
     response_model=ForgotPasswordReceived,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(PASSWORD_RESET_LIMIT)
 async def forgot_password(
@@ -582,7 +640,6 @@ async def preview_password_reset(
 @router.post(
     "/auth/password-reset",
     response_model=Principal,
-    dependencies=[Depends(require_trusted_origin)],
 )
 @limiter.limit(LOGIN_LIMIT)
 async def reset_password(
@@ -618,9 +675,15 @@ async def reset_password(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
+    # The actor is the account itself: only the holder of the mailbox got here.
+    record_password_reset(db, AuditContext.from_request(request, user), user)
+    # A reset is the moment the account's holder says "someone else may hold
+    # my credential": every session under the old password ends here.
+    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+    session, refresh_token = start_session(db, user, request=request)
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id)
-    logger.info("Reset the password and signed in user %s", user.id)
+    _set_session_cookies(response, user.id, refresh_token)
+    logger.info("Reset the password and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)

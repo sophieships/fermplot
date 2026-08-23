@@ -1,10 +1,15 @@
-"""Trusted browser origins, shared by CORS and by the CSRF check on auth routes.
+"""Trusted browser origins, shared by CORS and by the CSRF check on unsafe methods.
 
 ``SameSite=Lax`` already stops a cross-site *form* POST from carrying the session
 cookies, and ``httpOnly`` stops script from reading them. What neither covers is a
 request the browser still treats as same-site — a subdomain a Lax cookie is sent
-to, or a redirect chain — so the unsafe auth methods additionally require the
-request to name an origin this deployment trusts.
+to, or a redirect chain — so every ``POST``/``PUT``/``PATCH``/``DELETE``
+additionally requires the request to name an origin this deployment trusts.
+
+The decision is :func:`untrusted_origin_reason`. ``TrustedOriginMiddleware``
+(``app.middleware.trusted_origin``) applies it to every unsafe request before
+any router runs; :func:`require_trusted_origin` wraps the same decision as a
+FastAPI dependency for a route that wants the check in its own signature.
 """
 
 from __future__ import annotations
@@ -83,21 +88,22 @@ def _self_origin(request: Request) -> str | None:
     return f"{scheme}://{host}"
 
 
-async def require_trusted_origin(request: Request) -> None:
-    """Refuse a cross-origin browser request to a cookie-authenticated route.
+def untrusted_origin_reason(request: Request) -> str | None:
+    """Decide whether the browsing context a request declares is one to trust.
 
-    A request that declares no origin at all is allowed: that is an API client
+    A request that declares no origin at all is trusted: that is an API client
     holding a Bearer token, which carries no ambient cookie another site could
     ride on. Anything that *does* declare a browsing context must produce a
     trusted origin — including an opaque ``Origin: null`` from a sandboxed
     frame, and a ``Referer`` too malformed to parse.
 
-    Raises:
-        HTTPException: 403 ``untrusted_origin`` when the declared origin is
-            neither this deployment's own nor one of ``ALLOWED_ORIGINS``.
+    Returns:
+        ``None`` when the request may proceed, otherwise a one-line reason for
+        the operator log. The reason is never sent to the client; every refusal
+        is the same 403 ``untrusted_origin``.
     """
     if not _declares_a_browsing_context(request):
-        return
+        return None
 
     origin = _declared_origin(request)
     if origin is None:
@@ -105,16 +111,10 @@ async def require_trusted_origin(request: Request) -> None:
         # whose origin is unreadable, not the absence of one — admitting it
         # would make the deployment's only CSRF control fail open, silently, on
         # the one input an attacker chooses.
-        logger.warning(
-            "Refused a request to %s: it declared a browsing context with no "
-            "readable origin (origin=%r, referer=%r)",
-            request.url.path,
-            request.headers.get("origin"),
-            request.headers.get("referer"),
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=UNTRUSTED_ORIGIN_DETAIL,
+        return (
+            "it declared a browsing context with no readable origin "
+            f"(origin={request.headers.get('origin')!r}, "
+            f"referer={request.headers.get('referer')!r})"
         )
 
     trusted = set(allowed_origins())
@@ -122,13 +122,26 @@ async def require_trusted_origin(request: Request) -> None:
     if self_origin is not None:
         trusted.add(self_origin)
     if origin in trusted:
-        return
+        return None
+    return f"cross-origin request from origin {origin}"
 
-    logger.warning(
-        "Refused a cross-origin request to %s from origin %s",
-        request.url.path,
-        origin,
-    )
+
+async def require_trusted_origin(request: Request) -> None:
+    """Refuse a cross-origin browser request as an explicit route dependency.
+
+    ``TrustedOriginMiddleware`` already makes this decision for every unsafe
+    method, so no router has to declare it. It stays available for a route that
+    wants the check visible in its own signature — a safe method that
+    nonetheless mutates, say, which the middleware cannot know about.
+
+    Raises:
+        HTTPException: 403 ``untrusted_origin`` when the declared origin is
+            neither this deployment's own nor one of ``ALLOWED_ORIGINS``.
+    """
+    reason = untrusted_origin_reason(request)
+    if reason is None:
+        return
+    logger.warning("Refused a request to %s: %s", request.url.path, reason)
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=UNTRUSTED_ORIGIN_DETAIL,

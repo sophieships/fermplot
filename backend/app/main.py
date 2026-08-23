@@ -40,7 +40,7 @@ from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
-from app.middleware import AuditContextMiddleware
+from app.middleware import AuditContextMiddleware, TrustedOriginMiddleware
 from app.services.curation_errors import (
     CurationConflictError,
     CurationError,
@@ -188,6 +188,10 @@ app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
 app.add_middleware(AuditContextMiddleware)
+# Added before CORS so CORS stays outermost: a preflight OPTIONS is answered by
+# CORSMiddleware and never reaches this check, and a refused POST still carries
+# CORS headers on its 403.
+app.add_middleware(TrustedOriginMiddleware)
 
 # CORS for frontend (configurable via env). The same list is the CSRF check's
 # trusted set, so both read it through one parser.

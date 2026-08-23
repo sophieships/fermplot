@@ -5,6 +5,8 @@ behave the same either way; the one test that asserts the flag is irrelevant
 turns it off explicitly.
 """
 
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -13,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.dml import Insert
 
 from app.core.auth import require_auth
 from app.db.bootstrap_admin import bootstrap_admin
@@ -22,9 +25,11 @@ from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
+    AuditLog,
     Role,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -132,11 +137,23 @@ class FakeIdentityDB:
             UserRole: list(user_roles or []),
             Workspace: list(workspaces or []),
             WorkspaceMembership: list(memberships or []),
+            UserSession: [],
         }
         self._pending = []
         self.flush_error = flush_error
         self.committed = 0
         self.rolled_back = 0
+        # Rows staged through ``log_event`` — the identity surface writes the
+        # audit chain in the same transaction as the change it records.
+        self.audit_rows = []
+
+    def begin_nested(self):
+        return nullcontext()
+
+    def execute(self, statement):
+        if not isinstance(statement, Insert) or statement.table.name != AuditLog.__tablename__:
+            raise AssertionError(f"Unexpected statement against the identity double: {statement}")
+        self.audit_rows.append(dict(statement.compile().params))
 
     def query(self, *entities):
         # Never compare mapped attributes with ``==`` here: that builds a SQL
@@ -978,7 +995,8 @@ def test_deactivating_an_account_is_recorded(
 ):
     """Should record the one change on this router that can lock a person out."""
     user = _user()
-    _as_admin(FakeIdentityDB(users=[user]))
+    db = FakeIdentityDB(users=[user])
+    _as_admin(db)
 
     with caplog.at_level("INFO"):
         response = users_client.patch(f"/api/users/{user.id}", json={"is_active": False})
@@ -986,6 +1004,133 @@ def test_deactivating_an_account_is_recorded(
     assert response.status_code == 200
     assert f"Updated user {user.id}" in caplog.text
     assert "is_active=False" in caplog.text
+    # And in the audit chain, staged before the commit, hash never included.
+    [row] = db.audit_rows
+    assert (row["action"], row["target_type"], row["target_id"]) == (
+        "update",
+        "user",
+        str(user.id),
+    )
+    assert row["actor"] == "caller"
+    assert row["before_json"]["is_active"] is True
+    assert row["after_json"]["is_active"] is False
+    assert "password_hash" not in row["after_json"]
+    assert row["workspace_id"] is None
+
+
+def _live_session(user_id) -> UserSession:
+    return UserSession(id=uuid4(), user_id=user_id, current_token_id=uuid4().hex)
+
+
+def test_setting_a_password_revokes_every_live_session(users_client: TestClient):
+    """Should sign the account out everywhere: a session under the old password must not renew."""
+    user = _user()
+    other = _user("other@example.com")
+    mine, mine_too, theirs = _live_session(user.id), _live_session(user.id), _live_session(other.id)
+    already = UserSession(
+        id=uuid4(),
+        user_id=user.id,
+        current_token_id="x",
+        revoked_at=datetime.now(UTC),
+        revoked_reason="logout",
+    )
+    db = FakeIdentityDB(users=[user, other])
+    db.tables[UserSession] = [mine, mine_too, theirs, already]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"password": ADMIN_PASSWORD})
+
+    assert response.status_code == 200, response.text
+    assert mine.revoked_reason == "password_changed" and mine.revoked_at is not None
+    assert mine_too.revoked_reason == "password_changed"
+    assert theirs.revoked_at is None
+    assert already.revoked_reason == "logout"
+
+
+def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
+    """Should close the refresh families of an account that can no longer act."""
+    user = _user()
+    session = _live_session(user.id)
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [session]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"is_active": False})
+
+    assert response.status_code == 200, response.text
+    assert session.revoked_reason == "deactivated"
+
+
+def test_renaming_an_account_leaves_its_sessions_alone(users_client: TestClient):
+    """Should not sign a person out for a display-name edit."""
+    user = _user()
+    session = _live_session(user.id)
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [session]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"display_name": "Renamed"})
+
+    assert response.status_code == 200, response.text
+    assert session.revoked_at is None
+
+
+def test_creating_an_account_is_recorded_in_the_audit_chain(users_client: TestClient):
+    """Should write a create/user row naming the roles granted and the path taken."""
+    db = FakeIdentityDB()
+    _as_admin(db)
+
+    response = users_client.post(
+        "/api/users",
+        json={
+            "email": "new.person@example.com",
+            "display_name": "New Person",
+            "password": ADMIN_PASSWORD,
+            "platform_roles": ["scientist"],
+        },
+    )
+
+    assert response.status_code == 201
+    [created] = db.tables[User]
+    [row] = db.audit_rows
+    assert (row["action"], row["target_type"], row["target_id"]) == (
+        "create",
+        "user",
+        str(created.id),
+    )
+    assert row["after_json"]["platform_roles"] == ["scientist"]
+    assert row["after_json"]["via"] == "admin_create"
+    assert row["after_json"]["password_set"] is True
+    assert ADMIN_PASSWORD not in str(row["after_json"])
+
+
+def test_membership_changes_are_recorded_in_the_audit_chain(users_client: TestClient):
+    """Should write an update/user row for a grant and another for a revocation."""
+    user = _user()
+    workspace = _workspace()
+    db = FakeIdentityDB(users=[user], workspaces=[workspace])
+    _as_admin(db)
+
+    granted = users_client.post(
+        f"/api/users/{user.id}/memberships",
+        json={"workspace_id": str(workspace.id), "role": "scientist"},
+    )
+    assert granted.status_code == 200, granted.text
+    revoked = users_client.delete(f"/api/users/{user.id}/memberships/{workspace.id}")
+    assert revoked.status_code == 200, revoked.text
+
+    grant_row, revoke_row = db.audit_rows
+    assert grant_row["after_json"] == {
+        "event": "membership_assigned",
+        "workspace_id": str(workspace.id),
+        "role": "scientist",
+    }
+    assert revoke_row["after_json"] == {
+        "event": "membership_revoked",
+        "workspace_id": str(workspace.id),
+        "role": None,
+    }
+    assert {row["target_id"] for row in db.audit_rows} == {str(user.id)}
 
 
 def test_create_user_reports_a_role_the_database_does_not_have(users_client: TestClient):
