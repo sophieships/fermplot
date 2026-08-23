@@ -136,7 +136,9 @@ describe('FileUpload success routing', () => {
       file_id: null,
       job_id: null,
       is_duplicate: true,
-      time_ranges: { 'OD 600': [0, 24] },
+      rows_processed: 0,
+      columns_detected: [],
+      time_ranges: {},
     });
     vi.mocked(apiClient.upload).mockResolvedValue(duplicateResponse);
 
@@ -147,6 +149,14 @@ describe('FileUpload success routing', () => {
 
     const link = await screen.findByRole('link', { name: 'View run' });
     expect(link).toHaveAttribute('href', `/runs/${uploadResponse.run_id}`);
+    expect(screen.getByText('Duplicate upload recognized')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${uploadResponse.filename} was recognized as a duplicate of existing data in run ${uploadResponse.run_id}. No new rows were added.`
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Rows Processed:')).not.toBeInTheDocument();
+    expect(screen.queryByText('Time Ranges:')).not.toBeInTheDocument();
     await waitFor(
       () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
       { timeout: 4000 }

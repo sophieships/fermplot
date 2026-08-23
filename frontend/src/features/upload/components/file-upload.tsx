@@ -148,7 +148,9 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       });
       setBackendResponse(data);
       setUploadMessage(
-        `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
+        data.is_duplicate
+          ? `${data.filename} was recognized as a duplicate of existing data in run ${data.run_id}. No new rows were added.`
+          : `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
       );
       setSelectedFiles([]);
       onUploadComplete?.(true, data.filename);
@@ -186,7 +188,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
-  const isSuccess = uploadMessage?.includes('Successfully');
+  const isSuccess = backendResponse !== null;
   const dropZoneClasses = isDragOver
     ? 'border-primary bg-primary/10'
     : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
@@ -352,44 +354,54 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       {backendResponse && (
         <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
           <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
-            Upload Analysis Complete
+            {backendResponse.is_duplicate ? 'Duplicate upload recognized' : 'Upload Analysis Complete'}
           </h4>
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between">
-              <span className="text-green-700 dark:text-green-400">Rows Processed:</span>
+          {backendResponse.is_duplicate ? (
+            <p className="text-xs text-green-700 dark:text-green-400">
+              This file already exists in run{' '}
               <span className="font-mono text-green-800 dark:text-green-300">
-                {backendResponse.rows_processed}
+                {backendResponse.run_id}
               </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-green-700 dark:text-green-400">Columns Detected:</span>
-              <span className="font-mono text-green-800 dark:text-green-300">
-                {backendResponse.columns_detected.length}
-              </span>
-            </div>
-            <div className="mt-3">
-              <span className="text-green-700 dark:text-green-400">Time Ranges:</span>
-              <div className="mt-1 max-h-24 overflow-y-auto">
-                {Object.entries(backendResponse.time_ranges)
-                  .slice(0, 5)
-                  .map(([variable, range]) => (
-                    <div key={variable} className="flex justify-between text-xs">
-                      <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
-                        {variable}:
-                      </span>
-                      <span className="font-mono text-green-700 dark:text-green-300">
-                        {formatTimeRange(range)}
-                      </span>
+              . No new rows were added.
+            </p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-green-700 dark:text-green-400">Rows Processed:</span>
+                <span className="font-mono text-green-800 dark:text-green-300">
+                  {backendResponse.rows_processed}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-green-700 dark:text-green-400">Columns Detected:</span>
+                <span className="font-mono text-green-800 dark:text-green-300">
+                  {backendResponse.columns_detected.length}
+                </span>
+              </div>
+              <div className="mt-3">
+                <span className="text-green-700 dark:text-green-400">Time Ranges:</span>
+                <div className="mt-1 max-h-24 overflow-y-auto">
+                  {Object.entries(backendResponse.time_ranges)
+                    .slice(0, 5)
+                    .map(([variable, range]) => (
+                      <div key={variable} className="flex justify-between text-xs">
+                        <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
+                          {variable}:
+                        </span>
+                        <span className="font-mono text-green-700 dark:text-green-300">
+                          {formatTimeRange(range)}
+                        </span>
+                      </div>
+                    ))}
+                  {Object.keys(backendResponse.time_ranges).length > 5 && (
+                    <div className="text-xs text-green-600 dark:text-green-400 italic">
+                      ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
                     </div>
-                  ))}
-                {Object.keys(backendResponse.time_ranges).length > 5 && (
-                  <div className="text-xs text-green-600 dark:text-green-400 italic">
-                    ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
           <div className="mt-3 text-xs text-green-600 dark:text-green-400">
             <Link
               href={`/runs/${backendResponse.run_id}`}
