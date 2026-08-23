@@ -110,3 +110,24 @@ def test_needs_rehash_detects_outdated_and_missing_hashes():
     assert needs_rehash("") is True
     assert needs_rehash(weaker) is True
     assert needs_rehash("not-a-hash") is True
+
+
+def test_warming_the_hasher_removes_the_first_unknown_account_penalty():
+    """Should leave the dummy hash cached, so no sign-in pays to build it.
+
+    The dummy verify is what makes an unknown email cost the same work as a
+    known one. Computing it lazily meant the first unknown-email sign-in a
+    worker handled was measurably slower — one clean enumeration sample per
+    process.
+    """
+    from app.core.passwords import _dummy_hash, warm_password_hasher
+
+    _dummy_hash.cache_clear()
+    assert _dummy_hash.cache_info().currsize == 0
+
+    warm_password_hasher()
+
+    assert _dummy_hash.cache_info().currsize == 1
+    misses_before = _dummy_hash.cache_info().misses
+    verify_password("anything at all", None)
+    assert _dummy_hash.cache_info().misses == misses_before

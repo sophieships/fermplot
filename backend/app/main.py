@@ -2,6 +2,8 @@
 
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -33,6 +35,7 @@ from app.api.endpoints import (
 )
 from app.core.auth import workspace_enforcement_enabled
 from app.core.origins import allowed_origins
+from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import AuditContextMiddleware
@@ -45,7 +48,14 @@ from app.services.curation_errors import (
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="FermPlot API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Prepare anything whose first use would otherwise be observably slower."""
+    warm_password_hasher()
+    yield
+
+
+app = FastAPI(title="FermPlot API", version="0.1.0", lifespan=lifespan)
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
