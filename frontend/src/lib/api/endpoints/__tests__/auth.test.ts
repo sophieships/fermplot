@@ -67,6 +67,31 @@ describe('authAPI', () => {
     expect(result.display_name).toBe('Ada');
   });
 
+  it('does not retry a 429 from /auth/login', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ detail: 'rate limited' }, 429));
+
+    await expect(
+      authAPI.login({ email: 'ada@example.com', password: 'secret' })
+    ).rejects.toMatchObject({ status: 429 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a 429 from /auth/request-access', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ detail: 'rate limited' }, 429));
+
+    await expect(
+      authAPI.requestAccess({
+        email: 'new@example.com',
+        display_name: 'New',
+        organization: null,
+        reason: null,
+      })
+    ).rejects.toMatchObject({ status: 429 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses an invalid email before fetching', () => {
     expect(() => authAPI.login({ email: 'not-an-email', password: 'x' })).toThrow(ValidationError);
     expect(fetchMock).not.toHaveBeenCalled();

@@ -34,11 +34,16 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 // `NEXT_PUBLIC_API_URL` is ever pointed at a different origin, these calls need
 // `credentials: 'include'` AND the backend's ALLOWED_ORIGINS must list this
 // origin, or the cookies silently stop being sent.
-const noWorkspace = { workspaceId: null } as const;
+//
+// `retry: { times: 1 }` everywhere: the client's default retries 429 and 5xx
+// three times with backoff, which on these routes burns the login limit and
+// delays the "too many attempts" message by seconds. One attempt, one answer.
+const noWorkspace = { workspaceId: null, retry: { times: 1 } } as const;
 
 export const authAPI = {
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
     apiClient.get<Principal>('/auth/me', {
+      retry: { times: 1 },
       ...config,
       workspaceId,
       schema: PrincipalSchema,
