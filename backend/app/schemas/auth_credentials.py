@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH
 
 
@@ -21,6 +22,6 @@ class LoginRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, value: str) -> str:
-        """Fold a submitted address to the lower-case form accounts are stored in."""
-        return value.strip().lower()
+    def normalize_address(cls, value: str) -> str:
+        """Fold a submitted address to the form accounts are stored in."""
+        return normalize_email(value)

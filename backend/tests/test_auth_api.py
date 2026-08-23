@@ -1483,3 +1483,40 @@ def test_refresh_is_unavailable_outside_jwt_mode(
     response = auth_client.post("/api/auth/refresh")
 
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "submitted",
+    ["not-an-address", "has space@example.com", "newline@example.com\nSign-in refused for"],
+)
+def test_login_refuses_a_value_that_cannot_be_an_account_address(
+    auth_client: TestClient,
+    jwt_mode,
+    submitted: str,
+):
+    """Should refuse input no account could be stored under.
+
+    This is not an enumeration oracle: it reports only that the submitted value
+    is not an address, which the sender already knows. It is also what keeps an
+    interior newline out of the sign-in warning log.
+    """
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": submitted, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 422
+
+
+def test_login_refuses_an_unknown_field(auth_client: TestClient, jwt_mode):
+    """Should refuse an unrecognised key rather than dropping it."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD, "admin": True},
+    )
+
+    assert response.status_code == 422

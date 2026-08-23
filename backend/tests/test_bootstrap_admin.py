@@ -12,7 +12,6 @@ from app.db.bootstrap_admin import (
     ADMIN_ROLE_NAME,
     BootstrapAdminError,
     bootstrap_admin,
-    normalize_email,
 )
 from app.main import app
 from app.models.domain import (
@@ -133,9 +132,14 @@ def test_bootstrap_normalizes_the_administrator_address():
 
 
 def test_bootstrap_rejects_a_value_that_is_not_an_address():
-    """Should refuse before writing anything."""
-    with pytest.raises(BootstrapAdminError):
-        normalize_email("not-an-address")
+    """Should refuse before writing anything, as an operator-facing error."""
+    db = FakeBootstrapDB()
+
+    with pytest.raises(BootstrapAdminError, match="Not an email address"):
+        bootstrap_admin(db, email="not-an-address", password_provider=_password)
+
+    assert db.tables[User] == []
+    assert db.committed == 0
 
 
 def test_a_second_run_is_a_no_op():

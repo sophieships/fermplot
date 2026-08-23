@@ -22,6 +22,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.emails import normalize_email
 from app.core.passwords import PasswordPolicyError, hash_password
 from app.models.domain import (
     Role,
@@ -66,18 +67,16 @@ class BootstrapResult:
     changes: tuple[str, ...]
 
 
-def normalize_email(raw: str) -> str:
-    """Fold an address to the single form sign-in looks accounts up by.
+def _account_email(raw: str) -> str:
+    """Apply the shared address rule, as an operator-facing error.
 
     Raises:
-        BootstrapAdminError: If the value is empty or is not an address.
+        BootstrapAdminError: If the value cannot be an account address.
     """
-    email = raw.strip().lower()
-    if not email:
-        raise BootstrapAdminError("An administrator email is required")
-    if "@" not in email or any(character.isspace() for character in email):
-        raise BootstrapAdminError(f"{raw!r} is not an email address")
-    return email
+    try:
+        return normalize_email(raw)
+    except ValueError as exc:
+        raise BootstrapAdminError(str(exc)) from None
 
 
 def _admin_role(db: Session) -> Role:
@@ -131,7 +130,7 @@ def bootstrap_admin(
             is not set, if the password is unusable, or if the role vocabulary
             is missing.
     """
-    normalized = normalize_email(email)
+    normalized = _account_email(email)
     changes: list[str] = []
 
     user = db.query(User).filter(User.email == normalized).first()

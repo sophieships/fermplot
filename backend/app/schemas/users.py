@@ -8,13 +8,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
+from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.models.domain import ROLE_NAMES
-
-
-def _normalized_email(value: str) -> str:
-    """Fold an address to the single form accounts are stored and matched in."""
-    return value.strip().lower()
 
 
 class UserMembershipRead(BaseModel):
@@ -73,9 +69,9 @@ class UserCreateRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, value: str) -> str:
+    def normalize_address(cls, value: str) -> str:
         """Store the address in the form sign-in will look it up by."""
-        return _normalized_email(value)
+        return normalize_email(value)
 
     @field_validator("platform_roles")
     @classmethod
