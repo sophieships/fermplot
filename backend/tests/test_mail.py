@@ -114,6 +114,22 @@ def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
     assert request["Content"]["Simple"]["Body"]["Text"]["Data"] == "Body"
 
 
+def test_ses_backend_names_the_configuration_set_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Should route the send through EMAIL_SES_CONFIGURATION_SET, and omit it when unset."""
+    monkeypatch.setenv("EMAIL_BACKEND", "ses")
+    monkeypatch.delenv("EMAIL_SES_CONFIGURATION_SET", raising=False)
+    calls = _install_fake_boto3(monkeypatch)
+    send_email(to="person@example.com", subject="Subject", text="Body")
+    assert "ConfigurationSetName" not in calls[1]
+
+    monkeypatch.setenv("EMAIL_SES_CONFIGURATION_SET", " fermplot-beta ")
+    calls = _install_fake_boto3(monkeypatch)
+    send_email(to="person@example.com", subject="Subject", text="Body")
+    assert calls[1]["ConfigurationSetName"] == "fermplot-beta"
+
+
 def test_ses_failure_is_logged_and_reported_not_raised(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):

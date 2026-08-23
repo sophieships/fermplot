@@ -33,6 +33,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
+import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/use-access-requests';
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -189,7 +190,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
   const { openModal } = useKeyboardShortcuts();
   const { principal } = useCurrentUser();
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
-  const navMain = isPlatformAdmin ? [...data.navMain, ...adminNav] : data.navMain;
+  // Only asked for when the answer can be shown: for anyone else the request
+  // would just 403.
+  const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
+  const navMain = isPlatformAdmin
+    ? [...data.navMain, ...adminNav.map((item) => ({ ...item, badge: pendingCount }))]
+    : data.navMain;
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>

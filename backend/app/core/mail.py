@@ -23,6 +23,7 @@ FROM_ENV = "EMAIL_FROM"
 NOTIFY_TO_ENV = "ACCESS_REQUEST_NOTIFY_TO"
 PUBLIC_APP_URL_ENV = "PUBLIC_APP_URL"
 REGION_ENVS = ("AWS_REGION", "AWS_DEFAULT_REGION")
+CONFIGURATION_SET_ENV = "EMAIL_SES_CONFIGURATION_SET"
 
 DEFAULT_BACKEND = "console"
 DEFAULT_FROM = "FermPlot <noreply@fermplot.com>"
@@ -68,6 +69,18 @@ def public_app_url() -> str:
     return (os.getenv(PUBLIC_APP_URL_ENV) or DEFAULT_PUBLIC_APP_URL).rstrip("/")
 
 
+def ses_configuration_set() -> str | None:
+    """Return the SES configuration set sends are routed through, if one is named.
+
+    The set is where bounce, complaint and reject events are published from, so
+    a deployment that names it here keeps that reporting even if the sending
+    identity's default set is ever cleared. ``None`` leaves the choice to SES
+    (the identity's default, or no set at all).
+    """
+    value = os.getenv(CONFIGURATION_SET_ENV, "").strip()
+    return value or None
+
+
 def _region() -> str:
     for name in REGION_ENVS:
         value = os.getenv(name)
@@ -94,16 +107,20 @@ def _send_ses(*, to: str, subject: str, text: str) -> bool:
     import boto3
 
     client = boto3.client("sesv2", region_name=_region())
-    client.send_email(
-        FromEmailAddress=sender_address(),
-        Destination={"ToAddresses": [to]},
-        Content={
+    request = {
+        "FromEmailAddress": sender_address(),
+        "Destination": {"ToAddresses": [to]},
+        "Content": {
             "Simple": {
                 "Subject": {"Data": subject, "Charset": "UTF-8"},
                 "Body": {"Text": {"Data": text, "Charset": "UTF-8"}},
             }
         },
-    )
+    }
+    configuration_set = ses_configuration_set()
+    if configuration_set is not None:
+        request["ConfigurationSetName"] = configuration_set
+    client.send_email(**request)
     return True
 
 

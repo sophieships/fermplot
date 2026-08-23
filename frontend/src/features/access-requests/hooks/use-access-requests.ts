@@ -38,6 +38,29 @@ export function useAccessRequests(status: AccessRequestStatus, { enabled = true 
   });
 }
 
+// How often the sidebar re-asks while the tab is in the foreground. The admin
+// page shares this query key, so an approve or decline there updates the badge
+// through the same invalidation with no second request.
+const PENDING_COUNT_REFRESH_MS = 60_000;
+
+/**
+ * The number of sign-up requests awaiting a decision, for the sidebar badge.
+ *
+ * Returns `null` until the first answer arrives (and always when disabled), so
+ * a caller can tell "none pending" from "not known yet" and show nothing for
+ * the latter rather than a misleading 0.
+ */
+export function usePendingAccessRequestCount({ enabled = true } = {}): number | null {
+  const { data } = useQuery({
+    queryKey: [...ACCESS_REQUESTS_KEY, 'pending'],
+    queryFn: () => accessRequestsAPI.list('pending'),
+    enabled,
+    refetchInterval: enabled ? PENDING_COUNT_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
+  });
+  return data?.total ?? null;
+}
+
 export function useAccessRequestMutations() {
   const queryClient = useQueryClient();
   // Every outcome, including a 409 for a request someone else just decided,
