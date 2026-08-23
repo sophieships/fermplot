@@ -264,6 +264,7 @@ class AnalysisService:
                     "measurement_ids": [],
                     "display_name": identity.variable_display_name or var_name,
                     "unit": identity.unit,
+                    "units": [identity.unit] if identity.unit is not None else [],
                     "method": getattr(metric, "method", None),
                     "basis": getattr(metric, "basis", None),
                     "qualities": [],
@@ -273,6 +274,10 @@ class AnalysisService:
             variables[var_name]["times"].append(measurement.time_hours)
             variables[var_name]["values"].append(measurement.value_numeric)
             variables[var_name]["qualities"].append(getattr(measurement, "quality", "good"))
+            if identity.unit is not None and identity.unit not in variables[var_name]["units"]:
+                variables[var_name]["units"].append(identity.unit)
+            observed_units = variables[var_name]["units"]
+            variables[var_name]["unit"] = observed_units[0] if len(observed_units) == 1 else None
             measurement_id = getattr(measurement, "id", None)
             if measurement_id is not None:
                 variables[var_name]["measurement_ids"].append(str(measurement_id))

@@ -79,6 +79,27 @@ def _low_quality_warnings(
     ]
 
 
+def _mixed_unit_warnings(
+    *,
+    result_type: str,
+    role: str,
+    variable: AnalysisVariableState,
+) -> list[AnalysisWarning]:
+    units = sorted(set(variable["units"]))
+    if len(units) <= 1:
+        return []
+    return [
+        _warning(
+            AnalysisWarningCode.UNIT_MISMATCH,
+            f"{result_type} used a {role} series with mixed units.",
+            result_type=result_type,
+            role=role,
+            variable_code=variable["code"],
+            units=units,
+        )
+    ]
+
+
 def _sparse_warning(
     *,
     result_type: str,
@@ -187,6 +208,11 @@ class GrowthMethod:
         growth["variable_used"] = biomass["display_name"]
         warnings = [
             *_low_quality_warnings("biomass", biomass),
+            *_mixed_unit_warnings(
+                result_type="growth_rate",
+                role="biomass",
+                variable=biomass,
+            ),
             *filter(
                 None,
                 [
@@ -255,6 +281,12 @@ class YieldMethod:
         warnings.extend(_low_quality_warnings("product", product))
         warnings.extend(_low_quality_warnings("substrate", substrate))
         warnings.extend(
+            _mixed_unit_warnings(result_type="yield", role="product", variable=product)
+        )
+        warnings.extend(
+            _mixed_unit_warnings(result_type="yield", role="substrate", variable=substrate)
+        )
+        warnings.extend(
             _qualifier_warnings(
                 result_type="yield",
                 product=product,
@@ -303,6 +335,11 @@ class ProductivityMethod:
         productivity["product_variable"] = product["display_name"]
         warnings = [
             *_low_quality_warnings("product", product),
+            *_mixed_unit_warnings(
+                result_type="productivity",
+                role="product",
+                variable=product,
+            ),
             _warning(
                 AnalysisWarningCode.MISSING_CONTEXT,
                 "Productivity was calculated over observed endpoints without "
@@ -349,6 +386,7 @@ class PeakMethod:
         warnings: list[AnalysisWarning] = []
         peaks = _json_object(self.calculator.detect_peaks(peak["times"], peak["values"]))
         warnings.extend(_low_quality_warnings("peak", peak))
+        warnings.extend(_mixed_unit_warnings(result_type="peaks", role="peak", variable=peak))
         sparse_warning = _sparse_warning(
             result_type="peaks",
             variable=peak,
