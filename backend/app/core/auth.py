@@ -44,8 +44,8 @@ INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 class AuthMode(str, Enum):
     """Supported authentication modes.
 
-    JWT resolves session tokens but nothing issues them yet, so the mode is
-    inert until a sign-in endpoint exists.
+    JWT resolves the session tokens ``POST /api/auth/login`` issues, from the
+    ``fermplot_access`` cookie or a Bearer header.
     """
 
     API_KEY = "api_key"

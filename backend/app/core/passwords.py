@@ -26,6 +26,18 @@ def _dummy_hash() -> str:
     return _context.hash("dummy-password-for-constant-work")
 
 
+def warm_password_hasher() -> None:
+    """Precompute the dummy hash so the first unknown-account sign-in is not slower.
+
+    ``_dummy_hash`` is cached but computed lazily, and it is only reached when
+    no account matched. That made the very first unknown-email sign-in a worker
+    handled pay an extra Argon2 hash — roughly doubling its latency against a
+    known-email request, which is the enumeration signal the dummy verify exists
+    to remove. One sample per process, so call this before serving traffic.
+    """
+    _dummy_hash()
+
+
 def hash_password(raw: str) -> str:
     """Hash a raw password with Argon2id.
 

@@ -92,6 +92,9 @@ fi
 if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   echo "Validating workspace enforcement schema through DATABASE_URL..."
   python -m app.db.workspace_readiness
+  # Identity seeding is development-only on purpose. A production database gets
+  # its first administrator from an explicit operator command that must never run
+  # unattended: python -m app.db.bootstrap_admin
   if [ "${ENV:-production}" = "development" ]; then
     echo "Ensuring deterministic development personas..."
     python -m app.db.seeds.runner development

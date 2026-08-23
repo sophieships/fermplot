@@ -35,6 +35,12 @@ engine = create_engine(
     max_overflow=POOL_MAX_OVERFLOW,
     pool_timeout=POOL_TIMEOUT,
     pool_pre_ping=True,
+    # A DBAPI error otherwise renders as `[parameters: (...)]` with every bound
+    # value, and uvicorn writes that to the log with the traceback. Since
+    # `users.password_hash` became a bound parameter, that is an Argon2 hash —
+    # an offline-cracking target — in plain text in the log. Statement text and
+    # the driver's own message still make the failure diagnosable.
+    hide_parameters=True,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

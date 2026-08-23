@@ -99,6 +99,26 @@ def _ttl(variable_name: str, default: timedelta) -> timedelta:
     return timedelta(seconds=seconds)
 
 
+def access_ttl() -> timedelta:
+    """Return the configured access-token lifetime.
+
+    Returns:
+        ``JWT_ACCESS_TTL_SECONDS`` or the 15-minute default. The sign-in
+        endpoint needs this to give the access cookie the same lifetime as the
+        token inside it.
+    """
+    return _ttl(ACCESS_TTL_ENV, DEFAULT_ACCESS_TTL)
+
+
+def refresh_ttl() -> timedelta:
+    """Return the configured refresh-token lifetime.
+
+    Returns:
+        ``JWT_REFRESH_TTL_SECONDS`` or the 14-day default.
+    """
+    return _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL)
+
+
 def _issue(principal_id: UUID, token_type: TokenType, ttl: timedelta) -> str:
     """Sign one token for a principal."""
     issued_at = datetime.now(UTC)
@@ -125,7 +145,7 @@ def issue_access_token(principal_id: UUID, *, ttl: timedelta | None = None) -> s
     return _issue(
         principal_id,
         TokenType.ACCESS,
-        ttl if ttl is not None else _ttl(ACCESS_TTL_ENV, DEFAULT_ACCESS_TTL),
+        ttl if ttl is not None else access_ttl(),
     )
 
 
@@ -142,7 +162,7 @@ def issue_refresh_token(principal_id: UUID, *, ttl: timedelta | None = None) -> 
     return _issue(
         principal_id,
         TokenType.REFRESH,
-        ttl if ttl is not None else _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL),
+        ttl if ttl is not None else refresh_ttl(),
     )
 
 
@@ -199,5 +219,5 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
 # this module, so the mode is compared as a literal here.
 if os.getenv("AUTH_MODE") == "jwt":
     _secret()
-    _ttl(ACCESS_TTL_ENV, DEFAULT_ACCESS_TTL)
-    _ttl(REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL)
+    access_ttl()
+    refresh_ttl()

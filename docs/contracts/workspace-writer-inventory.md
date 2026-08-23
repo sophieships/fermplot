@@ -103,3 +103,43 @@ home for the same reason: `chk_curation_actions_action_type` constrains
 `CurationAction.action_type` to seven measurement, mapping, and reversal actions,
 none of them run-level, so a run entry would need a schema change and would add
 nothing the hash-chained audit rows already provide.
+
+## Identity writers amendment (2026-08-22)
+
+Wave 1 of the sign-in run adds four sources that write identity rows, covering
+five HTTP writers between them. They are recorded here rather than in the tables
+above because the tables are a locked decision.
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/users.py` | User accounts, password hashes, platform role grants, workspace memberships | Platform-admin gate that does not wait for `WORKSPACE_ENFORCEMENT_ENABLED`; the workspace comes from an explicit `workspace_id` the admin names, never from context |
+| `app/services/users.py` | The same rows; owns the SQL, not the transaction | Refuses a membership whose workspace does not exist, before any write |
+| `app/api/endpoints/auth.py` | `users.password_hash`, on the sign-in that finds a superseded hash | Writes only the row the verified credential already identified |
+| `app/db/bootstrap_admin.py` | One workspace, one admin account, one platform role grant, one active membership | Operator command; refuses to grant administrator access on a database that already holds accounts unless `--force-add`, and never rewrites an existing password |
+
+The five HTTP writers are the platform-admin surface `POST /api/users`,
+`PATCH /api/users/{user_id}` (which is also the administrative password set),
+`POST /api/users/{user_id}/memberships`, and
+`DELETE /api/users/{user_id}/memberships/{workspace_id}` — plus the
+opportunistic password rehash on `POST /api/auth/login`.
+
+How these sit with the "Required Writer Rules" that stay in force:
+
+- **Ownership comes from resolved server context or an explicit operator
+  argument.** A membership write is the second of those: a platform admin names
+  the workspace, exactly as `scripts/backfill_runs.py` takes an explicit
+  workspace and refuses omission. These writers create no product data, so there
+  is no direct-owner column for a request body to choose.
+- **Global catalog creation is never a side effect.** The role vocabulary is
+  installed by the schema baseline (`current_schema/structural_seed.sql`). None
+  of these writers creates a role row; `bootstrap_admin` refuses and says the
+  database was never migrated.
+- **Revocation is deactivation.** `workspace_memberships.is_active` is what
+  principal resolution filters on, so deactivating revokes access while keeping
+  the grant history and the unique workspace/user slot. Deleting the row would
+  discard both.
+
+These writes are **not** recorded in the audit chain. `TargetType` has no `user`
+or `workspace_membership` member and `audit_logs_target_type_check` constrains the
+column, so auditing them needs a schema change. That is a gap worth closing, not
+a decision that they should go unrecorded.
