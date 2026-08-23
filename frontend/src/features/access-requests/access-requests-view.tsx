@@ -28,7 +28,7 @@ import type {
 } from '@/lib/validation/access-request.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ApproveDialog } from './components/approve-dialog';
-import { type IssuedInvite, InviteLinkDialog } from './components/invite-link-dialog';
+import { InviteLinkDialog, type IssuedInvite } from './components/invite-link-dialog';
 import { useAccessRequestMutations, useAccessRequests } from './hooks/use-access-requests';
 
 const STATUS_TABS: { value: AccessRequestStatus; label: string }[] = [
