@@ -162,6 +162,12 @@ publish-images:
 		echo "  cp .env.publish.example $(PUBLISH_ENV_FILE)   # then set the production values" >&2; \
 		exit 1; \
 	fi
+	@# A CR inside a value is invisible in the build log and matches nothing: the
+	@# readers compare against exact strings like "true".
+	@if LC_ALL=C grep -q "$$(printf '\r')" "./$(PUBLISH_ENV_FILE)"; then \
+		echo "publish-images: $(PUBLISH_ENV_FILE) has CRLF line endings, so every value would carry a trailing carriage return. Convert it to LF." >&2; \
+		exit 1; \
+	fi
 	@# Checked here rather than at the frontend build below, so a file missing a name
 	@# costs nothing instead of failing after the backend image has been pushed. The
 	@# unset is what makes this a test of the file rather than of whatever the calling
