@@ -1,6 +1,6 @@
 """Tests for the first-administrator bootstrap command."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,14 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.passwords import verify_password
 from app.db.bootstrap_admin import (
-    ADMIN_ROLE_NAME,
     BootstrapAdminError,
     bootstrap_admin,
 )
 from app.main import app
-from tests.identity_doubles import FakeQuery
+from tests.identity_doubles import ADMIN_ROLE_ID, FakeIdentityDB
 from app.models.domain import (
-    Role,
     User,
     UserRole,
     Workspace,
@@ -25,49 +23,6 @@ from app.models.domain import (
 
 ADMIN_EMAIL = "operator@example.com"
 ADMIN_PASSWORD = "first-administrator-password"
-ADMIN_ROLE_ID = UUID("6da0341e-a3d1-4327-9f4d-2469943bfb29")
-
-
-class FakeBootstrapDB:
-    """In-memory stand-in for the identity tables the bootstrap reads and writes.
-
-    The role vocabulary is read-only here — the command never creates a role —
-    which is what the unmigrated-database test relies on.
-    """
-
-    def __init__(self, users=None, workspaces=None, roles=None, user_roles=None, memberships=None):
-        default_roles = [Role(id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME)]
-        self.tables = {
-            User: list(users or []),
-            Workspace: list(workspaces or []),
-            Role: default_roles if roles is None else list(roles),
-            UserRole: list(user_roles or []),
-            WorkspaceMembership: list(memberships or []),
-        }
-        self._pending = []
-        self.committed = 0
-        self.rolled_back = 0
-
-    def query(self, entity):
-        return FakeQuery(self.tables[entity])
-
-    def add(self, obj):
-        self._pending.append(obj)
-
-    def flush(self):
-        for obj in self._pending:
-            if hasattr(type(obj), "id") and getattr(obj, "id", None) is None:
-                obj.id = uuid4()
-            self.tables[type(obj)].append(obj)
-        self._pending = []
-
-    def commit(self):
-        self.flush()
-        self.committed += 1
-
-    def rollback(self):
-        self._pending = []
-        self.rolled_back += 1
 
 
 def _password():
@@ -80,7 +35,7 @@ def _refusing_password():
 
 def test_bootstrap_creates_workspace_user_role_and_membership():
     """Should build the whole first-administrator chain on an empty database."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
 
     result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
 
@@ -105,7 +60,7 @@ def test_bootstrap_creates_workspace_user_role_and_membership():
 
 def test_bootstrap_normalizes_the_administrator_address():
     """Should store the address in the form sign-in looks it up by."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
 
     result = bootstrap_admin(db, email="  Operator@Example.COM ", password_provider=_password)
 
@@ -115,7 +70,7 @@ def test_bootstrap_normalizes_the_administrator_address():
 
 def test_bootstrap_rejects_a_value_that_is_not_an_address():
     """Should refuse before writing anything, as an operator-facing error."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
 
     with pytest.raises(BootstrapAdminError, match="Not an email address"):
         bootstrap_admin(db, email="not-an-address", password_provider=_password)
@@ -126,7 +81,7 @@ def test_bootstrap_rejects_a_value_that_is_not_an_address():
 
 def test_a_second_run_is_a_no_op():
     """Should find everything already in place and write nothing."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
 
     repeat = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
@@ -141,7 +96,7 @@ def test_a_second_run_is_a_no_op():
 
 def test_a_second_run_never_resets_the_password():
     """Should leave a live administrator's credentials alone."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
     original_hash = db.tables[User][0].password_hash
 
@@ -152,7 +107,7 @@ def test_a_second_run_never_resets_the_password():
 
 def test_bootstrap_refuses_when_other_accounts_exist():
     """Should refuse rather than silently add an administrator to a live system."""
-    db = FakeBootstrapDB(
+    db = FakeIdentityDB(
         users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
     )
 
@@ -165,7 +120,7 @@ def test_bootstrap_refuses_when_other_accounts_exist():
 
 def test_force_add_creates_an_administrator_alongside_existing_accounts():
     """Should add one when the operator says so explicitly."""
-    db = FakeBootstrapDB(
+    db = FakeIdentityDB(
         users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
     )
 
@@ -183,7 +138,7 @@ def test_force_add_creates_an_administrator_alongside_existing_accounts():
 def test_bootstrap_adopts_an_existing_workspace():
     """Should reuse a workspace with that slug rather than making a second one."""
     workspace = Workspace(id=uuid4(), slug="default", name="Already Here", status="active")
-    db = FakeBootstrapDB(workspaces=[workspace])
+    db = FakeIdentityDB(workspaces=[workspace])
 
     result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
 
@@ -194,7 +149,7 @@ def test_bootstrap_adopts_an_existing_workspace():
 
 def test_bootstrap_reactivates_a_revoked_membership():
     """Should restore access rather than leaving the administrator locked out."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
     membership = db.tables[WorkspaceMembership][0]
     membership.is_active = False
@@ -207,7 +162,7 @@ def test_bootstrap_reactivates_a_revoked_membership():
 
 def test_bootstrap_refuses_an_unmigrated_database():
     """Should say the schema is missing, not invent a role vocabulary."""
-    db = FakeBootstrapDB(roles=[])
+    db = FakeIdentityDB(roles=[])
 
     with pytest.raises(BootstrapAdminError, match="schema baseline"):
         bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
@@ -215,7 +170,7 @@ def test_bootstrap_refuses_an_unmigrated_database():
 
 def test_bootstrap_refuses_a_password_below_the_policy_floor():
     """Should refuse a weak first password instead of storing its hash."""
-    db = FakeBootstrapDB()
+    db = FakeIdentityDB()
 
     with pytest.raises(BootstrapAdminError, match="at least"):
         bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=lambda: "short")
@@ -274,7 +229,7 @@ def test_bootstrap_refuses_to_promote_an_existing_account():
     person was silently granted platform admin on a live database.
     """
     ordinary = User(id=uuid4(), email=ADMIN_EMAIL, display_name="Ordinary Person")
-    db = FakeBootstrapDB(users=[ordinary])
+    db = FakeIdentityDB(users=[ordinary])
 
     with pytest.raises(BootstrapAdminError, match="will not promote an existing account"):
         bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
@@ -292,7 +247,7 @@ def test_force_add_promotes_an_existing_account_without_touching_its_password():
         display_name="Ordinary Person",
         password_hash="$argon2id$v=19$m=65536,t=3,p=4$their-own-hash",
     )
-    db = FakeBootstrapDB(users=[ordinary])
+    db = FakeIdentityDB(users=[ordinary])
 
     result = bootstrap_admin(
         db,
