@@ -46,6 +46,10 @@ export function isAuthRoute(pathname: string): boolean {
  */
 export function shouldAttemptRefresh(url: string): boolean {
   if (!sessionAuthEnabled()) return false;
+  // On /login, /request-access and /invite the visitor is expected to be
+  // anonymous; refreshing there would turn every visit into a refused refresh
+  // (a backend warning and a rate-limit hit) for nothing.
+  if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) return false;
   let pathname: string;
   try {
     pathname = new URL(url, 'http://placeholder.invalid').pathname;
@@ -76,6 +80,8 @@ export function safeNextPath(candidate: string | null | undefined, fallback = '/
   return candidate;
 }
 
+const REFRESH_TIMEOUT_MS = 30_000;
+
 let inflightRefresh: Promise<boolean> | null = null;
 
 /**
@@ -93,6 +99,9 @@ export function refreshSession(): Promise<boolean> {
       const response = await fetch(`${apiBase()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // Every 401'd request awaits this one promise, so a hung refresh would
+        // hang all of them; the timeout matches the client's default.
+        signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
       return response.ok;
     } catch {

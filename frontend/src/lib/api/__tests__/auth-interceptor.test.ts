@@ -129,14 +129,29 @@ describe('refresh-once-on-401', () => {
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
   });
 
-  it('never redirects away from an auth route', async () => {
-    location.pathname = '/login';
-    location.search = '';
+  it('neither refreshes nor redirects on an auth route', async () => {
+    for (const pathname of ['/login', '/request-access', '/invite/accept']) {
+      fetchMock.mockReset();
+      location.pathname = pathname;
+      location.search = '';
+      fetchMock.mockResolvedValueOnce(unauthorized());
+
+      await expect(apiClient.get('/auth/me'), pathname).rejects.toBeInstanceOf(APIError);
+
+      expect(calledUrls(), pathname).toEqual(['http://localhost:3100/api/auth/me']);
+      expect(assign).not.toHaveBeenCalled();
+    }
+  });
+
+  it('bounds the refresh call with a timeout signal', async () => {
     fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized());
 
-    await expect(apiClient.get('/auth/me')).rejects.toBeInstanceOf(APIError);
+    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
 
-    expect(assign).not.toHaveBeenCalled();
+    const refreshCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/refresh'));
+    expect(refreshCall).toBeDefined();
+    const init = refreshCall?.[1] as RequestInit;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('leaves 401s alone outside jwt mode', async () => {
@@ -159,6 +174,9 @@ describe('auth-session helpers', () => {
     expect(shouldAttemptRefresh('/api/auth/accept-invite')).toBe(false);
     expect(shouldAttemptRefresh('/api/auth/request-access')).toBe(false);
     expect(shouldAttemptRefresh('/api/auth/invite?token=x')).toBe(false);
+
+    location.pathname = '/invite/accept';
+    expect(shouldAttemptRefresh('/api/runs')).toBe(false);
   });
 
   it('recognises the auth route group', () => {
