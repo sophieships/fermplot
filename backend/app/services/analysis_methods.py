@@ -105,12 +105,18 @@ def _error_warning(
     error = result.get("error")
     if not isinstance(error, str) or not error:
         return None
-    return _warning(
-        AnalysisWarningCode.SPARSE_DATA,
-        f"{result_type} calculation returned a sparse-data diagnostic.",
-        result_type=result_type,
-        error=error,
+    error_code = result.get("error_code")
+    code = (
+        AnalysisWarningCode.NON_POSITIVE_SUBSTRATE_CONSUMPTION
+        if error_code == AnalysisWarningCode.NON_POSITIVE_SUBSTRATE_CONSUMPTION
+        else AnalysisWarningCode.SPARSE_DATA
     )
+    message = (
+        "Yield requires positive substrate consumption."
+        if code == AnalysisWarningCode.NON_POSITIVE_SUBSTRATE_CONSUMPTION
+        else f"{result_type} calculation returned a sparse-data diagnostic."
+    )
+    return _warning(code, message, result_type=result_type, error=error)
 
 
 def _qualifier_warnings(

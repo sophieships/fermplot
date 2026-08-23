@@ -424,6 +424,57 @@ def test_analysis_service_records_structured_warnings():
     }.issubset(warning_codes)
 
 
+def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning():
+    """A degenerate yield should be warning-labelled and never materialize as zero."""
+    product = _metric("product", "Product", "product", basis="mass")
+    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    run_id = uuid4()
+    rows = [
+        (_measurement(product, 0.0, 0.0), product),
+        (_measurement(product, 2.0, 2.0), product),
+        (_measurement(substrate, 0.0, 10.0), substrate),
+        (_measurement(substrate, 2.0, 10.0), substrate),
+    ]
+    for measurement, _ in rows:
+        measurement.run_id = run_id
+    db = FakeAnalysisDB(
+        query_sequence=[
+            FakeQuery(items=rows),
+            FakeQuery(items=[]),
+            FakeQuery(items=[product]),
+            FakeQuery(items=[substrate]),
+            FakeQuery(items=[]),
+        ]
+    )
+
+    execution = AnalysisService().run_run_analysis(
+        db,
+        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
+        quality_filter=None,
+        parameters=None,
+        ctx=AuditContext(actor_name="tester", source="test"),
+    )
+    metrics = DerivedMetricService().materialize_analysis_run(
+        db,
+        analysis_run=execution.analysis_run,
+        lineage_hash="current-hash",
+    )
+    yield_metric = next(metric for metric in metrics if metric.result_type == "yield")
+
+    assert yield_metric.value_numeric is None
+    assert yield_metric.value_json["scalar_outputs"]["yield"] is None
+    assert yield_metric.value_json["warnings"] == [
+        {
+            "code": "non_positive_substrate_consumption",
+            "message": "Yield requires positive substrate consumption.",
+            "detail": {
+                "result_type": "yield",
+                "error": "Substrate consumption must be positive",
+            },
+        }
+    ]
+
+
 def test_analysis_service_can_run_against_run_input():
     """Service should support run-centric analysis inputs."""
     biomass = _metric("biomass", "Biomass", "biomass")

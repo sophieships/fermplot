@@ -148,7 +148,13 @@ class BioprocessCalculator:
         product_formed = product_final - product_initial
 
         if substrate_consumed <= 0:
-            return {"yield": 0, "substrate_consumed": 0, "product_formed": product_formed}
+            return {
+                "yield": None,
+                "substrate_consumed": substrate_consumed,
+                "product_formed": product_formed,
+                "error_code": "non_positive_substrate_consumption",
+                "error": "Substrate consumption must be positive",
+            }
 
         return {
             "yield": product_formed / substrate_consumed,
