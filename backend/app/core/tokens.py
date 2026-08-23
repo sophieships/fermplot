@@ -28,6 +28,8 @@ INVITE_TTL_ENV = "JWT_INVITE_TTL_SECONDS"
 PASSWORD_RESET_TTL_ENV = "JWT_PASSWORD_RESET_TTL_SECONDS"
 # The claim an invite token binds to the account's credential at issue time.
 PASSWORD_FINGERPRINT_CLAIM = "pwf"
+# The claim a refresh token carries naming its persisted session family.
+SESSION_CLAIM = "sid"
 SECRET_ENV = "JWT_SECRET"
 # RFC 7518 §3.2: an HMAC-SHA256 key must be at least as long as the digest.
 MIN_SECRET_LENGTH = 32
@@ -75,6 +77,8 @@ class TokenClaims:
         password_fingerprint: For invite and password-reset tokens, the
             fingerprint of the account's password hash when the link was
             issued; ``None`` for session tokens.
+        session_id: For refresh tokens, the persisted ``user_sessions`` row
+            the token belongs to; ``None`` for the other types.
     """
 
     subject: UUID
@@ -83,6 +87,7 @@ class TokenClaims:
     expires_at: datetime
     token_id: str
     password_fingerprint: str | None = None
+    session_id: UUID | None = None
 
 
 def _secret() -> str:
@@ -179,6 +184,7 @@ def _issue(
     token_type: TokenType,
     ttl: timedelta,
     extra_claims: dict[str, str] | None = None,
+    token_id: str | None = None,
 ) -> str:
     """Sign one token for a principal."""
     issued_at = datetime.now(UTC)
@@ -187,7 +193,7 @@ def _issue(
         "typ": token_type.value,
         "iat": issued_at,
         "exp": issued_at + ttl,
-        "jti": uuid4().hex,
+        "jti": token_id or uuid4().hex,
         **(extra_claims or {}),
     }
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM)
@@ -210,11 +216,22 @@ def issue_access_token(principal_id: UUID, *, ttl: timedelta | None = None) -> s
     )
 
 
-def issue_refresh_token(principal_id: UUID, *, ttl: timedelta | None = None) -> str:
-    """Issue a long-lived refresh token for a principal.
+def issue_refresh_token(
+    principal_id: UUID,
+    *,
+    session_id: UUID,
+    token_id: str | None = None,
+    ttl: timedelta | None = None,
+) -> str:
+    """Issue a long-lived refresh token for a principal, bound to a session family.
 
     Args:
         principal_id: The principal the token authenticates.
+        session_id: The ``user_sessions`` row this token belongs to. Required:
+            a refresh token with no family cannot be checked for reuse, so
+            ``decode_token`` refuses one.
+        token_id: The ``jti`` to sign in, when the caller has already recorded
+            it as the family's current one; a fresh one otherwise.
         ttl: Lifetime override; defaults to ``JWT_REFRESH_TTL_SECONDS`` or 14 days.
 
     Returns:
@@ -224,6 +241,8 @@ def issue_refresh_token(principal_id: UUID, *, ttl: timedelta | None = None) -> 
         principal_id,
         TokenType.REFRESH,
         ttl if ttl is not None else refresh_ttl(),
+        {SESSION_CLAIM: str(session_id)},
+        token_id=token_id,
     )
 
 
@@ -324,6 +343,16 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         if not isinstance(fingerprint, str) or not fingerprint:
             raise InvalidToken(f"{expected_type.value} token carries no password fingerprint")
 
+    session_id: UUID | None = None
+    if expected_type is TokenType.REFRESH:
+        # A refresh token from before session families were persisted has no
+        # sid; it cannot be checked for reuse, so it is not accepted. The cost
+        # is one forced sign-in per browser at the deploy that introduced this.
+        try:
+            session_id = UUID(payload[SESSION_CLAIM])
+        except (KeyError, AttributeError, TypeError, ValueError) as exc:
+            raise InvalidToken("Refresh token names no session") from exc
+
     return TokenClaims(
         subject=subject,
         token_type=expected_type,
@@ -331,6 +360,7 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         expires_at=datetime.fromtimestamp(payload["exp"], UTC),
         token_id=payload["jti"],
         password_fingerprint=fingerprint,
+        session_id=session_id,
     )
 
 

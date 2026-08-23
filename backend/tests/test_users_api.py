@@ -6,6 +6,7 @@ turns it off explicitly.
 """
 
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -28,6 +29,7 @@ from app.models.domain import (
     Role,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -135,6 +137,7 @@ class FakeIdentityDB:
             UserRole: list(user_roles or []),
             Workspace: list(workspaces or []),
             WorkspaceMembership: list(memberships or []),
+            UserSession: [],
         }
         self._pending = []
         self.flush_error = flush_error
@@ -1013,6 +1016,63 @@ def test_deactivating_an_account_is_recorded(
     assert row["after_json"]["is_active"] is False
     assert "password_hash" not in row["after_json"]
     assert row["workspace_id"] is None
+
+
+def _live_session(user_id) -> UserSession:
+    return UserSession(id=uuid4(), user_id=user_id, current_token_id=uuid4().hex)
+
+
+def test_setting_a_password_revokes_every_live_session(users_client: TestClient):
+    """Should sign the account out everywhere: a session under the old password must not renew."""
+    user = _user()
+    other = _user("other@example.com")
+    mine, mine_too, theirs = _live_session(user.id), _live_session(user.id), _live_session(other.id)
+    already = UserSession(
+        id=uuid4(),
+        user_id=user.id,
+        current_token_id="x",
+        revoked_at=datetime.now(UTC),
+        revoked_reason="logout",
+    )
+    db = FakeIdentityDB(users=[user, other])
+    db.tables[UserSession] = [mine, mine_too, theirs, already]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"password": ADMIN_PASSWORD})
+
+    assert response.status_code == 200, response.text
+    assert mine.revoked_reason == "password_changed" and mine.revoked_at is not None
+    assert mine_too.revoked_reason == "password_changed"
+    assert theirs.revoked_at is None
+    assert already.revoked_reason == "logout"
+
+
+def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
+    """Should close the refresh families of an account that can no longer act."""
+    user = _user()
+    session = _live_session(user.id)
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [session]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"is_active": False})
+
+    assert response.status_code == 200, response.text
+    assert session.revoked_reason == "deactivated"
+
+
+def test_renaming_an_account_leaves_its_sessions_alone(users_client: TestClient):
+    """Should not sign a person out for a display-name edit."""
+    user = _user()
+    session = _live_session(user.id)
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [session]
+    _as_admin(db)
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"display_name": "Renamed"})
+
+    assert response.status_code == 200, response.text
+    assert session.revoked_at is None
 
 
 def test_creating_an_account_is_recorded_in_the_audit_chain(users_client: TestClient):

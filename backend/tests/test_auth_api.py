@@ -36,11 +36,11 @@ from app.core.tokens import (
     refresh_ttl,
 )
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
-from tests.identity_doubles import matches_criterion
+from tests.identity_doubles import FakeQuery, matches_criterion
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
-from app.models.domain import ServicePrincipal, User, Workspace
+from app.models.domain import ServicePrincipal, User, UserSession, Workspace
 
 
 def _make_request(
@@ -578,8 +578,59 @@ def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
     role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
         (role_name,) for role_name in (roles or [])
     ]
-    db.query.side_effect = [user_query, role_query]
+    _route_queries(db, user_query=user_query, role_query=role_query)
     return db
+
+
+def _route_queries(
+    db: MagicMock,
+    *,
+    user_query: MagicMock,
+    role_query: MagicMock,
+    workspace_query: MagicMock | None = None,
+    sessions: list[UserSession] | None = None,
+) -> None:
+    """Answer ``db.query(...)`` by what is asked for, not by call order.
+
+    The session-family lookups (``UserSession``) go through ``FakeQuery`` so
+    the real criteria are evaluated against the rows handed in; the user,
+    role-name and workspace lookups keep their purpose-built doubles.
+    """
+    session_rows = list(sessions or [])
+
+    def query(*entities):
+        first = entities[0]
+        if first is UserSession:
+            return FakeQuery(session_rows)
+        if first is User:
+            return user_query
+        if isinstance(first, type) and len(entities) > 1:
+            if workspace_query is None:
+                raise AssertionError("This double was not given a workspace query")
+            return workspace_query
+        return role_query
+
+    db.query.side_effect = query
+
+
+def _session_for(user_id, *, revoked_reason: str | None = None) -> UserSession:
+    """Build a live (or revoked) session family for ``user_id``."""
+    return UserSession(
+        id=uuid4(),
+        user_id=user_id,
+        current_token_id=uuid4().hex,
+        created_at=datetime.now(UTC),
+        last_rotated_at=datetime.now(UTC),
+        revoked_at=datetime.now(UTC) if revoked_reason else None,
+        revoked_reason=revoked_reason,
+    )
+
+
+def _current_refresh_token(session: UserSession, *, ttl: timedelta | None = None) -> str:
+    """Mint the refresh token the family currently honours."""
+    return issue_refresh_token(
+        session.user_id, session_id=session.id, token_id=session.current_token_id, ttl=ttl
+    )
 
 
 @pytest.mark.asyncio
@@ -670,7 +721,7 @@ async def test_require_auth_rejects_a_refresh_token_as_an_access_token(jwt_mode)
     """Should refuse a refresh token presented where an access token belongs."""
     with pytest.raises(HTTPException) as exc_info:
         await require_auth(
-            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_refresh_token(uuid4())}),
+            request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_refresh_token(uuid4(), session_id=uuid4())}),
             x_api_key=None,
             authorization=None,
             db=MagicMock(),
@@ -860,8 +911,14 @@ def _credentials_db(
     user: User | None,
     roles: list[str] | None = None,
     workspaces: list | None = None,
+    sessions: list[UserSession] | None = None,
 ) -> MagicMock:
-    """Build a session whose user lookup only matches the address it is given."""
+    """Build a session whose user lookup only matches the address it is given.
+
+    ``sessions`` are the refresh-token families already on record; sign-in adds
+    to them through ``db.add`` (a MagicMock here — assert on it), logout
+    revokes one of them in place.
+    """
     db = MagicMock()
     user_query = MagicMock()
 
@@ -883,7 +940,13 @@ def _credentials_db(
         workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
     )
     workspace_result.all.return_value = list(workspaces or [])
-    db.query.side_effect = [user_query, role_query, workspace_query]
+    _route_queries(
+        db,
+        user_query=user_query,
+        role_query=role_query,
+        workspace_query=workspace_query,
+        sessions=sessions,
+    )
     return db
 
 
@@ -1095,7 +1158,8 @@ def test_login_upgrades_a_hash_made_with_superseded_parameters(
     assert response.status_code == 200
     assert user.password_hash != LOGIN_PASSWORD_HASH
     assert verify_password(LOGIN_PASSWORD, user.password_hash)
-    db.commit.assert_called_once()
+    # One commit for the rehash, one for the session family the sign-in opens.
+    assert db.commit.call_count == 2
 
 
 def test_login_still_succeeds_when_the_hash_upgrade_fails(
@@ -1107,7 +1171,9 @@ def test_login_still_succeeds_when_the_hash_upgrade_fails(
     """Should not fail an accepted sign-in because the opportunistic rewrite did."""
     user = _make_credentialed_user()
     db = _credentials_db(user)
-    db.commit.side_effect = SQLAlchemyError("write failed")
+    # The rehash commit fails; the session commit that follows must not, or
+    # there is no sign-in left to succeed.
+    db.commit.side_effect = [SQLAlchemyError("write failed"), None]
     app.dependency_overrides[get_db] = lambda: db
     monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
 
@@ -1120,6 +1186,28 @@ def test_login_still_succeeds_when_the_hash_upgrade_fails(
     assert response.status_code == 200
     assert "Failed to store an upgraded password hash" in caplog.text
     db.rollback.assert_called_once()
+
+
+def test_login_reports_an_unwritable_session_store(auth_client: TestClient, jwt_mode):
+    """Should answer 503, not sign in, when the session family cannot be persisted.
+
+    A refresh token whose family was never written would be refused on its
+    first refresh; better to say so now than to hand out cookies that die in
+    fifteen minutes.
+    """
+    user = _make_credentialed_user()
+    db = _credentials_db(user)
+    db.commit.side_effect = SQLAlchemyError("write failed")
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 503
+    assert JWT_REFRESH_COOKIE not in response.cookies
+    db.rollback.assert_called()
 
 
 def test_login_reports_an_unreadable_identity_store(auth_client: TestClient, jwt_mode):
@@ -1204,6 +1292,67 @@ def test_logout_succeeds_without_a_session(auth_client: TestClient, jwt_mode):
     response = auth_client.post("/api/auth/logout")
 
     assert response.status_code == 204
+
+
+def test_logout_revokes_the_refresh_token_family(auth_client: TestClient, jwt_mode):
+    """Should close the family named by the refresh cookie, so no copy of it renews again."""
+    user = _make_user()
+    session = _session_for(user.id)
+    db = _refresh_db(user, sessions=[session])
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/logout", headers=_refresh_cookie(_current_refresh_token(session))
+    )
+
+    assert response.status_code == 204
+    assert session.revoked_at is not None
+    assert session.revoked_reason == "logout"
+    db.commit.assert_called_once()
+
+
+def test_logout_with_a_dead_refresh_cookie_still_answers_204(auth_client: TestClient, jwt_mode):
+    """Should not let an expired or unknown token turn sign-out into an error."""
+    db = _refresh_db(None, sessions=[])
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/logout",
+        headers=_refresh_cookie(
+            issue_refresh_token(uuid4(), session_id=uuid4(), ttl=timedelta(seconds=-1))
+        ),
+    )
+
+    assert response.status_code == 204
+    db.commit.assert_not_called()
+
+
+def test_login_starts_a_session_family_and_signs_its_current_token(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should persist one user_sessions row whose current jti is the refresh cookie's."""
+    user = _make_credentialed_user()
+    db = _credentials_db(user)
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+        headers={"User-Agent": "suite/1.0", "X-Real-IP": "203.0.113.9"},
+    )
+
+    assert response.status_code == 200
+    added = [call.args[0] for call in db.add.call_args_list]
+    [session] = [row for row in added if isinstance(row, UserSession)]
+    claims = decode_token(_cookie_value(response, JWT_REFRESH_COOKIE), TokenType.REFRESH)
+    assert session.user_id == user.id
+    assert claims.session_id == session.id
+    assert claims.token_id == session.current_token_id
+    assert session.user_agent == "suite/1.0"
+    assert session.ip_address == "203.0.113.9"
+    assert session.revoked_at is None
+    db.commit.assert_called()
 
 
 def test_login_refuses_a_cross_origin_browser_request(auth_client: TestClient, jwt_mode):
@@ -1308,16 +1457,30 @@ def _refresh_db(
     user: User | None,
     roles: list[str] | None = None,
     workspaces: list | None = None,
+    sessions: list[UserSession] | None = None,
 ) -> MagicMock:
-    """Build a session for the refresh path, which starts at the token subject."""
+    """Build a session for the refresh path, which starts at the token's family.
+
+    ``sessions`` are shared objects: a test hands the same list to every
+    request's double so a rotation or a revocation in one request is what the
+    next request sees, the way rows in a database would be.
+    """
     db = _user_db(user, roles)
     workspace_query = MagicMock()
     workspace_result = (
         workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
     )
     workspace_result.all.return_value = list(workspaces or [])
-    user_query, role_query = db.query.side_effect
-    db.query.side_effect = [user_query, role_query, workspace_query]
+    # _user_db routed User and role lookups already; re-route with the rest.
+    user_query = db.query(User)
+    role_query = db.query(MagicMock())
+    _route_queries(
+        db,
+        user_query=user_query,
+        role_query=role_query,
+        workspace_query=workspace_query,
+        sessions=sessions,
+    )
     return db
 
 
@@ -1337,8 +1500,11 @@ def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
     token is checked for its subject.
     """
     user = _make_user()
-    original = issue_refresh_token(user.id)
-    app.dependency_overrides[get_db] = lambda: _refresh_db(user, roles=["scientist"])
+    session = _session_for(user.id)
+    original = _current_refresh_token(session)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(
+        user, roles=["scientist"], sessions=[session]
+    )
 
     response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
 
@@ -1347,35 +1513,93 @@ def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
     assert response.json()["roles"] == ["scientist"]
     rotated = _cookie_value(response, JWT_REFRESH_COOKIE)
     assert rotated != original
-    assert (
-        decode_token(rotated, TokenType.REFRESH).token_id
-        != decode_token(original, TokenType.REFRESH).token_id
-    )
+    rotated_claims = decode_token(rotated, TokenType.REFRESH)
+    assert rotated_claims.token_id != decode_token(original, TokenType.REFRESH).token_id
+    # The family moved with it: only the new jti is current from here on.
+    assert rotated_claims.session_id == session.id
+    assert session.current_token_id == rotated_claims.token_id
     rotated_access = _cookie_value(response, JWT_ACCESS_COOKIE)
     assert decode_token(rotated_access, TokenType.ACCESS).subject == user.id
     assert _cookie_attributes(response, JWT_REFRESH_COOKIE)["path"] == "/api/auth"
 
 
-def test_refresh_leaves_the_rotated_token_valid_because_reuse_detection_is_deferred(
+def test_refresh_refuses_a_rotated_away_token_and_revokes_the_family(
     auth_client: TestClient,
     jwt_mode,
 ):
-    """Should pin the documented gap: rotation alone revokes nothing (#510).
+    """Should treat a replayed refresh token as a leak: refuse it and revoke the family (#510).
 
-    There is no persisted token store, so a refresh token that has been rotated
-    away still validates until it expires. This asserts the behaviour the
-    docstring describes rather than pretending to a protection that is absent.
+    A thief and the victim hold the same token; one of them rotates it, the
+    other presents the old copy. Whoever that is, the family is revoked, so the
+    *current* token — whichever of them holds it — stops working as well. A
+    leak must not leave the thief signed in.
     """
     user = _make_user()
-    original = issue_refresh_token(user.id)
-    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
+    session = _session_for(user.id)
+    original = _current_refresh_token(session)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
     rotated = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
     assert rotated.status_code == 200
+    current = _cookie_value(rotated, JWT_REFRESH_COOKIE)
 
-    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
     replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
 
-    assert replayed.status_code == 200
+    assert replayed.status_code == 401
+    assert replayed.json()["detail"] == {"code": "invalid_refresh_token"}
+    assert _cookie_attributes(replayed, JWT_REFRESH_COOKIE)["max-age"] == "0"
+    assert session.revoked_at is not None
+    assert session.revoked_reason == "reuse_detected"
+
+    # The legitimately current token is dead too.
+    after = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(current))
+    assert after.status_code == 401
+    assert after.json()["detail"] == {"code": "invalid_refresh_token"}
+
+
+def test_refresh_refuses_a_revoked_session(auth_client: TestClient, jwt_mode):
+    """Should refuse the current token of a family that logout or a password change closed."""
+    user = _make_user()
+    session = _session_for(user.id, revoked_reason="logout")
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
+
+    response = auth_client.post(
+        "/api/auth/refresh", headers=_refresh_cookie(_current_refresh_token(session))
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == {"code": "invalid_refresh_token"}
+
+
+def test_refresh_refuses_a_token_whose_family_is_unknown(auth_client: TestClient, jwt_mode):
+    """Should refuse a validly signed token naming a session row that does not exist."""
+    user = _make_user()
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[])
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(issue_refresh_token(user.id, session_id=uuid4())),
+    )
+
+    assert response.status_code == 401
+
+
+def test_refresh_refuses_a_token_for_another_accounts_family(auth_client: TestClient, jwt_mode):
+    """Should refuse a token whose subject is not the family's owner."""
+    user = _make_user()
+    session = _session_for(uuid4())
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
+
+    response = auth_client.post(
+        "/api/auth/refresh",
+        headers=_refresh_cookie(
+            issue_refresh_token(
+                user.id, session_id=session.id, token_id=session.current_token_id
+            )
+        ),
+    )
+
+    assert response.status_code == 401
+    assert session.revoked_at is None
 
 
 def test_refresh_clears_both_cookies_on_an_expired_token(
@@ -1383,7 +1607,7 @@ def test_refresh_clears_both_cookies_on_an_expired_token(
     jwt_mode,
 ):
     """Should expire the dead session so the client redirects instead of looping."""
-    expired = issue_refresh_token(uuid4(), ttl=timedelta(seconds=-1))
+    expired = issue_refresh_token(uuid4(), session_id=uuid4(), ttl=timedelta(seconds=-1))
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(expired))
@@ -1434,7 +1658,7 @@ def test_login_refuses_a_refresh_token_shaped_password(auth_client: TestClient, 
 
     response = auth_client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": issue_refresh_token(user.id)},
+        json={"email": user.email, "password": issue_refresh_token(user.id, session_id=uuid4())},
     )
 
     assert response.status_code == 401
@@ -1444,11 +1668,12 @@ def test_login_refuses_a_refresh_token_shaped_password(auth_client: TestClient, 
 def test_refresh_refuses_a_deactivated_user(auth_client: TestClient, jwt_mode):
     """Should stop refreshing a session whose account was deactivated meanwhile."""
     user = _make_user(is_active=False)
-    app.dependency_overrides[get_db] = lambda: _refresh_db(user)
+    session = _session_for(user.id)
+    app.dependency_overrides[get_db] = lambda: _refresh_db(user, sessions=[session])
 
     response = auth_client.post(
         "/api/auth/refresh",
-        headers=_refresh_cookie(issue_refresh_token(user.id)),
+        headers=_refresh_cookie(_current_refresh_token(session)),
     )
 
     assert response.status_code == 401
@@ -1457,11 +1682,12 @@ def test_refresh_refuses_a_deactivated_user(auth_client: TestClient, jwt_mode):
 
 def test_refresh_refuses_a_token_for_an_unknown_user(auth_client: TestClient, jwt_mode):
     """Should refuse a validly signed token whose subject has no user row."""
-    app.dependency_overrides[get_db] = lambda: _refresh_db(None)
+    session = _session_for(uuid4())
+    app.dependency_overrides[get_db] = lambda: _refresh_db(None, sessions=[session])
 
     response = auth_client.post(
         "/api/auth/refresh",
-        headers=_refresh_cookie(issue_refresh_token(uuid4())),
+        headers=_refresh_cookie(_current_refresh_token(session)),
     )
 
     assert response.status_code == 401
@@ -1475,7 +1701,7 @@ def test_refresh_reports_an_unreadable_identity_store(auth_client: TestClient, j
 
     response = auth_client.post(
         "/api/auth/refresh",
-        headers=_refresh_cookie(issue_refresh_token(uuid4())),
+        headers=_refresh_cookie(issue_refresh_token(uuid4(), session_id=uuid4())),
     )
 
     assert response.status_code == 503
@@ -1486,7 +1712,7 @@ def test_refresh_refuses_a_cross_origin_browser_request(auth_client: TestClient,
     response = auth_client.post(
         "/api/auth/refresh",
         headers={
-            **_refresh_cookie(issue_refresh_token(uuid4())),
+            **_refresh_cookie(issue_refresh_token(uuid4(), session_id=uuid4())),
             "Origin": "https://evil.example",
         },
     )
@@ -1626,15 +1852,17 @@ def test_login_returns_the_workspaces_the_account_can_reach(auth_client: TestCli
 def test_refresh_returns_the_workspaces_the_account_can_reach(auth_client: TestClient, jwt_mode):
     """Should resolve workspace context on the refreshed principal too."""
     user = _make_user()
+    session = _session_for(user.id)
     app.dependency_overrides[get_db] = lambda: _refresh_db(
         user,
         roles=["scientist"],
         workspaces=[_workspace_access()],
+        sessions=[session],
     )
 
     response = auth_client.post(
         "/api/auth/refresh",
-        headers=_refresh_cookie(issue_refresh_token(user.id)),
+        headers=_refresh_cookie(_current_refresh_token(session)),
     )
 
     assert response.status_code == 200

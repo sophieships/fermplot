@@ -24,6 +24,11 @@ from app.services.identity_audit import (
     record_user_updated,
     user_snapshot,
 )
+from app.services.sessions import (
+    REASON_DEACTIVATED,
+    REASON_PASSWORD_CHANGED,
+    revoke_all_sessions_for_user,
+)
 from app.schemas.users import (
     MembershipAssignRequest,
     UserCreateRequest,
@@ -179,6 +184,13 @@ async def update_user_account(
         password=payload.password,
     )
     record_user_updated(db, AuditContext.from_request(request, principal), user, before=before)
+    # Either change ends the account's live sessions: a new password must not
+    # leave a session opened under the old one renewable, and a deactivated
+    # account's refresh tokens have nothing left to renew.
+    if payload.password is not None:
+        revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+    elif payload.is_active is False:
+        revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
     db.commit()
     # Logged unconditionally and before the read-back. Deactivation — the one
     # change here that can lock a person out — was the only write on this router

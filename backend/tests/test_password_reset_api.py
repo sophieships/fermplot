@@ -20,7 +20,7 @@ from app.core.tokens import (
 )
 from app.db.database import get_db
 from app.main import app
-from app.models.domain import User, Workspace, WorkspaceMembership
+from app.models.domain import User, UserSession, Workspace, WorkspaceMembership
 from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
@@ -301,6 +301,27 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
     )
     assert replay.status_code == 400
     assert replay.json()["detail"] == {"code": "invalid_password_reset"}
+
+
+def test_reset_password_ends_every_older_session_and_starts_one(client: TestClient):
+    """Should revoke the families opened under the old password and sign in on a new one."""
+    user = _user()
+    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [stale]
+    _as_public(db)
+    reset = issue_password_reset(user)
+
+    response = client.post(
+        "/api/auth/password-reset", json={"token": reset.token, "password": PASSWORD}
+    )
+
+    assert response.status_code == 200, response.text
+    assert stale.revoked_reason == "password_changed"
+    [session] = [s for s in db.tables[UserSession] if s.revoked_at is None]
+    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
+    assert claims.session_id == session.id
+    assert claims.token_id == session.current_token_id
 
 
 def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(client: TestClient):

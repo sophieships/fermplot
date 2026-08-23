@@ -12,7 +12,13 @@ from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE, require_auth
 from app.core.passwords import verify_password
 from app.core.rate_limit import limiter
-from app.core.tokens import issue_access_token, issue_invite_token, password_fingerprint
+from app.core.tokens import (
+    TokenType,
+    decode_token,
+    issue_access_token,
+    issue_invite_token,
+    password_fingerprint,
+)
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 from app.main import app
@@ -20,6 +26,7 @@ from app.models.domain import (
     AccessRequest,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -811,6 +818,30 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     )
     assert second.status_code == 400
     assert second.json()["detail"] == {"code": "invalid_invite"}
+
+
+def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestClient):
+    """Should open one refresh family for the new password and revoke every earlier one."""
+    user = _user()
+    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
+    db = FakeIdentityDB(users=[user])
+    db.tables[UserSession] = [stale]
+    _as_public(db)
+    invite = issue_invite(user)
+
+    response = client.post(
+        "/api/auth/accept-invite",
+        json={"token": invite.token, "password": PASSWORD},
+    )
+
+    assert response.status_code == 200, response.text
+    assert stale.revoked_reason == "password_changed"
+    live = [s for s in db.tables[UserSession] if s.revoked_at is None]
+    [session] = live
+    assert session.user_id == user.id
+    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
+    assert claims.session_id == session.id
+    assert claims.token_id == session.current_token_id
 
 
 def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(client: TestClient):
