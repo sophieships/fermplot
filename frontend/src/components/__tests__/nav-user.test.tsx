@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { Principal } from '@/lib/validation/auth.schema';
@@ -61,6 +61,8 @@ function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {})
     hasRole: () => false,
     selectDevPersona: vi.fn(),
     selectWorkspace: vi.fn(),
+    signIn: vi.fn(),
+    signOut: vi.fn().mockResolvedValue(undefined),
     retry: vi.fn(),
     error: null,
     ...overrides,
@@ -76,7 +78,14 @@ function renderNav(): void {
 }
 
 describe('NavUser', () => {
-  afterEach(() => cleanup());
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    cleanup();
+  });
 
   it('renders the server principal and removes unsupported account actions', async () => {
     vi.mocked(useCurrentUser).mockReturnValue(currentUser());
@@ -193,5 +202,54 @@ describe('NavUser', () => {
     expect(screen.getByText('Development profile')).toBeInTheDocument();
     await user.click(screen.getByRole('menuitemradio', { name: 'Company Scientist' }));
     expect(selectDevPersona).toHaveBeenCalledWith('company-scientist');
+  });
+  it('offers Sign out at the bottom of the menu under jwt mode', async () => {
+    const signOut = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(useCurrentUser).mockReturnValue(currentUser({ signOut }));
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+    const items = screen.getAllByRole('menuitem');
+    expect(items.at(-1)).toHaveTextContent('Sign out');
+
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Sign out and keeps the persona group intact in disabled mode', async () => {
+    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({ activeDevPersona: 'developer', devPersonaSelectionEnabled: true })
+    );
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.getByText('Development profile')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Sign out' })).not.toBeInTheDocument();
+  });
+
+  it('links the signed-out row to /login under jwt mode, and stays inert otherwise', () => {
+    vi.mocked(useCurrentUser).mockReturnValue(
+      currentUser({ principal: null, isAuthenticated: false, isWorkspaceReady: false })
+    );
+    renderNav();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    cleanup();
+
+    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    renderNav();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not signed in' })).toBeDisabled();
   });
 });

@@ -1,11 +1,13 @@
 'use client';
 
-import { IconDotsVertical, IconRefresh } from '@tabler/icons-react';
+import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
+import Link from 'next/link';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -18,6 +20,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { devPersonas } from '@/lib/dev-auth';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -44,6 +47,7 @@ export function NavUser(): React.ReactElement {
     retry,
     selectDevPersona,
     selectWorkspace,
+    signOut,
   } = useCurrentUser();
 
   if (isLoading) {
@@ -84,6 +88,28 @@ export function NavUser(): React.ReactElement {
   }
 
   if (!isAuthenticated || !principal) {
+    // Under cookie sessions the remedy is one click away; in the other modes
+    // there is nothing a person can do from here, so the row stays inert.
+    if (sessionAuthEnabled()) {
+      return (
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild tooltip="Sign in">
+              <Link href="/login" aria-label="Sign in">
+                <Avatar className="size-8 rounded-lg">
+                  <AvatarFallback className="rounded-lg">—</AvatarFallback>
+                </Avatar>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-medium">Not signed in</span>
+                  <span className="text-muted-foreground truncate text-xs">Sign in</span>
+                </div>
+                <IconLogin2 className="ml-auto size-4" />
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      );
+    }
     return (
       <SidebarMenu>
         <SidebarMenuItem>
@@ -229,6 +255,19 @@ export function NavUser(): React.ReactElement {
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
+              </>
+            )}
+            {sessionAuthEnabled() && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    void signOut();
+                  }}
+                >
+                  <IconLogout />
+                  Sign out
+                </DropdownMenuItem>
               </>
             )}
           </DropdownMenuContent>
