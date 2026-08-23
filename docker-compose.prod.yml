@@ -18,7 +18,12 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
-      - AUTH_MODE=${AUTH_MODE:-api_key}
+      # Defaults to the mode production actually runs: humans sign in with a
+      # password and carry session cookies. The api_key mode would need an
+      # API_KEY_HASH that nothing here supplies, so it is not a usable
+      # fallback - a deploy that forgets `--env-file` should land on the
+      # working configuration, not a box no one can sign in to.
+      - AUTH_MODE=${AUTH_MODE:-jwt}
       # Named here so `compose config` shows what the box runs instead of leaving
       # it to a code default. Note that this overrides `.env.prod` rather than
       # supplementing it - an `environment:` entry outranks `env_file:` - so the
