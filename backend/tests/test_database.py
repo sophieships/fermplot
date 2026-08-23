@@ -53,6 +53,7 @@ def test_engine_uses_default_pool_configuration(monkeypatch: pytest.MonkeyPatch)
                 "max_overflow": 20,
                 "pool_timeout": 30,
                 "pool_pre_ping": True,
+                "hide_parameters": True,
             },
         }
 
@@ -72,5 +73,18 @@ def test_engine_uses_env_override_pool_configuration(monkeypatch: pytest.MonkeyP
                 "max_overflow": 25,
                 "pool_timeout": 45,
                 "pool_pre_ping": True,
+                "hide_parameters": True,
             },
         }
+
+
+def test_the_engine_keeps_bound_parameters_out_of_error_text():
+    """Should not render bound values into a database error.
+
+    `users.password_hash` is a bound parameter on every account write, so an
+    unhandled DBAPI error would otherwise put an Argon2 hash — an
+    offline-cracking target — into the log alongside the traceback.
+    """
+    from app.db.database import engine
+
+    assert engine.hide_parameters is True
