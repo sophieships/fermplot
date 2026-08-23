@@ -44,6 +44,7 @@ PLATFORM_ADMIN_ROLE = "admin"
 WORKSPACE_ADMIN_ROLE = "admin"
 DEMO_WORKSPACE_ROLE = "scientist"
 ACTIVE_STATUS = "active"
+MAX_WORKSPACE_NAME_LENGTH = 255
 MAX_SLUG_LENGTH = 80
 FALLBACK_SLUG = "lab"
 
@@ -187,7 +188,41 @@ def _workspace_name_for(request: AccessRequest, workspace_name: str | None) -> s
         return workspace_name.strip()
     if request.organization and request.organization.strip():
         return request.organization.strip()
-    return f"{request.display_name}'s Lab"
+    suffix = "'s Lab"
+    # The request's display_name is allowed the full column width, so the
+    # suffix has to come out of the name, not overflow Workspace.name.
+    return f"{request.display_name[: MAX_WORKSPACE_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
+
+
+def _claim_pending(db: Session, request: AccessRequest, *, status: str, decided_by: UUID) -> None:
+    """Flip ``pending`` to ``status`` only if it is still pending, atomically.
+
+    A conditional UPDATE rather than a read-then-write: two administrators
+    deciding the same request at once must not both succeed, and the in-memory
+    status check alone cannot see the other session's write.
+
+    Raises:
+        AccessRequestNotPendingError: If the row was no longer pending.
+    """
+    if request.status != PENDING:
+        raise AccessRequestNotPendingError(f"Access request {request.id} is {request.status}")
+    decided_at = _now()
+    claimed = (
+        db.query(AccessRequest)
+        .filter(AccessRequest.id == request.id, AccessRequest.status == PENDING)
+        .update(
+            {
+                AccessRequest.status: status,
+                AccessRequest.decided_at: decided_at,
+                AccessRequest.decided_by_user_id: decided_by,
+            }
+        )
+    )
+    if claimed != 1:
+        raise AccessRequestNotPendingError(f"Access request {request.id} was decided concurrently")
+    request.status = status
+    request.decided_at = decided_at
+    request.decided_by_user_id = decided_by
 
 
 def approve_access_request(
@@ -208,15 +243,20 @@ def approve_access_request(
     start so that invite resolves to a usable account.
 
     Raises:
-        AccessRequestNotPendingError: If the request was already decided.
+        AccessRequestNotPendingError: If the request was already decided,
+            including by another session racing this one.
         DuplicateEmailError: If the address gained an account since the request
             was made.
         UnknownRoleError: If the role vocabulary is missing a required row.
+        IntegrityError: Re-raised for a constraint violation the checks above
+            could not see — a concurrent account create for the same address
+            or a concurrent slug collision. The caller owns the rollback.
     """
-    if request.status != PENDING:
-        raise AccessRequestNotPendingError(f"Access request {request.id} is {request.status}")
     if _user_by_email(db, request.email) is not None:
         raise DuplicateEmailError(request.email)
+    # Claimed first, before anything is created, so the losing side of a race
+    # has nothing to roll back.
+    _claim_pending(db, request, status=APPROVED, decided_by=decided_by)
 
     workspace_role = _role_by_name(db, WORKSPACE_ADMIN_ROLE)
     demo_role = _role_by_name(db, DEMO_WORKSPACE_ROLE)
@@ -262,9 +302,6 @@ def approve_access_request(
     if platform_role is not None:
         db.add(UserRole(user_id=user.id, role_id=platform_role.id))
 
-    request.status = APPROVED
-    request.decided_at = _now()
-    request.decided_by_user_id = decided_by
     request.user_id = user.id
     db.flush()
     return ApprovalResult(user=user, workspace=workspace, demo_workspace=demo_workspace)
@@ -276,13 +313,10 @@ def decline_access_request(
     """Mark a pending request declined.
 
     Raises:
-        AccessRequestNotPendingError: If the request was already decided.
+        AccessRequestNotPendingError: If the request was already decided,
+            including by another session racing this one.
     """
-    if request.status != PENDING:
-        raise AccessRequestNotPendingError(f"Access request {request.id} is {request.status}")
-    request.status = DECLINED
-    request.decided_at = _now()
-    request.decided_by_user_id = decided_by
+    _claim_pending(db, request, status=DECLINED, decided_by=decided_by)
     db.flush()
     return request
 

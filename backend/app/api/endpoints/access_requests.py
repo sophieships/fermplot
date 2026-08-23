@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.users import _serialize as serialize_user
@@ -134,9 +135,23 @@ async def approve_request(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "unknown_role", "message": str(exc)},
         ) from None
+    except IntegrityError:
+        # What the service's own checks cannot see: a concurrent account create
+        # for the same address, or a concurrent slug collision. The rollback is
+        # here, not in the service, for the reason users.py gives.
+        db.rollback()
+        logger.warning("Approval of access request %s lost a concurrent write", request_id)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "access_request_conflict"},
+        ) from None
+    # Minted before the commit: token issuance is pure and the user's id exists
+    # once flushed, so a signing-secret fault (JWT_SECRET unset in a
+    # disabled-mode deployment, say) cannot leave an approved account behind
+    # with no way to reach it.
+    invite = issue_invite(result.user)
     db.commit()
 
-    invite = issue_invite(result.user)
     queue_invite_email(background_tasks, result.user, invite)
     logger.info(
         "Approved access request %s: user %s, workspace %s, platform_admin=%s, demo=%s",

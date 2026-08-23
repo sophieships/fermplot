@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE, require_auth
@@ -31,11 +32,28 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
+from tests.identity_doubles import FakeQuery, matches_criterion
 from tests.test_users_api import ROLE_IDS, _principal
 from tests.test_users_api import FakeIdentityDB as _UsersFakeDB
 
 PASSWORD = "a-perfectly-good-password"
 SENT = "app.core.mail.send_email"
+
+
+class _UpdatableQuery(FakeQuery):
+    """The sign-up queue's query double, which also evaluates the conditional UPDATE."""
+
+    def filter(self, *criteria):
+        rows = self._rows
+        for criterion in criteria:
+            rows = [row for row in rows if matches_criterion(row, criterion)]
+        return _UpdatableQuery(rows)
+
+    def update(self, values, synchronize_session="auto"):
+        for row in self._rows:
+            for column, value in values.items():
+                setattr(row, column.key, value)
+        return len(self._rows)
 
 
 class FakeIdentityDB(_UsersFakeDB):
@@ -44,6 +62,11 @@ class FakeIdentityDB(_UsersFakeDB):
     def __init__(self, *args, access_requests=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.tables[AccessRequest] = list(access_requests or [])
+
+    def query(self, *entities):
+        if entities[0] is AccessRequest:
+            return _UpdatableQuery(self.tables[AccessRequest])
+        return super().query(*entities)
 
 
 def _request(
@@ -476,6 +499,101 @@ def test_approve_refuses_when_the_address_gained_an_account(client: TestClient):
     assert response.json()["detail"] == {"code": "email_already_exists"}
     assert pending.status == "pending"
     assert db.rolled_back == 1
+
+
+def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPatch):
+    """Should leave nothing approved when the invite cannot be signed.
+
+    JWT_SECRET is only checked at start-up under AUTH_MODE=jwt, so a disabled-
+    mode deployment can reach approval with no usable secret; the failure must
+    roll the whole decision back rather than commit an account with no invite.
+    """
+    pending = _request()
+    db = FakeIdentityDB(access_requests=[pending])
+    _as_admin(db)
+
+    def _refuse(*_args, **_kwargs):
+        raise RuntimeError("JWT_SECRET must be set")
+
+    monkeypatch.setattr("app.services.access_requests.issue_invite_token", _refuse)
+    with TestClient(app, raise_server_exceptions=False) as raw_client:
+        response = raw_client.post(f"/api/access-requests/{pending.id}/approve")
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    assert db.committed == 0
+    # The double has no transaction to undo, so the objects it flushed are
+    # visible; what matters is that nothing was committed and the request row
+    # is not durably approved. A real session rolls the flush back too.
+    assert db.tables[AccessRequest][0] is pending
+
+
+def test_approve_truncates_a_fallback_workspace_name_to_the_column():
+    """Should fit "<name>'s Lab" into Workspace.name when the name fills the column."""
+    db = FakeIdentityDB()
+    pending = _request(organization=None)
+    pending.display_name = "A" * 255
+    db.tables[AccessRequest].append(pending)
+
+    result = approve_access_request(
+        db,
+        pending,
+        decided_by=uuid4(),
+        platform_admin=False,
+        grant_demo_workspace=False,
+        workspace_name=None,
+    )
+
+    assert len(result.workspace.name) == 255
+    assert result.workspace.name.endswith("'s Lab")
+    assert len(result.workspace.slug) <= 80
+
+
+def test_approve_translates_a_concurrent_write_into_409(client: TestClient):
+    """Should roll back and answer access_request_conflict on an IntegrityError."""
+    pending = _request()
+    db = FakeIdentityDB(
+        access_requests=[pending],
+        flush_error=IntegrityError("INSERT", {}, Exception("duplicate key")),
+    )
+    _as_admin(db)
+
+    with patch(SENT, return_value=True) as send:
+        response = client.post(f"/api/access-requests/{pending.id}/approve")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "access_request_conflict"}
+    assert db.rolled_back == 1
+    assert db.committed == 0
+    send.assert_not_called()
+
+
+def test_concurrent_decisions_cannot_both_win():
+    """Should refuse the second decision when the row was flipped under it.
+
+    Simulates the other session's write landing between this session's read
+    and its conditional UPDATE: the in-memory row still says pending, the
+    table no longer does.
+    """
+    db = FakeIdentityDB()
+    seen = _request()
+    db.tables[AccessRequest].append(seen)
+    # The row as another session just rewrote it: same id, already approved.
+    other = _request(status="approved")
+    other.id = seen.id
+    db.tables[AccessRequest][0] = other
+
+    with pytest.raises(AccessRequestNotPendingError, match="concurrently"):
+        approve_access_request(
+            db,
+            seen,
+            decided_by=uuid4(),
+            platform_admin=False,
+            grant_demo_workspace=False,
+            workspace_name=None,
+        )
+    assert db.tables[User] == []
+    assert seen.status == "pending"
 
 
 def test_approve_unknown_request_is_404(client: TestClient):
