@@ -91,7 +91,15 @@ export function LoginForm(): React.ReactElement {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="login-password">Password</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="login-password">Password</Label>
+              <Link
+                href="/forgot-password"
+                className="text-muted-foreground text-xs underline underline-offset-4"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <Input
               id="login-password"
               type="password"

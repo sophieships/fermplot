@@ -130,7 +130,13 @@ describe('refresh-once-on-401', () => {
   });
 
   it('neither refreshes nor redirects on an auth route', async () => {
-    for (const pathname of ['/login', '/request-access', '/invite/accept']) {
+    for (const pathname of [
+      '/login',
+      '/request-access',
+      '/invite/accept',
+      '/forgot-password',
+      '/reset-password',
+    ]) {
       fetchMock.mockReset();
       location.pathname = pathname;
       location.search = '';
@@ -174,8 +180,13 @@ describe('auth-session helpers', () => {
     expect(shouldAttemptRefresh('/api/auth/accept-invite')).toBe(false);
     expect(shouldAttemptRefresh('/api/auth/request-access')).toBe(false);
     expect(shouldAttemptRefresh('/api/auth/invite?token=x')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/forgot-password')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/password-reset')).toBe(false);
+    expect(shouldAttemptRefresh('/api/auth/password-reset?token=x')).toBe(false);
 
     location.pathname = '/invite/accept';
+    expect(shouldAttemptRefresh('/api/runs')).toBe(false);
+    location.pathname = '/reset-password';
     expect(shouldAttemptRefresh('/api/runs')).toBe(false);
   });
 
@@ -183,6 +194,8 @@ describe('auth-session helpers', () => {
     expect(isAuthRoute('/login')).toBe(true);
     expect(isAuthRoute('/invite/accept')).toBe(true);
     expect(isAuthRoute('/request-access')).toBe(true);
+    expect(isAuthRoute('/forgot-password')).toBe(true);
+    expect(isAuthRoute('/reset-password')).toBe(true);
     expect(isAuthRoute('/runs')).toBe(false);
     expect(isAuthRoute('/loginator')).toBe(false);
   });

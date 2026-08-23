@@ -52,6 +52,8 @@ describe('middleware', () => {
       '/login',
       '/request-access',
       '/invite/accept?token=abc',
+      '/forgot-password',
+      '/reset-password?token=abc',
       '/api/auth/me',
       '/api/runs',
       '/_next/static/chunk.js',

@@ -147,5 +147,9 @@ describe('LoginForm', () => {
       'href',
       '/request-access'
     );
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password'
+    );
   });
 });

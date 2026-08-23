@@ -8,7 +8,13 @@
  * the refresh itself is refused.
  */
 
-const AUTH_ROUTE_PREFIXES = ['/login', '/request-access', '/invite'] as const;
+const AUTH_ROUTE_PREFIXES = [
+  '/login',
+  '/request-access',
+  '/invite',
+  '/forgot-password',
+  '/reset-password',
+] as const;
 
 // Endpoints whose own 401 is an answer, not an expired session. Refreshing on
 // a refused login would turn "wrong password" into a redirect; refreshing on a
@@ -20,6 +26,8 @@ const NO_REFRESH_ENDPOINTS = [
   '/auth/accept-invite',
   '/auth/request-access',
   '/auth/invite',
+  '/auth/forgot-password',
+  '/auth/password-reset',
 ] as const;
 
 function apiBase(): string {
@@ -46,9 +54,10 @@ export function isAuthRoute(pathname: string): boolean {
  */
 export function shouldAttemptRefresh(url: string): boolean {
   if (!sessionAuthEnabled()) return false;
-  // On /login, /request-access and /invite the visitor is expected to be
-  // anonymous; refreshing there would turn every visit into a refused refresh
-  // (a backend warning and a rate-limit hit) for nothing.
+  // On the auth routes (/login, /request-access, /invite, /forgot-password,
+  // /reset-password) the visitor is expected to be anonymous; refreshing there
+  // would turn every visit into a refused refresh (a backend warning and a
+  // rate-limit hit) for nothing.
   if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) return false;
   let pathname: string;
   try {
