@@ -85,6 +85,12 @@ ci-docs:
 # exported pair wins, and the two are kept in lockstep by naming the second from
 # the first. app.db.test_database refuses anything that is not a test-named
 # database, so the default cannot reach the development data.
+#
+# The lane starts from a dropped-and-recreated test database, the way the
+# workflow's service container starts empty: the rolling baseline refuses a
+# database stamped with a superseded revision id, so a test database left over
+# from before a schema bump would fail `alembic upgrade head` instead of being
+# rebuilt. The target is disposable by definition (test-named, validated).
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
@@ -95,7 +101,7 @@ INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$
 
 ci-integration: test-db-check
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database create
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
 
