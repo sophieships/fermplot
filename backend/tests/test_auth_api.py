@@ -1801,3 +1801,36 @@ def test_login_refuses_a_browsing_context_with_no_readable_origin(
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "untrusted_origin"}
     assert "no readable origin" in caplog.text
+
+
+def test_a_form_encoded_sign_in_does_not_echo_the_password(auth_client: TestClient, jwt_mode):
+    """Should not hand back a raw body that could not be parsed at all.
+
+    A client posting the sign-in form instead of JSON fails at the body level,
+    where pydantic returns the raw string — no keys to mask, and the whole thing
+    is the credential.
+    """
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    secret = "Correct-Horse-Battery-Staple"
+
+    response = auth_client.post(
+        "/api/auth/login",
+        data={"email": "scientist@example.com", "password": secret},
+    )
+
+    assert response.status_code == 422
+    assert secret not in response.text
+
+
+def test_a_list_shaped_body_does_not_echo_the_password(auth_client: TestClient, jwt_mode):
+    """Should recurse into a list body rather than passing it through whole."""
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    secret = "Correct-Horse-Battery-Staple"
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json=[{"email": "scientist@example.com", "password": secret}],
+    )
+
+    assert response.status_code == 422
+    assert secret not in response.text

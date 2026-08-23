@@ -103,10 +103,11 @@ def _role_by_name(db: Session, name: str) -> Role:
 def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
     """Resolve platform roles and memberships for a set of accounts.
 
-    Role IDs are indexed rather than looked up with a default. Both columns are
-    non-null foreign keys with ``ON DELETE RESTRICT``, so a miss means corrupt
-    data — and reporting it as a role named "unknown" would be a lie no client
-    could detect.
+    Role IDs are indexed rather than looked up with a default. Neither column can
+    hold an ID the vocabulary lacks: ``workspace_memberships.role_id`` is
+    ``ON DELETE RESTRICT``, and ``user_roles.role_id`` is ``ON DELETE CASCADE``,
+    which takes the grant with the role. So a miss means corrupt data — and
+    reporting it as a role named "unknown" would be a lie no client could detect.
     """
     if not users:
         return []

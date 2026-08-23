@@ -84,19 +84,33 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
 SECRET_REQUEST_FIELDS = frozenset({"password"})
 
 
-def _redacted_input(value: object) -> object:
-    """Return a rejected input with any secret field masked.
+REDACTED = "<redacted>"
 
-    A *model*-level validator reports `loc == ("body",)` and hands back the whole
-    request body, so checking the field path alone is not enough — that is how a
-    password reaches the response even though a field-level error would have
-    dropped it.
+
+def _redacted_input(value: object, *, whole_body: bool) -> object:
+    """Return a rejected input with any secret masked.
+
+    A *model*-level validator reports ``loc == ("body",)`` and hands back the
+    entire request body, so the field path alone does not say whether a secret is
+    in there. Mappings are masked by key. A whole body that arrived as a raw
+    string — a form-encoded sign-in post, say — has no key structure to mask and
+    can contain anything, so it goes entirely; a string one level down is an
+    ordinary field value and is kept, because that is what makes a 422
+    actionable.
     """
     if isinstance(value, dict):
         return {
-            key: ("<redacted>" if str(key).lower() in SECRET_REQUEST_FIELDS else item)
+            key: (
+                REDACTED
+                if str(key).lower() in SECRET_REQUEST_FIELDS
+                else _redacted_input(item, whole_body=False)
+            )
             for key, item in value.items()
         }
+    if isinstance(value, (list, tuple)):
+        return [_redacted_input(item, whole_body=whole_body) for item in value]
+    if whole_body and isinstance(value, (str, bytes)):
+        return REDACTED
     return value
 
 
@@ -105,10 +119,14 @@ def _validation_error_handler(request: Request, exc: RequestValidationError) -> 
     errors = []
     for error in exc.errors():
         redacted = dict(error)
-        if any(str(part).lower() in SECRET_REQUEST_FIELDS for part in redacted.get("loc", ())):
+        location = tuple(redacted.get("loc", ()))
+        if any(str(part).lower() in SECRET_REQUEST_FIELDS for part in location):
             redacted.pop("input", None)
         elif "input" in redacted:
-            redacted["input"] = _redacted_input(redacted["input"])
+            redacted["input"] = _redacted_input(
+                redacted["input"],
+                whole_body=len(location) <= 1,
+            )
         errors.append(redacted)
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
