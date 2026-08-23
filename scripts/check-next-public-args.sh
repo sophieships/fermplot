@@ -14,10 +14,10 @@
 #      only counts when it sits inside that stage and ahead of `next build` -
 #      an ARG in another stage is inert and looks correct;
 #   2. the --build-arg list in the Makefile's publish-images recipe, which is
-#      what the images the deploy host pulls are actually built with.
-#
-# docker-compose.prod.yml is not a third half: it pulls published images and
-# builds nothing, so it carries no build args to keep in step.
+#      what the images the deploy host pulls are actually built with;
+#   3. .env.publish.example, the file an operator copies to supply the values -
+#      a name the recipe passes but that file never mentions reaches the build
+#      unset, and the publish then refuses on a workstation rather than here.
 
 set -euo pipefail
 
@@ -30,6 +30,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src_dir="$repo_root/frontend/src"
 dockerfile="$repo_root/docker/frontend/Dockerfile"
 makefile="$repo_root/Makefile"
+publish_env_example="$repo_root/.env.publish.example"
 
 # grep exit 1 means "no matches", which is a result this script has to inspect.
 # Exit 2 or worse means the scan itself broke - an unreadable or moved path -
@@ -117,29 +118,36 @@ if [ -z "$publish_recipe" ]; then
   echo "The target was renamed or removed; this check can no longer verify anything." >&2
   exit 1
 fi
-# The pattern is bracketed rather than written as --build-arg because grep reads
-# a leading -- as its own option terminator.
-published="$(scan "the publish-images recipe" -oE '[-][-]build-arg[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - <<<"$publish_recipe" |
+# Commented-out recipe lines are dropped first. `@# --build-arg NEXT_PUBLIC_X \`
+# passes a grep that only looks for the flag, and because the comment swallows the
+# line continuation it also eats the build arg on the next line - two names gone,
+# guard still green. The pattern is bracketed rather than written as --build-arg
+# because grep reads a leading -- as its own option terminator.
+published="$(scan "the publish-images recipe" -oE '[-][-]build-arg[[:space:]]+NEXT_PUBLIC_[A-Z0-9_]+' - \
+  <<<"$(grep -v '^[[:space:]]*@\?#' <<<"$publish_recipe")" |
   awk '{print $2}' | sort -u)"
 
-# Each half of the forwarding path names the variable twice - `ENV NAME=$NAME`
-# and `--build-arg NAME='$(NAME)'` - and only the left-hand name is compared
-# above. A wrong name on the right compiles in the wrong value, or an empty one,
-# while every name the guard looks at is present and correct: #491's symptom, one
-# token over. Dropping the prefix is the likeliest slip, and it is the slip that
-# resolves to empty, so the pairing is checked against any variable name, not
-# only NEXT_PUBLIC_ ones. Not covered: a value split across a line continuation,
-# where no single line carries both halves.
+# Values, not names: the recipe passes `--build-arg NAME` and takes NAME from the
+# shell it sourced .env.publish into, so a name absent from the example file is a
+# name the operator never learns to set.
+supplied="$(scan "${publish_env_example#"$repo_root"/}" -oE '^NEXT_PUBLIC_[A-Z0-9_]+=' "$publish_env_example" |
+  tr -d '=' | sort -u)"
+
+# The builder stage names each variable twice - `ARG NAME` then `ENV NAME=$NAME` -
+# and only the left-hand name is compared above. A wrong name on the right
+# compiles in the wrong value, or an empty one, while every name the guard looks
+# at is present and correct: #491's symptom, one token over. Dropping the prefix
+# is the likeliest slip, and it is the slip that resolves to empty, so the pairing
+# is checked against any variable name, not only NEXT_PUBLIC_ ones. The recipe
+# needs no such check: `--build-arg NAME` has no right-hand side to get wrong.
+# Not covered: a value split across a line continuation, where no single line
+# carries both halves.
 mispaired="$(awk '
   {
     line = $0
-    gsub(/\$\$/, "", line)                                     # a literal $ is spelled $$ in both files
     sub(/^[[:space:]]+/, "", line)
-    sub(/^([Ee][Nn][Vv]|[Aa][Rr][Gg])[[:space:]]+/, "", line)  # Dockerfile: instructions are case-insensitive,
-                                                               # and an ARG default expands earlier args, so it
-                                                               # wires a name too
-    sub(/^--build-arg[[:space:]]+/, "", line)                  # Makefile: the buildx invocation
-    if (line !~ /^NEXT_PUBLIC_/) next
+    sub(/^([Ee][Nn][Vv]|[Aa][Rr][Gg])[[:space:]]+/, "", line)  # instructions are case-insensitive, and an
+    if (line !~ /^NEXT_PUBLIC_/) next                          # ARG default expands earlier args, so it wires too
     sub(/[[:space:]]*\\$/, "", line)
     n = split(line, f, /[[:space:]]+/)
     if (n == 2 && f[1] ~ /^NEXT_PUBLIC_[A-Z0-9_]+$/) {         # legacy form:  ENV NAME VALUE
@@ -155,15 +163,13 @@ mispaired="$(awk '
   }
   # One build arg carries one name. A literal value is fine; a value built from
   # some other variable is not - compose that on the reader side, not here.
-  # $NAME, ${NAME} and the make form $(NAME) all count as a reference.
   function check(key, val,   ref) {
-    if (!match(val, /\$[({]?[A-Za-z_][A-Za-z0-9_]*/)) return
+    if (!match(val, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) return
     ref = substr(val, RSTART, RLENGTH)
-    sub(/^\$[({]?/, "", ref)
+    sub(/^\$\{?/, "", ref)
     if (key != ref) print key " <- $" ref
   }
-' <<<"$builder_stage
-$publish_recipe")"
+' <<<"$builder_stage")"
 if [ -n "$mispaired" ]; then
   echo "check-next-public-args: build arg wired to a different variable than its own name:" >&2
   printf '%s\n' "$mispaired" | sed 's/^/  /' >&2
@@ -178,9 +184,11 @@ fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))"
   "declared as a builder-stage ARG in ${dockerfile#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$published"))" \
   "passed as a --build-arg by publish-images in ${makefile#"$repo_root"/}" || status=1
+fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$supplied"))" \
+  "given a value to copy in ${publish_env_example#"$repo_root"/}" || status=1
 if [ "$status" -ne 0 ]; then
-  echo "Add an ARG + ENV in the builder stage and a matching --build-arg in the publish-images recipe, then re-run." >&2
+  echo "Add an ARG + ENV in the builder stage, a --build-arg in the publish-images recipe, and a line in .env.publish.example, then re-run." >&2
   exit 1
 fi
 
-echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage and passed by publish-images."
+echo "check-next-public-args: all $(printf '%s\n' "$used" | wc -l | tr -d ' ') NEXT_PUBLIC_* names read by frontend/src are declared in the builder stage, passed by publish-images, and present in .env.publish.example."
