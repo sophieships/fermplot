@@ -149,6 +149,9 @@ class Transport(Protocol):
         """Perform the request, following the transport's own cookie policy."""
 
 
+USER_AGENT = "fermplot-seed-demo-corpus/1 (+https://github.com/sophieships/fermplot-redesign)"
+
+
 class UrllibTransport:
     """Standard-library transport with a cookie jar for the session cookies.
 
@@ -162,6 +165,12 @@ class UrllibTransport:
             urllib.request.HTTPSHandler(context=ssl.create_default_context()),
             urllib.request.HTTPCookieProcessor(CookieJar()),
         )
+        # Cloudflare's Browser Integrity Check fronts beta.fermplot.com and
+        # rejects urllib's default ``Python-urllib/x.y`` agent outright with a
+        # 403 ("blocked access based on your browser's signature") before the
+        # request reaches the origin. A descriptive agent passes, and names the
+        # tool in the access log.
+        self._opener.addheaders = [("User-Agent", USER_AGENT)]
 
     def send(
         self,
