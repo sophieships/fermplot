@@ -21,9 +21,11 @@ ALGORITHM = "HS256"
 DEFAULT_ACCESS_TTL = timedelta(minutes=15)
 DEFAULT_REFRESH_TTL = timedelta(days=14)
 DEFAULT_INVITE_TTL = timedelta(days=7)
+DEFAULT_PASSWORD_RESET_TTL = timedelta(hours=1)
 ACCESS_TTL_ENV = "JWT_ACCESS_TTL_SECONDS"
 REFRESH_TTL_ENV = "JWT_REFRESH_TTL_SECONDS"
 INVITE_TTL_ENV = "JWT_INVITE_TTL_SECONDS"
+PASSWORD_RESET_TTL_ENV = "JWT_PASSWORD_RESET_TTL_SECONDS"
 # The claim an invite token binds to the account's credential at issue time.
 PASSWORD_FINGERPRINT_CLAIM = "pwf"
 SECRET_ENV = "JWT_SECRET"
@@ -40,6 +42,15 @@ class TokenType(str, Enum):
     # Sent by email to set a first (or replacement) password. Not a session:
     # it is exchanged for one at /auth/accept-invite and nowhere else.
     INVITE = "invite"
+    # Sent by email to replace a forgotten password. Shorter-lived than an
+    # invite because the account already has a credential someone may be
+    # trying to take over; exchanged for a session at /auth/password-reset.
+    PASSWORD_RESET = "password_reset"
+
+
+# The token flavours that bind to the account's credential and die when it
+# changes: one link, one password, whichever purpose the link was sent for.
+_CREDENTIAL_BOUND_TYPES = frozenset({TokenType.INVITE, TokenType.PASSWORD_RESET})
 
 
 class InvalidToken(Exception):
@@ -61,9 +72,9 @@ class TokenClaims:
         issued_at: When the token was signed.
         expires_at: When the token stops being accepted.
         token_id: The ``jti`` claim — unique per issued token.
-        password_fingerprint: For invite tokens, the fingerprint of the
-            account's password hash when the invite was issued; ``None`` for
-            session tokens.
+        password_fingerprint: For invite and password-reset tokens, the
+            fingerprint of the account's password hash when the link was
+            issued; ``None`` for session tokens.
     """
 
     subject: UUID
@@ -138,6 +149,18 @@ def invite_ttl() -> timedelta:
         ``JWT_INVITE_TTL_SECONDS`` or the 7-day default.
     """
     return _ttl(INVITE_TTL_ENV, DEFAULT_INVITE_TTL)
+
+
+def password_reset_ttl() -> timedelta:
+    """Return the configured password-reset-link lifetime.
+
+    Returns:
+        ``JWT_PASSWORD_RESET_TTL_SECONDS`` or the 1-hour default. Short on
+        purpose: unlike an invite, the link can replace a credential that
+        already protects data, so the window an intercepted mail stays
+        useful is kept small.
+    """
+    return _ttl(PASSWORD_RESET_TTL_ENV, DEFAULT_PASSWORD_RESET_TTL)
 
 
 def password_fingerprint(password_hash: str | None) -> str:
@@ -230,6 +253,33 @@ def issue_invite_token(
     )
 
 
+def issue_password_reset_token(
+    principal_id: UUID,
+    *,
+    password_fingerprint: str,
+    ttl: timedelta | None = None,
+) -> str:
+    """Issue a token that lets its holder replace the account's password once.
+
+    Args:
+        principal_id: The account the reset is for.
+        password_fingerprint: ``password_fingerprint()`` of the account's
+            current hash, bound into the token so it dies when the password
+            changes — including when this very token is used.
+        ttl: Lifetime override; defaults to ``JWT_PASSWORD_RESET_TTL_SECONDS``
+            or 1 hour.
+
+    Returns:
+        The encoded JWT.
+    """
+    return _issue(
+        principal_id,
+        TokenType.PASSWORD_RESET,
+        ttl if ttl is not None else password_reset_ttl(),
+        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint},
+    )
+
+
 def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
     """Verify a token and return its claims.
 
@@ -269,10 +319,10 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         raise InvalidToken("Token subject is not a principal ID") from exc
 
     fingerprint: str | None = None
-    if expected_type is TokenType.INVITE:
+    if expected_type in _CREDENTIAL_BOUND_TYPES:
         fingerprint = payload.get(PASSWORD_FINGERPRINT_CLAIM)
         if not isinstance(fingerprint, str) or not fingerprint:
-            raise InvalidToken("Invite token carries no password fingerprint")
+            raise InvalidToken(f"{expected_type.value} token carries no password fingerprint")
 
     return TokenClaims(
         subject=subject,
@@ -293,3 +343,4 @@ if os.getenv("AUTH_MODE") == "jwt":
     access_ttl()
     refresh_ttl()
     invite_ttl()
+    password_reset_ttl()

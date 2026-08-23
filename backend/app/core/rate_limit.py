@@ -63,6 +63,9 @@ LOGIN_LIMIT = os.getenv("RATE_LIMIT_LOGIN", "10/minute")
 # The public sign-up form: every request writes a row and mails an
 # administrator, so one host gets a small budget rather than the data one.
 ACCESS_REQUEST_LIMIT = os.getenv("RATE_LIMIT_ACCESS_REQUEST", "5/minute")
+# The public forgot-password form: every request may send a mail, and a host
+# that can ask freely can flood one inbox, so it gets the sign-up form's budget.
+PASSWORD_RESET_LIMIT = os.getenv("RATE_LIMIT_PASSWORD_RESET", "5/minute")
 QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
 VERIFY_LIMIT = os.getenv("RATE_LIMIT_VERIFY", "2/minute")
 
@@ -74,6 +77,7 @@ for name, value in [
     ("RATE_LIMIT_AUTH", AUTH_LIMIT),
     ("RATE_LIMIT_LOGIN", LOGIN_LIMIT),
     ("RATE_LIMIT_ACCESS_REQUEST", ACCESS_REQUEST_LIMIT),
+    ("RATE_LIMIT_PASSWORD_RESET", PASSWORD_RESET_LIMIT),
     ("RATE_LIMIT_QUERY", QUERY_LIMIT),
     ("RATE_LIMIT_VERIFY", VERIFY_LIMIT),
 ]:

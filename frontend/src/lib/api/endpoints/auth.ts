@@ -1,10 +1,17 @@
 import {
   type AcceptInviteRequest,
   AcceptInviteRequestSchema,
+  type ForgotPassword,
+  ForgotPasswordResponseSchema,
+  ForgotPasswordSchema,
   type InvitePreview,
   InvitePreviewSchema,
   type LoginRequest,
   LoginRequestSchema,
+  type PasswordResetPreview,
+  PasswordResetPreviewSchema,
+  type PasswordResetRequest,
+  PasswordResetRequestSchema,
   type Principal,
   PrincipalSchema,
   type RequestAccess,
@@ -81,6 +88,31 @@ export const authAPI = {
     apiClient.post<Principal>(
       '/auth/accept-invite',
       parseRequest(AcceptInviteRequestSchema, data),
+      {
+        ...noWorkspace,
+        schema: PrincipalSchema,
+      }
+    ),
+
+  // Always a 202: the server answers the same whether or not the address is
+  // known, so nothing here can tell the caller which.
+  forgotPassword: (data: ForgotPassword) =>
+    apiClient.post('/auth/forgot-password', parseRequest(ForgotPasswordSchema, data), {
+      ...noWorkspace,
+      schema: ForgotPasswordResponseSchema,
+    }),
+
+  passwordResetPreview: (token: string) =>
+    apiClient.get<PasswordResetPreview>('/auth/password-reset', {
+      ...noWorkspace,
+      params: { token },
+      schema: PasswordResetPreviewSchema,
+    }),
+
+  resetPassword: (data: PasswordResetRequest) =>
+    apiClient.post<Principal>(
+      '/auth/password-reset',
+      parseRequest(PasswordResetRequestSchema, data),
       {
         ...noWorkspace,
         schema: PrincipalSchema,

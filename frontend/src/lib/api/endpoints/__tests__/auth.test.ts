@@ -159,6 +159,45 @@ describe('authAPI', () => {
     expect(lastRequest().url).toBe('http://localhost:3100/api/auth/accept-invite');
     expect(result.email).toBe('ada@example.com');
   });
+
+  it('posts a forgot-password request and accepts the 202 acknowledgement', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 'received' }, 202));
+
+    const result = await authAPI.forgotPassword({ email: '  Ada@Example.com ' });
+
+    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/forgot-password');
+    expect(JSON.parse(lastRequest().init?.body as string)).toEqual({
+      email: 'Ada@Example.com',
+    });
+    expect(result).toEqual({ status: 'received' });
+  });
+
+  it('passes the reset token as a query parameter', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ email: 'ada@example.com', display_name: 'Ada' })
+    );
+
+    const preview = await authAPI.passwordResetPreview('abc.def');
+
+    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/password-reset?token=abc.def');
+    expect(preview.display_name).toBe('Ada');
+  });
+
+  it('refuses a too-short password before resetting', () => {
+    expect(() => authAPI.resetPassword({ token: 'abc', password: 'short' })).toThrow(
+      ValidationError
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('resets the password and returns the principal', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(principal));
+
+    const result = await authAPI.resetPassword({ token: 'abc', password: 'a-long-enough-pw' });
+
+    expect(lastRequest().url).toBe('http://localhost:3100/api/auth/password-reset');
+    expect(result.email).toBe('ada@example.com');
+  });
 });
 
 describe('accessRequestsAPI and usersAPI', () => {

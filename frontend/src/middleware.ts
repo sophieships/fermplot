@@ -6,7 +6,15 @@ import { type NextRequest, NextResponse } from 'next/server';
  */
 export const ACCESS_COOKIE = 'fermplot_access';
 
-const PUBLIC_PREFIXES = ['/login', '/request-access', '/invite', '/api', '/_next'] as const;
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/request-access',
+  '/invite',
+  '/forgot-password',
+  '/reset-password',
+  '/api',
+  '/_next',
+] as const;
 const PUBLIC_FILES = ['/favicon.ico', '/fermplot_logo.png'] as const;
 
 function sessionAuthEnabled(): boolean {

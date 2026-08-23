@@ -60,7 +60,28 @@ export const AcceptInviteRequestSchema = z.object({
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
 });
 
+export const ForgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(255),
+});
+
+export const ForgotPasswordResponseSchema = z.object({
+  status: z.literal('received'),
+});
+
+export const PasswordResetPreviewSchema = z.object({
+  email: z.string().email(),
+  display_name: z.string().min(1),
+});
+
+export const PasswordResetRequestSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
+});
+
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+export type ForgotPassword = z.infer<typeof ForgotPasswordSchema>;
+export type PasswordResetPreview = z.infer<typeof PasswordResetPreviewSchema>;
+export type PasswordResetRequest = z.infer<typeof PasswordResetRequestSchema>;
 export type RequestAccess = z.infer<typeof RequestAccessSchema>;
 export type InvitePreview = z.infer<typeof InvitePreviewSchema>;
 export type AcceptInviteRequest = z.infer<typeof AcceptInviteRequestSchema>;

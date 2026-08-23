@@ -1,4 +1,4 @@
-"""Outbound email: the access-request notification and the invite link.
+"""Outbound email: the access-request notification, the invite link, and the reset link.
 
 Three backends, chosen by ``EMAIL_BACKEND``: ``console`` (the default — the
 message is logged, never sent, which is what development and the test suite
@@ -187,3 +187,36 @@ def invite_message(
 def invite_url_for(token: str) -> str:
     """Return the browser URL that accepts an invite token."""
     return f"{public_app_url()}/invite/accept?token={token}"
+
+
+def password_reset_message(
+    *,
+    display_name: str,
+    reset_url: str,
+    expires_at: datetime,
+) -> tuple[str, str]:
+    """Render the subject and body that carry a password-reset link to its recipient.
+
+    Says plainly that an unrequested mail can be ignored: the link does nothing
+    until it is used, and telling the person so is what keeps a stray request
+    from reading as a breach.
+    """
+    subject = "Reset your FermPlot password"
+    lines = [
+        f"Hi {display_name},",
+        "",
+        "Someone asked to reset the password for your FermPlot account.",
+        "",
+        f"Choose a new password: {reset_url}",
+        "",
+        f"This link expires {expires_at.isoformat(timespec='seconds')}.",
+        "This link can be used once.",
+        "",
+        "If you did not ask for this, ignore this message; your password is unchanged.",
+    ]
+    return subject, "\n".join(lines) + "\n"
+
+
+def reset_url_for(token: str) -> str:
+    """Return the browser URL that completes a password reset."""
+    return f"{public_app_url()}/reset-password?token={token}"

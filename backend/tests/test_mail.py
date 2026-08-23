@@ -13,7 +13,9 @@ from app.core.mail import (
     email_backend,
     invite_message,
     invite_url_for,
+    password_reset_message,
     public_app_url,
+    reset_url_for,
     send_email,
 )
 
@@ -143,6 +145,7 @@ def test_public_app_url_drops_a_trailing_slash(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PUBLIC_APP_URL", "https://example.test/")
     assert public_app_url() == "https://example.test"
     assert invite_url_for("tok") == "https://example.test/invite/accept?token=tok"
+    assert reset_url_for("tok") == "https://example.test/reset-password?token=tok"
 
 
 def test_notification_names_the_requester_and_the_review_page(monkeypatch: pytest.MonkeyPatch):
@@ -189,3 +192,18 @@ def test_invite_message_carries_the_link_and_the_expiry():
     assert "https://beta.example/invite/accept?token=abc" in body
     assert "2026-08-30" in body
     assert "used once" in body
+
+
+def test_password_reset_message_carries_the_link_the_expiry_and_the_ignore_line():
+    """Should name the link, the deadline, single use, and that an unasked-for mail is harmless."""
+    subject, body = password_reset_message(
+        display_name="Ada",
+        reset_url="https://beta.example/reset-password?token=abc",
+        expires_at=datetime(2026, 8, 30, 12, 0, tzinfo=UTC),
+    )
+
+    assert subject == "Reset your FermPlot password"
+    assert "https://beta.example/reset-password?token=abc" in body
+    assert "2026-08-30" in body
+    assert "used once" in body
+    assert "did not ask for this" in body

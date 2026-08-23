@@ -151,6 +151,7 @@ RATE_LIMIT_WRITE=30/minute
 RATE_LIMIT_AUTH=60/minute
 RATE_LIMIT_LOGIN=10/minute
 RATE_LIMIT_ACCESS_REQUEST=5/minute
+RATE_LIMIT_PASSWORD_RESET=5/minute
 RATE_LIMIT_QUERY=20/minute
 RATE_LIMIT_VERIFY=2/minute
 ```
@@ -165,10 +166,34 @@ All API rate limits are configured in [`app/core/rate_limit.py`](./app/core/rate
 - `RATE_LIMIT_AUTH`: authentication identity endpoints such as `GET /api/auth/me`
 - `RATE_LIMIT_LOGIN`: password sign-in (`POST /api/auth/login`), where every request is a guess
 - `RATE_LIMIT_ACCESS_REQUEST`: the public sign-up form (`POST /api/auth/request-access`), where every request writes a row and mails an administrator
+- `RATE_LIMIT_PASSWORD_RESET`: the public forgot-password form (`POST /api/auth/forgot-password`), where every request may send a mail
 - `RATE_LIMIT_QUERY`: heavier compute/query endpoints such as `POST /api/analyze/{file_id}`
 - `RATE_LIMIT_VERIFY`: audit hash-chain verification endpoint
 
 Values use SlowAPI's rate string format, for example `5/minute`, `30/minute`, or `100/hour`. If an environment variable is unset, the backend falls back to the defaults shown above.
+
+### Invites and self-service password reset
+
+Both flows hand the person a signed, single-use link rather than a password.
+The token carries a fingerprint of the account's current password hash
+(`app/core/tokens.py`), so setting the password is what retires the link — no
+token store is needed, and a replayed link is refused with `400`.
+
+- **Invite** (`TokenType.INVITE`, `JWT_INVITE_TTL_SECONDS`, default 7 days):
+  issued by approving an access request or by `POST /api/users/{id}/invite`;
+  accepted at `GET`/`POST /api/auth/accept-invite` via `/invite/accept?token=`.
+- **Password reset** (`TokenType.PASSWORD_RESET`, `JWT_PASSWORD_RESET_TTL_SECONDS`,
+  default 1 hour): `POST /api/auth/forgot-password` answers `202` for every
+  well-formed address — known, unknown, or deactivated — and mails a link only
+  when an active account matches, so the form cannot enumerate accounts.
+  `GET /api/auth/password-reset?token=` previews the account;
+  `POST /api/auth/password-reset` sets the password and starts a session. The
+  page is `/reset-password?token=`.
+
+Mail goes through `app/core/mail.py` (`EMAIL_BACKEND=console|ses|disabled`). In
+the SES sandbox only verified recipients receive anything, so a reset link for
+an outside address is logged and otherwise lost; the person can ask again once
+production sending is enabled.
 
 ### pgAdmin Access (Development)
 

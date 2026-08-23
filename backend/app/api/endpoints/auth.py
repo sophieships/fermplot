@@ -45,6 +45,7 @@ from app.core.rate_limit import (
     ACCESS_REQUEST_LIMIT,
     AUTH_LIMIT,
     LOGIN_LIMIT,
+    PASSWORD_RESET_LIMIT,
     _get_client_ip,
     limiter,
 )
@@ -67,10 +68,21 @@ from app.schemas.access_requests import (
 )
 from app.schemas.auth import Principal
 from app.schemas.auth_credentials import LoginRequest
+from app.schemas.password_reset import (
+    ForgotPasswordReceived,
+    ForgotPasswordRequest,
+    PasswordResetPreview,
+    PasswordResetRequest,
+)
 from app.services.access_requests import (
     InvalidInviteError,
     resolve_invite,
     submit_access_request,
+)
+from app.services.password_reset import (
+    InvalidPasswordResetError,
+    issue_password_reset,
+    resolve_password_reset,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,6 +98,7 @@ INVALID_CREDENTIALS_DETAIL = {"code": "invalid_credentials"}
 INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
 SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
 INVALID_INVITE_DETAIL = {"code": "invalid_invite"}
+INVALID_PASSWORD_RESET_DETAIL = {"code": "invalid_password_reset"}
 
 
 def _cookies_require_https() -> bool:
@@ -483,4 +496,131 @@ async def accept_invite(
     principal = _resolve_user_principal(db, user)
     _set_session_cookies(response, user.id)
     logger.info("Accepted invite and signed in user %s", user.id)
+    return resolve_workspace_context(db, principal, None)
+
+
+@router.post(
+    "/auth/forgot-password",
+    response_model=ForgotPasswordReceived,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_trusted_origin)],
+)
+@limiter.limit(PASSWORD_RESET_LIMIT)
+async def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> ForgotPasswordReceived:
+    """Mail a one-hour, single-use reset link to an account, if there is one.
+
+    Answers ``202 received`` for every well-formed address — known, unknown,
+    or deactivated — so the form cannot be used to learn which addresses hold
+    an account. The mail goes out after the response and its failure is
+    logged, never surfaced: the person is told the same thing either way and
+    can simply ask again.
+
+    Raises:
+        HTTPException: 503 when session sign-in is not configured, or when the
+            identity store cannot be read.
+    """
+    _require_session_mode()
+    user = _find_user_by_email(db, payload.email)
+    if user is None or not user.is_active:
+        # The address is echoed only when no account matched, the one case
+        # where an operator needs to see what was typed; a deactivated account
+        # is named by ID, like a refused sign-in.
+        logger.info(
+            "Password reset requested from %s for %s (account_found=%s, active=%s); nothing sent",
+            _get_client_ip(request),
+            user.id if user is not None else payload.email,
+            user is not None,
+            user.is_active if user is not None else None,
+        )
+        return ForgotPasswordReceived()
+
+    reset = issue_password_reset(user)
+    # Rendered now, with plain values: the task runs after this session is
+    # closed and must not read the ORM row then.
+    subject, text = mail.password_reset_message(
+        display_name=user.display_name,
+        reset_url=mail.reset_url_for(reset.token),
+        expires_at=reset.expires_at,
+    )
+    background_tasks.add_task(mail.send_email, to=user.email, subject=subject, text=text)
+    logger.info(
+        "Password reset link issued for user %s from %s", user.id, _get_client_ip(request)
+    )
+    return ForgotPasswordReceived()
+
+
+@router.get("/auth/password-reset", response_model=PasswordResetPreview)
+@limiter.limit(AUTH_LIMIT)
+async def preview_password_reset(
+    request: Request,
+    token: str = Query(..., min_length=1, max_length=4096),
+    db: Session = Depends(get_db),
+) -> PasswordResetPreview:
+    """Say who a reset link is for, so the password form can show it before asking.
+
+    Raises:
+        HTTPException: 400 ``invalid_password_reset`` — identically for an
+            expired, tampered, already-used, or unknown-account token.
+    """
+    _require_session_mode()
+    try:
+        user = resolve_password_reset(db, token)
+    except InvalidPasswordResetError as exc:
+        logger.info("Reset preview refused from %s (%s)", _get_client_ip(request), exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=INVALID_PASSWORD_RESET_DETAIL,
+        ) from None
+    return PasswordResetPreview(email=user.email, display_name=user.display_name)
+
+
+@router.post(
+    "/auth/password-reset",
+    response_model=Principal,
+    dependencies=[Depends(require_trusted_origin)],
+)
+@limiter.limit(LOGIN_LIMIT)
+async def reset_password(
+    request: Request,
+    response: Response,
+    payload: PasswordResetRequest,
+    db: Session = Depends(get_db),
+) -> Principal:
+    """Replace the password a reset link allows and start a session with it.
+
+    Setting the password is what retires the link: the token was bound to the
+    old hash, so the same URL cannot be used a second time.
+
+    Raises:
+        HTTPException: 400 ``invalid_password_reset`` for a token the account
+            can no longer honour; 422 ``password_policy`` when the chosen
+            password is below the floor; 503 when session sign-in is not
+            configured.
+    """
+    _require_session_mode()
+    try:
+        user = resolve_password_reset(db, payload.token)
+    except InvalidPasswordResetError as exc:
+        logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=INVALID_PASSWORD_RESET_DETAIL,
+        ) from None
+    try:
+        user.password_hash = hash_password(payload.password)
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "password_policy", "message": str(exc)},
+        ) from None
+    db.commit()
+
+    principal = _resolve_user_principal(db, user)
+    _set_session_cookies(response, user.id)
+    logger.info("Reset the password and signed in user %s", user.id)
     return resolve_workspace_context(db, principal, None)
