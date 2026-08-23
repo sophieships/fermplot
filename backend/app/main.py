@@ -84,13 +84,31 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
 SECRET_REQUEST_FIELDS = frozenset({"password"})
 
 
+def _redacted_input(value: object) -> object:
+    """Return a rejected input with any secret field masked.
+
+    A *model*-level validator reports `loc == ("body",)` and hands back the whole
+    request body, so checking the field path alone is not enough — that is how a
+    password reaches the response even though a field-level error would have
+    dropped it.
+    """
+    if isinstance(value, dict):
+        return {
+            key: ("<redacted>" if str(key).lower() in SECRET_REQUEST_FIELDS else item)
+            for key, item in value.items()
+        }
+    return value
+
+
 def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """Return FastAPI's validation detail with any secret value removed."""
     errors = []
     for error in exc.errors():
         redacted = dict(error)
-        if any(str(part) in SECRET_REQUEST_FIELDS for part in redacted.get("loc", ())):
+        if any(str(part).lower() in SECRET_REQUEST_FIELDS for part in redacted.get("loc", ())):
             redacted.pop("input", None)
+        elif "input" in redacted:
+            redacted["input"] = _redacted_input(redacted["input"])
         errors.append(redacted)
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

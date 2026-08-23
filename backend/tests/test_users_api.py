@@ -1137,3 +1137,30 @@ def test_the_write_surface_against_a_real_database(
         assert member.json()["workspaces"] == [], "a revoked membership grants nothing"
 
         assert member_client.get("/api/users").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"password": "Tr0ub4dorHorse", "display_name": None}, id="model-validator"),
+        pytest.param({"password": "Tr0ub4dorHorse", "is_active": None}, id="model-validator-flag"),
+        pytest.param(
+            {"password": "Tr0ub4dorHorse", "platform_roles": ["admin"]}, id="forbidden-extra"
+        ),
+        pytest.param({"Password": "Tr0ub4dorHorse"}, id="misspelled-key"),
+    ],
+)
+def test_no_validation_error_echoes_a_password(users_client: TestClient, body: dict):
+    """Should mask the plaintext however the request is rejected.
+
+    A *model*-level validator reports `loc == ("body",)` and hands back the whole
+    body, so a redaction keyed only on the field path misses it — which is how
+    the first version of this handler still leaked.
+    """
+    user = _user()
+    _as_admin(FakeIdentityDB(users=[user]))
+
+    response = users_client.patch(f"/api/users/{user.id}", json=body)
+
+    assert response.status_code == 422
+    assert "Tr0ub4dorHorse" not in response.text
