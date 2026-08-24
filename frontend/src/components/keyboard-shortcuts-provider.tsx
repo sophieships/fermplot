@@ -19,7 +19,12 @@ export function KeyboardShortcutsProvider({
   const router = useRouter();
   const { toggleSidebar } = useSidebar();
   const [isMac, setIsMac] = React.useState(false);
-  const [openModals, setOpenModals] = React.useState<Set<ModalId>>(new Set());
+  // One id, not a set of them. Every modal in this registry is a Radix dialog, and two
+  // of them open at once left the app with `pointer-events: none` still on the body
+  // after the second closed -- the click that reopened a dialog then did nothing and
+  // the user had to click twice. A single slot makes that state unreachable, and
+  // "opening B closes A" is the behaviour these modals wanted anyway.
+  const [openModalId, setOpenModalId] = React.useState<ModalId | null>(null);
 
   // Detect platform on mount (SSR-safe)
   React.useEffect(() => {
@@ -28,32 +33,22 @@ export function KeyboardShortcutsProvider({
 
   // Modal state management
   const isModalOpen = React.useCallback(
-    (modalId: ModalId) => openModals.has(modalId),
-    [openModals]
+    (modalId: ModalId) => openModalId === modalId,
+    [openModalId]
   );
 
   const openModal = React.useCallback((modalId: ModalId) => {
-    setOpenModals((prev) => new Set(prev).add(modalId));
+    setOpenModalId(modalId);
   }, []);
 
+  // Scoped to the caller's own id: a dialog's onOpenChange fires while it is being
+  // replaced by another, and an unscoped close would shut the incoming one instead.
   const closeModal = React.useCallback((modalId: ModalId) => {
-    setOpenModals((prev) => {
-      const next = new Set(prev);
-      next.delete(modalId);
-      return next;
-    });
+    setOpenModalId((current) => (current === modalId ? null : current));
   }, []);
 
   const toggleModal = React.useCallback((modalId: ModalId) => {
-    setOpenModals((prev) => {
-      const next = new Set(prev);
-      if (next.has(modalId)) {
-        next.delete(modalId);
-      } else {
-        next.add(modalId);
-      }
-      return next;
-    });
+    setOpenModalId((current) => (current === modalId ? null : modalId));
   }, []);
 
   // Global keyboard shortcut handler

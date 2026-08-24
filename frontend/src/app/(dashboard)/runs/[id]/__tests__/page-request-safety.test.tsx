@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: state.runId }),
+  usePathname: () => `/runs/${state.runId}`,
   useRouter: () => ({ push: state.push, replace: state.replace }),
   // The active tab lives in the URL, so a test that wants a tab open sets `state.search`
   // instead of clicking: router.replace is mocked, so a click cannot move the real one.

@@ -7,6 +7,7 @@ import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provi
 import { HelpModal } from '@/components/modals/help-modal';
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
 import { SearchModal } from '@/components/modals/search-modal';
+import { SettingsModal } from '@/components/modals/settings-modal';
 import { SiteHeader } from '@/components/site-header';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
@@ -90,6 +91,7 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
         <KeyboardShortcutsModal />
         <SearchModal />
         <HelpModal />
+        <SettingsModal />
       </KeyboardShortcutsProvider>
     </SidebarProvider>
   );

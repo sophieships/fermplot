@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: runId }),
+  usePathname: () => `/runs/${runId}`,
   useRouter: () => ({ push: state.push, replace: state.replace }),
   useSearchParams: () => new URLSearchParams(''),
 }));

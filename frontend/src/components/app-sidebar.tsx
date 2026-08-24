@@ -24,7 +24,6 @@ import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { NavData } from '@/components/nav-data';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import {
   Sidebar,
   SidebarContent,
@@ -38,49 +37,29 @@ import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/u
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { SettingsModal } from './modals/settings-modal';
 
 interface NavSecondaryItem {
   title: string;
   icon: Icon;
-  modalContent?: React.ReactNode;
-  useKeyboardShortcutsModal?: ModalId;
+  modalId: ModalId;
 }
 
+// Every secondary item opens a dialog through the shared registry. Settings used to be
+// an inline `<Dialog>` here instead, which meant two modal layers could be open at once
+// -- see KeyboardShortcutsProvider for what that cost.
 function NavSecondaryItemButton({
   item,
   openModal,
 }: {
   item: NavSecondaryItem;
   openModal: (modalId: ModalId) => void;
-}): React.ReactElement | null {
-  if (item.modalContent) {
-    return (
-      <Dialog>
-        <DialogTrigger asChild>
-          <SidebarMenuButton tooltip={item.title}>
-            <item.icon />
-            <span>{item.title}</span>
-          </SidebarMenuButton>
-        </DialogTrigger>
-        <DialogContent>{item.modalContent}</DialogContent>
-      </Dialog>
-    );
-  }
-
-  if (item.useKeyboardShortcutsModal) {
-    return (
-      <SidebarMenuButton
-        tooltip={item.title}
-        onClick={() => openModal(item.useKeyboardShortcutsModal!)}
-      >
-        <item.icon />
-        <span>{item.title}</span>
-      </SidebarMenuButton>
-    );
-  }
-
-  return null;
+}): React.ReactElement {
+  return (
+    <SidebarMenuButton tooltip={item.title} onClick={() => openModal(item.modalId)}>
+      <item.icon />
+      <span>{item.title}</span>
+    </SidebarMenuButton>
+  );
 }
 
 const data = {
@@ -137,17 +116,17 @@ const data = {
     {
       title: 'Settings',
       icon: IconSettings,
-      modalContent: <SettingsModal />,
+      modalId: 'settings',
     },
     {
       title: 'Get Help',
       icon: IconHelp,
-      useKeyboardShortcutsModal: 'help',
+      modalId: 'help',
     },
     {
       title: 'Search',
       icon: IconSearch,
-      useKeyboardShortcutsModal: 'search',
+      modalId: 'search',
     },
   ] satisfies NavSecondaryItem[],
   data: [

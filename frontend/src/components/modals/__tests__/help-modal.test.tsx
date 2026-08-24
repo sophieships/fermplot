@@ -19,9 +19,6 @@ vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   }),
 }));
 
-const DEFAULT_DOCS_URL =
-  'https://github.com/sophieships/fermplot-redesign/blob/main/docs/README.md';
-
 describe('HelpModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -48,23 +45,24 @@ describe('HelpModal', () => {
     }
   });
 
-  it('links to the documentation, the database reference and the issue tracker', () => {
+  it('links to the database reference this app serves', () => {
     render(<HelpModal />);
 
-    expect(screen.getByRole('link', { name: /Documentation/ })).toHaveAttribute(
-      'href',
-      DEFAULT_DOCS_URL
-    );
     const databaseLink = screen.getByRole('link', { name: /Database reference/ });
     expect(databaseLink).toHaveAttribute('href', '/api/docs/database');
     expect(databaseLink).toHaveAttribute('target', '_blank');
-    expect(screen.getByRole('link', { name: /Report an issue/ })).toHaveAttribute(
-      'href',
-      'https://github.com/sophieships/fermplot-redesign/issues'
-    );
   });
 
-  it('prefers NEXT_PUBLIC_DOCS_URL over the repository default', () => {
+  it('offers no documentation link until a deployment names one', () => {
+    // The repository defaults it used to fall back to are private, so they 404 for
+    // everyone outside the project. No link beats a broken one.
+    render(<HelpModal />);
+
+    expect(screen.queryByRole('link', { name: /Documentation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Report an issue/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the documentation link a deployment configures', () => {
     vi.stubEnv('NEXT_PUBLIC_DOCS_URL', 'https://docs.example.com');
     render(<HelpModal />);
 
@@ -87,7 +85,8 @@ describe('HelpModal', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Show keyboard shortcuts' }));
 
-    expect(shortcutMocks.closeModal).toHaveBeenCalledWith('help');
+    // The registry holds one modal at a time, so opening the shortcut list is the
+    // whole handoff -- help does not have to close itself first.
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('keyboardShortcuts');
   });
 });
