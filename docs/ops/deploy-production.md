@@ -115,7 +115,7 @@ ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/{pgdata,uploads,backend-data,
   the container's user does not matter, but `ubuntu` has to own it because the
   demo-corpus step `rsync`s into it over `ssh`. It is optional — compose creates
   it root-owned on first `up` if it is missing, and the stack starts fine either
-  way — but then section (e2)'s copy fails until it is chowned. See (e2).
+  way — but then section (o)'s copy fails until it is chowned. See (o).
 
 ---
 
@@ -363,107 +363,8 @@ workspace it creates and which files it uploads. The corpus is entirely
 synthetic; no customer data goes on this box.
 
 That is the `--profile qa` default: ten runs, a few MB. The 1,000-run
-company-history corpus is the separate, much larger step below.
-
----
-
-## (e2) The 1,000-run company-history corpus
-
-Optional, and deliberately its own step: it is ~1,000 runs and ~6.2 M
-measurements, which is two orders of magnitude more than `--profile qa` and
-does not fit through the upload endpoint. It is generated on the Mac, copied to
-the box, and loaded by a command inside the backend container reading the
-read-only `/corpus` bind mount that `docker-compose.prod.yml` declares.
-
-**Before you start — check all four:**
-
-1. **Disk.** Measured locally: PostgreSQL grows by **~10-11 GB** for the full
-   1,000 runs (measurements + its raw/normalized siblings and their indexes),
-   plus ~70 MB for the corpus on the host and ~70 MB of retained upload copies
-   under `/srv/fermplot/uploads`. The data volume is 20 GB. Check what is free,
-   and either grow the EBS volume first or load a subset with `--limit`:
-
-   ```bash
-   ssh fermPlot_11.29.23 'df -h /srv/fermplot'
-   ```
-
-   As a rule of thumb the load costs **~11 MB of database per run**. 300 runs
-   (~3.3 GB) is a comfortable demo on the volume as it stands today.
-2. **The workspace exists and is active.** `app.db.ensure_demo_workspace` does
-   that, and step (e) has already run it. The loader refuses an archived or
-   quarantined workspace rather than writing runs nobody can see.
-3. **The global metric catalog is seeded.** The loader resolves every corpus
-   column to a metric before it writes anything, and refuses outright if the
-   catalog is empty — which a deployment's start does not fill in. Seed it in
-   the container first:
-
-   ```bash
-   ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.seeds.runner metrics'
-   ```
-4. **The corpus staging directory exists and `ubuntu` can write it.** Compose
-   creates `/srv/fermplot/corpus` root-owned on first `up` if it is missing,
-   which the `rsync` then cannot write into. Do it by hand once:
-
-   ```bash
-   ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/corpus && sudo chown ubuntu:ubuntu /srv/fermplot/corpus && ls -ld /srv/fermplot/corpus'
-   ```
-
-   The container only ever reads it (`:ro`), so world-readable is enough on the
-   container side. Two more things have to be in place before the mount and the
-   command exist on the box: the updated `docker-compose.prod.yml` has to be
-   synced and the backend container recreated (`up -d` — a running container
-   never gains a volume), and the backend image has to be one published after
-   this change, because `app.db.load_demo_corpus` is not in older ones. Both are
-   an ordinary deploy: section (g).
-
-**Then run it, from the Mac, as one command:**
-
-```bash
-cd ~/repos/fermplot-redesign/backend
-uv run python -m app.db.seed_demo_corpus --profile company-full
-```
-
-It generates `backend/generated-data/company_history_1k/` if it is not already
-there (~3 min, ~70 MB, git-ignored — it refuses to write anywhere git tracks),
-`rsync`s it to `/srv/fermplot/corpus/company_history_1k/`, then starts the
-container-side load **detached** under `setsid` and tails its log. Useful flags:
-`--skip-workspace` (skip the `ssh` workspace step when it has already run),
-`--corpus-host-dir`, `--actor`, `--load-timeout-hours`.
-
-**Expected duration.** The load walks every run through the full ingestion
-pipeline one at a time. Measured on an M-series Mac against local PostgreSQL:
-**~9-10 s per run**, i.e. ~2.5 h for 1,000 runs, plus ~2 min of up-front
-manifest and checksum validation over the whole corpus. A `t4g.medium` is
-slower; budget **4-8 h** and expect to leave it running. Nothing is lost if you
-walk away: the load is detached and survives the `ssh` session ending, and
-`--load-timeout-hours` only bounds how long the Mac follows the log.
-
-**Watching and resuming.** The container writes to
-`/srv/fermplot/corpus/load-company_history_1k.log` on the host, and its exit
-status to `…log.status`:
-
-```bash
-ssh fermPlot_11.29.23 'tail -f /srv/fermplot/corpus/load-company_history_1k.log'
-```
-
-Re-running `--profile company-full` is always safe. If a load is still running
-it follows that one instead of starting a rival; otherwise it resumes from the
-`corpus_loads` ledger, skipping runs already loaded (after re-verifying their
-checksums) and retrying the ones that failed. To run the loader directly in the
-container instead — the same thing without the copy step:
-
-```bash
-ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
-```
-
-Its flags: `--dry-run` (validate the manifest, every checksum, and the metric
-catalog; write nothing), `--limit N` (load the first N runs and stop, still
-resumable), `--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1`
-some runs failed and the ledger is resumable, `2` it could not start at all.
-
-Everything loaded is synthetic. Program, site, scale, organism, and product
-land in `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets`
-read the Runs table's Program / Site / Scale columns from.
+company-history corpus is a separate, much larger step, and it needs the metric
+catalog of section (n) first: it is section (o), at the end of this runbook.
 
 ---
 
@@ -789,7 +690,7 @@ a bug or a cost, and usually both.
 - **Two EBS volumes, 20 GB each** (root + `vol-0160b910217317e1a`), one S3 bucket
   under a 35-day lifecycle. `df -h /srv/fermplot` and
   `aws s3 ls s3://fermplot-backups-695259538164/beta/ --summarize --human-readable`
-  are the two numbers worth watching. The company-history corpus (e2) is the one
+  are the two numbers worth watching. The company-history corpus (o) is the one
   thing that can fill the data volume on its own: ~11 MB of database per run, so
   the full 1,000 is ~10-11 GB of a 20 GB volume, and the nightly dump of it lands
   in S3 too. Load a subset with `--limit`, or grow the volume, before loading it.
@@ -1029,3 +930,102 @@ the recovered sources, and `runs_without_bounds` must be 0. Then open
 `/analytics/compare`, pick two runs and Relative time: the chart draws. An
 upload that genuinely maps no column now finishes `failed` with the reason on the
 job, the upload row, and the Data Library, instead of reporting success.
+
+---
+
+## (o) The 1,000-run company-history corpus
+
+Optional, and deliberately its own step: it is ~1,000 runs and ~6.2 M
+measurements, which is two orders of magnitude more than `--profile qa` and
+does not fit through the upload endpoint. It is generated on the Mac, copied to
+the box, and loaded by a command inside the backend container reading the
+read-only `/corpus` bind mount that `docker-compose.prod.yml` declares.
+
+**Before you start — check all four:**
+
+1. **Disk.** Measured locally: PostgreSQL grows by **~10-11 GB** for the full
+   1,000 runs (measurements + its raw/normalized siblings and their indexes),
+   plus ~70 MB for the corpus on the host and ~70 MB of retained upload copies
+   under `/srv/fermplot/uploads`. The data volume is 20 GB. Check what is free,
+   and either grow the EBS volume first or load a subset with `--limit`:
+
+   ```bash
+   ssh fermPlot_11.29.23 'df -h /srv/fermplot'
+   ```
+
+   As a rule of thumb the load costs **~11 MB of database per run**. 300 runs
+   (~3.3 GB) is a comfortable demo on the volume as it stands today.
+2. **The workspace exists and is active.** `app.db.ensure_demo_workspace` does
+   that, and step (e) has already run it. The loader refuses an archived or
+   quarantined workspace rather than writing runs nobody can see.
+3. **The global metric catalog is seeded — section (n).** The loader resolves
+   every corpus column to a metric before it writes anything, and refuses
+   outright if the catalog is empty. A box deployed after 2026-08-23 seeds it at
+   container start and will not boot without it, so this is normally already
+   true; verify with section (n) step 1, and if the count is 0, do section (n)
+   before coming back here. The loader's refusal names the seed command, so a
+   miss costs one failed command rather than a half-loaded workspace.
+4. **The corpus staging directory exists and `ubuntu` can write it.** Compose
+   creates `/srv/fermplot/corpus` root-owned on first `up` if it is missing,
+   which the `rsync` then cannot write into. Do it by hand once:
+
+   ```bash
+   ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/corpus && sudo chown ubuntu:ubuntu /srv/fermplot/corpus && ls -ld /srv/fermplot/corpus'
+   ```
+
+   The container only ever reads it (`:ro`), so world-readable is enough on the
+   container side. Two more things have to be in place before the mount and the
+   command exist on the box: the updated `docker-compose.prod.yml` has to be
+   synced and the backend container recreated (`up -d` — a running container
+   never gains a volume), and the backend image has to be one published after
+   this change, because `app.db.load_demo_corpus` is not in older ones. Both are
+   an ordinary deploy: section (g).
+
+**Then run it, from the Mac, as one command:**
+
+```bash
+cd ~/repos/fermplot-redesign/backend
+uv run python -m app.db.seed_demo_corpus --profile company-full
+```
+
+It generates `backend/generated-data/company_history_1k/` if it is not already
+there (~3 min, ~70 MB, git-ignored — it refuses to write anywhere git tracks),
+`rsync`s it to `/srv/fermplot/corpus/company_history_1k/`, then starts the
+container-side load **detached** under `setsid` and tails its log. Useful flags:
+`--skip-workspace` (skip the `ssh` workspace step when it has already run),
+`--corpus-host-dir`, `--actor`, `--load-timeout-hours`.
+
+**Expected duration.** The load walks every run through the full ingestion
+pipeline one at a time. Measured on an M-series Mac against local PostgreSQL:
+**~9-10 s per run**, i.e. ~2.5 h for 1,000 runs, plus ~2 min of up-front
+manifest and checksum validation over the whole corpus. A `t4g.medium` is
+slower; budget **4-8 h** and expect to leave it running. Nothing is lost if you
+walk away: the load is detached and survives the `ssh` session ending, and
+`--load-timeout-hours` only bounds how long the Mac follows the log.
+
+**Watching and resuming.** The container writes to
+`/srv/fermplot/corpus/load-company_history_1k.log` on the host, and its exit
+status to `…log.status`:
+
+```bash
+ssh fermPlot_11.29.23 'tail -f /srv/fermplot/corpus/load-company_history_1k.log'
+```
+
+Re-running `--profile company-full` is always safe. If a load is still running
+it follows that one instead of starting a rival; otherwise it resumes from the
+`corpus_loads` ledger, skipping runs already loaded (after re-verifying their
+checksums) and retrying the ones that failed. To run the loader directly in the
+container instead — the same thing without the copy step:
+
+```bash
+ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
+```
+
+Its flags: `--dry-run` (validate the manifest, every checksum, and the metric
+catalog; write nothing), `--limit N` (load the first N runs and stop, still
+resumable), `--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1`
+some runs failed and the ledger is resumable, `2` it could not start at all.
+
+Everything loaded is synthetic. Program, site, scale, organism, and product
+land in `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets`
+read the Runs table's Program / Site / Scale columns from.

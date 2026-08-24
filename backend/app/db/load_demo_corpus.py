@@ -20,8 +20,10 @@ load a corpus that is already on the box::
 
 Prerequisites, both of which fail loudly rather than half-loading: the target
 workspace must exist and be active (``app.db.ensure_demo_workspace``), and the
-global metric catalog must be seeded (``python -m app.db.seeds.runner metrics``)
-so the corpus's measurements resolve to metrics.
+global metric catalog must be seeded so the corpus's measurements resolve to
+metrics. ``docker-entrypoint.sh`` seeds the catalog on every start, so the
+second is normally already true; the check stays because a load that writes
+runs with no measurements is worse than one that refuses.
 
 Re-running is how a partial load finishes: every entry is recorded in the
 ``corpus_loads`` ledger, an already-loaded run is skipped after its checksums

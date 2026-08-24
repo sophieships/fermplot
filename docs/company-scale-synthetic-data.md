@@ -113,15 +113,16 @@ before starting.
 Two prerequisites it enforces rather than assumes:
 
 - the target workspace exists and is active (`app.db.ensure_demo_workspace`);
-- the global metric catalog is seeded (`python -m app.db.seeds.runner metrics`) — a deployment
-  does not seed it on start, and the loader will not write measurements it cannot resolve.
+- the global metric catalog is seeded (`python -m app.db.seeds.runner metrics`) — the container
+  entrypoint does this on every start now, but the loader still checks, because it will not write
+  measurements it cannot resolve.
 
 Measured cost, M-series Mac against local PostgreSQL: generation of the 1,000-run corpus takes
 ~3 min and ~70 MB on disk; the load takes ~9-10 s per run (~2.5 h for 1,000, after ~2 min of
 up-front checksum and manifest validation) and grows PostgreSQL by ~11 MB per run — ~10-11 GB
 for the full corpus. Size the target volume before loading it, or load a prefix with `--limit`.
 Deployment steps, disk checks, and the resume procedure are in
-[`ops/deploy-production.md`](ops/deploy-production.md) section (e2).
+[`ops/deploy-production.md`](ops/deploy-production.md) section (o).
 
 To inspect or reset only workspace content while preserving the workspace, personas, memberships,
 roles, and audit rows:
