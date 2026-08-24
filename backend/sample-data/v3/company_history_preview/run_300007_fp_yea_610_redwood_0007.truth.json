@@ -18,7 +18,7 @@
     {
       "description": "Production induction",
       "event_type": "induction",
-      "time_hours": 7.6
+      "time_hours": 8.096
     },
     {
       "description": "Harvest",

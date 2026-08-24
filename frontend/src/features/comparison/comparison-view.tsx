@@ -65,6 +65,9 @@ const SmallMultiplesGrid = dynamic(
 );
 
 const RUN_SELECTOR_PAGE_SIZE = 50;
+// Rapid add/remove of runs walks through intermediate selections, and each one
+// used to fire its own compare POST that the API can shed under load (#549).
+const COMPARISON_FETCH_DEBOUNCE_MS = 300;
 // `data-[state=on]:bg-accent` alone is indistinguishable from the card behind it in
 // both themes, so a segmented control looked like it had no selection at all.
 const SEGMENTED_TOGGLE_CLASS =
@@ -634,9 +637,21 @@ export default function ComparisonView() {
     compatibilityMode,
   ]);
 
+  // Only parameter *changes* wait out the debounce; the first load (a mount from
+  // a complete deep-link URL) fetches immediately.
+  const comparisonFetchedOnceRef = useRef(false);
   useEffect(() => {
-    void loadComparison();
-    return () => comparisonRequestControllerRef.current?.abort();
+    const abortInFlight = () => comparisonRequestControllerRef.current?.abort();
+    if (!comparisonFetchedOnceRef.current) {
+      comparisonFetchedOnceRef.current = true;
+      void loadComparison();
+      return abortInFlight;
+    }
+    const timer = setTimeout(() => void loadComparison(), COMPARISON_FETCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      abortInFlight();
+    };
   }, [loadComparison]);
 
   const runLookup = useMemo(() => {
