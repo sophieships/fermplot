@@ -206,9 +206,50 @@ function ExperimentLink({ experimentId }: { experimentId: string }) {
   );
 }
 
+/**
+ * The corpus facets, and what Details calls each one.
+ *
+ * They are the same fields the runs table shows as columns and filters by, but the detail
+ * response carries them only inside `run_metadata` -- so the Overview used to leave them
+ * to the raw Metadata dump at the bottom of the tab, where `scale_l` sat unlabelled among
+ * ingestion bookkeeping (#539). Promoted here and removed from that dump, so neither
+ * card repeats the other.
+ */
+const CORPUS_DETAILS = [
+  ['program', 'Program'],
+  ['site', 'Site'],
+  ['scale_l', 'Scale (L)'],
+  ['organism', 'Organism'],
+  ['product', 'Product'],
+  ['campaign', 'Campaign'],
+] as const;
+
+/**
+ * One corpus field as text, or null when the run does not carry it.
+ *
+ * `run_metadata` is an untyped JSON column, so a value is whatever the ingest wrote:
+ * anything that is not a non-blank string or a finite number is treated as absent rather
+ * than stringified into `[object Object]` or `NaN`.
+ */
+function corpusValue(metadata: Record<string, unknown> | null | undefined, key: string) {
+  const value = metadata?.[key];
+  if (typeof value === 'string') return value.trim() || null;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+}
+
 function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
-  const hasMetadata = metadata && Object.keys(metadata).length > 0;
+  // QA and hand-uploaded runs carry none of these; the block stays off their Overview
+  // entirely rather than printing six dashes, and dashes only the gaps in a run that does
+  // carry some of them.
+  const corpusDetails = CORPUS_DETAILS.map(
+    ([key, label]) => [label, corpusValue(metadata, key)] as const
+  );
+  const hasCorpusDetails = corpusDetails.some(([, value]) => value !== null);
+  const otherMetadata = Object.entries(metadata ?? {}).filter(
+    ([key]) => !CORPUS_DETAILS.some(([corpusKey]) => corpusKey === key)
+  );
   const detailItemClassName = 'min-w-0 max-w-full';
   const detailLabelClassName = 'min-w-0 max-w-full break-words text-muted-foreground';
   const detailValueClassName =
@@ -269,19 +310,26 @@ function OverviewTab({ run }: { run: RunDetail }) {
                 </dd>
               </div>
             )}
+            {hasCorpusDetails &&
+              corpusDetails.map(([label, value]) => (
+                <div key={label} className={detailItemClassName}>
+                  <dt className={detailLabelClassName}>{label}</dt>
+                  <dd className={detailValueClassName}>{value ?? '--'}</dd>
+                </div>
+              ))}
             <LatestAnalysisSummary runId={run.id} />
           </dl>
         </CardContent>
       </Card>
 
-      {hasMetadata && (
+      {otherMetadata.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Metadata</CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              {Object.entries(metadata).map(([key, value]) => (
+              {otherMetadata.map(([key, value]) => (
                 <div key={key} className={detailItemClassName}>
                   <dt className={`${detailLabelClassName} [overflow-wrap:anywhere]`}>{key}</dt>
                   <dd className={detailValueClassName}>{String(value)}</dd>
