@@ -46,6 +46,7 @@ from scripts.synth_data.organisms.ecoli_glucose import (
     _independent_carbon_audit,
     simulate_clean,
 )
+from scripts.synth_data.organisms.parametric import default_phases
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
@@ -201,6 +202,35 @@ def test_ecoli_recombinant_emits_three_phase_layout():
     assert feed_phase.start_time_hours == round(recipe.feed_start_h, 3)
     assert feed_phase.end_time_hours == round(recipe.induction_h, 3)
     assert any(event.event_type == "induction" for event in clean.events)
+
+
+def test_every_generated_run_has_phases_that_cover_real_time():
+    """No corpus recipe may emit an empty phase, whatever its feed layout.
+
+    The feed phase is the interval between feed start and the production
+    transition, and several models start production at feed start, which used to
+    leave that interval empty for the whole 1k corpus.
+    """
+    for run in build_campaign("company_history_1k").runs:
+        recipe = RunRecipe.model_validate({**RunRecipe().model_dump(), **run.overrides})
+        for production_start_h in (recipe.feed_start_h, recipe.induction_h):
+            phases = default_phases(recipe, production_start_h=production_start_h)
+            assert [phase.phase_type for phase in phases] == ["batch", "feed", "production"]
+            for phase in phases:
+                assert phase.end_time_hours > phase.start_time_hours, (
+                    f"{run.name} emitted an empty {phase.phase_type} phase"
+                )
+            for earlier, later in zip(phases, phases[1:]):
+                assert earlier.end_time_hours == later.start_time_hours
+
+
+def test_committed_preview_phases_cover_real_time():
+    """The committed corpus carries the repaired phase layout, not just the code."""
+    for entry in _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl"):
+        for phase in entry["phases"]:
+            assert phase["end_time_hours"] > phase["start_time_hours"], (
+                f"{entry['run_name']} has an empty {phase['phase_type']} phase"
+            )
 
 
 def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
