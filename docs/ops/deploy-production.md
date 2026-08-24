@@ -1059,14 +1059,14 @@ Confirm — all three counts must be 0:
 dcp exec -T db psql -U fermplot -d fermplot -c \
   "SELECT count(*) AS measurements_without_ts
      FROM measurements m JOIN runs r ON r.id = m.run_id
-    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL AND m.ts_utc IS NULL;
+    WHERE r.metadata->>'corpus_run_key' IS NOT NULL AND m.ts_utc IS NULL;
    SELECT count(*) AS events_outside_run_window
      FROM run_events e JOIN runs r ON r.id = e.run_id
-    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL
+    WHERE r.metadata->>'corpus_run_key' IS NOT NULL
       AND (e.event_ts_utc < r.run_start_ts_utc OR e.event_ts_utc > r.run_end_ts_utc);
    SELECT count(*) AS phases_without_extent
      FROM process_phases p JOIN runs r ON r.id = p.run_id
-    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL
+    WHERE r.metadata->>'corpus_run_key' IS NOT NULL
       AND (p.start_ts_utc IS NULL OR p.end_ts_utc <= p.start_ts_utc);"
 ```
 
@@ -1100,5 +1100,5 @@ dcp exec -T db psql -U fermplot -d fermplot -c \
   "SELECT count(DISTINCT r.run_start_ts_utc::date) AS distinct_start_days,
           min(r.run_start_ts_utc), max(r.run_end_ts_utc),
           (SELECT max(created_at) FROM corpus_loads) AS load_anchor
-     FROM runs r WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL;"
+     FROM runs r WHERE r.metadata->>'corpus_run_key' IS NOT NULL;"
 ```
