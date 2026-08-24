@@ -10,6 +10,13 @@ run's Start/End boundaries through ``refresh_run_temporal_boundaries``.
 Nothing here is unique to that fault; a data source is selected purely on being
 empty, so re-running the command after a successful pass is a no-op.
 
+A corpus run needs one step more. Its CSV carries relative hours only, so the
+rerun rebuilds curated rows with ``ts_utc`` NULL and then lets the refreshed
+boundaries slide onto the upload time, undoing the calendar position the loader
+gave the run. The sweep therefore reads that start before the rerun, puts the
+run back on it afterwards, and restates the run's absolute clock from there,
+all inside the same per-source commit (#546).
+
 The HTTP route ``POST /api/ingestions/{data_source_id}/reprocess`` does the same
 thing for one data source and is the right tool when an operator is already
 signed in. This module exists because recovering a whole workspace over that
@@ -29,15 +36,18 @@ from __future__ import annotations
 import argparse
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.db.backfill_corpus_timestamps import RunOutcome, rebase_run_timestamps
 from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementNormalized,
     MeasurementType,
+    Run,
     Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -64,6 +74,10 @@ class DataSourceOutcome:
         run_id: The run it belongs to.
         outcome: One of ``reprocessed``, ``would-reprocess``, or ``failed``.
         rows_curated: Curated rows the rerun produced; 0 for dry runs.
+        restamped: Whether the run's corpus timestamps were restated onto the
+            start the loader gave it; in a dry run, whether they would be.
+        measurements_restamped: Curated rows the restamp stamped; 0 for dry runs
+            and for runs the corpus loader never created.
         error: Failure message, set only when ``outcome`` is ``failed``.
     """
 
@@ -72,6 +86,8 @@ class DataSourceOutcome:
     run_id: UUID
     outcome: str
     rows_curated: int = 0
+    restamped: bool = False
+    measurements_restamped: int = 0
     error: str | None = None
 
 
@@ -162,6 +178,64 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
     return empty
 
 
+def _corpus_anchor(db: Session, run_id: UUID) -> datetime | None:
+    """Return the corpus start a reprocessed run has to be put back on.
+
+    Only the corpus loader's own runs have one: ``corpus_run_key`` in the run
+    metadata is its mark, and the run's existing start is the only surviving
+    record of where on the calendar it was placed. Reading it *before* the rerun
+    is what makes restoring it possible afterwards, since the rerun derives the
+    boundaries afresh from curated rows that no longer carry absolute times.
+
+    Returns:
+        The run's start, or None when the run is not corpus data or was never
+        anchored — in both cases the sweep takes its ordinary path.
+    """
+    run = db.get(Run, run_id)
+    if run is None or not (run.run_metadata or {}).get("corpus_run_key"):
+        return None
+    if run.run_start_ts_utc is None:
+        logger.warning(
+            "Corpus run %s has no start timestamp, so reprocessing it cannot restate "
+            "its absolute times; place it on the calendar with "
+            "`python -m app.db.backfill_corpus_timestamps --rebase-starts`",
+            run_id,
+        )
+        return None
+    return run.run_start_ts_utc
+
+
+def _restamp_corpus_run(
+    db: Session,
+    run_id: UUID,
+    corpus_start: datetime | None,
+) -> RunOutcome | None:
+    """Restate one reprocessed corpus run's absolute clock from its own start.
+
+    Args:
+        db: The session the rerun wrote through; the caller commits it.
+        run_id: The run the rerun rebuilt.
+        corpus_start: The start read before the rerun, or None for a run the
+            corpus loader never created.
+
+    Returns:
+        What the restamp wrote, or None when the run is not corpus data.
+
+    Raises:
+        ReprocessUploadsError: If the run disappeared during the rerun, which
+            would otherwise leave a corpus run silently unstamped.
+    """
+    if corpus_start is None:
+        return None
+    run = db.get(Run, run_id)
+    if run is None:
+        raise ReprocessUploadsError(
+            f"Run {run_id} disappeared while its data source was reprocessed, so its "
+            "corpus timestamps could not be restated."
+        )
+    return rebase_run_timestamps(db, run, run_start=corpus_start)
+
+
 def reprocess_workspace_uploads(
     db: Session,
     *,
@@ -200,6 +274,7 @@ def reprocess_workspace_uploads(
     empty_sources = find_empty_data_sources(db, workspace.id)
     outcomes: list[DataSourceOutcome] = []
     for data_source in empty_sources:
+        corpus_start = _corpus_anchor(db, data_source.run_id)
         if dry_run:
             outcomes.append(
                 DataSourceOutcome(
@@ -207,6 +282,7 @@ def reprocess_workspace_uploads(
                     source_name=data_source.source_name,
                     run_id=data_source.run_id,
                     outcome="would-reprocess",
+                    restamped=corpus_start is not None,
                 )
             )
             continue
@@ -224,6 +300,7 @@ def reprocess_workspace_uploads(
             rows_curated = int(((job.step_details or {}).get("curate") or {}).get(
                 "rows_curated", 0
             ))
+            restamp = _restamp_corpus_run(db, run_id, corpus_start)
             db.commit()
         except Exception as exc:  # noqa: BLE001 - one bad source must not stop the sweep
             db.rollback()
@@ -245,6 +322,8 @@ def reprocess_workspace_uploads(
                 run_id=run_id,
                 outcome="reprocessed",
                 rows_curated=rows_curated,
+                restamped=restamp is not None,
+                measurements_restamped=0 if restamp is None else restamp.measurements,
             )
         )
 
@@ -258,6 +337,20 @@ def reprocess_workspace_uploads(
     )
 
 
+def _outcome_detail(outcome: DataSourceOutcome) -> str:
+    """Return the trailing detail one outcome line carries, if any."""
+    if outcome.error:
+        return f" — {outcome.error}"
+    if outcome.outcome == "reprocessed":
+        detail = f" — {outcome.rows_curated} rows curated"
+        if outcome.restamped:
+            detail += f", {outcome.measurements_restamped} corpus timestamps restamped"
+        return detail
+    if outcome.restamped:
+        return " — would restamp corpus timestamps"
+    return ""
+
+
 def _report(result: ReprocessResult) -> None:
     """Print one sweep in the shape an operator reads at the terminal."""
     print(
@@ -266,13 +359,7 @@ def _report(result: ReprocessResult) -> None:
         f"{result.empty_data_sources} data source(s) with no normalized rows"
     )
     for outcome in result.outcomes:
-        suffix = (
-            f" — {outcome.error}"
-            if outcome.error
-            else f" — {outcome.rows_curated} rows curated"
-            if outcome.outcome == "reprocessed"
-            else ""
-        )
+        suffix = _outcome_detail(outcome)
         print(
             f"  [{outcome.outcome}] {outcome.source_name} "
             f"(data_source={outcome.data_source_id}, run={outcome.run_id}){suffix}"
