@@ -8,16 +8,29 @@ from pathlib import Path
 import pytest
 
 from app.db.seed_demo_corpus import (
+    COMPANY_FULL_PROFILE,
     CORPUS_FILES,
     DEMO_WORKSPACE_SLUG,
     DemoCorpusError,
     DemoSeedApi,
     RemoteTarget,
     Response,
+    FULL_CORPUS_NAME,
+    QA_PROFILE,
+    STATUS_MARKER,
+    _parse_args,
+    _split_poll_output,
+    corpus_copy_command,
     corpus_paths,
     default_sample_data_root,
     encode_multipart,
+    ensure_local_corpus,
     ensure_remote_workspace,
+    follow_remote_load,
+    load_remote_corpus,
+    main,
+    push_corpus,
+    remote_load_start_command,
     remote_workspace_command,
     retry_after_seconds,
     seed_uploads,
@@ -259,3 +272,214 @@ def test_a_failed_remote_step_stops_before_any_upload():
 
     with pytest.raises(DemoCorpusError, match="exited 3"):
         ensure_remote_workspace("op@example.com", DEMO_WORKSPACE_SLUG, RemoteTarget(), runner=runner)
+
+
+# --- company-full profile ---------------------------------------------------
+
+
+class _Runner:
+    """Answers each ssh/rsync invocation from a scripted queue, recording argv."""
+
+    def __init__(self, results=None):
+        self.calls = []
+        self._results = list(results or [])
+
+    def __call__(self, argv, check=False, capture_output=False):
+        self.calls.append(list(argv))
+        if self._results:
+            returncode, stdout = self._results.pop(0)
+        else:
+            returncode, stdout = 0, b""
+        return subprocess.CompletedProcess(argv, returncode=returncode, stdout=stdout)
+
+
+def test_the_qa_profile_is_the_default_and_company_full_is_opt_in():
+    assert _parse_args([]).profile == QA_PROFILE
+    assert _parse_args(["--profile", "company-full"]).profile == COMPANY_FULL_PROFILE
+    assert _parse_args([]).corpus_dir.name == FULL_CORPUS_NAME
+
+
+def test_an_already_generated_corpus_is_not_regenerated(tmp_path, capsys):
+    (tmp_path / "manifest.jsonl").write_text("{}\n")
+    assert ensure_local_corpus(tmp_path) == tmp_path / "manifest.jsonl"
+    assert "already generated" in capsys.readouterr().out
+
+
+def test_rsync_is_preferred_and_scp_is_the_fallback(tmp_path, monkeypatch):
+    target = RemoteTarget(ssh_host="host")
+    present = tmp_path / "rsync"
+    present.write_text("")
+    argv = corpus_copy_command(tmp_path, target, "/srv/fermplot/corpus/c", rsync=present)
+    assert argv[0] == str(present)
+    assert argv[-2:] == [f"{tmp_path}/", "host:/srv/fermplot/corpus/c/"]
+
+    monkeypatch.setattr("app.db.seed_demo_corpus.shutil.which", lambda name: None)
+    fallback = corpus_copy_command(tmp_path, target, "/srv/x", rsync=tmp_path / "absent")
+    assert fallback[0] == "scp"
+
+
+def test_the_remote_directory_is_created_before_the_copy(tmp_path):
+    runner = _Runner()
+    remote = push_corpus(tmp_path, RemoteTarget(ssh_host="host"), runner=runner)
+    assert remote == "/srv/fermplot/corpus/company_history_1k"
+    assert runner.calls[0][:2] == ["ssh", "host"]
+    assert "mkdir -p" in runner.calls[0][2]
+    assert runner.calls[1][-1].endswith("company_history_1k/")
+
+
+def test_a_root_owned_corpus_directory_points_at_the_runbook(tmp_path):
+    runner = _Runner([(1, b"")])
+    with pytest.raises(DemoCorpusError, match="root-owned"):
+        push_corpus(tmp_path, RemoteTarget(ssh_host="host"), runner=runner)
+
+
+def test_a_failed_copy_stops_before_the_load(tmp_path):
+    runner = _Runner([(0, b""), (12, b"")])
+    with pytest.raises(DemoCorpusError, match="exited 12"):
+        push_corpus(tmp_path, RemoteTarget(ssh_host="host"), runner=runner)
+
+
+def test_the_load_is_detached_so_the_ssh_session_can_end():
+    argv = remote_load_start_command(
+        RemoteTarget(ssh_host="host", deploy_dir="/srv/deploy dir", compose="docker compose"),
+        slug="demo-lab",
+        actor="seed_demo_corpus",
+        manifest="/corpus/company_history_1k/manifest.jsonl",
+        log_path="/srv/fermplot/corpus/load.log",
+    )
+    remote = argv[2]
+    assert argv[:2] == ["ssh", "host"]
+    assert f"cd {shlex.quote('/srv/deploy dir')} &&" in remote
+    assert "setsid nohup sh -c" in remote
+    # The braces are what make `&&` bind to the whole chain rather than
+    # backgrounding the `cd` with it.
+    assert "} && echo started" in remote
+    assert "python -m app.db.load_demo_corpus" in remote
+    assert "echo $? > /srv/fermplot/corpus/load.log.status" in remote
+
+
+def test_the_load_command_survives_both_shells_it_crosses():
+    """Should reach the container intact: ssh runs a shell, and so does `sh -c`."""
+    hostile = "demo'; rm -rf /;'lab"
+    remote = remote_load_start_command(
+        RemoteTarget(),
+        slug=hostile,
+        actor="an operator",
+        manifest="/corpus/c/manifest.jsonl",
+        log_path="/srv/log",
+    )[2]
+
+    # Peel the outer shell: the argument to `sh -c` is one word to it.
+    tail = remote[remote.index("sh -c ") + len("sh -c ") :]
+    inner = shlex.split(tail)[0]
+    # Peel the inner shell: the slug and the actor are one word each to it.
+    words = shlex.split(inner)
+
+    assert words[words.index("--workspace") + 1] == hostile
+    # The actor is the last argument, so shlex leaves the `;` that starts the
+    # status-recording command attached to it.
+    assert words[words.index("--actor") + 1].removesuffix(";") == "an operator"
+
+
+def test_poll_output_splits_new_lines_from_the_exit_status():
+    lines, status = _split_poll_output("one\ntwo\n")
+    assert (lines, status) == (["one", "two"], None)
+    lines, status = _split_poll_output(f"one\n{STATUS_MARKER}0\n")
+    assert (lines, status) == (["one"], 0)
+    lines, status = _split_poll_output(f"{STATUS_MARKER}nonsense\n")
+    assert (lines, status) == ([], 1)
+
+
+def test_following_prints_each_line_once_and_returns_the_exit_status(capsys):
+    runner = _Runner(
+        [
+            (0, b"first\nsecond\n"),
+            (0, b"third\n"),
+            (0, f"fourth\n{STATUS_MARKER}0\n".encode()),
+        ]
+    )
+    status = follow_remote_load(
+        RemoteTarget(),
+        log_path="/srv/log",
+        runner=runner,
+        sleep=lambda _: None,
+        clock=lambda: 0.0,
+    )
+    assert status == 0
+    assert capsys.readouterr().out.splitlines() == ["first", "second", "third", "fourth"]
+    # Each poll asks only for what it has not already printed.
+    assert [call[2].split()[2] for call in runner.calls] == ["+1", "+3", "+4"]
+
+
+def test_following_times_out_without_stopping_the_load():
+    clock = iter([0.0, 0.0, 100.0, 100.0])
+    runner = _Runner([(0, b"working\n"), (0, b"still working\n")])
+    with pytest.raises(DemoCorpusError, match="still running"):
+        follow_remote_load(
+            RemoteTarget(ssh_host="host"),
+            log_path="/srv/log",
+            runner=runner,
+            sleep=lambda _: None,
+            clock=lambda: next(clock),
+            timeout_seconds=10,
+        )
+
+
+def test_a_load_already_running_is_followed_rather_than_restarted(capsys):
+    runner = _Runner([(0, b"running\n")])
+    followed = {}
+
+    def follow(target, *, log_path, runner, timeout_seconds):
+        followed["log_path"] = log_path
+        return 0
+
+    load_remote_corpus(
+        RemoteTarget(ssh_host="host"),
+        slug="demo-lab",
+        actor="seed_demo_corpus",
+        remote_dir="/srv/fermplot/corpus/company_history_1k",
+        runner=runner,
+        follow=follow,
+    )
+    assert len(runner.calls) == 1
+    assert followed["log_path"] == "/srv/fermplot/corpus/load-company_history_1k.log"
+    assert "already running" in capsys.readouterr().out
+
+
+def test_a_non_zero_load_says_the_ledger_resumes():
+    runner = _Runner([(0, b"idle\n"), (0, b"")])
+    with pytest.raises(DemoCorpusError, match="resumable"):
+        load_remote_corpus(
+            RemoteTarget(ssh_host="host"),
+            slug="demo-lab",
+            actor="seed_demo_corpus",
+            remote_dir="/srv/fermplot/corpus/company_history_1k",
+            runner=runner,
+            follow=lambda *args, **kwargs: 1,
+        )
+
+
+def test_company_full_never_asks_for_a_password(monkeypatch, tmp_path):
+    (tmp_path / "manifest.jsonl").write_text("{}\n")
+    monkeypatch.setattr(
+        "app.db.seed_demo_corpus._resolve_password",
+        lambda: pytest.fail("company-full must not prompt for a password"),
+    )
+    seen = {}
+    monkeypatch.setattr(
+        "app.db.seed_demo_corpus.seed_company_corpus",
+        lambda target, **kwargs: seen.update(kwargs),
+    )
+    code = main(
+        [
+            "--profile",
+            "company-full",
+            "--skip-workspace",
+            "--corpus-dir",
+            str(tmp_path),
+        ]
+    )
+    assert code == 0
+    assert seen["slug"] == DEMO_WORKSPACE_SLUG
+    assert seen["actor"] == "seed_demo_corpus"
+    assert seen["corpus_dir"] == tmp_path
