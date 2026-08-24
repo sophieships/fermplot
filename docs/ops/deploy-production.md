@@ -335,7 +335,10 @@ It prompts for the address, then the password twice, and creates the account, th
 all optional: `--email` (also read from `BOOTSTRAP_ADMIN_EMAIL`),
 `--display-name`, `--workspace-slug`, `--workspace-name`, `--force-add`. The
 password can come from `BOOTSTRAP_ADMIN_PASSWORD` instead of the prompt, which is
-how a non-TTY run works; prefer the prompt.
+how a non-TTY run works; prefer the prompt. Use the durable, project-owned
+administrator address (`sophie@fermplot.com` for this deployment), not a legacy
+personal address: access-request notifications are useful only when the person
+reading them can sign in to the review page.
 
 It is idempotent and it never rewrites an existing account's password. It refuses
 outright if the database already holds accounts and the address given is not
@@ -785,6 +788,14 @@ to `/reset-password?token=…`, which sets the password and signs them in. Both
 links are bound to the password hash at issue time, so issuing a new one does
 not retire an older unused one; setting the password does. In the SES sandbox
 the reset mail, like the invite, only reaches `@fermplot.com` addresses.
+
+An invite's printed expiry is not a promise that its account still exists. A
+pre-user database rebuild discards the user ID named by every outstanding invite
+and password-reset token, so those links stop working immediately. After a
+rebuild, bootstrap the durable platform administrator first, then ask any tester
+whose account was discarded to request access again and approve the new request.
+For an account that still exists, `/forgot-password` is the recovery path for an
+expired, used, or superseded invite.
 
 Nothing here changes the rollback or backup story. The `access_requests` table
 arrived with a baseline bump (`pre_user_20260823_01`), so the first deploy that
