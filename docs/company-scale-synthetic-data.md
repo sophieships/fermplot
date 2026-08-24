@@ -118,8 +118,8 @@ Two prerequisites it enforces rather than assumes:
   measurements it cannot resolve.
 
 Measured cost, M-series Mac against local PostgreSQL: generation of the 1,000-run corpus takes
-~3 min and ~70 MB on disk; the load takes ~10.3 s per run at a flat rate (~3 h for 1,000, after
-~2 min of up-front checksum and manifest validation) and grows PostgreSQL by ~10.5 MB per run —
+~3 min and ~70 MB on disk; the load takes ~10.9 s per run at a flat rate (~3 h for 1,000, after
+~2 min of up-front checksum and manifest validation) and grows PostgreSQL by ~10.6 MB per run —
 ~10-11 GB for the full corpus. Size the target volume before loading it, or load a prefix with `--limit`.
 Deployment steps, disk checks, and the resume procedure are in
 [`ops/deploy-production.md`](ops/deploy-production.md) section (o).

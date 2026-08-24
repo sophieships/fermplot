@@ -997,9 +997,9 @@ container-side load **detached** under `setsid` and tails its log. Useful flags:
 
 **Expected duration.** The load walks every run through the full ingestion
 pipeline one at a time. Measured on an M-series Mac against local PostgreSQL:
-**~10.3 s per run**, i.e. **~3 h for 1,000 runs**, after ~2 min of up-front
+**~10.9 s per run**, i.e. **~3 h for 1,000 runs**, after ~2 min of up-front
 manifest and checksum validation over the whole corpus. The rate is flat — it
-does not degrade as the database grows — so `--limit N` costs about `N × 10 s`.
+does not degrade as the database grows — so `--limit N` costs about `N × 11 s`.
 A `t4g.medium` is slower; budget **5-9 h** and expect to leave it running.
 Nothing is lost if you walk away: the load is detached and survives the `ssh`
 session ending, and `--load-timeout-hours` (default 12) only bounds how long the
