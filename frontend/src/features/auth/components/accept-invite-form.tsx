@@ -7,8 +7,9 @@ import { type SetPasswordCopy, SetPasswordForm } from './set-password-form';
 
 const COPY: SetPasswordCopy = {
   checkingTitle: 'Checking your invite…',
-  invalidTitle: 'Invite not valid',
-  invalidMessage: 'This invite link is invalid or has already been used.',
+  invalidTitle: 'This invite no longer works',
+  invalidMessage:
+    'It may have expired, already been used, or belonged to an account removed during the beta. Choose the recovery path that matches your situation.',
   readyTitle: (displayName) => `Welcome, ${displayName}`,
   description: 'Choose a password to finish setting up your account.',
   submitLabel: 'Set password and sign in',
@@ -30,9 +31,12 @@ export function AcceptInviteForm(): React.ReactElement {
       invalidActions={
         <>
           <Button asChild className="w-full">
-            <Link href="/request-access">Request access</Link>
+            <Link href="/forgot-password">Email me a new sign-in link</Link>
           </Button>
           <Button asChild variant="outline" className="w-full">
+            <Link href="/request-access">Request access again</Link>
+          </Button>
+          <Button asChild variant="ghost" className="w-full">
             <Link href="/login">Back to sign in</Link>
           </Button>
         </>

@@ -78,12 +78,16 @@ describe('AcceptInviteForm', () => {
     expect(navigation.replace).toHaveBeenCalledWith('/runs');
   });
 
-  it('shows the invalid state for a 400 preview with a link to request access', async () => {
+  it('shows both recovery paths for a 400 preview', async () => {
     vi.mocked(authAPI.invitePreview).mockRejectedValue(new APIError(400, 'Bad Request'));
     render(<AcceptInviteForm />);
 
-    expect(await screen.findByText(/invalid or has already been used/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
+    expect(await screen.findByText(/removed during the beta/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Email me a new sign-in link' })).toHaveAttribute(
+      'href',
+      '/forgot-password'
+    );
+    expect(screen.getByRole('link', { name: 'Request access again' })).toHaveAttribute(
       'href',
       '/request-access'
     );
@@ -93,7 +97,7 @@ describe('AcceptInviteForm', () => {
     navigation.search = '';
     render(<AcceptInviteForm />);
 
-    expect(await screen.findByText(/invalid or has already been used/)).toBeInTheDocument();
+    expect(await screen.findByText(/removed during the beta/)).toBeInTheDocument();
     expect(authAPI.invitePreview).not.toHaveBeenCalled();
   });
 
@@ -135,7 +139,7 @@ describe('AcceptInviteForm', () => {
     await setPasswords(STRONG);
 
     await waitFor(() =>
-      expect(screen.getByText(/invalid or has already been used/)).toBeInTheDocument()
+      expect(screen.getByText(/removed during the beta/)).toBeInTheDocument()
     );
   });
 });
