@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
+import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -20,7 +21,6 @@ import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/vali
 import { useCurrentUser } from '@/providers/auth-provider';
 import { RunsEmptyState } from './components/runs-empty-state';
 import { RunsFilters } from './components/runs-filters';
-import { RunsPagination } from './components/runs-pagination';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useExperimentNames } from './hooks/use-experiment-names';
@@ -399,11 +399,12 @@ function RunsViewContent() {
             />
           </div>
           <div className="shrink-0">
-            <RunsPagination
+            <TablePagination
               offset={offset}
               limit={RUNS_PAGE_SIZE}
               total={total}
               onOffsetChange={setOffset}
+              label="Run library pages"
             />
           </div>
         </>
