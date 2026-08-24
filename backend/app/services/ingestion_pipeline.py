@@ -43,6 +43,12 @@ from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
 
+# Error code for a parse that produced rows the metric catalog matched nothing in.
+EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
+# Marks a run this pipeline demoted out of `completed`, so a later rerun that does
+# curate data can put it back rather than leaving a permanent draft behind.
+RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
+
 
 class AssayRowResolutionError(ValueError):
     """Report a row-level assay registry lookup failure."""
@@ -356,8 +362,19 @@ class IngestionPipeline:
         ctx: AuditContext,
         running_snapshot: JobSnapshot,
     ) -> None:
-        """Mark a job completed and audit the transition."""
-        job.status = "completed"
+        """Finalise a job as completed, or failed when it produced no data."""
+        failure = self._empty_ingestion_failure(job)
+        if failure is None:
+            job.status = "completed"
+            job.error_message = None
+            job.error_detail = None
+            self._restore_demoted_ingestion_artifacts(job)
+        else:
+            message, detail = failure
+            job.status = "failed"
+            job.error_message = message
+            job.error_detail = detail
+            self._demote_empty_ingestion_artifacts(job, message)
         job.completed_at = datetime.now(tz.utc)
         self._db.flush()
         log_event(
@@ -370,6 +387,118 @@ class IngestionPipeline:
             after=self._job_audit_snapshot(job),
             workspace_id=self._job_workspace_id(job),
         )
+
+    def _empty_ingestion_failure(
+        self,
+        job: IngestionJob,
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Describe a job that parsed rows but normalized none of them.
+
+        A file whose columns match nothing in the metric catalog used to run
+        every step without error and finish ``completed`` with zero curated
+        measurements, so the run looked ingested and the compare page had
+        nothing to plot. Returns ``None`` when the job produced data or when the
+        shape has no normalize step (assay ingestion).
+
+        Returns:
+            ``(error_message, error_detail)`` for the empty outcome, else None.
+        """
+        details = job.step_details or {}
+        parse = details.get("parse")
+        normalize = details.get("normalize")
+        if not isinstance(parse, dict) or not isinstance(normalize, dict):
+            return None
+        rows_parsed = int(parse.get("rows_parsed") or 0)
+        rows_normalized = int(normalize.get("rows_normalized") or 0)
+        if rows_parsed <= 0 or rows_normalized > 0:
+            return None
+
+        catalog_size = self._db.query(MeasurementType).count()
+        unresolved_columns = normalize.get("unresolved_columns")
+        if not isinstance(unresolved_columns, list):
+            unresolved_columns = []
+        message = (
+            f"No CSV columns matched the metric catalog; "
+            f"0 of {rows_parsed} rows normalized"
+        )
+        if catalog_size == 0:
+            message += (
+                ". The metric catalog is empty; seed it with "
+                "'python -m app.db.seeds.runner metrics'"
+            )
+        elif unresolved_columns:
+            message += f". Unmatched columns: {', '.join(unresolved_columns)}"
+        return message, {
+            "step": "normalize",
+            "code": EMPTY_NORMALIZATION_CODE,
+            "message": message,
+            "rows_parsed": rows_parsed,
+            "rows_normalized": 0,
+            "metric_catalog_size": catalog_size,
+            "unresolved_columns": unresolved_columns,
+        }
+
+    def _demote_empty_ingestion_artifacts(
+        self,
+        job: IngestionJob,
+        message: str,
+    ) -> None:
+        """Stop an empty ingestion from presenting as a finished upload and run."""
+        data_source = self._db.get(DataSource, job.data_source_id)
+        if data_source is None:
+            return
+
+        if data_source.uploaded_file_id is not None:
+            uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
+            if uploaded_file is not None:
+                uploaded_file.status = "failed"
+                upload_metadata = dict(uploaded_file.upload_metadata or {})
+                upload_metadata["ingestion_error"] = message
+                upload_metadata["ingestion_error_code"] = EMPTY_NORMALIZATION_CODE
+                uploaded_file.upload_metadata = upload_metadata
+
+        run = self._db.get(Run, data_source.run_id)
+        # Only a run this ingestion was supposed to fill gets demoted, and only
+        # when nothing else already curated data into it.
+        if run is None or run.status != "completed":
+            return
+        curated_rows = (
+            self._db.query(Measurement).filter(Measurement.run_id == run.id).count()
+        )
+        if curated_rows == 0:
+            run.status = "draft"
+            run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
+            run_metadata[RUN_INGESTION_INCOMPLETE_KEY] = True
+            run.run_metadata = run_metadata
+
+    def _restore_demoted_ingestion_artifacts(self, job: IngestionJob) -> None:
+        """Undo a demotion once a rerun curated data for the same source."""
+        data_source = self._db.get(DataSource, job.data_source_id)
+        if data_source is None:
+            return
+
+        if data_source.uploaded_file_id is not None:
+            uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
+            if uploaded_file is not None and uploaded_file.status == "failed":
+                uploaded_file.status = "completed"
+                upload_metadata = (
+                    dict(uploaded_file.upload_metadata)
+                    if isinstance(uploaded_file.upload_metadata, dict)
+                    else {}
+                )
+                upload_metadata.pop("ingestion_error", None)
+                upload_metadata.pop("ingestion_error_code", None)
+                uploaded_file.upload_metadata = upload_metadata
+
+        run = self._db.get(Run, data_source.run_id)
+        if run is None:
+            return
+        run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
+        if not run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY, False):
+            return
+        run.run_metadata = run_metadata
+        if run.status == "draft":
+            run.status = "completed"
 
     def _handle_pipeline_failure(
         self,
@@ -772,12 +901,19 @@ class IngestionPipeline:
         if normalized_batch:
             self._db.add_all(normalized_batch)
         self._db.flush()
+        unresolved_columns = sorted(
+            column_name
+            for column_name, mapping in mapping_cache.items()
+            if mapping.measurement_type_id is None
+        )
         self._record_step(
             job,
             step,
             t0,
             {
                 "columns_resolved": len(mapping_cache),
+                "columns_matched": len(mapping_cache) - len(unresolved_columns),
+                "unresolved_columns": unresolved_columns,
                 "rows_normalized": norm_count,
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
