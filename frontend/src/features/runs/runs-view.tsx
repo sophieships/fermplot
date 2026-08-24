@@ -77,6 +77,7 @@ export function toRunView(summary: RunSummary): RunView {
     campaign: summary.campaign ?? undefined,
     seed: summary.seed ?? undefined,
     tags: summary.tags ?? [],
+    durationHours: summary.duration_hours ?? undefined,
   };
 }
 

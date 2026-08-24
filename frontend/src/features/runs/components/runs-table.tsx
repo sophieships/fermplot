@@ -76,6 +76,22 @@ export function formatDate(date: Date | undefined): string {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
+/**
+ * Elapsed time as hours, or as days and hours once it passes a day.
+ *
+ * The column exists because most runs arrive as a CSV of elapsed hours and have no
+ * absolute start or end at all: their Start Time and End Time cells are honestly empty,
+ * and how long the run lasted is the thing the reader was looking for in them.
+ */
+export function formatDuration(hours: number | undefined): string {
+  if (hours === undefined || !Number.isFinite(hours)) return '--';
+  if (hours < 1) return `${hours.toFixed(2)} h`;
+  if (hours < 48) return `${hours.toFixed(1)} h`;
+  const days = Math.floor(hours / 24);
+  const remainder = Math.round(hours - days * 24);
+  return remainder === 0 ? `${days} d` : `${days} d ${remainder} h`;
+}
+
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
   if (!status) return null;
@@ -188,6 +204,17 @@ export function RunsTable({
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
           return formatDate(params.data?.data?.endTime);
+        },
+      },
+      {
+        field: 'durationHours',
+        headerName: 'Duration',
+        flex: 1,
+        minWidth: 100,
+        valueGetter: (params) => getRunField<number>(params, 'durationHours'),
+        cellRenderer: (params: ICellRendererParams) => {
+          if (!isDataRow(params)) return null;
+          return formatDuration(params.data?.data?.durationHours);
         },
       },
       {
