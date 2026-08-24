@@ -497,6 +497,43 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('coalesces rapid selection changes into a single comparison fetch', async () => {
+    vi.useFakeTimers();
+    try {
+      mockSearchParams = new URLSearchParams({ runs: runAId, align: 'relative' });
+      const { rerender } = renderWithProviders(<ComparisonView />);
+      await act(async () => {});
+
+      // A deep-linked mount is not delayed.
+      expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+      vi.mocked(runsAPI.compare).mockClear();
+
+      for (const runs of [
+        [runAId, runBId],
+        [runAId, runBId, runCId],
+        [runBId, runCId],
+      ]) {
+        mockSearchParams = new URLSearchParams({ runs: runs.join(','), align: 'relative' });
+        rerender(<ComparisonView />);
+        await act(async () => {
+          vi.advanceTimersByTime(100);
+        });
+      }
+      expect(runsAPI.compare).not.toHaveBeenCalled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+      expect(runsAPI.compare).toHaveBeenLastCalledWith(
+        expect.objectContaining({ run_ids: [runBId, runCId] }),
+        expect.anything()
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('loads later server pages in the run selector', async () => {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
       runs: (params?.offset === 50 ? [mockRuns[2]] : [mockRuns[0]]) as never,
