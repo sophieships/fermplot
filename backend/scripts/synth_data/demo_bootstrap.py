@@ -64,8 +64,11 @@ def bootstrap_profile(
     )
 
 
-def _require_ignored_full_corpus_path() -> None:
-    probe = FULL_CORPUS_DIR / ".git-ignore-probe"
+def _require_ignored_full_corpus_path(corpus_dir: Path | None = None) -> None:
+    # Resolved here rather than as a default argument so a caller (or a test)
+    # that rebinds FULL_CORPUS_DIR still gets the path it set.
+    target = FULL_CORPUS_DIR if corpus_dir is None else corpus_dir
+    probe = target / ".git-ignore-probe"
     result = subprocess.run(
         ["git", "check-ignore", "--quiet", "--", str(probe)],
         cwd=REPOSITORY_DIR,
@@ -73,5 +76,5 @@ def _require_ignored_full_corpus_path() -> None:
     )
     if result.returncode != 0:
         raise RuntimeError(
-            f"refusing company corpus generation: {FULL_CORPUS_DIR} is not ignored by git"
+            f"refusing company corpus generation: {target} is not ignored by git"
         )

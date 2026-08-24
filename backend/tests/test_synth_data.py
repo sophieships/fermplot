@@ -27,15 +27,15 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
+from app.db.corpus.loader import (
+    _assay_metrics,
+    load_corpus,
+)
+from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.generate import _load_campaign
-from scripts.synth_data.load_corpus import (
-    _assay_metrics,
-    load_corpus,
-)
-from scripts.synth_data.load_corpus import _read_manifest as _read_corpus_manifest
 from scripts.synth_data.models import (
     GENERATOR_REVISION,
     MANIFEST_SCHEMA_VERSION,

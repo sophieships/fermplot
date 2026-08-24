@@ -41,7 +41,7 @@ from scripts.synth_data.demo_reset import (
     _workspace_orphan_directories,
     reset_workspace,
 )
-from scripts.synth_data.workspace_lock import workspace_corpus_lock
+from app.db.corpus.workspace_lock import workspace_corpus_lock
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):

@@ -8,6 +8,11 @@ import json
 from pathlib import Path
 
 from app.core.csv_processor import CSVProcessor
+from app.db.corpus.fingerprint import (
+    entry_fingerprint as _entry_fingerprint,
+    manifest_fingerprint_payload as _manifest_fingerprint_payload,
+    sha256_json as _sha256_json,
+)
 from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
     Artifact,
@@ -192,15 +197,6 @@ def _manifest_entry(
     return manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
 
 
-def _manifest_fingerprint_payload(manifest: SyntheticRunManifest) -> dict[str, object]:
-    return manifest.model_dump(exclude={"corpus_fingerprint"})
-
-
-def _entry_fingerprint(manifest: SyntheticRunManifest) -> str:
-    payload = manifest.model_dump(exclude={"corpus_fingerprint", "entry_fingerprint"})
-    return _sha256_json(payload)
-
-
 def _finalize_manifests(artifacts: list[Artifact]) -> str:
     manifests = [artifact.manifest for artifact in artifacts if artifact.manifest is not None]
     if len(manifests) != len(artifacts):
@@ -216,11 +212,6 @@ def _finalize_manifests(artifacts: list[Artifact]) -> str:
             update={"corpus_fingerprint": corpus_fingerprint}
         )
     return corpus_fingerprint
-
-
-def _sha256_json(payload: object) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def _sha256_file(path: Path) -> str:

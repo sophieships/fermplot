@@ -1,11 +1,13 @@
 'use client';
 
 import { AppSidebar } from '@/components/app-sidebar';
+import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
 import { HelpModal } from '@/components/modals/help-modal';
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
 import { SearchModal } from '@/components/modals/search-modal';
+import { SettingsModal } from '@/components/modals/settings-modal';
 import { SiteHeader } from '@/components/site-header';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
@@ -74,16 +76,22 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
   return (
     <SidebarProvider>
       <KeyboardShortcutsProvider>
-        <AppSidebar variant="inset" />
-        <SidebarInset>
-          <SiteHeader />
-          <FeatureErrorBoundary key={scopeKey} featureName="Application">
-            <div>{content}</div>
-          </FeatureErrorBoundary>
-        </SidebarInset>
+        <BreadcrumbTitleProvider>
+          <AppSidebar variant="inset" />
+          <SidebarInset>
+            <SiteHeader />
+            {/* min-h-0 so a page that wants to own the viewport -- the runs table, which
+                scrolls its own body and pins its pagination -- can size against this box
+                instead of overflowing it. */}
+            <FeatureErrorBoundary key={scopeKey} featureName="Application">
+              <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+            </FeatureErrorBoundary>
+          </SidebarInset>
+        </BreadcrumbTitleProvider>
         <KeyboardShortcutsModal />
         <SearchModal />
         <HelpModal />
+        <SettingsModal />
       </KeyboardShortcutsProvider>
     </SidebarProvider>
   );

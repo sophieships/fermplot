@@ -368,7 +368,10 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                     actor=actor,
                     db=db,
                 )
-            assert len(statements) == 2
+            # Count, page, and one grouped duration query over the page's ids
+            # (`_measured_durations`): still a constant number of statements per
+            # page, never one per row.
+            assert len(statements) == 3
             assert first_page.total == 55
             assert len(first_page.runs) == 50
             assert [run.created_at for run in first_page.runs] == sorted(

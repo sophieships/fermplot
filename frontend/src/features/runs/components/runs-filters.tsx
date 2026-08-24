@@ -171,9 +171,13 @@ export function RunsFilters({
       </div>
 
       {showMoreFilters && (
+        // Five equal tracks that wrap together. The selects are shadcn triggers, which
+        // are `w-fit` by default, so each one used to be as wide as its own longest
+        // option -- "All sites" beside "All anomaly profiles" -- and the tag input, the
+        // only full-width control, ended up alone against the right edge.
         <div
           id="run-discovery-filters"
-          className="grid gap-2 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 xl:grid-cols-5"
+          className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
         >
           {(
             [
@@ -190,7 +194,7 @@ export function RunsFilters({
                 onFiltersChange({ [filterKey]: value === 'all' ? '' : value })
               }
             >
-              <SelectTrigger aria-label={allLabel}>
+              <SelectTrigger aria-label={allLabel} className="w-full min-w-0">
                 <SelectValue placeholder={allLabel} />
               </SelectTrigger>
               <SelectContent>
@@ -205,6 +209,7 @@ export function RunsFilters({
           ))}
           <Input
             aria-label="Filter by tag"
+            className="w-full min-w-0"
             placeholder="Tag (exact match)"
             value={filters.tag}
             onChange={(event) => onFiltersChange({ tag: event.target.value })}

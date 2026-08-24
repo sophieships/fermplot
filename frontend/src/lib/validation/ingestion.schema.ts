@@ -14,6 +14,10 @@ export const IngestionJobListItemSchema = z.object({
   // Null whenever the job's data source has no uploaded file — a non-CSV source such as an
   // API or historian import, or a file cleared by the SET NULL foreign key.
   filename: z.string().nullable().optional(),
+  file_size_bytes: z.number().int().nonnegative().nullable().optional(),
+  // Curated measurements this job landed. Zero means the file produced nothing, which is
+  // a different answer from null — no file to count against at all.
+  row_count: z.number().int().nonnegative().nullable().optional(),
 });
 
 export const IngestionJobListResponseSchema = z.object({

@@ -118,7 +118,7 @@ export function plottedPoints(
     .filter((point): point is [string | number, number] => point !== null);
 }
 
-function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
+export function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
   return comparison.series.reduce(
     (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
     0

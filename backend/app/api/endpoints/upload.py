@@ -24,14 +24,16 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import workspace_enforcement_enabled
+from pydantic import BaseModel, Field
+
+from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
     workspace_not_found,
 )
 from app.core.csv_processor import CSVProcessor
-from app.core.rate_limit import UPLOAD_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -523,6 +525,15 @@ def _build_upload_response(
     )
 
     warnings: list[str] = []
+    # An ingestion that matched no column leaves the upload row failed; the
+    # caller has to see why here, not only on the run page.
+    if uploaded_file is not None and uploaded_file.status == "failed":
+        ingestion_error = (uploaded_file.upload_metadata or {}).get("ingestion_error")
+        warnings.append(
+            str(ingestion_error)
+            if ingestion_error
+            else "Ingestion produced no measurements for this upload"
+        )
     if resolution_status.fallback:
         warnings.append(f"Used fallback naming for {len(resolution_status.fallback)} columns")
     if resolution_status.unresolved:
@@ -544,6 +555,33 @@ def _build_upload_response(
         warnings=warnings,
         job_id=job_id,
         is_duplicate=is_duplicate,
+    )
+
+
+class UploadLimits(BaseModel):
+    """What the upload route will accept, for the form that has to say so up front.
+
+    The values are the route's own constants rather than a second copy: a hint that
+    drifts from the check is worse than no hint, because it promises an upload that then
+    fails after the file has been sent.
+    """
+
+    max_file_size_bytes: int = Field(..., ge=1)
+    accepted_extensions: list[str]
+    accepted_media_types: list[str]
+
+
+@router.get("/upload/limits", response_model=UploadLimits)
+@limiter.limit(DATA_LIMIT)
+async def get_upload_limits(
+    request: Request,
+    actor: Principal = Depends(require_auth),
+) -> UploadLimits:
+    """Report the size and format the upload route accepts."""
+    return UploadLimits(
+        max_file_size_bytes=MAX_FILE_SIZE,
+        accepted_extensions=[".csv"],
+        accepted_media_types=sorted(ALLOWED_MIME_TYPES),
     )
 
 

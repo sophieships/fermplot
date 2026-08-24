@@ -76,6 +76,22 @@ export function formatDate(date: Date | undefined): string {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
+/**
+ * Elapsed time as hours, or as days and hours once it passes a day.
+ *
+ * The column exists because most runs arrive as a CSV of elapsed hours and have no
+ * absolute start or end at all: their Start Time and End Time cells are honestly empty,
+ * and how long the run lasted is the thing the reader was looking for in them.
+ */
+export function formatDuration(hours: number | undefined): string {
+  if (hours === undefined || !Number.isFinite(hours)) return '--';
+  if (hours < 1) return `${hours.toFixed(2)} h`;
+  if (hours < 48) return `${hours.toFixed(1)} h`;
+  const days = Math.floor(hours / 24);
+  const remainder = Math.round(hours - days * 24);
+  return remainder === 0 ? `${days} d` : `${days} d ${remainder} h`;
+}
+
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
   if (!status) return null;
@@ -144,6 +160,13 @@ export function RunsTable({
           return (
             <Link
               href={`/runs/${run.id}`}
+              // No prefetch. There is no loading.tsx above /runs/[id], so Next
+              // prefetches the whole RSC payload for every row that scrolls
+              // into view — one page of results fired ten of them at once and
+              // the origin shed three with a 503. A run page is opened one at a
+              // time and its data is fetched client-side anyway, so the
+              // speculative render buys nothing.
+              prefetch={false}
               className="text-primary underline-offset-4 hover:underline"
               onClick={(e) => e.stopPropagation()}
             >
@@ -181,6 +204,17 @@ export function RunsTable({
         cellRenderer: (params: ICellRendererParams) => {
           if (!isDataRow(params)) return null;
           return formatDate(params.data?.data?.endTime);
+        },
+      },
+      {
+        field: 'durationHours',
+        headerName: 'Duration',
+        flex: 1,
+        minWidth: 100,
+        valueGetter: (params) => getRunField<number>(params, 'durationHours'),
+        cellRenderer: (params: ICellRendererParams) => {
+          if (!isDataRow(params)) return null;
+          return formatDuration(params.data?.data?.durationHours);
         },
       },
       {
@@ -307,20 +341,14 @@ export function RunsTable({
 
   const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
 
-  const [viewportHeight, setViewportHeight] = useState<number>(0);
-  useEffect(() => {
-    const updateHeight = () => setViewportHeight(window.innerHeight);
-    updateHeight();
-    window.addEventListener('resize', updateHeight);
-    return () => window.removeEventListener('resize', updateHeight);
-  }, []);
-
-  const gridHeightPx = Math.max(360, viewportHeight - 220);
   const rowHeight = density === 'compact' ? 28 : 38;
   const headerHeight = density === 'compact' ? 30 : 40;
 
   return (
-    <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
+    // Fills whatever box the page gives it. It used to measure the window and subtract a
+    // constant 220px for the chrome above, which was wrong the moment that chrome changed
+    // height -- expanding the run filters pushed the pagination off the screen.
+    <div className="ag-theme-balham h-full min-h-[360px] w-full">
       <AgGridReact
         ref={gridRef}
         theme={themeClass}

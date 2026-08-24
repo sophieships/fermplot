@@ -1022,11 +1022,43 @@ def test_login_sets_both_session_cookies(
     assert refresh["samesite"].lower() == "lax"
     assert access["path"] == "/"
     assert refresh["path"] == "/api/auth"
-    assert access["max-age"] == str(int(access_ttl().total_seconds()))
+    # The access cookie carries the refresh lifetime, not the access one: the
+    # frontend middleware reads session presence off this cookie and cannot see
+    # the /api/auth-scoped refresh cookie, so a cookie that died with its token
+    # turned every navigation after the access token lapsed into a sign-out.
+    assert access["max-age"] == str(int(refresh_ttl().total_seconds()))
     assert refresh["max-age"] == str(int(refresh_ttl().total_seconds()))
 
     claims = decode_token(_cookie_value(response, JWT_ACCESS_COOKIE), TokenType.ACCESS)
     assert claims.subject == user.id
+    # ...and the credential inside is still short-lived.
+    assert claims.expires_at - claims.issued_at <= access_ttl()
+
+
+def test_access_cookie_outlives_the_token_it_carries(
+    auth_client: TestClient,
+    jwt_mode,
+):
+    """Should keep the access cookie alive for the whole refresh window.
+
+    Regression guard for the sign-out that a client-side navigation used to
+    cause once the access token lapsed. ``frontend/src/middleware.ts`` reads
+    session presence from this cookie alone — the refresh cookie is scoped to
+    ``/api/auth`` and never reaches a page request — so the browser dropping
+    it at ``access_ttl`` erased the only evidence the visitor was signed in.
+    """
+    user = _make_credentialed_user()
+    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
+
+    response = auth_client.post(
+        "/api/auth/login",
+        json={"email": user.email, "password": LOGIN_PASSWORD},
+    )
+
+    assert response.status_code == 200
+    access_max_age = int(_cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"])
+    assert access_max_age >= int(refresh_ttl().total_seconds())
+    assert access_max_age > int(access_ttl().total_seconds())
 
 
 def test_login_issues_a_refresh_token_of_the_refresh_type(

@@ -10,6 +10,7 @@ import {
   IconLayoutDashboard,
   IconReport,
   IconRoute2,
+  IconRulerMeasure,
   IconSearch,
   IconSettings,
   IconUpload,
@@ -23,7 +24,6 @@ import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { NavData } from '@/components/nav-data';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import {
   Sidebar,
   SidebarContent,
@@ -37,49 +37,29 @@ import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/u
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { SettingsModal } from './modals/settings-modal';
 
 interface NavSecondaryItem {
   title: string;
   icon: Icon;
-  modalContent?: React.ReactNode;
-  useKeyboardShortcutsModal?: ModalId;
+  modalId: ModalId;
 }
 
+// Every secondary item opens a dialog through the shared registry. Settings used to be
+// an inline `<Dialog>` here instead, which meant two modal layers could be open at once
+// -- see KeyboardShortcutsProvider for what that cost.
 function NavSecondaryItemButton({
   item,
   openModal,
 }: {
   item: NavSecondaryItem;
   openModal: (modalId: ModalId) => void;
-}): React.ReactElement | null {
-  if (item.modalContent) {
-    return (
-      <Dialog>
-        <DialogTrigger asChild>
-          <SidebarMenuButton tooltip={item.title}>
-            <item.icon />
-            <span>{item.title}</span>
-          </SidebarMenuButton>
-        </DialogTrigger>
-        <DialogContent>{item.modalContent}</DialogContent>
-      </Dialog>
-    );
-  }
-
-  if (item.useKeyboardShortcutsModal) {
-    return (
-      <SidebarMenuButton
-        tooltip={item.title}
-        onClick={() => openModal(item.useKeyboardShortcutsModal!)}
-      >
-        <item.icon />
-        <span>{item.title}</span>
-      </SidebarMenuButton>
-    );
-  }
-
-  return null;
+}): React.ReactElement {
+  return (
+    <SidebarMenuButton tooltip={item.title} onClick={() => openModal(item.modalId)}>
+      <item.icon />
+      <span>{item.title}</span>
+    </SidebarMenuButton>
+  );
 }
 
 const data = {
@@ -89,17 +69,13 @@ const data = {
       url: '/',
       icon: IconLayoutDashboard,
     },
+    // A plain link, not a group: its only child was "Run Viewer" pointing at /runs, the
+    // same destination as the parent, so the disclosure hid nothing and the child marked
+    // itself active on the page the parent already led to.
     {
       title: 'Runs',
       url: '/runs',
-      isActive: false,
       icon: IconRoute2,
-      items: [
-        {
-          title: 'Run Viewer',
-          url: '/runs',
-        },
-      ],
     },
     {
       title: 'Analytics',
@@ -140,17 +116,17 @@ const data = {
     {
       title: 'Settings',
       icon: IconSettings,
-      modalContent: <SettingsModal />,
+      modalId: 'settings',
     },
     {
       title: 'Get Help',
       icon: IconHelp,
-      useKeyboardShortcutsModal: 'help',
+      modalId: 'help',
     },
     {
       title: 'Search',
       icon: IconSearch,
-      useKeyboardShortcutsModal: 'search',
+      modalId: 'search',
     },
   ] satisfies NavSecondaryItem[],
   data: [
@@ -163,6 +139,13 @@ const data = {
       name: 'Data Library',
       url: '/data-library',
       icon: IconDatabase,
+    },
+    // The metric catalog was previously reachable only through a button on the Data
+    // Library placeholder page.
+    {
+      name: 'Metrics',
+      url: '/data-library/metrics',
+      icon: IconRulerMeasure,
     },
     ...(featureFlags.showPlannedSurfaces
       ? [
@@ -180,7 +163,9 @@ const data = {
 // else anyway, and a link that 403s is just a confusing link.
 const adminNav = [
   {
-    title: 'Access requests',
+    // Title case, matching what the header derives from the pathname
+    // (`pageTitleFromPathname`): the two labels for one destination have to agree.
+    title: 'Access Requests',
     url: '/admin/access-requests',
     icon: IconUserPlus,
   },

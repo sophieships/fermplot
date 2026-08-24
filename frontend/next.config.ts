@@ -12,6 +12,17 @@ const nextConfig: NextConfig = {
   },
   // Enable compression
   compress: true,
+  // The dashboard lives at "/" -- "/dashboard" is what people type, and what older links
+  // and bookmarks point at. Permanent, because the destination is not going to move again.
+  async redirects() {
+    return [
+      {
+        source: '/dashboard',
+        destination: '/',
+        permanent: true,
+      },
+    ];
+  },
   // Rewrites: proxy frontend /api/* to backend service
   async rewrites() {
     // Use environment variable to determine backend target

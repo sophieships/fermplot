@@ -176,12 +176,15 @@ def rebuild_development_database(
     _clear_uploads(config.upload_path)
     _run([sys.executable, "-m", "alembic", "upgrade", "head"], environment)
     _run([sys.executable, "-m", "app.db.app_role"], environment)
-    _run([sys.executable, "-m", "app.db.workspace_readiness"], environment)
-    _run([sys.executable, "-m", "app.db.seeds.runner", "development"], environment)
 
+    # Readiness now refuses an empty metric catalog, so the catalog is seeded
+    # first — same order as docker-entrypoint.sh.
     owner_environment = dict(environment)
     owner_environment["DATABASE_URL"] = config.migration_database_url
     _run([sys.executable, "-m", "app.db.seeds.runner", "metrics"], owner_environment)
+
+    _run([sys.executable, "-m", "app.db.workspace_readiness"], environment)
+    _run([sys.executable, "-m", "app.db.seeds.runner", "development"], environment)
     if profile != "none":
         _run(_corpus_command("sandbox", "development-sandbox"), environment)
     if profile == "demo":

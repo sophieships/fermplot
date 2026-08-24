@@ -97,3 +97,22 @@ cd frontend && bun run test:run -- src/features/comparison/__tests__/comparison-
 
 Broader PR validation should also run the repository's backend and frontend check
 commands before merge.
+
+## Amendment — 2026-08-23: `no_curated_measurements`
+
+An empty comparison used to return `series: []`, `metrics: []`, `missing_series: []`
+and `warnings: []`, which gave the page no way to tell a run that was never
+successfully ingested from one whose alignment or filters dropped every point.
+
+The warning vocabulary gains one code:
+
+- `no_curated_measurements` — emitted once per compared run that holds **no**
+  curated `Measurement` rows at all, independent of the request's metric, quality,
+  phase, or anchor filters. `detail` carries `run_id` and
+  `unresolved_mapping_count`, the number of that run's `metric_mappings` rows with
+  a null `measurement_type_id`, so the reader is pointed at mapping review.
+
+It is a diagnostic about the data a run holds, not a compatibility conflict between
+runs, so it is **not** part of the `compatibility_mode: strict` rejection set and is
+computed after the strict gate. Clients must treat the warning list as open-ended
+and render an unknown code without failing.

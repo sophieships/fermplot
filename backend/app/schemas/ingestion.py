@@ -44,6 +44,13 @@ class IngestionJobListItem(IngestionJobSummary):
     run_id: str
     run_name: str
     filename: Optional[str] = None
+    # Bytes of the uploaded file, null for a source that is not a file upload or whose
+    # file row has been cleared.
+    file_size_bytes: Optional[int] = Field(default=None, ge=0)
+    # Curated measurements landed from this job's uploaded file. Null -- not zero -- when
+    # there is no file to count against, because "no rows" and "not applicable" are
+    # different answers and the list has to be able to say which.
+    row_count: Optional[int] = Field(default=None, ge=0)
 
 
 class IngestionJobListResponse(BaseModel):

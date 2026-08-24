@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { SortableWidget } from '@/components/dashboard/sortable-widget';
 import { WIDGET_REGISTRY, type WidgetId } from '@/components/dashboard/widget-registry';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { PageContainer } from '@/components/page-container';
 import { Button } from '@/components/ui/button';
 import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 
@@ -47,11 +48,11 @@ export default function DashboardPage() {
   }
 
   if (!isLoaded) {
-    return <div className="p-8">Loading dashboard...</div>;
+    return <PageContainer>Loading dashboard…</PageContainer>;
   }
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+    <PageContainer className="space-y-4">
       <div className="flex items-center justify-between space-y-2">
         <h2 className="text-3xl font-bold tracking-tight">Dashboard</h2>
         <div className="flex items-center gap-2">
@@ -109,6 +110,6 @@ export default function DashboardPage() {
           </div>
         </SortableContext>
       </DndContext>
-    </div>
+    </PageContainer>
   );
 }

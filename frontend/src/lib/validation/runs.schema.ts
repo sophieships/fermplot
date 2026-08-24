@@ -45,6 +45,14 @@ export const RunSummarySchema = z.object({
     .nullable()
     .optional()
     .transform((value) => value ?? null),
+  // Elapsed hours, from the run's absolute timestamps when it has them and otherwise from
+  // the extent of its curated relative time axis. Null when neither is known.
+  //
+  // Left optional rather than normalised to null like `seed` and `tags` above: those are
+  // read as filter values, where undefined and null behave differently, while this is
+  // display-only. Optional also keeps the type tolerant of a server that predates the
+  // field, which every fixture and every deployed backend older than this release is.
+  duration_hours: z.number().nonnegative().finite().nullable().optional(),
 });
 
 export const RunDetailSchema = z.object({
@@ -153,6 +161,7 @@ export const RunComparisonWarningCodeSchema = z.enum([
   'metadata_incomplete',
   'missing_relative_time',
   'non_numeric_skipped',
+  'no_curated_measurements',
 ]);
 
 export const RunComparisonRequestSchema = z.object({
@@ -417,6 +426,7 @@ export type RunComparisonPoint = z.infer<typeof RunComparisonPointSchema>;
 export type RunComparisonSeries = z.infer<typeof RunComparisonSeriesSchema>;
 export type RunComparisonMetric = z.infer<typeof RunComparisonMetricSchema>;
 export type RunComparisonMissingSeries = z.infer<typeof RunComparisonMissingSeriesSchema>;
+export type RunComparisonWarningCode = z.infer<typeof RunComparisonWarningCodeSchema>;
 export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
 export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;
 export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;

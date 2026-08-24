@@ -127,7 +127,20 @@ def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) 
     response.set_cookie(
         JWT_ACCESS_COOKIE,
         issue_access_token(user_id),
-        max_age=int(access_ttl().total_seconds()),
+        # The cookie deliberately outlives the token it carries. The frontend
+        # middleware decides "is there a session here" from this cookie's
+        # presence alone (frontend/src/middleware.ts) and cannot see the
+        # refresh cookie, which is path-scoped to /api/auth below. Expiring
+        # this one with its token therefore deleted the only evidence a
+        # signed-in visitor had, and every client-side navigation made after
+        # the access token lapsed was redirected to /login even though one
+        # refresh would have repaired the session silently.
+        #
+        # Nothing about the credential got longer-lived: the JWT inside still
+        # expires after access_ttl(), a request presenting a lapsed one still
+        # gets the 401 that drives the client's refresh-once-and-retry, and
+        # sign-out and a refused refresh still clear both cookies.
+        max_age=int(max(access_ttl(), refresh_ttl()).total_seconds()),
         path=ACCESS_COOKIE_PATH,
         httponly=True,
         samesite="lax",

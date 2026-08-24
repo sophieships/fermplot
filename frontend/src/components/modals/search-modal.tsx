@@ -336,7 +336,10 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         />
       </div>
 
-      <div className="max-h-80 overflow-y-auto py-2">
+      {/* A floor as well as a ceiling: the dialog is centred, so a list that grows from
+          one row to four moved the whole panel up the screen while the user was still
+          typing into it. */}
+      <div className="max-h-80 min-h-56 overflow-y-auto py-2">
         {facetsQuery.isError && (
           <PaletteMessage tone="error">Filter suggestions are unavailable.</PaletteMessage>
         )}

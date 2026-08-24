@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssaysTab } from '../assays-tab';
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
@@ -81,6 +81,20 @@ function dataRowTexts(): string[] {
     .getAllByRole('row')
     .slice(1)
     .map((row) => row.textContent ?? '');
+}
+
+// The analyte picker is the design-system Select now, which needs these under jsdom and
+// only renders its options while it is open.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+async function chooseAnalyte(name: string): Promise<void> {
+  await userEvent.click(screen.getByLabelText('Analyte'));
+  await userEvent.click(await screen.findByRole('option', { name }));
 }
 
 describe('AssaysTab', () => {
@@ -375,7 +389,7 @@ describe('AssaysTab', () => {
     expect(await screen.findByText('Later-page glucose')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Sample code'), 'S-501');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
-    await userEvent.selectOptions(screen.getByLabelText('Analyte'), 'glucose');
+    await chooseAnalyte('Glucose');
     await userEvent.type(screen.getByLabelText('Value'), '3.3');
     await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
@@ -408,12 +422,10 @@ describe('AssaysTab', () => {
 
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
-    await userEvent.type(screen.getByLabelText('Sample code'), 'S-100');
+    // Manual entry is withheld until this run's samples have loaded.
+    await userEvent.type(await screen.findByLabelText('Sample code'), 'S-100');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '48');
-    await userEvent.selectOptions(screen.getByLabelText('Analyte'), 'glucose');
+    await chooseAnalyte('Glucose');
     await userEvent.type(screen.getByLabelText('Value'), '3.3');
     await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));

@@ -6,6 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import {
   type AssayResultCreateRequest,
@@ -16,9 +23,6 @@ import {
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
-
-const SELECT_CLASS =
-  'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
 const METRICS_PAGE_LIMIT = 200;
@@ -176,20 +180,22 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
             />
           </div>
           <div className="space-y-2">
+            {/* The design-system Select, like every other control on this form. Two of
+                these were bare <select> elements, which meant two different popups, two
+                focus rings and two heights in one row. */}
             <Label htmlFor="assay-analyte">Analyte</Label>
-            <select
-              id="assay-analyte"
-              className={SELECT_CLASS}
-              value={analyteCode}
-              onChange={(event) => setAnalyteCode(event.target.value)}
-            >
-              <option value="">Select analyte</option>
-              {analytes.map((analyte) => (
-                <option key={analyte.code} value={analyte.code}>
-                  {analyte.display_name}
-                </option>
-              ))}
-            </select>
+            <Select value={analyteCode} onValueChange={setAnalyteCode}>
+              <SelectTrigger id="assay-analyte" className="w-full">
+                <SelectValue placeholder="e.g. Glucose" />
+              </SelectTrigger>
+              <SelectContent>
+                {analytes.map((analyte) => (
+                  <SelectItem key={analyte.code} value={analyte.code}>
+                    {analyte.display_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {analytesError && <p className="text-sm text-destructive">{analytesError}</p>}
           </div>
           <div className="space-y-2">
@@ -199,6 +205,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
               type="number"
               value={value}
               onChange={(event) => setValue(event.target.value)}
+              placeholder="e.g. 12.4"
             />
           </div>
           <div className="space-y-2">
@@ -212,23 +219,24 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>
-            <select
-              id="assay-quality"
-              className={SELECT_CLASS}
-              value={quality}
-              onChange={(event) => setQuality(event.target.value as Quality)}
-            >
-              {QUALITY_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+            <Select value={quality} onValueChange={(next) => setQuality(next as Quality)}>
+              <SelectTrigger id="assay-quality" className="w-full capitalize">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {QUALITY_OPTIONS.map((option) => (
+                  <SelectItem key={option} value={option} className="capitalize">
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-method">Method (optional)</Label>
             <Input
               id="assay-method"
+              placeholder="e.g. HPLC"
               value={method}
               onChange={(event) => setMethod(event.target.value)}
             />
@@ -237,6 +245,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
             <Label htmlFor="assay-preparation">Preparation (optional)</Label>
             <Input
               id="assay-preparation"
+              placeholder="e.g. 1:10 in buffer"
               value={preparation}
               onChange={(event) => setPreparation(event.target.value)}
             />
@@ -248,11 +257,17 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
               type="number"
               value={dilutionFactor}
               onChange={(event) => setDilutionFactor(event.target.value)}
+              placeholder="e.g. 10"
             />
           </div>
           <div className="space-y-2 sm:col-span-2 lg:col-span-3">
             <Label htmlFor="assay-note">Deviation note (optional)</Label>
-            <Input id="assay-note" value={note} onChange={(event) => setNote(event.target.value)} />
+            <Input
+              id="assay-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="e.g. Sample thawed twice before assay"
+            />
           </div>
         </div>
 

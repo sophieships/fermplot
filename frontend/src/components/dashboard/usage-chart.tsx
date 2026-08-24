@@ -1,9 +1,11 @@
 'use client';
 
-import { LineChart, type LineSeriesOption } from 'echarts/charts';
+import { BarChart, type BarSeriesOption } from 'echarts/charts';
 import {
   GridComponent,
   type GridComponentOption,
+  LegendComponent,
+  type LegendComponentOption,
   TooltipComponent,
   type TooltipComponentOption,
 } from 'echarts/components';
@@ -23,11 +25,11 @@ import {
 import { getApiErrorMessage } from '@/lib/error-utils';
 
 // A module missing here is reported only when NODE_ENV !== 'production'.
-echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 /** Narrows series to the registered charts; component keys stay open, so see the test. */
 export type UsageChartOption = echarts.ComposeOption<
-  GridComponentOption | LineSeriesOption | TooltipComponentOption
+  GridComponentOption | BarSeriesOption | LegendComponentOption | TooltipComponentOption
 >;
 
 /** One UTC calendar day (`YYYY-MM-DD`) of the chart with the counts plotted on it. */
@@ -41,9 +43,12 @@ export interface UsageBucket {
 // with more rows than the cap inside the window under-counts its oldest days.
 const CAP_NOTE = `Counted from the ${USAGE_SAMPLE_CAP} most recent runs and ingestion jobs`;
 
+// Two categorical slots, checked against the light and dark chart surfaces for the
+// lightness band, the chroma floor, CVD separation and 3:1 contrast. The green moved from
+// #10b981, which sat under 3:1 on a light surface and above the dark band.
 const SERIES_COLORS = {
   runs: '#3b82f6',
-  ingestions: '#10b981',
+  ingestions: '#0d9f74',
 };
 
 const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
@@ -105,15 +110,22 @@ export function formatUsageTooltip(params: UsageTooltipEntry | UsageTooltipEntry
   return [header, ...rows, `<span style="opacity:0.6">${CAP_NOTE}</span>`].join('<br/>');
 }
 
-function createLineSeries(name: string, data: number[], color: string): LineSeriesOption {
+/**
+ * One series of daily counts.
+ *
+ * Bars, not a smoothed stacked area. The counts are whole events on discrete calendar
+ * days, and interpolating between them drew ten events that all happened on one day as a
+ * bell curve rolling across two weeks — a shape the data never had. Side by side rather
+ * than stacked, because the question the card answers is how many runs and how many
+ * ingestions, not what the two add up to.
+ */
+function createBarSeries(name: string, data: number[], color: string): BarSeriesOption {
   return {
     name,
-    type: 'line',
-    stack: 'Total',
-    smooth: true,
+    type: 'bar',
     data,
-    itemStyle: { color },
-    areaStyle: { color, opacity: 0.2 },
+    itemStyle: { color, borderRadius: [3, 3, 0, 0] },
+    barMaxWidth: 14,
   };
 }
 
@@ -122,31 +134,51 @@ export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): 
   const splitColor = isDark ? '#333' : '#eee';
 
   return {
-    tooltip: { trigger: 'axis', formatter: formatUsageTooltip },
+    // Two series, so a legend is not optional: identity was carried by colour alone.
+    legend: {
+      bottom: 0,
+      icon: 'roundRect',
+      itemHeight: 8,
+      itemWidth: 12,
+      // Text tokens, not the series colour -- the swatch beside each label carries identity.
+      textStyle: { color: axisColor },
+    },
+    tooltip: {
+      trigger: 'axis',
+      // The bars are thin; without this the crosshair only fires directly over one.
+      axisPointer: { type: 'shadow' },
+      formatter: formatUsageTooltip,
+    },
     grid: {
       left: '3%',
       right: '4%',
-      bottom: '3%',
+      bottom: 28,
       containLabel: true,
     },
     xAxis: {
       type: 'category',
-      boundaryGap: false,
+      // The bars occupy the categories rather than sitting on the ticks between them, and
+      // the last category is today: the axis never runs past the window it plots.
+      boundaryGap: true,
       data: buckets.map((bucket) => DAY_LABEL.format(new Date(`${bucket.day}T00:00:00Z`))),
       axisLine: { lineStyle: { color: axisColor } },
+      axisTick: { alignWithLabel: true },
     },
     yAxis: {
       type: 'value',
+      // Whole events: without a floor on the step, a day with one run is labelled 0.2,
+      // 0.4, 0.6 up the axis.
+      minInterval: 1,
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: splitColor } },
     },
     series: [
-      createLineSeries(
+      createBarSeries(
         'Runs',
         buckets.map((bucket) => bucket.runs),
         SERIES_COLORS.runs
       ),
-      createLineSeries(
+      createBarSeries(
         'Ingestions',
         buckets.map((bucket) => bucket.ingestions),
         SERIES_COLORS.ingestions
