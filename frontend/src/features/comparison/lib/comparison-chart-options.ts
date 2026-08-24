@@ -102,6 +102,24 @@ function formatAxisTick(value: number | string): string {
     : value.toLocaleString(undefined, { maximumFractionDigits: 3 });
 }
 
+/**
+ * Tick templates for the absolute-mode time axis, one per zoom level ECharts
+ * picks between. #548: the numeric `formatAxisTick` used to run on this axis too
+ * and turned every tick into `1.79e+12`. ECharts' own day-level default is the
+ * bare day number, which reads as a number on an axis named `Timestamp (UTC)`,
+ * so the month rides along with it.
+ */
+const TIME_AXIS_TICK_FORMAT = {
+  year: '{yyyy}',
+  month: '{MMM}',
+  day: '{MMM} {d}',
+  hour: '{HH}:{mm}',
+  minute: '{HH}:{mm}',
+  second: '{HH}:{mm}:{ss}',
+  millisecond: '{HH}:{mm}:{ss} {SSS}',
+  none: '{yyyy}-{MM}-{dd} {HH}:{mm}',
+};
+
 export function plottedPoints(
   series: RunComparisonSeries,
   xField: RunComparisonResponse['alignment']['x_field']
@@ -215,6 +233,10 @@ export function buildComparisonChartOption(
         ];
 
   return {
+    // Absolute mode plots `ts_utc`, and every label ECharts derives from that
+    // axis -- ticks, tooltip header, axis-pointer label -- otherwise renders in
+    // the viewer's local zone while the axis name promises UTC (#548).
+    useUTC: true,
     backgroundColor: 'transparent',
     color: colors,
     tooltip: {
@@ -255,7 +277,10 @@ export function buildComparisonChartOption(
       nameGap: 32,
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: axisColor, formatter: formatAxisTick },
+      axisLabel: {
+        color: axisColor,
+        formatter: isAbsolute ? TIME_AXIS_TICK_FORMAT : formatAxisTick,
+      },
       nameTextStyle: { color: axisColor },
     },
     yAxis: {
