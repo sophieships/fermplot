@@ -138,6 +138,8 @@ describe('AcceptInviteForm', () => {
 
     await setPasswords(STRONG);
 
-    await waitFor(() => expect(screen.getByText(/removed during the beta/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText(/removed during the beta/)).toBeInTheDocument()
+    );
   });
 });
