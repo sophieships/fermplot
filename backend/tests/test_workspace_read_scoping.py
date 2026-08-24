@@ -424,6 +424,13 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "has_more": False,
         }
 
+        # Every workspace here seeded one run and one job at the same instant, so the
+        # daily aggregate has to answer 1 and 1 rather than 3 and 3.
+        activity = client.get("/api/activity")
+        assert activity.status_code == 200, activity.text
+        assert sum(day["runs"] for day in activity.json()["days"]) == 1
+        assert sum(day["ingestions"] for day in activity.json()["days"]) == 1
+
         scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
         scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
         scoped_comparison = client.post(

@@ -27,6 +27,7 @@
   "GET /api/upload/limits": {"scope": "global", "owner": "upload route constants", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/experiments": {"scope": "workspace", "owner": "Experiment.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/experiments/{experiment_id}": {"scope": "workspace", "owner": "Experiment.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "GET /api/activity": {"scope": "workspace", "owner": "Run.workspace_id + DataSource.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs/facets": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs/{run_id}": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},

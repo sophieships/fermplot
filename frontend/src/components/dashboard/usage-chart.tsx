@@ -18,11 +18,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-  USAGE_SAMPLE_CAP,
   USAGE_WINDOW_DAYS,
   useDashboardUsage,
 } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import type { ActivityDay } from '@/lib/validation/activity.schema';
 
 // A module missing here is reported only when NODE_ENV !== 'production'.
 echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
@@ -32,16 +32,12 @@ export type UsageChartOption = echarts.ComposeOption<
   GridComponentOption | BarSeriesOption | LegendComponentOption | TooltipComponentOption
 >;
 
-/** One UTC calendar day (`YYYY-MM-DD`) of the chart with the counts plotted on it. */
-export interface UsageBucket {
-  day: string;
-  ingestions: number;
-  runs: number;
-}
-
-// Both series are capped at one page and both lists come back newest first, so a workspace
-// with more rows than the cap inside the window under-counts its oldest days.
-const CAP_NOTE = `Counted from the ${USAGE_SAMPLE_CAP} most recent runs and ingestion jobs`;
+/**
+ * One UTC calendar day (`YYYY-MM-DD`) of the chart with the counts plotted on it.
+ *
+ * The API aggregates these; nothing here re-buckets timestamps (#534).
+ */
+export type UsageBucket = ActivityDay;
 
 // Two categorical slots, checked against the light and dark chart surfaces for the
 // lightness band, the chroma floor, CVD separation and 3:1 contrast. The green moved from
@@ -57,34 +53,6 @@ const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 
-// Parsed rather than sliced off the string: the API may serialize `created_at` with a
-// non-UTC offset, which would file the row a day away from the UTC days `days` names.
-function utcDayOf(timestamp: string): string | null {
-  const time = Date.parse(timestamp);
-  return Number.isNaN(time) ? null : new Date(time).toISOString().slice(0, 10);
-}
-
-/** Counts each timestamp into its UTC calendar day; anything outside `days` is dropped. */
-export function bucketActivityByDay(
-  days: string[],
-  ingestionTimestamps: string[],
-  runTimestamps: string[]
-): UsageBucket[] {
-  const buckets = days.map((day) => ({ day, ingestions: 0, runs: 0 }));
-  const byDay = new Map(buckets.map((bucket) => [bucket.day, bucket]));
-
-  for (const timestamp of ingestionTimestamps) {
-    const bucket = byDay.get(utcDayOf(timestamp) ?? '');
-    if (bucket) bucket.ingestions += 1;
-  }
-  for (const timestamp of runTimestamps) {
-    const bucket = byDay.get(utcDayOf(timestamp) ?? '');
-    if (bucket) bucket.runs += 1;
-  }
-
-  return buckets;
-}
-
 /**
  * The fields this tooltip reads; ECharts hands over a superset of them. Every value is
  * chart-internal — a formatted axis label and one of the two series names — so they go into
@@ -98,7 +66,7 @@ export interface UsageTooltipEntry {
   value?: unknown;
 }
 
-/** Axis tooltip: one row per series, then the note about what the runs series can see. */
+/** Axis tooltip: the day, then one row per series. */
 export function formatUsageTooltip(params: UsageTooltipEntry | UsageTooltipEntry[]): string {
   const entries = Array.isArray(params) ? params : [params];
   // On a category axis every entry carries the axis label as `name`.
@@ -107,7 +75,7 @@ export function formatUsageTooltip(params: UsageTooltipEntry | UsageTooltipEntry
     const marker = typeof entry.marker === 'string' ? entry.marker : '';
     return `${marker}${entry.seriesName ?? ''}: ${String(entry.value)}`;
   });
-  return [header, ...rows, `<span style="opacity:0.6">${CAP_NOTE}</span>`].join('<br/>');
+  return [header, ...rows].join('<br/>');
 }
 
 /**
@@ -189,8 +157,7 @@ export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): 
 
 export function UsageChart(): React.ReactElement {
   const { resolvedTheme } = useTheme();
-  const { days, ingestionTimestamps, runTimestamps, isLoading, isError, error, refetch } =
-    useDashboardUsage();
+  const { buckets, isLoading, isError, error, refetch } = useDashboardUsage();
 
   let body: React.ReactNode;
   if (isError) {
@@ -209,10 +176,7 @@ export function UsageChart(): React.ReactElement {
     body = (
       <ReactEChartsCore
         echarts={echarts}
-        option={buildUsageChartOption(
-          resolvedTheme === 'dark',
-          bucketActivityByDay(days, ingestionTimestamps, runTimestamps)
-        )}
+        option={buildUsageChartOption(resolvedTheme === 'dark', buckets)}
         style={{ height: '350px', width: '100%' }}
       />
     );
