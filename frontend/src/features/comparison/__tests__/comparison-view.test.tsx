@@ -825,6 +825,39 @@ describe('ComparisonView', () => {
     expect(warnings.textContent).not.toContain('missing_absolute_timestamps');
   });
 
+  it('collapses repeated downsample warnings into one summary card', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const downsampleWarnings = [runAId, runBId].flatMap((runId) =>
+      ['OD600', 'pH', 'agitation'].map((metric) => ({
+        code: 'series_downsampled',
+        message: `Series '${metric}' for run '${runId}' was downsampled to 1000 points.`,
+        detail: { run_id: runId, variable_name: metric },
+      }))
+    );
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      warnings: [...downsampleWarnings, ...mockComparison.warnings],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    const warnings = await screen.findByTestId('comparison-warnings');
+    // One card per code, not one per series.
+    expect(warnings.querySelectorAll('[data-warning-count]')).toHaveLength(2);
+    const downsampleCard = screen.getByTestId('comparison-warning-series_downsampled');
+    expect(downsampleCard.textContent).toContain('6 series downsampled to 1000 points');
+    expect(screen.queryByTestId('comparison-warning-details-series_downsampled')).toBeNull();
+
+    // The non-downsample warning keeps its own banner and needs no disclosure.
+    const fallbackCard = screen.getByTestId('comparison-warning-missing_absolute_timestamps');
+    expect(fallbackCard.textContent).toContain('Some returned points only have relative');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+
+    const details = await screen.findByTestId('comparison-warning-details-series_downsampled');
+    expect(details.querySelectorAll('li')).toHaveLength(6);
+  });
+
   it('marks the Context fields optional and keeps their placeholders illustrative', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
 
@@ -1001,6 +1034,59 @@ describe('ComparisonView', () => {
       expect(
         screen.getByText(
           "Comparison compatibility check failed: missing_phase: Run has no phase 'production'."
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('names runs the way the chips do in warnings and strict errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      warnings: [runAId, runBId].flatMap((runId) =>
+        ['OD600', 'pH'].map((metric) => ({
+          code: 'series_downsampled',
+          message: `Series '${metric}' for run '${runId}' was downsampled to 1000 points.`,
+          detail: { run_id: runId, variable_name: metric },
+        }))
+      ),
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await screen.findByTestId('comparison-warnings');
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+
+    const details = await screen.findByTestId('comparison-warning-details-series_downsampled');
+    expect(details.textContent).toContain("for run 'Run A'");
+    expect(details.textContent).toContain("for run 'Run B'");
+    expect(details.textContent).not.toContain(runAId);
+    expect(details.textContent).not.toContain(runBId);
+  });
+
+  it('names runs in strict-mode error text instead of printing their UUIDs', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&mode=strict`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: {
+          message: 'Comparison compatibility check failed',
+          warnings: [
+            {
+              code: 'missing_anchor',
+              message: `Run '${runAId}' has no event 'inoculation'.`,
+              detail: { run_id: runAId, event_anchor: 'inoculation' },
+            },
+          ],
+        },
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_anchor: Run 'Run A' has no event 'inoculation'."
         )
       ).toBeInTheDocument();
     });

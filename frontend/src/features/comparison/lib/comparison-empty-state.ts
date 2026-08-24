@@ -4,6 +4,7 @@ import type {
   RunComparisonWarningCode,
 } from '@/lib/validation/runs.schema';
 import { comparisonPlottedPointCount } from './comparison-chart-options';
+import { withRunNames } from './comparison-warnings';
 
 /** Human-readable name for every warning code the backend can return. */
 export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string> = {
@@ -75,7 +76,7 @@ function toCause(
     code: warning.code,
     label: comparisonWarningLabel(warning.code),
     runName: runId ? (runNames?.get(runId) ?? runId) : null,
-    message: warning.message,
+    message: withRunNames(warning.message, runNames),
     hint: FILTER_HINTS[warning.code] ?? null,
   };
 }

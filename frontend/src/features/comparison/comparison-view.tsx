@@ -15,6 +15,7 @@ import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -43,7 +44,12 @@ import {
   metricLabel,
   shouldFallbackToRelativeAlignment,
 } from './lib/comparison-chart-options';
-import { comparisonEmptyState, comparisonWarningLabel } from './lib/comparison-empty-state';
+import { comparisonEmptyState } from './lib/comparison-empty-state';
+import {
+  type ComparisonWarningGroup,
+  groupComparisonWarnings,
+  withRunNames,
+} from './lib/comparison-warnings';
 
 // ECharts and react-window were 211 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
@@ -224,23 +230,57 @@ export function mostActionableComparisonError(
   return selectedReason;
 }
 
-function ComparisonWarnings({ comparison }: { comparison: RunComparisonResponse }) {
-  if (comparison.warnings.length === 0) return null;
+function ComparisonWarningCard({ group }: { group: ComparisonWarningGroup }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div
+      className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+      data-testid={`comparison-warning-${group.code}`}
+      data-warning-count={group.count}
+    >
+      <div className="font-medium">{group.label}</div>
+      <div>{group.summary}</div>
+      {group.details.length > 0 && (
+        <Collapsible open={open} onOpenChange={setOpen}>
+          <CollapsibleTrigger className="mt-1 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2 hover:no-underline">
+            {open ? 'Hide details' : 'Show details'}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul
+              className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-4 text-xs"
+              data-testid={`comparison-warning-details-${group.code}`}
+            >
+              {group.details.map((detail, index) => (
+                // Messages repeat across runs, so position is the only stable key.
+                <li key={`${group.code}-${index}`}>{detail}</li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </div>
+  );
+}
+
+function ComparisonWarnings({
+  comparison,
+  runNames,
+}: {
+  comparison: RunComparisonResponse;
+  runNames: ReadonlyMap<string, string>;
+}) {
+  const groups = useMemo(
+    () => groupComparisonWarnings(comparison, runNames),
+    [comparison, runNames]
+  );
+  if (groups.length === 0) return null;
 
   return (
     <div className="space-y-2" data-testid="comparison-warnings">
-      {comparison.warnings.map((warning, index) => {
-        const detail = warning.detail ?? {};
-        return (
-          <div
-            key={`${warning.code}-${String(detail.run_id ?? 'all')}-${String(detail.variable_name ?? index)}`}
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-          >
-            <div className="font-medium">{comparisonWarningLabel(warning.code)}</div>
-            <div>{warning.message}</div>
-          </div>
-        );
-      })}
+      {groups.map((group) => (
+        <ComparisonWarningCard key={group.code} group={group} />
+      ))}
     </div>
   );
 }
@@ -806,7 +846,9 @@ export default function ComparisonView() {
                 </div>
               ) : comparisonError ? (
                 <div className="flex h-[420px] flex-col items-center justify-center gap-3 text-center">
-                  <p className="text-sm text-destructive">{comparisonError}</p>
+                  <p className="text-sm text-destructive">
+                    {withRunNames(comparisonError, runNames)}
+                  </p>
                   <Button variant="outline" size="sm" onClick={loadComparison}>
                     Retry
                   </Button>
@@ -825,7 +867,7 @@ export default function ComparisonView() {
                       {alignmentFallbackNotice}
                     </div>
                   )}
-                  <ComparisonWarnings comparison={comparison} />
+                  <ComparisonWarnings comparison={comparison} runNames={runNames} />
                   {emptyState ? (
                     <ComparisonEmptyResult state={emptyState} />
                   ) : (
