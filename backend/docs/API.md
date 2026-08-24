@@ -81,7 +81,7 @@ Each constant is overridable via an environment variable:
 | Env var | Default | Intended for |
 | --- | --- | --- |
 | `RATE_LIMIT_UPLOAD` | `5/minute` | CSV uploads (`POST /api/upload`) |
-| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, `/api/ingestions`, and `/api/users` |
+| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, `/api/ingestions`, `/api/activity`, and `/api/users` |
 | `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, accounts and memberships under `/api/users`, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
 | `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`), plus `/api/auth/logout` and `/api/auth/refresh` |
 | `RATE_LIMIT_LOGIN` | `10/minute` | Password sign-in (`POST /api/auth/login`) and invite acceptance (`POST /api/auth/accept-invite`) |
@@ -593,6 +593,27 @@ contract and sample payloads are in
 Process phases are explicit run intervals with `phase_type`, optional start/end event
 anchors, optional absolute timestamps, optional relative time bounds, description, and
 metadata. They are not inferred from measurement data or run events.
+
+### Activity
+
+Server-side daily counts for the dashboard's activity chart.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/activity` | Runs created and ingestion jobs started per UTC day |
+
+`GET /api/activity` accepts `since` and `until` as inclusive ISO-8601 instants. `until`
+defaults to now and `since` to midnight UTC 14 days back (counting today); a bound with
+no offset is read as UTC, and a window wider than 366 days is `422`. The response is
+`{"since", "until", "days"}` where `days` holds one `{"day", "runs", "ingestions"}` row
+for every UTC calendar day from `since` to `until` inclusive, zero-filled, so a caller
+plots it without knowing which days had activity. A partial day at either end counts only
+the rows inside the bounds.
+
+Both counts come from a `GROUP BY` per source, not from a page of rows: bucketing
+`GET /api/runs` and `GET /api/ingestions` responses client-side clipped a busy day at the
+200-row page cap and starved older days of a newest-first page. Archived runs are excluded,
+matching `GET /api/runs` and `GET /api/runs/facets`.
 
 ### Samples and Assay Results
 

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints import (
     access_requests,
+    activity,
     analysis,
     audit,
     auth,
@@ -237,6 +238,7 @@ app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 app.include_router(users.router, prefix="/api", tags=["users"])
 app.include_router(access_requests.router, prefix="/api", tags=["access-requests"])
+app.include_router(activity.router, prefix="/api", tags=["activity"])
 
 
 @app.get("/")

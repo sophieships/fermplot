@@ -48,6 +48,7 @@
   "PUT /api/settings/{key}": "platform_admin",
   "GET /api/experiments": "workspace_viewer",
   "GET /api/experiments/{experiment_id}": "workspace_viewer",
+  "GET /api/activity": "workspace_viewer",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",
   "GET /api/runs/{run_id}": "workspace_viewer",
