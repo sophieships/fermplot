@@ -4,6 +4,8 @@ import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { PageContainer } from '@/components/page-container';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -416,6 +418,11 @@ function RunDetailContent() {
     return () => requestControllerRef.current?.abort();
   }, [loadRun]);
 
+  // The header breadcrumb would otherwise show the raw run id. Guarded on the id because
+  // `run` still holds the previous run's record for the first render after a navigation
+  // between two run pages.
+  usePublishBreadcrumbTitle(run?.id === runId ? run.name : null);
+
   // replace, not push: switching tabs is not a step the back button should have to walk
   // through, and other run-detail query parameters survive the rewrite.
   const selectTab = useCallback(
@@ -434,15 +441,15 @@ function RunDetailContent() {
 
   if (loading) {
     return (
-      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+      <PageContainer>
         <RunDetailSkeleton />
-      </div>
+      </PageContainer>
     );
   }
 
   if (notFound && failureRunId === runId) {
     return (
-      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+      <PageContainer>
         <Breadcrumb className="mb-4">
           <BreadcrumbList>
             <BreadcrumbItem>
@@ -468,13 +475,13 @@ function RunDetailContent() {
             Back to Runs
           </Link>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   if (error && failureRunId === runId) {
     return (
-      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+      <PageContainer>
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <p className="text-destructive mb-4">{error}</p>
           <button
@@ -485,20 +492,20 @@ function RunDetailContent() {
             Retry
           </button>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   if (!run || run.id !== runId) {
     return (
-      <div className="px-4 lg:px-6 2xl:px-8 py-4">
+      <PageContainer>
         <RunDetailSkeleton />
-      </div>
+      </PageContainer>
     );
   }
 
   return (
-    <div className="min-w-0 space-y-4 px-4 py-4 lg:px-6 2xl:px-8" data-testid="run-detail-page">
+    <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
       <Breadcrumb className="min-w-0">
         <BreadcrumbList>
           <BreadcrumbItem>
@@ -630,7 +637,7 @@ function RunDetailContent() {
           <EventsTab key={runId} runId={runId} />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -639,9 +646,9 @@ export default function RunDetailPage() {
   return (
     <Suspense
       fallback={
-        <div className="px-4 lg:px-6 2xl:px-8 py-4">
+        <PageContainer>
           <RunDetailSkeleton />
-        </div>
+        </PageContainer>
       }
     >
       <RunDetailContent />

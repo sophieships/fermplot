@@ -37,6 +37,8 @@ export interface RunView {
   campaign?: string;
   seed?: number;
   tags: string[];
+  /** Elapsed hours, however the server was able to derive them; absent when unknown. */
+  durationHours?: number;
 }
 
 export interface RunsFilterState {

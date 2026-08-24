@@ -78,6 +78,16 @@ export function FacetBreakdown(): React.ReactElement {
         ))}
       </div>
     );
+  } else if (FACETS.every((facet) => data.facets[facet.key].buckets.length === 0)) {
+    // One sentence, not three columns each saying "No program recorded" under a heading
+    // for a dimension that has nothing in it. Three empty states side by side read as
+    // three separate problems; there is one.
+    body = (
+      <p className="text-sm text-muted-foreground">
+        No program, site, or product metadata on these runs yet — it arrives with the run metadata
+        in an upload, and these breakdowns fill in on their own.
+      </p>
+    );
   } else {
     body = (
       <div className="grid gap-6 md:grid-cols-3">

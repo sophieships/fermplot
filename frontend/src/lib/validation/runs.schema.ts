@@ -45,6 +45,14 @@ export const RunSummarySchema = z.object({
     .nullable()
     .optional()
     .transform((value) => value ?? null),
+  // Elapsed hours, from the run's absolute timestamps when it has them and otherwise from
+  // the extent of its curated relative time axis. Null when neither is known.
+  //
+  // Left optional rather than normalised to null like `seed` and `tags` above: those are
+  // read as filter values, where undefined and null behave differently, while this is
+  // display-only. Optional also keeps the type tolerant of a server that predates the
+  // field, which every fixture and every deployed backend older than this release is.
+  duration_hours: z.number().nonnegative().finite().nullable().optional(),
 });
 
 export const RunDetailSchema = z.object({

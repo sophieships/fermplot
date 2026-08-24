@@ -33,6 +33,10 @@ vi.mock('@/components/modals/search-modal', () => ({
   SearchModal: () => null,
 }));
 
+vi.mock('@/components/modals/settings-modal', () => ({
+  SettingsModal: () => null,
+}));
+
 vi.mock('@/components/site-header', () => ({
   SiteHeader: () => <header>Header</header>,
 }));

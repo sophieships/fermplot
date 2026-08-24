@@ -1,18 +1,203 @@
 'use client';
 
-import { IconDatabase } from '@tabler/icons-react';
-import { ComingSoon } from '@/components/coming-soon';
+import { IconRulerMeasure, IconUpload } from '@tabler/icons-react';
+import Link from 'next/link';
+import { PageContainer } from '@/components/page-container';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+import { useIngestionJobs } from './hooks/use-ingestion-jobs';
 
-export default function DataLibraryView() {
+const NUMBER = new Intl.NumberFormat();
+
+/** Bytes as the unit a person would say out loud. */
+function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
+  return `${(kb / 1024).toFixed(kb / 1024 < 10 ? 1 : 0)} MB`;
+}
+
+function formatWhen(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+}
+
+/**
+ * Rows landed by a job.
+ *
+ * Zero is spelled out rather than dashed: a completed job that produced no measurements
+ * is the signal that its columns never resolved to metrics, and the Mappings tab on the
+ * run is where that gets fixed.
+ */
+function RowCount({ job }: { job: IngestionJobListItem }): React.ReactElement {
+  if (job.row_count === null || job.row_count === undefined) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  if (job.row_count === 0) {
+    return (
+      <Link
+        href={`/runs/${job.run_id}?tab=mappings`}
+        className="text-primary underline underline-offset-4"
+      >
+        0 — review mappings
+      </Link>
+    );
+  }
+  return <span className="tabular-nums">{NUMBER.format(job.row_count)}</span>;
+}
+
+function StatusBadge({ status }: { status: string }): React.ReactElement {
+  const variant =
+    status === 'completed' ? 'secondary' : status === 'failed' ? 'destructive' : 'outline';
   return (
-    <ComingSoon
-      title="Data Library"
-      description="Browse and manage your bioprocess data library. More features coming soon."
-      icon={IconDatabase}
-      relatedLink={{
-        label: 'Manage Metrics',
-        href: '/data-library/metrics',
-      }}
-    />
+    <Badge variant={variant} className="capitalize">
+      {status}
+    </Badge>
+  );
+}
+
+function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
+  return (
+    <div className="overflow-x-auto rounded-md border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Source</TableHead>
+            <TableHead>Run</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead className="text-right">Rows</TableHead>
+            <TableHead className="text-right">Size</TableHead>
+            <TableHead>Ingested</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {jobs.map((job) => (
+            <TableRow key={job.id}>
+              <TableCell className="font-medium [overflow-wrap:anywhere]">
+                {/* A source with no uploaded file is an API or historian import, and its
+                    only name is the pipeline step it is on. */}
+                {job.filename || (
+                  <span className="text-muted-foreground">
+                    {job.current_step ? `Non-file source · ${job.current_step}` : 'Non-file source'}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell>
+                <Link
+                  href={`/runs/${job.run_id}`}
+                  className="text-primary underline underline-offset-4 [overflow-wrap:anywhere]"
+                >
+                  {job.run_name}
+                </Link>
+              </TableCell>
+              <TableCell>
+                <StatusBadge status={job.status} />
+              </TableCell>
+              <TableCell className="text-right">
+                <RowCount job={job} />
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {formatFileSize(job.file_size_bytes)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                {formatWhen(job.completed_at ?? job.created_at)}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+/**
+ * What this workspace has ingested, and the way into the metric catalog.
+ *
+ * Replaces a "Coming Soon" placeholder that shipped in a live beta with the two things
+ * the route is actually about: the files behind the runs, and the vocabulary those files
+ * are mapped onto.
+ */
+export default function DataLibraryView(): React.ReactElement {
+  const { data, isPending, isError, error, refetch } = useIngestionJobs();
+  const jobs = data?.jobs ?? [];
+
+  let sources: React.ReactNode;
+  if (isError) {
+    sources = (
+      <div className="space-y-3">
+        <p className="text-sm font-medium">Data sources could not load.</p>
+        <p className="text-muted-foreground text-sm">{getApiErrorMessage(error)}</p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (isPending) {
+    sources = <Skeleton className="h-64 w-full" />;
+  } else if (jobs.length === 0) {
+    sources = (
+      <div className="space-y-3">
+        <p className="text-muted-foreground text-sm">
+          Nothing ingested yet. Every CSV you upload appears here with the run it landed in.
+        </p>
+        <Button asChild size="sm">
+          <Link href="/upload">
+            <IconUpload className="h-4 w-4" />
+            Upload a file
+          </Link>
+        </Button>
+      </div>
+    );
+  } else {
+    sources = <SourcesTable jobs={jobs} />;
+  }
+
+  return (
+    <PageContainer className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Data Library</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            The files this workspace has ingested, and the metric vocabulary they are mapped onto.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/data-library/metrics">
+              <IconRulerMeasure className="h-4 w-4" />
+              Metric library
+            </Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link href="/upload">
+              <IconUpload className="h-4 w-4" />
+              Upload
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Data sources</CardTitle>
+          <CardDescription>Newest ingestions first</CardDescription>
+        </CardHeader>
+        <CardContent>{sources}</CardContent>
+      </Card>
+    </PageContainer>
   );
 }

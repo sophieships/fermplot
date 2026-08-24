@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -19,7 +20,7 @@ from app.core.authorization import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionJobDetail,
@@ -105,7 +106,14 @@ def list_ingestions(
 ):
     """List the workspace's ingestion jobs by creation time, newest first (via DataSource join)."""
     query = scope_workspace_query(
-        db.query(IngestionJob, DataSource.run_id, Run.name, UploadedFile.filename)
+        db.query(
+            IngestionJob,
+            DataSource.run_id,
+            Run.name,
+            UploadedFile.id,
+            UploadedFile.filename,
+            UploadedFile.file_size,
+        )
         .join(DataSource, IngestionJob.data_source_id == DataSource.id)
         .join(Run, DataSource.run_id == Run.id)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id),
@@ -125,6 +133,26 @@ def list_ingestions(
         .all()
     )
 
+    # One grouped count over the page's files rather than a count per row: the data
+    # library lists these jobs and has to say how much data each one actually landed,
+    # which is the question "status: completed" does not answer.
+    file_ids = [file_id for _, _, _, file_id, _, _ in rows if file_id is not None]
+    row_counts = (
+        {
+            str(file_id): count
+            for file_id, count in scope_workspace_query(
+                db.query(Measurement.file_id, func.count(Measurement.id)),
+                Measurement.workspace_id,
+                principal,
+            )
+            .filter(Measurement.file_id.in_(file_ids))
+            .group_by(Measurement.file_id)
+            .all()
+        }
+        if file_ids
+        else {}
+    )
+
     return IngestionJobListResponse(
         jobs=[
             IngestionJobListItem(
@@ -137,8 +165,12 @@ def list_ingestions(
                 run_id=str(run_id),
                 run_name=run_name,
                 filename=filename,
+                file_size_bytes=file_size,
+                # Zero for a file that landed nothing; null only when there is no file to
+                # count against.
+                row_count=None if file_id is None else row_counts.get(str(file_id), 0),
             )
-            for job, run_id, run_name, filename in rows
+            for job, run_id, run_name, file_id, filename, file_size in rows
         ],
         total=total,
         limit=limit,
