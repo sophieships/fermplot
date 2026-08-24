@@ -20,11 +20,29 @@ vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
   metricMappingsAPI: {
     listForRun: vi.fn(),
     confirm: vi.fn(),
+    update: vi.fn(),
   },
 }));
 
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+
+function metric(code: string, displayName: string) {
+  return {
+    id: `id-${code}`,
+    code,
+    display_name: displayName,
+    measurement_category: null,
+    default_unit_id: null,
+    is_timeseries: true,
+    is_active: true,
+    is_reviewed: true,
+    updated_at: '2026-08-01T00:00:00Z',
+  };
+}
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -266,32 +284,89 @@ describe('MappingReviewPanel', () => {
       ...mapping,
       is_confirmed: true,
     } as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [metric('od_600', 'OD 600'), metric('glucose', 'Glucose')],
+      total: 2,
+    } as never);
   });
 
   it('loads mappings and confirms an unconfirmed mapping', async () => {
-    vi.mocked(metricMappingsAPI.listForRun)
-      .mockResolvedValueOnce({
-        mappings: [mapping],
-        total: 1,
-        limit: 200,
-        offset: 0,
-        has_more: false,
-      } as never)
-      .mockResolvedValueOnce({
-        mappings: [{ ...mapping, is_confirmed: true }],
-        total: 1,
-        limit: 200,
-        offset: 0,
-        has_more: false,
-      } as never);
-
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
-    await waitFor(() => expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(2));
+    // The confirmed row comes back in the response, so the table is not refetched: a
+    // reload would blank every other row's picker for no new information.
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('assigns a metric to an unresolved column, which used to be a dead end', async () => {
+    const unresolved = { ...mapping, current_metric: null, unit: null };
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [unresolved],
+      total: 1,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    } as never);
+    vi.mocked(metricMappingsAPI.update).mockResolvedValue({
+      ...unresolved,
+      current_metric: mapping.current_metric,
+      resolution_method: 'manual',
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Glucose' }));
+
+    expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
+      measurement_type_code: 'glucose',
+    });
+    // Assigned but not yet confirmed: the row offers the sign-off as its next step.
+    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  });
+
+  it('says the catalog is empty rather than offering an empty picker', async () => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText(/The metric catalog is empty/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' })).toBeDisabled();
+  });
+
+  it('distinguishes a dimensionless column from one whose unit is unknown', async () => {
+    // Both used to render "--", which made a pH column look like missing data.
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [
+        {
+          ...mapping,
+          id: 'unitless',
+          original_column: 'pH',
+          unit: null,
+          source_data_context: { ...mapping.source_data_context, unit_raw_values: [] },
+        },
+        {
+          ...mapping,
+          id: 'celsius',
+          original_column: 'Temp',
+          unit: { ...mapping.unit, symbol: 'C' },
+        },
+      ],
+      total: 2,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByLabelText(/Dimensionless/)).toHaveTextContent('—');
+    expect(screen.getByText('°C')).toBeInTheDocument();
   });
 });
