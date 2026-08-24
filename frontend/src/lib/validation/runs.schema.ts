@@ -153,6 +153,7 @@ export const RunComparisonWarningCodeSchema = z.enum([
   'metadata_incomplete',
   'missing_relative_time',
   'non_numeric_skipped',
+  'no_curated_measurements',
 ]);
 
 export const RunComparisonRequestSchema = z.object({
@@ -417,6 +418,7 @@ export type RunComparisonPoint = z.infer<typeof RunComparisonPointSchema>;
 export type RunComparisonSeries = z.infer<typeof RunComparisonSeriesSchema>;
 export type RunComparisonMetric = z.infer<typeof RunComparisonMetricSchema>;
 export type RunComparisonMissingSeries = z.infer<typeof RunComparisonMissingSeriesSchema>;
+export type RunComparisonWarningCode = z.infer<typeof RunComparisonWarningCodeSchema>;
 export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
 export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;
 export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;

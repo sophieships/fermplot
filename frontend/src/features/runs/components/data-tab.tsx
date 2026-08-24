@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlotBuilder } from '@/features/runs/components/plot-builder';
+import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { usePlotLayout } from '@/features/runs/hooks/use-plot-layout';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
@@ -192,6 +193,9 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
       </div>
     );
   }
+  if (!hasRunTimeSeriesPoints(data)) {
+    return <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />;
+  }
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -218,10 +222,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           onReset={resetToAuto}
           isCustom={isCustom}
         />
-        {/* No points means the chart below renders its empty state, and an export
-            would either throw on an axis-less option or write a blank figure. */}
-        {hasRunTimeSeriesPoints(data) && (
-          <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-3">
             {exportError && <output className="text-sm text-destructive">{exportError}</output>}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -238,8 +239,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
-        )}
+        </div>
         <RunTimeSeriesChart
           data={data}
           layout={layout}

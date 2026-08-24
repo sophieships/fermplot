@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { SiteHeader } from '../site-header';
+import { pageTitleFromPathname, SiteHeader } from '../site-header';
 
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 
@@ -15,7 +15,26 @@ vi.mock('@/components/theme-toggle', () => ({ ThemeToggleButton: () => null }));
 
 vi.mock('@/components/ui/sidebar', () => ({ SidebarTrigger: () => <button type="button" /> }));
 
+describe('pageTitleFromPathname', () => {
+  it.each([
+    ['/', 'Dashboard'],
+    ['/runs', 'Runs'],
+    ['/analytics/compare', 'Analytics / Compare'],
+    ['/data-library/metrics', 'Data Library / Metrics'],
+    ['/admin/service-principals', 'Admin / Service Principals'],
+    ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
+  ])('renders %s as %s', (pathname, expected) => {
+    expect(pageTitleFromPathname(pathname)).toBe(expected);
+  });
+});
+
 describe('SiteHeader', () => {
+  it('titles the page from the route', () => {
+    render(<SiteHeader />);
+
+    expect(screen.getByText('Runs')).toBeInTheDocument();
+  });
+
   it('opens the command palette from the search trigger', () => {
     render(<SiteHeader />);
 

@@ -67,6 +67,64 @@ describe('useComparisonParams', () => {
     });
   });
 
+  describe('compatibility mode and context', () => {
+    it('defaults to warn with empty context', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.compatibilityMode).toBe('warn');
+      expect(result.current.eventAnchor).toBe('');
+      expect(result.current.phaseFilter).toBe('');
+      expect(result.current.requestedUnit).toBe('');
+    });
+
+    it('parses every context param from the URL', () => {
+      mockSearchParams = new URLSearchParams(
+        'mode=strict&anchor=inoculation&phase=production&unit=g%2FL'
+      );
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.compatibilityMode).toBe('strict');
+      expect(result.current.eventAnchor).toBe('inoculation');
+      expect(result.current.phaseFilter).toBe('production');
+      expect(result.current.requestedUnit).toBe('g/L');
+    });
+
+    it('rejects an unknown compatibility mode instead of forwarding it', () => {
+      mockSearchParams = new URLSearchParams('mode=lenient');
+      const { result } = renderHook(() => useComparisonParams());
+      expect(result.current.compatibilityMode).toBe('warn');
+    });
+
+    it('omits the default warn mode from the URL', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setCompatibilityMode('warn');
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare');
+    });
+
+    it('serializes strict mode', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setCompatibilityMode('strict');
+      });
+      expect(mockReplace).toHaveBeenCalledWith('/analytics/compare?mode=strict');
+    });
+
+    it('serializes and trims the context fields', () => {
+      const { result } = renderHook(() => useComparisonParams());
+      act(() => {
+        result.current.setContext({
+          eventAnchor: '  inoculation ',
+          phaseFilter: 'production',
+          requestedUnit: '',
+        });
+      });
+      const call = mockReplace.mock.calls[0][0] as string;
+      expect(call).toContain('anchor=inoculation');
+      expect(call).toContain('phase=production');
+      expect(call).not.toContain('unit=');
+    });
+  });
+
   describe('updateParams', () => {
     it('serializes run IDs to URL', () => {
       const { result } = renderHook(() => useComparisonParams());

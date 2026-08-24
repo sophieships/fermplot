@@ -541,7 +541,7 @@ describe('ComparisonView', () => {
     );
     const checkbox = runLabel?.closest('label')?.querySelector('input');
 
-    expect(screen.getByText('12 of 12 selected')).toBeInTheDocument();
+    expect(screen.getByText('12 selected · max 12')).toBeInTheDocument();
     expect(checkbox).toBeDisabled();
   });
 
@@ -728,20 +728,12 @@ describe('ComparisonView', () => {
     });
   });
 
-  it('sends comparison context controls with strict compatibility mode', async () => {
-    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
-    const user = userEvent.setup();
+  it('sends comparison context controls with strict compatibility mode from the URL', async () => {
+    mockSearchParams = new URLSearchParams(
+      `runs=${runAId},${runBId}&anchor=inoculation&phase=production&unit=g%2FL&mode=strict`
+    );
 
     renderWithProviders(<ComparisonView />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('event-anchor-input')).toBeInTheDocument();
-    });
-
-    await user.type(screen.getByTestId('event-anchor-input'), 'inoculation');
-    await user.type(screen.getByTestId('phase-filter-input'), 'production');
-    await user.type(screen.getByTestId('requested-unit-input'), 'g/L');
-    await user.click(screen.getByLabelText('Strict compatibility mode'));
 
     await waitFor(() => {
       expect(runsAPI.compare).toHaveBeenLastCalledWith(
@@ -755,6 +747,131 @@ describe('ComparisonView', () => {
         },
         expect.objectContaining({ signal: expect.anything() })
       );
+    });
+    expect(screen.getByTestId('event-anchor-input')).toHaveValue('inoculation');
+    expect(screen.getByTestId('phase-filter-input')).toHaveValue('production');
+    expect(screen.getByTestId('requested-unit-input')).toHaveValue('g/L');
+    expect(screen.getByLabelText('Strict compatibility mode')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  it('explains an empty comparison caused by runs with no measurements', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      metrics: [],
+      series: [],
+      missing_series: [],
+      warnings: [
+        {
+          code: 'no_curated_measurements',
+          message: `Run '${runAId}' has no curated measurements.`,
+          detail: { run_id: runAId, unresolved_mapping_count: 17 },
+        },
+        {
+          code: 'no_curated_measurements',
+          message: `Run '${runBId}' has no curated measurements.`,
+          detail: { run_id: runBId, unresolved_mapping_count: 17 },
+        },
+      ],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    const emptyState = await screen.findByTestId('comparison-empty-state');
+    expect(emptyState).toHaveAttribute('data-empty-kind', 'no-data');
+    expect(screen.getByText('These runs have no measurements yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Data Library' })).toHaveAttribute(
+      'href',
+      '/data-library'
+    );
+    expect(screen.queryByText(/No plottable points/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('comparison-empty-causes').textContent).toContain('Run A');
+  });
+
+  it('names the filter when every point was dropped by the phase filter', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&phase=production`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      series: [],
+      warnings: [
+        {
+          code: 'missing_phase',
+          message: `Run '${runAId}' has no phase 'production'.`,
+          detail: { run_id: runAId, phase_filter: 'production' },
+        },
+      ],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    const emptyState = await screen.findByTestId('comparison-empty-state');
+    expect(emptyState).toHaveAttribute('data-empty-kind', 'filtered');
+    expect(screen.getByText('Every point was dropped by the current view')).toBeInTheDocument();
+    expect(screen.getByTestId('comparison-empty-causes').textContent).toContain(
+      'Clear the phase filter in Context'
+    );
+  });
+
+  it('labels warnings in words rather than raw codes', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    renderWithProviders(<ComparisonView />);
+
+    const warnings = await screen.findByTestId('comparison-warnings');
+    expect(warnings.textContent).toContain('No absolute timestamps');
+    expect(warnings.textContent).not.toContain('missing_absolute_timestamps');
+  });
+
+  it('marks the Context fields optional and keeps their placeholders illustrative', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+
+    renderWithProviders(<ComparisonView />);
+
+    const anchorInput = await screen.findByTestId('event-anchor-input');
+    expect(anchorInput).toHaveAttribute('placeholder', 'e.g. inoculation');
+    expect(anchorInput).toHaveValue('');
+    expect(screen.getByTestId('phase-filter-input')).toHaveAttribute(
+      'placeholder',
+      'e.g. production'
+    );
+    expect(screen.getByTestId('requested-unit-input')).toHaveAttribute('placeholder', 'e.g. g/L');
+    expect(screen.getByText(/All optional/)).toBeInTheDocument();
+  });
+
+  it('round-trips the context inputs through the URL', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const user = userEvent.setup();
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-anchor-input')).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByTestId('event-anchor-input'), 'inoculation');
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('anchor=inoculation'));
+    });
+  });
+
+  it('round-trips the compatibility mode through the URL', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const user = userEvent.setup();
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Strict compatibility mode')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByLabelText('Strict compatibility mode'));
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('mode=strict'));
     });
   });
 
