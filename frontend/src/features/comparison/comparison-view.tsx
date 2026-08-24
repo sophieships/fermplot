@@ -45,7 +45,11 @@ import {
   shouldFallbackToRelativeAlignment,
 } from './lib/comparison-chart-options';
 import { comparisonEmptyState } from './lib/comparison-empty-state';
-import { type ComparisonWarningGroup, groupComparisonWarnings } from './lib/comparison-warnings';
+import {
+  type ComparisonWarningGroup,
+  groupComparisonWarnings,
+  withRunNames,
+} from './lib/comparison-warnings';
 
 // ECharts and react-window were 211 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
@@ -259,8 +263,17 @@ function ComparisonWarningCard({ group }: { group: ComparisonWarningGroup }) {
   );
 }
 
-function ComparisonWarnings({ comparison }: { comparison: RunComparisonResponse }) {
-  const groups = useMemo(() => groupComparisonWarnings(comparison), [comparison]);
+function ComparisonWarnings({
+  comparison,
+  runNames,
+}: {
+  comparison: RunComparisonResponse;
+  runNames: ReadonlyMap<string, string>;
+}) {
+  const groups = useMemo(
+    () => groupComparisonWarnings(comparison, runNames),
+    [comparison, runNames]
+  );
   if (groups.length === 0) return null;
 
   return (
@@ -833,7 +846,9 @@ export default function ComparisonView() {
                 </div>
               ) : comparisonError ? (
                 <div className="flex h-[420px] flex-col items-center justify-center gap-3 text-center">
-                  <p className="text-sm text-destructive">{comparisonError}</p>
+                  <p className="text-sm text-destructive">
+                    {withRunNames(comparisonError, runNames)}
+                  </p>
                   <Button variant="outline" size="sm" onClick={loadComparison}>
                     Retry
                   </Button>
@@ -852,7 +867,7 @@ export default function ComparisonView() {
                       {alignmentFallbackNotice}
                     </div>
                   )}
-                  <ComparisonWarnings comparison={comparison} />
+                  <ComparisonWarnings comparison={comparison} runNames={runNames} />
                   {emptyState ? (
                     <ComparisonEmptyResult state={emptyState} />
                   ) : (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
-import { groupComparisonWarnings } from '../lib/comparison-warnings';
+import { groupComparisonWarnings, withRunNames } from '../lib/comparison-warnings';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -115,5 +115,63 @@ describe('groupComparisonWarnings', () => {
 
   it('returns nothing when the comparison is clean', () => {
     expect(groupComparisonWarnings(buildComparison([]))).toEqual([]);
+  });
+
+  it('names runs in both the summary and the expanded details', () => {
+    const runNames = new Map([
+      [runAId, 'Batch 12'],
+      [runBId, 'Batch 13'],
+    ]);
+    const warnings = [
+      downsampleWarning(runAId, 'OD600'),
+      downsampleWarning(runBId, 'OD600'),
+      {
+        code: 'missing_phase',
+        message: `Run '${runAId}' has no phase 'production'.`,
+        detail: { run_id: runAId, phase_filter: 'production' },
+      } as RunComparisonWarning,
+    ];
+
+    const [downsampled, missingPhase] = groupComparisonWarnings(
+      buildComparison(warnings),
+      runNames
+    );
+
+    expect(downsampled.details).toEqual([
+      "Series 'OD600' for run 'Batch 12' was downsampled to 1000 points.",
+      "Series 'OD600' for run 'Batch 13' was downsampled to 1000 points.",
+    ]);
+    expect(missingPhase.summary).toBe("Run 'Batch 12' has no phase 'production'.");
+  });
+});
+
+describe('withRunNames', () => {
+  it('substitutes every run id it holds a name for', () => {
+    const runNames = new Map([[runAId, 'Batch 12']]);
+
+    expect(withRunNames(`Run '${runAId}' and run '${runAId}' differ.`, runNames)).toBe(
+      "Run 'Batch 12' and run 'Batch 12' differ."
+    );
+  });
+
+  it('matches an id the backend upper-cased', () => {
+    const runNames = new Map([[runAId, 'Batch 12']]);
+
+    expect(withRunNames(`Run '${runAId.toUpperCase()}' is empty.`, runNames)).toBe(
+      "Run 'Batch 12' is empty."
+    );
+  });
+
+  it('shortens an id no chip can name rather than spilling 36 characters', () => {
+    expect(withRunNames(`Run '${runBId}' is empty.`, new Map())).toBe(
+      "Run 'bbbbbbbb\u2026' is empty."
+    );
+    expect(withRunNames(`Run '${runBId}' is empty.`)).toBe("Run 'bbbbbbbb\u2026' is empty.");
+  });
+
+  it('leaves text with no run id untouched', () => {
+    expect(withRunNames('Some returned points only have relative time_hours.')).toBe(
+      'Some returned points only have relative time_hours.'
+    );
   });
 });

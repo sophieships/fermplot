@@ -5,6 +5,29 @@ import type {
 } from '@/lib/validation/runs.schema';
 import { comparisonWarningLabel } from './comparison-empty-state';
 
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** A UUID abbreviated to its first block, for a run whose name we never loaded. */
+function shortRunId(runId: string): string {
+  return `${runId.slice(0, 8)}\u2026`;
+}
+
+/**
+ * Rewrite the run UUIDs the backend embeds in its prose to the names the run
+ * chips show right above the message (#536).
+ *
+ * The substitution is textual because the id appears inside a sentence the
+ * backend composed; `detail.run_id` names only one of the runs a message can
+ * mention. An id we hold no name for shortens to its first block rather than
+ * spilling 36 characters into the sentence.
+ */
+export function withRunNames(text: string, runNames?: ReadonlyMap<string, string>): string {
+  return text.replace(UUID_PATTERN, (runId) => {
+    const name = runNames?.get(runId) ?? runNames?.get(runId.toLowerCase());
+    return name ?? shortRunId(runId);
+  });
+}
+
 /**
  * One warning card: every warning the backend emitted under a single code.
  *
@@ -74,7 +97,8 @@ function groupSummary(
  * codes first appear so the backend's own priority survives the grouping.
  */
 export function groupComparisonWarnings(
-  comparison: RunComparisonResponse
+  comparison: RunComparisonResponse,
+  runNames?: ReadonlyMap<string, string>
 ): ComparisonWarningGroup[] {
   const byCode = new Map<RunComparisonWarningCode, RunComparisonWarning[]>();
   for (const warning of comparison.warnings) {
@@ -90,8 +114,11 @@ export function groupComparisonWarnings(
     count: warnings.length,
     summary:
       warnings.length === 1
-        ? warnings[0].message
+        ? withRunNames(warnings[0].message, runNames)
         : groupSummary(code, warnings, maxPointsPerSeries),
-    details: warnings.length === 1 ? [] : warnings.map((warning) => warning.message),
+    details:
+      warnings.length === 1
+        ? []
+        : warnings.map((warning) => withRunNames(warning.message, runNames)),
   }));
 }

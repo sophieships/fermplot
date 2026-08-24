@@ -1039,6 +1039,59 @@ describe('ComparisonView', () => {
     });
   });
 
+  it('names runs the way the chips do in warnings and strict errors', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      warnings: [runAId, runBId].flatMap((runId) =>
+        ['OD600', 'pH'].map((metric) => ({
+          code: 'series_downsampled',
+          message: `Series '${metric}' for run '${runId}' was downsampled to 1000 points.`,
+          detail: { run_id: runId, variable_name: metric },
+        }))
+      ),
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    await screen.findByTestId('comparison-warnings');
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+
+    const details = await screen.findByTestId('comparison-warning-details-series_downsampled');
+    expect(details.textContent).toContain("for run 'Run A'");
+    expect(details.textContent).toContain("for run 'Run B'");
+    expect(details.textContent).not.toContain(runAId);
+    expect(details.textContent).not.toContain(runBId);
+  });
+
+  it('names runs in strict-mode error text instead of printing their UUIDs', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&mode=strict`);
+    vi.mocked(runsAPI.compare).mockRejectedValue(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: {
+          message: 'Comparison compatibility check failed',
+          warnings: [
+            {
+              code: 'missing_anchor',
+              message: `Run '${runAId}' has no event 'inoculation'.`,
+              detail: { run_id: runAId, event_anchor: 'inoculation' },
+            },
+          ],
+        },
+      })
+    );
+
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Comparison compatibility check failed: missing_anchor: Run 'Run A' has no event 'inoculation'."
+        )
+      ).toBeInTheDocument();
+    });
+  });
+
   it('surfaces strict compatibility warning details for selected metrics', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}&metrics=OD600`);
     vi.mocked(runsAPI.compare)
