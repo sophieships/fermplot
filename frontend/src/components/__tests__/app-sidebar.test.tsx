@@ -28,19 +28,43 @@ vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
   },
 }));
 
+interface NavMainItemStub {
+  title: string;
+  url: string;
+  badge?: number | null;
+  items?: { title: string; url: string }[];
+}
+
 vi.mock('@/components/nav-main', () => ({
-  NavMain: ({ items }: { items: { title: string; url: string; badge?: number | null }[] }) => (
-    <nav>
+  NavMain: ({ items }: { items: NavMainItemStub[] }) => (
+    <nav aria-label="Main">
+      {items.map((item) => (
+        <span key={item.url}>
+          <a href={item.url}>
+            {item.title}
+            {item.badge ? <span data-testid="badge">{item.badge}</span> : null}
+          </a>
+          {item.items?.map((child) => (
+            <a key={child.url} data-testid="nav-child" href={child.url}>
+              {child.title}
+            </a>
+          ))}
+        </span>
+      ))}
+    </nav>
+  ),
+}));
+vi.mock('@/components/nav-data', () => ({
+  NavData: ({ items }: { items: { name: string; url: string }[] }) => (
+    <nav aria-label="Data">
       {items.map((item) => (
         <a key={item.url} href={item.url}>
-          {item.title}
-          {item.badge ? <span data-testid="badge">{item.badge}</span> : null}
+          {item.name}
         </a>
       ))}
     </nav>
   ),
 }));
-vi.mock('@/components/nav-data', () => ({ NavData: () => null }));
 vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
 
@@ -105,6 +129,26 @@ describe('AppSidebar secondary navigation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Get Help' }));
 
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('help');
+  });
+
+  it('routes Runs straight to the run list with no redundant child', () => {
+    renderSidebar();
+
+    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
+    // The group previously carried a single "Run Viewer" child pointing at /runs too.
+    expect(screen.queryByText('Run Viewer')).not.toBeInTheDocument();
+    for (const child of screen.queryAllByTestId('nav-child')) {
+      expect(child).not.toHaveAttribute('href', '/runs');
+    }
+  });
+
+  it('links to the metric library from the data navigation', () => {
+    renderSidebar();
+
+    expect(screen.getByRole('link', { name: 'Metrics' })).toHaveAttribute(
+      'href',
+      '/data-library/metrics'
+    );
   });
 
   it('routes no secondary item to a link', () => {

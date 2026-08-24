@@ -10,6 +10,7 @@ import {
   IconLayoutDashboard,
   IconReport,
   IconRoute2,
+  IconRulerMeasure,
   IconSearch,
   IconSettings,
   IconUpload,
@@ -89,17 +90,13 @@ const data = {
       url: '/',
       icon: IconLayoutDashboard,
     },
+    // A plain link, not a group: its only child was "Run Viewer" pointing at /runs, the
+    // same destination as the parent, so the disclosure hid nothing and the child marked
+    // itself active on the page the parent already led to.
     {
       title: 'Runs',
       url: '/runs',
-      isActive: false,
       icon: IconRoute2,
-      items: [
-        {
-          title: 'Run Viewer',
-          url: '/runs',
-        },
-      ],
     },
     {
       title: 'Analytics',
@@ -163,6 +160,13 @@ const data = {
       name: 'Data Library',
       url: '/data-library',
       icon: IconDatabase,
+    },
+    // The metric catalog was previously reachable only through a button on the Data
+    // Library placeholder page.
+    {
+      name: 'Metrics',
+      url: '/data-library/metrics',
+      icon: IconRulerMeasure,
     },
     ...(featureFlags.showPlannedSurfaces
       ? [

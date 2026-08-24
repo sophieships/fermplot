@@ -11,6 +11,45 @@ function renderNav(badge: number | null | undefined) {
   );
 }
 
+describe('NavMain item shapes', () => {
+  it('renders an item without children as a plain link, not a disclosure', () => {
+    render(
+      <SidebarProvider>
+        <NavMain items={[{ title: 'Runs', url: '/runs' }]} />
+      </SidebarProvider>
+    );
+
+    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
+    expect(screen.queryByRole('button', { name: 'Runs' })).not.toBeInTheDocument();
+  });
+
+  it('renders a group as a disclosure over its children', () => {
+    render(
+      <SidebarProvider>
+        <NavMain
+          items={[
+            {
+              title: 'Analytics',
+              url: '/analytics',
+              isActive: true,
+              items: [
+                { title: 'Overview', url: '/analytics' },
+                { title: 'Compare', url: '/analytics/compare' },
+              ],
+            },
+          ]}
+        />
+      </SidebarProvider>
+    );
+
+    expect(screen.getByRole('button', { name: 'Analytics' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Compare' })).toHaveAttribute(
+      'href',
+      '/analytics/compare'
+    );
+  });
+});
+
 describe('NavMain badges', () => {
   it('renders a leaf item count as a status badge', () => {
     renderNav(3);

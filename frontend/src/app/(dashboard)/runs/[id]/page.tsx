@@ -4,6 +4,7 @@ import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { Badge } from '@/components/ui/badge';
 import {
   Breadcrumb,
@@ -415,6 +416,11 @@ function RunDetailContent() {
     loadRun();
     return () => requestControllerRef.current?.abort();
   }, [loadRun]);
+
+  // The header breadcrumb would otherwise show the raw run id. Guarded on the id because
+  // `run` still holds the previous run's record for the first render after a navigation
+  // between two run pages.
+  usePublishBreadcrumbTitle(run?.id === runId ? run.name : null);
 
   // replace, not push: switching tabs is not a step the back button should have to walk
   // through, and other run-detail query parameters survive the rewrite.
