@@ -20,7 +20,7 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
     sha256_json as _sha256_json,
 )
-from app.db.corpus.loader import _corpus_timeline, _validate_artifacts, load_corpus
+from app.db.corpus.loader import _validate_artifacts, corpus_timeline, load_corpus
 from app.db.corpus.loader import read_manifest as _read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
@@ -682,7 +682,7 @@ def test_corpus_timeline_ends_the_history_at_the_load_anchor():
         },
     ]
 
-    timeline = _corpus_timeline(entries, anchor)
+    timeline = corpus_timeline(entries, anchor)
 
     last_start = timeline.run_start(entries[1])
     assert last_start + timedelta(hours=336.0) == anchor
