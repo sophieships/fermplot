@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { activityAPI } from '@/lib/api/endpoints/activity';
 import { analysisAPI } from '@/lib/api/endpoints/analysis';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -17,11 +18,6 @@ export const STATS_WINDOW_DAYS = 7;
 
 /** Window the usage chart plots. */
 export const USAGE_WINDOW_DAYS = 14;
-
-// 200 is the page-size ceiling both /ingestions and /runs declare today. Nothing enforces
-// the match: raising it backend-side silently under-samples, lowering it returns 422.
-/** Rows the usage chart samples per source. */
-export const USAGE_SAMPLE_CAP = 200;
 
 /** The `days` UTC calendar days ending on `now`, oldest first, as `YYYY-MM-DD`. */
 export function utcDayKeys(now: Date, days: number): string[] {
@@ -116,32 +112,29 @@ export function useDashboardActivity() {
 }
 
 /**
- * Timestamps for the usage chart plus the days they bucket into. The runs list has no
- * `since` filter, so its series only covers the newest `USAGE_SAMPLE_CAP` runs.
+ * Daily run and ingestion counts for the usage chart.
+ *
+ * The counts are aggregated by `GET /api/activity`, not bucketed here. Sampling the two
+ * newest-first list endpoints at their 200-row page cap clipped a busy day at exactly 200
+ * and left the days behind it empty (#534); a GROUP BY per source has no such ceiling.
  */
 export function useDashboardUsage() {
   const { scopeKey } = useCurrentUser();
-  const days = utcDayKeys(new Date(), USAGE_WINDOW_DAYS);
-  const since = windowStart(days);
+  const since = windowStart(utcDayKeys(new Date(), USAGE_WINDOW_DAYS));
 
-  const ingestions = useQuery({
-    queryKey: ['dashboard', scopeKey, 'ingestions', { since, limit: USAGE_SAMPLE_CAP }],
-    queryFn: () => ingestionsAPI.list({ since, limit: USAGE_SAMPLE_CAP }),
-  });
-  const runs = useQuery({
-    queryKey: ['dashboard', scopeKey, 'runs', { limit: USAGE_SAMPLE_CAP }],
-    queryFn: () => runsAPI.list({ limit: USAGE_SAMPLE_CAP }),
+  const activity = useQuery({
+    queryKey: ['dashboard', scopeKey, 'activity', { since }],
+    queryFn: () => activityAPI.get({ since }),
   });
 
   return {
-    days,
-    ingestionTimestamps: (ingestions.data?.jobs ?? []).map((job) => job.created_at),
-    runTimestamps: (runs.data?.runs ?? []).map((run) => run.created_at),
-    isLoading: ingestions.isPending || runs.isPending,
-    isError: ingestions.isError || runs.isError,
-    error: ingestions.error ?? runs.error,
+    // Already dense and zero-filled, ending on today: the chart plots it as it arrives.
+    buckets: activity.data?.days ?? [],
+    isLoading: activity.isPending,
+    isError: activity.isError,
+    error: activity.error,
     refetch: () => {
-      void Promise.all([ingestions.refetch(), runs.refetch()]);
+      void activity.refetch();
     },
   };
 }
