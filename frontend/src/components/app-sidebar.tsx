@@ -163,7 +163,9 @@ const data = {
 // else anyway, and a link that 403s is just a confusing link.
 const adminNav = [
   {
-    title: 'Access requests',
+    // Title case, matching what the header derives from the pathname
+    // (`pageTitleFromPathname`): the two labels for one destination have to agree.
+    title: 'Access Requests',
     url: '/admin/access-requests',
     icon: IconUserPlus,
   },

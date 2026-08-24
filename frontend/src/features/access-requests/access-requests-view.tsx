@@ -125,7 +125,7 @@ export default function AccessRequestsView(): React.ReactElement {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <IconUserPlus className="size-6" />
-            Access requests
+            Access Requests
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
             People who asked for a fermPlot account. Approving one creates the account, a workspace

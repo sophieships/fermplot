@@ -80,6 +80,37 @@ class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
 
 
+def metric_catalog_size(connection: Connection) -> int:
+    """Return how many rows the global bioprocess metric catalog holds."""
+    return int(
+        connection.execute(text("SELECT count(*) FROM measurement_types")).scalar_one()
+    )
+
+
+def assert_metric_catalog_seeded(connection: Connection) -> int:
+    """Fail unless the global metric catalog has at least one row.
+
+    An empty ``measurement_types`` is not a degraded mode: ``MetricResolver``
+    matches no CSV column, normalize skips every parsed row, and curate writes
+    nothing, so uploads look successful while every run stays empty. Booting on
+    that silently is what hid the fault in production, so this is fatal.
+
+    Returns:
+        The catalog row count.
+
+    Raises:
+        WorkspaceReadinessError: If the catalog is empty.
+    """
+    count = metric_catalog_size(connection)
+    if count == 0:
+        raise WorkspaceReadinessError(
+            "Metric catalog is empty: ingestion would resolve no CSV columns and "
+            "every run would curate zero measurements. Seed it with "
+            "`python -m app.db.seeds.runner metrics`."
+        )
+    return count
+
+
 def assert_workspace_schema_ready(connection: Connection) -> None:
     """Fail unless the connected application database has the final boundary."""
     revisions = set(
@@ -198,7 +229,9 @@ def main() -> None:
     """Validate the database selected by the runtime DATABASE_URL."""
     with engine.connect() as connection:
         assert_workspace_schema_ready(connection)
+        catalog_size = assert_metric_catalog_seeded(connection)
     print(f"Workspace enforcement schema includes {REQUIRED_REVISION}")
+    print(f"Metric catalog contains {catalog_size} measurement types")
 
 
 if __name__ == "__main__":

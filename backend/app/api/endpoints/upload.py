@@ -523,6 +523,15 @@ def _build_upload_response(
     )
 
     warnings: list[str] = []
+    # An ingestion that matched no column leaves the upload row failed; the
+    # caller has to see why here, not only on the run page.
+    if uploaded_file is not None and uploaded_file.status == "failed":
+        ingestion_error = (uploaded_file.upload_metadata or {}).get("ingestion_error")
+        warnings.append(
+            str(ingestion_error)
+            if ingestion_error
+            else "Ingestion produced no measurements for this upload"
+        )
     if resolution_status.fallback:
         warnings.append(f"Used fallback naming for {len(resolution_status.fallback)} columns")
     if resolution_status.unresolved:

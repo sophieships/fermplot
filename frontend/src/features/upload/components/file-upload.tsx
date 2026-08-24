@@ -354,7 +354,9 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       {backendResponse && (
         <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
           <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
-            {backendResponse.is_duplicate ? 'Duplicate upload recognized' : 'Upload Analysis Complete'}
+            {backendResponse.is_duplicate
+              ? 'Duplicate upload recognized'
+              : 'Upload Analysis Complete'}
           </h4>
           {backendResponse.is_duplicate ? (
             <p className="text-xs text-green-700 dark:text-green-400">

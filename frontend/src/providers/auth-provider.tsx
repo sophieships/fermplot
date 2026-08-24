@@ -93,6 +93,35 @@ function workspaceStorageKey(principalId: string): string {
   return `fermplot.workspace.${principalId}`;
 }
 
+/**
+ * Which principal the per-principal entry above was last written for.
+ *
+ * The workspace is remembered per principal so one browser cannot carry a
+ * workspace choice across accounts, but that keying alone forces two round
+ * trips on every page load: ask /auth/me who you are, then ask it again with
+ * the X-Workspace-ID it named. This pointer removes the first of those — the
+ * mount-time load can put the header on its *first* request and let the server
+ * be the judge, as it is for every other workspace-scoped call.
+ */
+const LAST_PRINCIPAL_STORAGE_KEY = 'fermplot.workspace.last-principal';
+
+interface RememberedSession {
+  principalId: string;
+  workspaceId: string;
+}
+
+/** The principal and workspace last activated in this browser, if any. */
+function readRememberedSession(): RememberedSession | null {
+  try {
+    const principalId = localStorage.getItem(LAST_PRINCIPAL_STORAGE_KEY);
+    if (!principalId) return null;
+    const workspaceId = localStorage.getItem(workspaceStorageKey(principalId));
+    return workspaceId ? { principalId, workspaceId } : null;
+  } catch {
+    return null;
+  }
+}
+
 function throwIfTransitionAborted(signal: AbortSignal): void {
   if (!signal.aborted) return;
   throw signal.reason instanceof Error
@@ -100,18 +129,27 @@ function throwIfTransitionAborted(signal: AbortSignal): void {
     : new DOMException('Workspace transition cancelled', 'AbortError');
 }
 
-function readRememberedWorkspace(principal: Principal): string | null {
-  try {
-    return localStorage.getItem(workspaceStorageKey(principal.id));
-  } catch {
-    return null;
-  }
-}
-
 function rememberValidatedWorkspace(principal: Principal): void {
   if (!principal.active_workspace) return;
   try {
     localStorage.setItem(workspaceStorageKey(principal.id), principal.active_workspace.id);
+    localStorage.setItem(LAST_PRINCIPAL_STORAGE_KEY, principal.id);
+  } catch {
+    // Storage can be unavailable in private or restricted browser contexts.
+  }
+}
+
+/**
+ * Drop the pointer, leaving the per-principal entries alone.
+ *
+ * For when the pointer turns out to name someone other than whoever the
+ * cookies now sign in — a development-persona switch, or a second account in
+ * the same browser. The pointer is wrong; the workspace the named principal
+ * chose is still theirs and is still right when they come back.
+ */
+function forgetLastPrincipal(): void {
+  try {
+    localStorage.removeItem(LAST_PRINCIPAL_STORAGE_KEY);
   } catch {
     // Storage can be unavailable in private or restricted browser contexts.
   }
@@ -120,6 +158,9 @@ function rememberValidatedWorkspace(principal: Principal): void {
 function forgetRememberedWorkspace(principalId: string): void {
   try {
     localStorage.removeItem(workspaceStorageKey(principalId));
+    if (localStorage.getItem(LAST_PRINCIPAL_STORAGE_KEY) === principalId) {
+      localStorage.removeItem(LAST_PRINCIPAL_STORAGE_KEY);
+    }
   } catch {
     // Storage can be unavailable in private or restricted browser contexts.
   }
@@ -253,37 +294,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  /**
+   * Resolve the signed-in principal, with its remembered workspace already active.
+   *
+   * One request in the settled case. The remembered choice goes out as
+   * `X-Workspace-ID` on the first `/auth/me`, and the answer is accepted only
+   * when the server confirms all three things that matter — same principal,
+   * that workspace active, that workspace in the memberships it just listed.
+   * The pair of requests this used to make (who am I, then who am I *there*)
+   * ran on every page load and asked the server to re-state, in its first
+   * answer, a membership rule it enforces on the second anyway.
+   *
+   * A stale pointer costs the second request, not correctness: an unknown or
+   * no-longer-member workspace is a 404 by the ownership contract and a
+   * malformed one a 422, and either is forgotten and retried without a header.
+   */
   const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
-    const basePrincipal = await authAPI.me(null, { signal, retry: { times: 1 } });
-    const rememberedWorkspaceId = readRememberedWorkspace(basePrincipal);
-    if (!basePrincipal.context_required || !rememberedWorkspaceId) {
-      return basePrincipal;
-    }
-    if (!basePrincipal.workspaces.some((workspace) => workspace.id === rememberedWorkspaceId)) {
-      forgetRememberedWorkspace(basePrincipal.id);
-      return basePrincipal;
-    }
-
-    try {
-      const validatedPrincipal = await authAPI.me(rememberedWorkspaceId, {
-        signal,
-        retry: { times: 1 },
-      });
-      if (!isValidatedWorkspace(validatedPrincipal, basePrincipal.id, rememberedWorkspaceId)) {
-        forgetRememberedWorkspace(basePrincipal.id);
-        return basePrincipal;
+    const remembered = readRememberedSession();
+    if (remembered) {
+      try {
+        const rememberedPrincipal = await authAPI.me(remembered.workspaceId, {
+          signal,
+          retry: { times: 1 },
+        });
+        if (
+          isValidatedWorkspace(rememberedPrincipal, remembered.principalId, remembered.workspaceId)
+        ) {
+          return rememberedPrincipal;
+        }
+        if (rememberedPrincipal.id === remembered.principalId) {
+          forgetRememberedWorkspace(remembered.principalId);
+        } else {
+          forgetLastPrincipal();
+        }
+      } catch (validationError) {
+        if (
+          !isAPIError(validationError) ||
+          (validationError.status !== 404 && validationError.status !== 422)
+        ) {
+          throw validationError;
+        }
+        forgetRememberedWorkspace(remembered.principalId);
       }
-      return validatedPrincipal;
-    } catch (validationError) {
-      if (
-        isAPIError(validationError) &&
-        (validationError.status === 404 || validationError.status === 422)
-      ) {
-        forgetRememberedWorkspace(basePrincipal.id);
-        return basePrincipal;
-      }
-      throw validationError;
     }
+    return authAPI.me(null, { signal, retry: { times: 1 } });
   }, []);
 
   useEffect(() => {

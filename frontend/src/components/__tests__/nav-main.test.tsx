@@ -6,7 +6,7 @@ import { NavMain } from '../nav-main';
 function renderNav(badge: number | null | undefined) {
   return render(
     <SidebarProvider>
-      <NavMain items={[{ title: 'Access requests', url: '/admin/access-requests', badge }]} />
+      <NavMain items={[{ title: 'Access Requests', url: '/admin/access-requests', badge }]} />
     </SidebarProvider>
   );
 }
@@ -55,7 +55,7 @@ describe('NavMain badges', () => {
     renderNav(3);
     expect(screen.getByRole('status', { name: '3 pending' })).toHaveTextContent('3');
     // The badge sits beside the link, not inside it: the link keeps its plain name.
-    expect(screen.getByRole('link', { name: 'Access requests' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Access Requests' })).toBeInTheDocument();
   });
 
   it('caps a large count at 99+', () => {

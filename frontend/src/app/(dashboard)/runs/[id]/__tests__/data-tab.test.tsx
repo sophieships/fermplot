@@ -103,6 +103,38 @@ describe('DataTab assay overlay', () => {
     } as never);
   });
 
+  it('explains an ingestion that mapped no columns instead of drawing an empty chart', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue({
+      run_id: 'run-1',
+      variables: [],
+    } as never);
+
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+    expect(screen.getByText('This run has no measurements to chart')).toBeInTheDocument();
+    expect(screen.getByText(/produced no mapped columns/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review column mapping' })).toHaveAttribute(
+      'href',
+      '/runs/run-1?tab=mappings'
+    );
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  });
+
+  it('explains mapped columns that carried no plottable point', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue({
+      run_id: 'run-1',
+      variables: [
+        { variable_name: 'DO', variable_display_name: 'DO', unit: '%', times: [], values: [] },
+      ],
+    } as never);
+
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+    expect(screen.getByText(/none of them carried a numeric value/)).toBeInTheDocument();
+  });
+
   it('passes later-page samples and results to the chart', async () => {
     render(<DataTab runId="run-1" refreshKey={0} />);
 
@@ -342,8 +374,8 @@ describe('DataTab chart export', () => {
     );
   });
 
-  // The chart renders its own empty state for these runs; offering an export
-  // beside it would write a blank figure, or throw on an option with no axes.
+  // These runs get the empty state instead of a chart, so there is nothing to
+  // export: the figure would be blank, or the option would have no axes at all.
   it.each([
     ['the run has no variables', []],
     ['no variable has points', [{ ...runData.variables[0], times: [], values: [] }]],
@@ -351,7 +383,8 @@ describe('DataTab chart export', () => {
     vi.mocked(runsAPI.getData).mockResolvedValue({ ...runData, variables } as never);
     render(<DataTab runId="run-1" refreshKey={0} />);
 
-    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export' })).not.toBeInTheDocument();
   });
 

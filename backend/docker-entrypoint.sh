@@ -89,6 +89,19 @@ if [ "${REPAIR_APP_DB_ROLE:-0}" = "1" ] && [ -n "$MIGRATION_DATABASE_URL" ] && [
   python -m app.db.app_role
 fi
 
+# The bioprocess metric catalog is global reference data, not identity seeding: it
+# is byte-identical in every environment and every ingestion resolves CSV columns
+# against it. Seeding it only under ENV=development left production with an empty
+# `measurement_types`, so normalize skipped every parsed row while the job still
+# reported success. Runs through the owner DSN when one is configured, matching
+# migrations; the seed itself is an idempotent upsert.
+echo "Ensuring the global bioprocess metric catalog..."
+if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+  DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
+else
+  python -m app.db.seeds.runner metrics
+fi
+
 if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   echo "Validating workspace enforcement schema through DATABASE_URL..."
   python -m app.db.workspace_readiness
@@ -98,12 +111,6 @@ if [ "$WORKSPACE_ENFORCEMENT_ACTIVE" = "1" ]; then
   if [ "${ENV:-production}" = "development" ]; then
     echo "Ensuring deterministic development personas..."
     python -m app.db.seeds.runner development
-    echo "Ensuring development metric catalog..."
-    if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
-      DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
-    else
-      python -m app.db.seeds.runner metrics
-    fi
 
     if [ "$DEV_DATA_PROFILE_ACTIVE" != "none" ]; then
       echo "Ensuring Development Sandbox demo data..."

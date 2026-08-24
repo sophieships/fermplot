@@ -85,14 +85,14 @@ describe('AppSidebar secondary navigation', () => {
 
   it('shows the Access requests link only to platform admins', () => {
     renderSidebar();
-    expect(screen.queryByRole('link', { name: 'Access requests' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Access Requests' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Runs' })).toBeInTheDocument();
   });
 
   it('links platform admins to /admin/access-requests', () => {
     authMocks.platformRoles = ['admin'];
     renderSidebar();
-    expect(screen.getByRole('link', { name: 'Access requests' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Access Requests' })).toHaveAttribute(
       'href',
       '/admin/access-requests'
     );
