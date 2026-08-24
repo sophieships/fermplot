@@ -113,8 +113,19 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         headers={"X-Api-Key": API_KEY},
     )
     assert comparison.status_code == 200, comparison.text
-    assert comparison.json()["series"] == []
-    assert comparison.json()["metrics"] == []
+    empty_body = comparison.json()
+    assert empty_body["series"] == []
+    assert empty_body["metrics"] == []
+    # The empty payload has to explain itself, or the page cannot tell an
+    # un-ingested run from one the filters emptied.
+    assert [warning["code"] for warning in empty_body["warnings"]] == [
+        "no_curated_measurements",
+        "no_curated_measurements",
+    ]
+    assert {warning["detail"]["run_id"] for warning in empty_body["warnings"]} == set(run_ids)
+    assert all(
+        warning["detail"]["unresolved_mapping_count"] > 0 for warning in empty_body["warnings"]
+    )
 
     # 3. The sweep refuses to run while the catalog is still empty.
     with SessionLocal() as db:
@@ -186,6 +197,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     assert body["alignment"]["mode"] == "relative"
     assert body["metrics"]
     assert body["series"]
+    assert [warning["code"] for warning in body["warnings"]] != ["no_curated_measurements"]
     assert {series["run_id"] for series in body["series"]} == set(run_ids)
     assert sum(series["point_count"] for series in body["series"]) > 0
 
