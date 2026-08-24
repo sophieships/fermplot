@@ -5,11 +5,12 @@ import { useRunsFilters } from '../use-runs-filters';
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
+  push: vi.fn(),
   searchParams: new URLSearchParams(),
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: mocks.replace }),
+  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
   usePathname: () => '/runs',
   useSearchParams: () => mocks.searchParams,
 }));
@@ -17,6 +18,12 @@ vi.mock('next/navigation', () => ({
 /** The params of the most recent `router.replace`, order-independently. */
 function lastReplacedParams(): URLSearchParams {
   const url = mocks.replace.mock.lastCall?.[0] as string;
+  return new URLSearchParams(url.split('?')[1] ?? '');
+}
+
+/** The params of the most recent `router.push`, order-independently. */
+function lastPushedParams(): URLSearchParams {
+  const url = mocks.push.mock.lastCall?.[0] as string;
   return new URLSearchParams(url.split('?')[1] ?? '');
 }
 
@@ -180,24 +187,46 @@ describe('useRunsFilters facet passthrough', () => {
       expect(result.current.page).toBe(1);
     });
 
-    it('writes the page to the URL beside the filters, and leaves page 1 unsaid', () => {
+    // Pushed, not replaced: `?page=` alone makes a page linkable, but the acceptance for
+    // #538 is that the back button walks the pages, and a replaced entry leaves Back to
+    // exit the list entirely.
+    it('pushes the page onto the URL beside the filters, and leaves page 1 unsaid', () => {
       mocks.searchParams = new URLSearchParams('program=Upstream');
       const { result } = renderHook(() => useRunsFilters());
 
       act(() => result.current.setPage(2));
 
       expect(result.current.page).toBe(2);
+      expect(Object.fromEntries(lastPushedParams())).toEqual({
+        program: 'Upstream',
+        page: '2',
+      });
+      expect(mocks.replace).not.toHaveBeenCalled();
+
+      act(() => result.current.setPage(1));
+
+      expect(mocks.push).toHaveBeenLastCalledWith('/runs?program=Upstream');
+    });
+
+    // The list correcting a `?page=` past the end is not a move the reader made. Pushing
+    // it would put the unusable page one Back away, where the correction fires again.
+    it('replaces rather than pushes when the list corrects a page past the end', () => {
+      mocks.searchParams = new URLSearchParams('page=99&program=Upstream');
+      const { result } = renderHook(() => useRunsFilters());
+
+      act(() => result.current.correctPage(2));
+
+      expect(result.current.page).toBe(2);
       expect(Object.fromEntries(lastReplacedParams())).toEqual({
         program: 'Upstream',
         page: '2',
       });
-
-      act(() => result.current.setPage(1));
-
-      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?program=Upstream');
+      expect(mocks.push).not.toHaveBeenCalled();
     });
 
-    it('starts the result set over when a filter changes', async () => {
+    // A filter edit replaces: it is debounced, and one history entry per keystroke would
+    // make Back a way to retype what was just typed rather than a way out of the list.
+    it('starts the result set over when a filter changes, without a history entry', async () => {
       mocks.searchParams = new URLSearchParams('page=4');
       const { result } = renderHook(() => useRunsFilters());
       expect(result.current.page).toBe(4);
@@ -207,6 +236,17 @@ describe('useRunsFilters facet passthrough', () => {
       expect(result.current.page).toBe(1);
       await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
       expect(Object.fromEntries(lastReplacedParams())).toEqual({ program: 'Upstream' });
+      expect(mocks.push).not.toHaveBeenCalled();
+    });
+
+    it('clears the filters without a history entry', () => {
+      mocks.searchParams = new URLSearchParams('program=Upstream&page=3');
+      const { result } = renderHook(() => useRunsFilters());
+
+      act(() => result.current.clearFilters());
+
+      expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
+      expect(mocks.push).not.toHaveBeenCalled();
     });
 
     it('follows the page the back button restores', () => {
@@ -225,18 +265,22 @@ describe('useRunsFilters facet passthrough', () => {
       act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
       act(() => result.current.setPage(3));
 
-      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
       await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      expect(mocks.push).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      expect(mocks.replace).not.toHaveBeenCalled();
     });
 
-    it('keeps the same identity across renders, so a list effect can depend on it', () => {
+    // The runs list reloads from an effect that depends on both of these, so either one
+    // rebuilt on every render would make the list refetch on every render.
+    it('keeps both page callbacks stable across renders', () => {
       const { result, rerender } = renderHook(() => useRunsFilters());
-      const first = result.current.setPage;
+      const { setPage, correctPage } = result.current;
 
       rerender();
 
-      expect(result.current.setPage).toBe(first);
+      expect(result.current.setPage).toBe(setPage);
+      expect(result.current.correctPage).toBe(correctPage);
     });
   });
 

@@ -8,6 +8,7 @@ import DataLibraryView from '../data-library-view';
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   replace: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
@@ -15,7 +16,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   usePathname: () => '/data-library',
   useSearchParams: () => mocks.searchParams,
 }));
@@ -159,14 +160,17 @@ describe('DataLibraryView', () => {
       expect(screen.getByText('Page 3 of 25')).toBeInTheDocument();
     });
 
-    it('puts the page it moves to in the URL, so it can be linked to', async () => {
+    // Pushed, not replaced: the page has to be linkable *and* walkable with the back
+    // button, which a replaced entry is not (#538).
+    it('pushes the page it moves to onto the URL, so it can be linked to and walked back', async () => {
       listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
       renderView();
 
       await screen.findByText('file-1.csv');
       await userEvent.click(screen.getByRole('button', { name: /Next/ }));
 
-      expect(mocks.replace).toHaveBeenCalledWith('/data-library?page=2');
+      expect(mocks.push).toHaveBeenCalledWith('/data-library?page=2');
+      expect(mocks.replace).not.toHaveBeenCalled();
     });
 
     it('drops the parameter rather than writing page=1, and keeps the rest of the query', async () => {
@@ -177,7 +181,7 @@ describe('DataLibraryView', () => {
       await screen.findByText('file-26.csv');
       await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
 
-      expect(mocks.replace).toHaveBeenCalledWith('/data-library?tab=sources');
+      expect(mocks.push).toHaveBeenCalledWith('/data-library?tab=sources');
     });
 
     it('offers a way back when the URL asks for a page past the end', async () => {
@@ -190,8 +194,11 @@ describe('DataLibraryView', () => {
       expect(await screen.findByText(/Page 99 is past the end/)).toBeInTheDocument();
       expect(screen.queryByText(/Nothing ingested yet/)).not.toBeInTheDocument();
 
+      // Recovery, not a page move: replaced, so Back does not lead straight back to the
+      // page that showed nothing.
       await userEvent.click(screen.getByRole('button', { name: 'Back to the first page' }));
       expect(mocks.replace).toHaveBeenCalledWith('/data-library');
+      expect(mocks.push).not.toHaveBeenCalled();
     });
 
     it('treats a page number that is not one as page 1', async () => {

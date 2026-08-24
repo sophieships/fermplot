@@ -104,8 +104,16 @@ function RunsViewContent() {
 
   // The page lives in the URL beside the filters, so a page is shareable and the back
   // button walks back through it (#538).
-  const { filters, page, setPage, debouncedSearch, updateFilters, clearFilters, hasActiveFilters } =
-    useRunsFilters();
+  const {
+    filters,
+    page,
+    setPage,
+    correctPage,
+    debouncedSearch,
+    updateFilters,
+    clearFilters,
+    hasActiveFilters,
+  } = useRunsFilters();
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
 
@@ -168,7 +176,10 @@ function RunsViewContent() {
       ]);
       if (controller.signal.aborted) return;
       if (response.total > 0 && offset >= response.total) {
-        setPage(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) + 1);
+        // Nobody asked for this move -- the URL points past the end of the result set, so
+        // the list corrects itself onto the last real page. `correctPage`, not `setPage`:
+        // a pushed entry here would send Back to the unusable page, which corrects again.
+        correctPage(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) + 1);
         return;
       }
       setRuns(response.runs.map(toRunView));
@@ -186,7 +197,7 @@ function RunsViewContent() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [discoveryParams, offset, setPage]);
+  }, [correctPage, discoveryParams, offset]);
 
   useEffect(() => {
     void loadData();
