@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
@@ -83,6 +84,18 @@ function companyScientistPrincipal(): Principal {
     active_workspace: { ...company, role: 'scientist' },
     context_required: false,
   };
+}
+
+/**
+ * Seed the two localStorage entries a returning browser carries: the workspace
+ * remembered for a principal, and the pointer naming which principal that was.
+ */
+function rememberWorkspace(forPrincipalId: string, workspaceId: string): void {
+  const entries: Record<string, string> = {
+    'fermplot.workspace.last-principal': forPrincipalId,
+    [`fermplot.workspace.${forPrincipalId}`]: workspaceId,
+  };
+  vi.mocked(localStorage.getItem).mockImplementation((key: string) => entries[key] ?? null);
 }
 
 function AuthProbe(): React.ReactElement {
@@ -184,39 +197,73 @@ describe('AuthProvider workspace resolution', () => {
     cleanup();
   });
 
-  it('revalidates a remembered workspace before activating it', async () => {
-    vi.mocked(localStorage.getItem).mockReturnValue(companyId);
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(null))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+  it('activates a remembered workspace with one request', async () => {
+    rememberWorkspace(principalId, companyId);
+    vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(companyId));
 
     renderProvider();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    // The remembered choice rides the first request; there is no "who am I"
+    // round trip in front of it.
+    expect(authAPI.me).toHaveBeenCalledTimes(1);
     expect(authAPI.me).toHaveBeenNthCalledWith(
       1,
-      null,
-      expect.objectContaining({ retry: { times: 1 } })
-    );
-    expect(authAPI.me).toHaveBeenNthCalledWith(
-      2,
       companyId,
       expect.objectContaining({ retry: { times: 1 } })
     );
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
-  it('discards a remembered workspace that is absent from current memberships', async () => {
-    const staleWorkspaceId = '00000000-0000-0000-0000-000000000199';
-    vi.mocked(localStorage.getItem).mockReturnValue(staleWorkspaceId);
+  it('asks without a workspace when nothing is remembered', async () => {
     vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(null));
 
     renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(1);
-    expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
+    expect(authAPI.me).toHaveBeenNthCalledWith(
+      1,
+      null,
+      expect.objectContaining({ retry: { times: 1 } })
+    );
     expect(apiClient.getActiveWorkspace()).toBeNull();
+  });
+
+  it('discards a remembered workspace the server no longer accepts', async () => {
+    const staleWorkspaceId = '00000000-0000-0000-0000-000000000199';
+    rememberWorkspace(principalId, staleWorkspaceId);
+    vi.mocked(authAPI.me)
+      .mockRejectedValueOnce(new APIError(404, 'Not Found'))
+      .mockResolvedValueOnce(adminPrincipal(null));
+
+    renderProvider();
+
+    expect(await screen.findByText('choose')).toBeInTheDocument();
+    expect(authAPI.me).toHaveBeenNthCalledWith(
+      2,
+      null,
+      expect.objectContaining({ retry: { times: 1 } })
+    );
+    expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
+    expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
+    expect(apiClient.getActiveWorkspace()).toBeNull();
+  });
+
+  it('discards a remembered workspace the server answers for a different principal', async () => {
+    rememberWorkspace(principalId, companyId);
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(companyScientistPrincipal())
+      .mockResolvedValueOnce(adminPrincipal(null));
+
+    renderProvider();
+
+    expect(await screen.findByText('choose')).toBeInTheDocument();
+    expect(authAPI.me).toHaveBeenCalledTimes(2);
+    // Only the pointer goes: the workspace the named principal chose is still
+    // theirs, and is still right when they sign back in.
+    expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
+    expect(localStorage.removeItem).not.toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
   });
 
   it('persists a selection only after the server returns the matching context', async () => {
