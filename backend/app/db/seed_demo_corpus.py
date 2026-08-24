@@ -26,6 +26,31 @@ Useful flags: ``--base-url`` (default ``https://beta.fermplot.com``),
 need re-running. Re-running the whole command is safe: the workspace is
 adopted rather than recreated, and files whose run is already present are
 skipped.
+
+Profiles
+--------
+
+``--profile qa`` (the default) is everything above: ten curated v2 CSVs pushed
+over HTTPS.
+
+``--profile company-full`` seeds the 1,000-run company-history corpus instead,
+and takes a different route because that corpus is ~70 MB and 6.2 M
+measurements — far more than the upload endpoint's rate limit should ever see.
+It:
+
+1. generates ``backend/generated-data/company_history_1k/`` here if it is
+   missing (``scripts.synth_data`` only exists in a checkout, never in the
+   image), refusing to write anywhere git does not ignore;
+2. ``rsync``s it to ``<ssh-host>:/srv/fermplot/corpus/company_history_1k/``,
+   which ``docker-compose.prod.yml`` bind-mounts read-only at ``/corpus``;
+3. starts ``python -m app.db.load_demo_corpus`` **detached** in the backend
+   container, writing to a log on the host, and tails that log until it exits.
+
+Step 3 takes hours, so it deliberately outlives the ``ssh`` session: if this
+command is interrupted the load keeps going, and re-running it either follows
+the running load's log or resumes from the ``corpus_loads`` ledger. Two
+prerequisites are the container's to enforce, and it names both: the workspace
+must exist and be active, and the global metric catalog must be seeded.
 """
 
 from __future__ import annotations
@@ -35,6 +60,7 @@ import getpass
 import json
 import os
 import shlex
+import shutil
 import ssl
 import subprocess
 import sys
@@ -86,6 +112,29 @@ DEFAULT_PACE_SECONDS = 13.0
 DEFAULT_RETRY_AFTER_SECONDS = 60.0
 MAX_RATE_LIMIT_RETRIES = 4
 RUN_PAGE_LIMIT = 200
+
+QA_PROFILE = "qa"
+COMPANY_FULL_PROFILE = "company-full"
+PROFILES = (QA_PROFILE, COMPANY_FULL_PROFILE)
+# The one generated corpus this command knows how to ship. Named here rather
+# than taken from a flag so the host path, the container path, and the log file
+# cannot drift apart.
+FULL_CORPUS_NAME = "company_history_1k"
+# Host side of docker-compose.prod.yml's `/corpus:ro` bind.
+DEFAULT_CORPUS_HOST_DIR = "/srv/fermplot/corpus"
+CONTAINER_CORPUS_DIR = "/corpus"
+# macOS ships openrsync, which trips over some trees; Homebrew's is the one to
+# use when it is installed. Both are called the same way.
+HOMEBREW_RSYNC = Path("/opt/homebrew/bin/rsync")
+# The load is detached on the host, so these bound how long this command follows
+# it - not how long it may take. Interrupting the tail never stops the load.
+# 1,000 runs measured ~3 h on an M-series Mac; a t4g.medium is slower, so the
+# follow window is generous rather than a guess at the real duration.
+DEFAULT_LOAD_POLL_SECONDS = 20.0
+DEFAULT_LOAD_TIMEOUT_SECONDS = 12 * 60 * 60
+# Emitted by the poll command after the log lines, so one round trip returns
+# both the new output and whether the load has finished.
+STATUS_MARKER = "__fermplot_load_status__"
 
 
 class DemoCorpusError(RuntimeError):
@@ -496,6 +545,341 @@ def ensure_remote_workspace(
         )
 
 
+def generated_corpus_dir(corpus_name: str = FULL_CORPUS_NAME) -> Path:
+    """Return ``backend/generated-data/<corpus_name>`` in this checkout."""
+    return Path(__file__).resolve().parents[2] / "generated-data" / corpus_name
+
+
+def ensure_local_corpus(corpus_dir: Path) -> Path:
+    """Generate the company-history corpus here if it is not already generated.
+
+    The generator lives under ``backend/scripts``, which the production image
+    excludes, so this only ever works from a checkout — which is exactly where
+    this command runs. Generation is deterministic, so an existing directory
+    with a manifest is left alone.
+
+    Args:
+        corpus_dir: Where the corpus lives, normally ``generated_corpus_dir()``.
+
+    Returns:
+        The corpus manifest path.
+
+    Raises:
+        DemoCorpusError: If the generator is not importable, or it refuses to
+            write because the output path is not ignored by git.
+    """
+    manifest = corpus_dir / "manifest.jsonl"
+    if manifest.is_file():
+        print(f"Using the corpus already generated at {corpus_dir}.")
+        return manifest
+    try:
+        from scripts.synth_data.campaign_factory import build_campaign
+        from scripts.synth_data.demo_bootstrap import _require_ignored_full_corpus_path
+        from scripts.synth_data.models import RunRecipe
+        from scripts.synth_data.simulator import simulate_campaign
+    except ImportError as exc:
+        raise DemoCorpusError(
+            "The corpus generator is not importable. Run this from a checkout "
+            f"(cd backend && uv run python -m app.db.seed_demo_corpus): {exc}"
+        ) from None
+    try:
+        # Guards the directory actually being written, so --corpus-dir cannot
+        # drop 70 MB of generated CSVs into a tracked path.
+        _require_ignored_full_corpus_path(corpus_dir)
+    except RuntimeError as exc:
+        raise DemoCorpusError(str(exc)) from None
+    print(f"Generating {FULL_CORPUS_NAME} into {corpus_dir} (a few minutes) ...")
+    simulate_campaign(build_campaign(FULL_CORPUS_NAME), RunRecipe(), corpus_dir)
+    if not manifest.is_file():
+        raise DemoCorpusError(f"The generator wrote no manifest at {manifest}.")
+    return manifest
+
+
+def corpus_copy_command(
+    corpus_dir: Path,
+    target: RemoteTarget,
+    remote_dir: str,
+    *,
+    rsync: Path = HOMEBREW_RSYNC,
+) -> list[str]:
+    """Build the argv that copies a corpus directory onto the deploy host.
+
+    ``rsync`` is preferred because a re-run then transfers only what changed;
+    ``scp -r`` is the fallback for a machine without it and re-sends everything.
+    The trailing slash on the source is what puts the *contents* under
+    ``remote_dir`` rather than nesting another directory inside it.
+    """
+    destination = f"{target.ssh_host}:{remote_dir}/"
+    if rsync.is_file():
+        return [str(rsync), "-az", "--delete", f"{corpus_dir}/", destination]
+    if shutil.which("rsync"):
+        return ["rsync", "-az", "--delete", f"{corpus_dir}/", destination]
+    return ["scp", "-r", f"{corpus_dir}/.", destination]
+
+
+def push_corpus(
+    corpus_dir: Path,
+    target: RemoteTarget,
+    *,
+    corpus_host_dir: str = DEFAULT_CORPUS_HOST_DIR,
+    corpus_name: str = FULL_CORPUS_NAME,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+) -> str:
+    """Create the remote corpus directory and copy the corpus into it.
+
+    Args:
+        corpus_dir: The local corpus directory, manifest included.
+        target: Where to copy it.
+        corpus_host_dir: Host side of the container's ``/corpus`` bind mount.
+        corpus_name: Directory name under it.
+        runner: Injected for tests; the real one is ``subprocess.run``.
+
+    Returns:
+        The remote directory the corpus now lives in.
+
+    Raises:
+        DemoCorpusError: If the directory could not be created — most often
+            because it is root-owned, which the runbook's ``chown`` step is for
+            — or the copy failed.
+    """
+    remote_dir = f"{corpus_host_dir.rstrip('/')}/{corpus_name}"
+    print(f"Copying {corpus_dir} to {target.ssh_host}:{remote_dir} ...")
+    made = runner(
+        ["ssh", target.ssh_host, f"mkdir -p {shlex.quote(remote_dir)}"],
+        check=False,
+    )
+    if made.returncode != 0:
+        raise DemoCorpusError(
+            f"Could not create {remote_dir} on {target.ssh_host} (exit "
+            f"{made.returncode}). It is probably root-owned; see the demo-corpus "
+            "step in docs/ops/deploy-production.md."
+        )
+    copied = runner(corpus_copy_command(corpus_dir, target, remote_dir), check=False)
+    if copied.returncode != 0:
+        raise DemoCorpusError(
+            f"Copying the corpus to {target.ssh_host} exited {copied.returncode}. "
+            "Nothing has been loaded; fix the transfer and re-run."
+        )
+    return remote_dir
+
+
+def remote_load_start_command(
+    target: RemoteTarget,
+    *,
+    slug: str,
+    actor: str,
+    manifest: str,
+    log_path: str,
+) -> list[str]:
+    """Build the ``ssh`` argv that starts the container load and returns at once.
+
+    The load runs for hours, so it is put in its own session with ``setsid``:
+    the ``ssh`` connection dropping, or this command being interrupted, must not
+    kill it. Its exit status lands in a sibling ``.status`` file, which is how
+    the poller tells "still running" from "finished".
+    """
+    inner = (
+        f"{target.compose} exec -T backend python -m app.db.load_demo_corpus "
+        f"--manifest {shlex.quote(manifest)} --workspace {shlex.quote(slug)} "
+        f"--actor {shlex.quote(actor)}"
+    )
+    status_path = f"{log_path}.status"
+    detached = shlex.quote(f"{inner}; echo $? > {shlex.quote(status_path)}")
+    # The `{ ... & }` group is what keeps `&&` binding to the whole chain: an
+    # unbraced trailing `&` would background `cd && rm && setsid` together and
+    # this command would report success even when the deploy directory is gone.
+    remote = (
+        f"cd {shlex.quote(target.deploy_dir)} && "
+        f"rm -f {shlex.quote(log_path)} {shlex.quote(status_path)} && "
+        f"{{ setsid nohup sh -c {detached} </dev/null "
+        f">{shlex.quote(log_path)} 2>&1 & }} && echo started"
+    )
+    return ["ssh", target.ssh_host, remote]
+
+
+def remote_load_probe_command(target: RemoteTarget) -> list[str]:
+    """Build the ``ssh`` argv that reports whether a load is already running.
+
+    Two concurrent loads would serialize on the workspace advisory lock rather
+    than corrupt anything, but the second would sit there looking hung, so this
+    command follows the running one instead of starting a rival.
+    """
+    remote = (
+        "if pgrep -f 'app[.]db[.]load_demo_corpus' >/dev/null 2>&1; "
+        "then echo running; else echo idle; fi"
+    )
+    return ["ssh", target.ssh_host, remote]
+
+
+def remote_load_poll_command(target: RemoteTarget, *, log_path: str, from_line: int) -> list[str]:
+    """Build the ``ssh`` argv that returns new log lines and the exit status."""
+    status_path = f"{log_path}.status"
+    remote = (
+        f"tail -n +{from_line} {shlex.quote(log_path)} 2>/dev/null; "
+        f"if [ -f {shlex.quote(status_path)} ]; then "
+        f"echo {shlex.quote(STATUS_MARKER)}$(cat {shlex.quote(status_path)}); fi"
+    )
+    return ["ssh", target.ssh_host, remote]
+
+
+def _split_poll_output(stdout: str) -> tuple[list[str], int | None]:
+    """Split one poll response into its new log lines and the exit status."""
+    lines = stdout.splitlines()
+    status: int | None = None
+    if lines and lines[-1].startswith(STATUS_MARKER):
+        raw = lines.pop().removeprefix(STATUS_MARKER).strip()
+        try:
+            status = int(raw)
+        except ValueError:
+            status = 1
+    return lines, status
+
+
+def follow_remote_load(
+    target: RemoteTarget,
+    *,
+    log_path: str,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    poll_seconds: float = DEFAULT_LOAD_POLL_SECONDS,
+    timeout_seconds: float = DEFAULT_LOAD_TIMEOUT_SECONDS,
+) -> int:
+    """Tail a detached load's log until it exits, and return its exit status.
+
+    Args:
+        target: The deploy host.
+        log_path: The log the detached load writes to.
+        runner: Injected for tests; the real one is ``subprocess.run``.
+        sleep: Injected for tests.
+        clock: Injected for tests; monotonic seconds.
+        poll_seconds: Delay between polls.
+        timeout_seconds: How long to *follow*, not how long the load may take.
+
+    Returns:
+        The load's exit status.
+
+    Raises:
+        DemoCorpusError: If following timed out. The load is still running on
+            the host; the message says how to watch or resume it.
+    """
+    deadline = clock() + timeout_seconds
+    next_line = 1
+    while True:
+        completed = runner(
+            remote_load_poll_command(target, log_path=log_path, from_line=next_line),
+            check=False,
+            capture_output=True,
+        )
+        stdout = (completed.stdout or b"").decode("utf-8", "replace")
+        lines, status = _split_poll_output(stdout)
+        for line in lines:
+            print(line)
+        next_line += len(lines)
+        if status is not None:
+            return status
+        if clock() >= deadline:
+            raise DemoCorpusError(
+                f"Stopped following after {timeout_seconds / 3600:.1f} h. The load is "
+                f"still running on {target.ssh_host}; watch it with "
+                f"`ssh {target.ssh_host} tail -f {log_path}`, or re-run this command "
+                "once it exits to resume from the ledger."
+            )
+        sleep(poll_seconds)
+
+
+def load_remote_corpus(
+    target: RemoteTarget,
+    *,
+    slug: str,
+    actor: str,
+    remote_dir: str,
+    corpus_host_dir: str = DEFAULT_CORPUS_HOST_DIR,
+    corpus_name: str = FULL_CORPUS_NAME,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+    follow: Callable[..., int] = follow_remote_load,
+    timeout_seconds: float = DEFAULT_LOAD_TIMEOUT_SECONDS,
+) -> None:
+    """Start the container-side load, then follow it to completion.
+
+    Args:
+        target: The deploy host.
+        slug: Workspace to load into.
+        actor: Label recorded on every generated record.
+        remote_dir: Host directory the corpus was copied to; only its basename
+            reaches the container, under ``/corpus``.
+        corpus_host_dir: Host side of the ``/corpus`` bind, used to place the log.
+        corpus_name: Corpus directory name, used to name the log.
+        runner: Injected for tests.
+        follow: Injected for tests; tails the log.
+        timeout_seconds: How long to follow before handing the operator the log.
+
+    Raises:
+        DemoCorpusError: If the load could not be started, or it exited
+            non-zero. The ledger is resumable either way.
+    """
+    manifest = f"{CONTAINER_CORPUS_DIR}/{Path(remote_dir).name}/manifest.jsonl"
+    log_path = f"{corpus_host_dir.rstrip('/')}/load-{corpus_name}.log"
+    probe = runner(remote_load_probe_command(target), check=False, capture_output=True)
+    already_running = (probe.stdout or b"").decode("utf-8", "replace").strip() == "running"
+    if already_running:
+        print(f"A load is already running on {target.ssh_host}; following {log_path}.")
+    else:
+        print(f"Starting the container load on {target.ssh_host}; log: {log_path}")
+        started = runner(
+            remote_load_start_command(
+                target,
+                slug=slug,
+                actor=actor,
+                manifest=manifest,
+                log_path=log_path,
+            ),
+            check=False,
+        )
+        if started.returncode != 0:
+            raise DemoCorpusError(
+                f"Could not start the container load (exit {started.returncode}). "
+                "Nothing has been loaded."
+            )
+        print("Load started; following its log. Interrupting this does not stop it.")
+    status = follow(target, log_path=log_path, runner=runner, timeout_seconds=timeout_seconds)
+    if status != 0:
+        raise DemoCorpusError(
+            f"The container load exited {status}. Its output is above and in "
+            f"{log_path} on {target.ssh_host}. The corpus_loads ledger is "
+            "resumable: fix the cause and re-run this command."
+        )
+
+
+def seed_company_corpus(
+    target: RemoteTarget,
+    *,
+    slug: str,
+    actor: str,
+    corpus_dir: Path,
+    corpus_host_dir: str = DEFAULT_CORPUS_HOST_DIR,
+    corpus_name: str = FULL_CORPUS_NAME,
+    timeout_seconds: float = DEFAULT_LOAD_TIMEOUT_SECONDS,
+) -> None:
+    """Generate, copy, and load the company-history corpus end to end."""
+    ensure_local_corpus(corpus_dir)
+    remote_dir = push_corpus(
+        corpus_dir,
+        target,
+        corpus_host_dir=corpus_host_dir,
+        corpus_name=corpus_name,
+    )
+    load_remote_corpus(
+        target,
+        slug=slug,
+        actor=actor,
+        remote_dir=remote_dir,
+        corpus_host_dir=corpus_host_dir,
+        corpus_name=corpus_name,
+        timeout_seconds=timeout_seconds,
+    )
+
+
 def _resolve_email(explicit: str | None) -> str:
     """Resolve the operator address from the flag, the environment, or a prompt.
 
@@ -534,12 +918,17 @@ def _resolve_password() -> str:
 class _Arguments:
     """Parsed command-line arguments, kept together for readability."""
 
+    profile: str
     base_url: str
     email: str | None
     workspace_slug: str
     sample_data: Path
     skip_workspace: bool
     pace_seconds: float
+    corpus_dir: Path
+    corpus_host_dir: str
+    actor: str
+    load_timeout_seconds: float
     target: RemoteTarget = field(default_factory=RemoteTarget)
 
 
@@ -547,6 +936,15 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
     """Parse the operator-facing command line."""
     parser = argparse.ArgumentParser(
         description="Create the Demo Lab workspace and upload the synthetic demo corpus."
+    )
+    parser.add_argument(
+        "--profile",
+        choices=PROFILES,
+        default=QA_PROFILE,
+        help=(
+            "qa uploads the ten curated v2 CSVs over HTTPS (default); "
+            "company-full generates, copies, and loads the 1,000-run corpus"
+        ),
     )
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--email", help=f"Administrator address; also read from {EMAIL_ENV}")
@@ -558,17 +956,46 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
         help="Do not ssh; assume the workspace and membership already exist",
     )
     parser.add_argument("--pace-seconds", type=float, default=DEFAULT_PACE_SECONDS)
+    parser.add_argument(
+        "--corpus-dir",
+        type=Path,
+        default=None,
+        help="company-full only: local corpus directory "
+        f"(default generated-data/{FULL_CORPUS_NAME})",
+    )
+    parser.add_argument(
+        "--corpus-host-dir",
+        default=DEFAULT_CORPUS_HOST_DIR,
+        help="company-full only: host side of the container's /corpus bind mount",
+    )
+    parser.add_argument(
+        "--actor",
+        default="seed_demo_corpus",
+        help="company-full only: label recorded on every generated record",
+    )
+    parser.add_argument(
+        "--load-timeout-hours",
+        type=float,
+        default=DEFAULT_LOAD_TIMEOUT_SECONDS / 3600,
+        help="company-full only: how long to follow the detached load before handing "
+        "back its log; the load itself is not stopped",
+    )
     parser.add_argument("--ssh-host", default=DEFAULT_SSH_HOST)
     parser.add_argument("--deploy-dir", default=DEFAULT_DEPLOY_DIR)
     parser.add_argument("--compose", default=DEFAULT_COMPOSE)
     args = parser.parse_args(argv)
     return _Arguments(
+        profile=args.profile,
         base_url=args.base_url,
         email=args.email,
         workspace_slug=args.workspace_slug,
         sample_data=args.sample_data,
         skip_workspace=args.skip_workspace,
         pace_seconds=args.pace_seconds,
+        corpus_dir=args.corpus_dir or generated_corpus_dir(),
+        corpus_host_dir=args.corpus_host_dir,
+        actor=args.actor,
+        load_timeout_seconds=args.load_timeout_hours * 3600,
         target=RemoteTarget(
             ssh_host=args.ssh_host,
             deploy_dir=args.deploy_dir,
@@ -580,6 +1007,28 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
 def main(argv: Sequence[str] | None = None) -> int:
     """Seed the demo corpus from the command line."""
     args = _parse_args(argv)
+    if args.profile == COMPANY_FULL_PROFILE:
+        try:
+            # No password: this profile never signs in to the API, so asking for
+            # one would be a prompt with nothing behind it.
+            if not args.skip_workspace:
+                ensure_remote_workspace(
+                    _resolve_email(args.email), args.workspace_slug, args.target
+                )
+            seed_company_corpus(
+                args.target,
+                slug=args.workspace_slug,
+                actor=args.actor,
+                corpus_dir=args.corpus_dir,
+                corpus_host_dir=args.corpus_host_dir,
+                timeout_seconds=args.load_timeout_seconds,
+            )
+        except DemoCorpusError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Company-history corpus loaded into {args.workspace_slug}.")
+        return 0
+
     try:
         paths = corpus_paths(args.sample_data)
         email = _resolve_email(args.email)

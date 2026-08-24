@@ -14,6 +14,14 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.db.corpus.fingerprint import (
+    entry_fingerprint as _entry_fingerprint,
+    manifest_fingerprint_payload as _manifest_fingerprint_payload,
+    sha256_json as _sha256_json,
+)
+from app.db.corpus.loader import _validate_artifacts, load_corpus
+from app.db.corpus.loader import read_manifest as _read_manifest
+from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     CorpusLoad,
@@ -26,13 +34,6 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.upload_storage import resolve_upload_path
-from scripts.synth_data.load_corpus import _read_manifest, _validate_artifacts, load_corpus
-from scripts.synth_data.models import SyntheticRunManifest
-from scripts.synth_data.simulator import (
-    _entry_fingerprint,
-    _manifest_fingerprint_payload,
-    _sha256_json,
-)
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 

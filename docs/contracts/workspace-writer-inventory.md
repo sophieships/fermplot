@@ -43,7 +43,8 @@ Paths in the tables are relative to `backend/`.
 
 | Source | Decision |
 | --- | --- |
-| `scripts/synth_data/load_corpus.py` | Requires an explicit workspace for legacy direct use; the resumable corpus ledger bootstrap replaces it |
+| `app/db/corpus/loader.py` | Requires an explicit workspace for legacy direct use; the resumable corpus ledger bootstrap replaces it. Re-exported at `scripts/synth_data/load_corpus.py` |
+| `app/db/load_demo_corpus.py` | Operator entrypoint for the corpus loader; resolves one explicit active workspace by slug or UUID and refuses any other status |
 | `scripts/backfill_runs.py` | Requires an explicit operator workspace ID/slug and refuses omission |
 | `scripts/backfill_temporal_boundaries.py` | Scopes its run selection to an explicit workspace |
 | `scripts/convert_sample_time_to_datetime.py` | File-only converter; retained because it never reads or writes database state |

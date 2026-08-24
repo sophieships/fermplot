@@ -84,6 +84,18 @@ services:
       # entrypoint starts as root and chowns PGDATA to uid 70 itself.
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/backend-data:/app/data
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
+      # Staging area for generated demo corpora, read by
+      # `python -m app.db.load_demo_corpus` inside this container. The corpus is
+      # produced on the Mac (backend/scripts/ is excluded from the image) and
+      # rsynced to the host path by `app.db.seed_demo_corpus --profile
+      # company-full`; the container only ever reads it, hence `:ro`.
+      #
+      # Same service-level-bind reasoning as the two above: this form creates the
+      # host directory when it is missing instead of refusing to start, so a box
+      # that has never loaded a corpus still comes up. Docker creates it
+      # root-owned, which is fine for a read-only mount but not for the rsync -
+      # `docs/ops/deploy-production.md` has the `mkdir -p` + `chown ubuntu` step.
+      - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
     entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped

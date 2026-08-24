@@ -73,6 +73,57 @@ results. Re-running the same corpus is idempotent; changed bytes under a stable 
 For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
 baseline-rebuild procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
 
+## Production Load
+
+The loading half of this toolchain ships in the backend image; the generating half does not.
+`backend/scripts/` is excluded by `backend/.dockerignore`, so `app/db/corpus/` holds the loader,
+the manifest models, the fingerprint helpers, the workspace resolver, and the workspace corpus
+lock, and `scripts.synth_data.*` re-exports them for local dev tooling. Generation, simulation,
+campaign recipes, and visual QA stay under `backend/scripts/`.
+
+On a deployment the corpus is therefore *generated on the operator's machine and copied to the
+host*, where `docker-compose.prod.yml` bind-mounts it read-only at `/corpus`. One command on the
+Mac does all three parts — generate, copy, load:
+
+```bash
+cd backend
+uv run python -m app.db.seed_demo_corpus --profile company-full
+```
+
+`--profile qa` (the default) is unchanged: it uploads the ten curated v2 CSVs over HTTPS.
+
+The container-side half is its own operator command, and the one to reach for when resuming or
+loading a corpus that is already on the box:
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec -T backend python -m app.db.load_demo_corpus \
+  --manifest /corpus/company_history_1k/manifest.jsonl \
+  --workspace demo-lab --actor <operator-label>
+```
+
+Unlike `scripts.synth_data.demo_data`, it has no `ENV=development` guard and no development-persona
+restriction: it targets any **active** workspace by slug or UUID, and refuses an archived or
+quarantined one. It prints an inventory of the corpus, the workspace, and the ledger state before
+it writes anything, then a progress line every `--progress-every` runs. `--dry-run` validates the
+manifest, every artifact checksum, and the metric catalog without writing; `--limit N` loads a
+prefix. Exit codes are `0` loaded, `1` some runs failed with a resumable ledger, `2` refused
+before starting.
+
+Two prerequisites it enforces rather than assumes:
+
+- the target workspace exists and is active (`app.db.ensure_demo_workspace`);
+- the global metric catalog is seeded (`python -m app.db.seeds.runner metrics`) — the container
+  entrypoint does this on every start now, but the loader still checks, because it will not write
+  measurements it cannot resolve.
+
+Measured cost, M-series Mac against local PostgreSQL: generation of the 1,000-run corpus takes
+~3 min and ~70 MB on disk; the load takes ~10.9 s per run at a flat rate (~3 h for 1,000, after
+~2 min of up-front checksum and manifest validation) and grows PostgreSQL by ~10.6 MB per run —
+~10-11 GB for the full corpus. Size the target volume before loading it, or load a prefix with `--limit`.
+Deployment steps, disk checks, and the resume procedure are in
+[`ops/deploy-production.md`](ops/deploy-production.md) section (o).
+
 To inspect or reset only workspace content while preserving the workspace, personas, memberships,
 roles, and audit rows:
 
