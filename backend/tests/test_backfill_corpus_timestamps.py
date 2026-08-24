@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -13,8 +15,16 @@ from app.db.backfill_corpus_timestamps import (
     BackfillCorpusTimestampsError,
     backfill_workspace_corpus_timestamps,
 )
+from app.db.corpus.fingerprint import (
+    entry_fingerprint,
+    manifest_fingerprint_payload,
+    sha256_json,
+)
+from app.db.corpus.loader import corpus_timeline, read_manifest
+from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    CorpusLoad,
     Measurement,
     MeasurementType,
     ProcessPhase,
@@ -30,6 +40,20 @@ RUN_START = datetime(2026, 8, 24, 9, 0, tzinfo=timezone.utc)
 DURATION_H = 336.0
 FEED_START_H = 72.0
 INDUCTION_H = 74.16
+CORPUS_RUN_KEY = "company_history:0015"
+
+# #547: the same corpus as the loader left it, where every run starts at load
+# time. LOAD_ANCHOR is both the ledger's creation time and, wrongly, every
+# run's start — which is exactly the state the rebase has to undo.
+LOAD_ANCHOR = RUN_START
+CORPUS_NAME = "backfill-rebase-corpus"
+PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
+# (corpus_run_key, run_start_day, duration_hours) for a two-run company history
+# whose runs are more than a year apart.
+REBASE_SPECS = (
+    ("company_history:0001", 0, DURATION_H),
+    ("company_history:0002", 400, 72.0),
+)
 
 
 def _session() -> Session:
@@ -45,16 +69,26 @@ def _workspace(db: Session, slug: str = "backfill-corpus") -> Workspace:
     return workspace
 
 
-def _stale_corpus_run(db: Session, workspace: Workspace, *, corpus: bool = True) -> Run:
+def _stale_corpus_run(
+    db: Session,
+    workspace: Workspace,
+    *,
+    corpus: bool = True,
+    corpus_run_key: str = CORPUS_RUN_KEY,
+    name: str = "fp_mab_310_redwood_0015",
+    duration_h: float = DURATION_H,
+    feed_start_h: float = FEED_START_H,
+    induction_h: float = INDUCTION_H,
+) -> Run:
     """Create one run in the shape the corpus loader used to leave behind."""
     run = Run(
         workspace_id=workspace.id,
-        name="fp_mab_310_redwood_0015",
+        name=name,
         status="completed",
         timezone="America/Los_Angeles",
         run_start_ts_utc=RUN_START,
-        run_end_ts_utc=RUN_START + timedelta(hours=DURATION_H),
-        run_metadata={"corpus_run_key": "company_history:0015"} if corpus else {"synthetic": True},
+        run_end_ts_utc=RUN_START + timedelta(hours=duration_h),
+        run_metadata={"corpus_run_key": corpus_run_key} if corpus else {"synthetic": True},
     )
     db.add(run)
     db.flush()
@@ -66,7 +100,7 @@ def _stale_corpus_run(db: Session, workspace: Workspace, *, corpus: bool = True)
                 workspace_id=workspace.id,
                 run_id=run.id,
                 measurement_type_id=metric.id,
-                time_hours=index * 24.0,
+                time_hours=index * duration_h / 3,
                 ts_utc=None,
                 value_numeric=7.0,
                 quality="good",
@@ -74,9 +108,9 @@ def _stale_corpus_run(db: Session, workspace: Workspace, *, corpus: bool = True)
         )
     for event_type, time_hours in (
         ("inoculation", 0.0),
-        ("feed_start", FEED_START_H),
-        ("induction", INDUCTION_H),
-        ("harvest", DURATION_H),
+        ("feed_start", feed_start_h),
+        ("induction", induction_h),
+        ("harvest", duration_h),
     ):
         db.add(
             RunEvent(
@@ -88,9 +122,9 @@ def _stale_corpus_run(db: Session, workspace: Workspace, *, corpus: bool = True)
             )
         )
     for phase_type, start_h, end_h in (
-        ("batch", 0.0, FEED_START_H),
-        ("feed", FEED_START_H, FEED_START_H),
-        ("production", FEED_START_H, DURATION_H),
+        ("batch", 0.0, feed_start_h),
+        ("feed", feed_start_h, feed_start_h),
+        ("production", feed_start_h, duration_h),
     ):
         db.add(
             ProcessPhase(
@@ -103,6 +137,121 @@ def _stale_corpus_run(db: Session, workspace: Workspace, *, corpus: bool = True)
         )
     db.commit()
     return run
+
+
+def _corpus_manifest(tmp_path: Path, specs=REBASE_SPECS, *, corpus_name: str = CORPUS_NAME) -> Path:
+    """Write a manifest placing each run key at its own day offset.
+
+    Only corpus identity and the relative offsets matter here — nothing in the
+    rebase reads the CSV or truth artifacts — so the entries borrow a real
+    preview entry for every other field and recompute both fingerprints the way
+    the generator does.
+    """
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    source = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
+    entries = []
+    for corpus_run_key, run_start_day, duration_h in specs:
+        feed_start_h = round(duration_h / 4, 2)
+        induction_h = feed_start_h + 2.0
+        entry = dict(source)
+        entry.update(
+            corpus_name=corpus_name,
+            campaign=corpus_name,
+            corpus_run_key=corpus_run_key,
+            run_name=corpus_run_key.replace(":", "_"),
+            run_start_day=run_start_day,
+            expected_run_count=len(specs),
+            expected_measurement_count=None,
+            phases=[
+                {"phase_type": "batch", "start_time_hours": 0.0, "end_time_hours": feed_start_h},
+                {
+                    "phase_type": "feed",
+                    "start_time_hours": feed_start_h,
+                    "end_time_hours": induction_h,
+                },
+                {
+                    "phase_type": "production",
+                    "start_time_hours": induction_h,
+                    "end_time_hours": duration_h,
+                },
+            ],
+            events=[
+                {"event_type": "inoculation", "description": "Inoculation", "time_hours": 0.0},
+                {
+                    "event_type": "harvest",
+                    "description": "Harvest",
+                    "time_hours": duration_h,
+                },
+            ],
+            corpus_fingerprint="0" * 64,
+            entry_fingerprint="0" * 64,
+        )
+        manifest = SyntheticRunManifest.model_validate(entry)
+        entries.append(
+            manifest.model_copy(update={"entry_fingerprint": entry_fingerprint(manifest)})
+        )
+    fingerprint = sha256_json(
+        [
+            manifest_fingerprint_payload(manifest)
+            for manifest in sorted(entries, key=lambda item: item.corpus_run_key)
+        ]
+    )
+    path = tmp_path / "manifest.jsonl"
+    path.write_text(
+        "".join(
+            manifest.model_copy(update={"corpus_fingerprint": fingerprint}).model_dump_json() + "\n"
+            for manifest in entries
+        )
+    )
+    return path
+
+
+def _ledger(
+    db: Session,
+    workspace: Workspace,
+    manifest_path: Path,
+    *,
+    corpus_fingerprint: str | None = None,
+) -> CorpusLoad:
+    """Record the load the corpus runs came from, anchored at LOAD_ANCHOR."""
+    entries = read_manifest(manifest_path)
+    first = entries[0]
+    ledger = CorpusLoad(
+        workspace_id=workspace.id,
+        corpus_name=first["corpus_name"],
+        corpus_fingerprint=corpus_fingerprint or first["corpus_fingerprint"],
+        manifest_schema_version=first["manifest_schema_version"],
+        generator_revision=first["generator_revision"],
+        expected_run_count=len(entries),
+        actor_label="tests",
+        status="completed",
+        created_at=LOAD_ANCHOR,
+    )
+    db.add(ledger)
+    db.commit()
+    return ledger
+
+
+def _corpus_runs_at_load_time(db: Session, workspace: Workspace) -> list[Run]:
+    """Create one stale run per REBASE_SPECS entry, all starting at load time."""
+    return [
+        _stale_corpus_run(
+            db,
+            workspace,
+            corpus_run_key=corpus_run_key,
+            name=corpus_run_key.replace(":", "_"),
+            duration_h=duration_h,
+        )
+        for corpus_run_key, _run_start_day, duration_h in REBASE_SPECS
+    ]
+
+
+def _by_key(db: Session, workspace: Workspace) -> dict[str, Run]:
+    db.expire_all()
+    return {
+        run.run_metadata["corpus_run_key"]: run
+        for run in db.query(Run).filter(Run.workspace_id == workspace.id).all()
+    }
 
 
 def _phases(db: Session, run: Run) -> dict[str, ProcessPhase]:
@@ -223,5 +372,246 @@ def test_unknown_workspace_is_refused(requires_postgres):
         _workspace(db)
         with pytest.raises(BackfillCorpusTimestampsError, match="No workspace with slug"):
             backfill_workspace_corpus_timestamps(db, workspace_slug="not-a-workspace")
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebased_starts_match_the_loader_timeline(requires_postgres, tmp_path):
+    """The rebase puts each run exactly where a fresh load would put it."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        result = backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        entries = read_manifest(manifest_path)
+        timeline = corpus_timeline(entries, LOAD_ANCHOR)
+        assert result.timeline_epoch == timeline.epoch
+        assert result.starts_rebased == len(REBASE_SPECS)
+        runs = _by_key(db, workspace)
+        for entry in entries:
+            run = runs[entry["corpus_run_key"]]
+            assert run.run_start_ts_utc == timeline.run_start(entry)
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebase_restates_the_whole_run_from_its_new_start(requires_postgres, tmp_path):
+    """Measurements, events, phases and the run end follow the moved start."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        run = _by_key(db, workspace)["company_history:0001"]
+        start = run.run_start_ts_utc
+        assert start < RUN_START
+        for measurement in db.query(Measurement).filter(Measurement.run_id == run.id).all():
+            assert measurement.ts_utc == start + timedelta(hours=measurement.time_hours)
+        events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
+        by_type = {event.event_type: event.event_ts_utc for event in events}
+        assert by_type["inoculation"] == start
+        assert by_type["harvest"] == start + timedelta(hours=DURATION_H)
+        assert _phases(db, run)["batch"].start_ts_utc == start
+        assert run.run_end_ts_utc == start + timedelta(hours=DURATION_H)
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebase_spreads_the_corpus_over_distinct_days_inside_the_load(
+    requires_postgres,
+    tmp_path,
+):
+    """A company history spans months and never ends after it was loaded."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        runs = list(_by_key(db, workspace).values())
+        start_days = {run.run_start_ts_utc.date() for run in runs}
+        assert len(start_days) == len(REBASE_SPECS)
+        assert max(run.run_end_ts_utc for run in runs) <= LOAD_ANCHOR
+        assert min(run.run_start_ts_utc for run in runs) < LOAD_ANCHOR - timedelta(days=400)
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebase_dry_run_previews_the_real_run_without_writing(requires_postgres, tmp_path):
+    """The preview reports what the write reports, and changes nothing."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        preview = backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+            dry_run=True,
+        )
+
+        assert preview.dry_run is True
+        for run in _by_key(db, workspace).values():
+            assert run.run_start_ts_utc == RUN_START
+        assert db.query(Measurement).filter(Measurement.ts_utc.isnot(None)).count() == 0
+
+        written = backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        assert preview.timeline_epoch == written.timeline_epoch
+        assert preview.starts_rebased == written.starts_rebased
+        assert preview.measurements == written.measurements
+        assert preview.events == written.events
+        assert preview.phases == written.phases
+        assert preview.feed_phases_repaired == written.feed_phases_repaired
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_second_rebase_writes_nothing(requires_postgres, tmp_path):
+    """Re-running against the same manifest is a no-op, not a second move."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+        first = backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+        starts = {key: run.run_start_ts_utc for key, run in _by_key(db, workspace).items()}
+
+        repeat = backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        assert first.outcomes != ()
+        assert repeat.corpus_runs == len(REBASE_SPECS)
+        assert repeat.outcomes == ()
+        assert repeat.starts_rebased == 0
+        assert {key: run.run_start_ts_utc for key, run in _by_key(db, workspace).items()} == starts
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_a_manifest_from_another_generation_is_refused(requires_postgres, tmp_path):
+    """A fingerprint the ledger does not carry would move runs to wrong dates."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path, corpus_fingerprint="a" * 64)
+        _corpus_runs_at_load_time(db, workspace)
+
+        with pytest.raises(BackfillCorpusTimestampsError, match="not the corpus loaded into"):
+            backfill_workspace_corpus_timestamps(
+                db,
+                workspace_slug=workspace.slug,
+                manifest_path=manifest_path,
+            )
+
+        for run in _by_key(db, workspace).values():
+            assert run.run_start_ts_utc == RUN_START
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_a_corpus_run_the_manifest_omits_is_refused(requires_postgres, tmp_path):
+    """Rebasing part of a workspace's corpus would leave it half-moved."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus", specs=REBASE_SPECS[:1])
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        with pytest.raises(BackfillCorpusTimestampsError, match="company_history:0002"):
+            backfill_workspace_corpus_timestamps(
+                db,
+                workspace_slug=workspace.slug,
+                manifest_path=manifest_path,
+            )
+
+        for run in _by_key(db, workspace).values():
+            assert run.run_start_ts_utc == RUN_START
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_a_corpus_the_workspace_never_loaded_is_refused(requires_postgres, tmp_path):
+    """Without a ledger there is no anchor, so there is nothing to rebase onto."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _corpus_runs_at_load_time(db, workspace)
+
+        with pytest.raises(BackfillCorpusTimestampsError, match="no load ledger for corpus"):
+            backfill_workspace_corpus_timestamps(
+                db,
+                workspace_slug=workspace.slug,
+                manifest_path=manifest_path,
+            )
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_without_the_manifest_the_sweep_leaves_starts_alone(requires_postgres, tmp_path):
+    """The default mode is unchanged: it repairs around each run's own start."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        result = backfill_workspace_corpus_timestamps(db, workspace_slug=workspace.slug)
+
+        assert result.timeline_epoch is None
+        assert result.starts_rebased == 0
+        for run in _by_key(db, workspace).values():
+            assert run.run_start_ts_utc == RUN_START
     finally:
         db.close()
