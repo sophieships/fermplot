@@ -55,19 +55,36 @@ export const RunSummarySchema = z.object({
   duration_hours: z.number().nonnegative().finite().nullable().optional(),
 });
 
-export const RunDetailSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().min(1).nullable().optional(),
-  status: z.nativeEnum(RunStatus),
-  timezone: z.string().min(1).nullable().optional(),
-  run_start_ts_utc: z.string().nullable().optional(),
-  run_end_ts_utc: z.string().nullable().optional(),
-  run_metadata: z.record(z.string(), z.unknown()).nullable().optional(),
-  experiment_id: z.string().min(1).nullable().optional(),
-  created_at: z.string(),
-  updated_at: z.string(),
-});
+/**
+ * One run's detail response.
+ *
+ * The metadata bag arrives as `metadata`, not `run_metadata`: the server field is
+ * `RunDetail.run_metadata` with `alias="metadata"` (`backend/app/schemas/runs.py:85`) and
+ * FastAPI serializes response models by alias, so `run_metadata` is a name that only ever
+ * exists on the server side of the wire. Reading it here left every consumer with
+ * `undefined` -- the Overview tab's corpus Details block and its raw Metadata card both
+ * rendered nothing at all (#539).
+ *
+ * The wire key is read and re-exposed under the internal name the UI already uses rather
+ * than renamed through every consumer, so `metadata` stays the one place the alias is
+ * known. `RunSummary` needs none of this: the list response carries the corpus fields as
+ * real, unaliased columns.
+ */
+export const RunDetailSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    description: z.string().min(1).nullable().optional(),
+    status: z.nativeEnum(RunStatus),
+    timezone: z.string().min(1).nullable().optional(),
+    run_start_ts_utc: z.string().nullable().optional(),
+    run_end_ts_utc: z.string().nullable().optional(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    experiment_id: z.string().min(1).nullable().optional(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  })
+  .transform(({ metadata, ...run }) => ({ ...run, run_metadata: metadata ?? null }));
 
 /**
  * The statuses a run PATCH may set.
