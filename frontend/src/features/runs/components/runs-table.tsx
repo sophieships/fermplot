@@ -307,20 +307,14 @@ export function RunsTable({
 
   const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
 
-  const [viewportHeight, setViewportHeight] = useState<number>(0);
-  useEffect(() => {
-    const updateHeight = () => setViewportHeight(window.innerHeight);
-    updateHeight();
-    window.addEventListener('resize', updateHeight);
-    return () => window.removeEventListener('resize', updateHeight);
-  }, []);
-
-  const gridHeightPx = Math.max(360, viewportHeight - 220);
   const rowHeight = density === 'compact' ? 28 : 38;
   const headerHeight = density === 'compact' ? 30 : 40;
 
   return (
-    <div className="ag-theme-balham w-full" style={{ height: gridHeightPx }}>
+    // Fills whatever box the page gives it. It used to measure the window and subtract a
+    // constant 220px for the chrome above, which was wrong the moment that chrome changed
+    // height -- expanding the run filters pushed the pagination off the screen.
+    <div className="ag-theme-balham h-full min-h-[360px] w-full">
       <AgGridReact
         ref={gridRef}
         theme={themeClass}

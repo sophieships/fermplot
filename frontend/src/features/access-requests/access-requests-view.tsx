@@ -2,6 +2,7 @@
 
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { PageContainer } from '@/components/page-container';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -78,7 +79,7 @@ export default function AccessRequestsView(): React.ReactElement {
   const query = useAccessRequests(status, { enabled: isPlatformAdmin });
   const { approve, decline, resendInvite } = useAccessRequestMutations();
 
-  if (isLoading) return <div className="p-6" />;
+  if (isLoading) return <PageContainer />;
   if (!isPlatformAdmin) return <AdminsOnly />;
 
   const handleApprove = (body: ApproveAccessRequestBody) => {
@@ -119,7 +120,7 @@ export default function AccessRequestsView(): React.ReactElement {
   const requests = query.data?.requests ?? [];
 
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <PageContainer className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
@@ -252,6 +253,6 @@ export default function AccessRequestsView(): React.ReactElement {
       </Dialog>
 
       <InviteLinkDialog invite={issuedInvite} onClose={() => setIssuedInvite(null)} />
-    </div>
+    </PageContainer>
   );
 }

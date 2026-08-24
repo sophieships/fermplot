@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { PageContainer } from '@/components/page-container';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -298,22 +299,29 @@ function RunsViewContent() {
   }
 
   return (
-    <div className="space-y-4">
-      <RunsFilters
-        filters={filters}
-        onFiltersChange={handleFiltersChange}
-        groupBy={groupBy}
-        onGroupByChange={setGroupBy}
-        facets={facets}
-        rangeStart={total === 0 ? 0 : offset + 1}
-        rangeEnd={Math.min(offset + runs.length, total)}
-        filteredTotal={total}
-        onExport={() => handleExport('csv')}
-        showExport={selectionCount === 0}
-        experimentName={
-          filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
-        }
-      />
+    // A column that owns the height the shell gives it: the table scrolls inside it and
+    // the pagination sits under the table, on screen. It used to be an ordinary stacked
+    // block over a table sized to `100vh - 220px`, a constant that knew nothing about the
+    // filter bar above it -- so expanding "More filters" pushed Page 1 of 1 / Previous /
+    // Next off the bottom of the window.
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="shrink-0">
+        <RunsFilters
+          filters={filters}
+          onFiltersChange={handleFiltersChange}
+          groupBy={groupBy}
+          onGroupByChange={setGroupBy}
+          facets={facets}
+          rangeStart={total === 0 ? 0 : offset + 1}
+          rangeEnd={Math.min(offset + runs.length, total)}
+          filteredTotal={total}
+          onExport={() => handleExport('csv')}
+          showExport={selectionCount === 0}
+          experimentName={
+            filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
+          }
+        />
+      </div>
 
       {selectionCount > 0 && (
         <SelectionToolbar
@@ -375,22 +383,28 @@ function RunsViewContent() {
         />
       ) : (
         <>
-          <RunsTable
-            runs={runs}
-            loading={loading}
-            onRowClick={() => {}}
-            selectedRunIds={selectedRunIds}
-            onSelectionChange={updateSelection}
-            groupBy={groupBy}
-            density={density}
-            experimentNames={experimentNames}
-          />
-          <RunsPagination
-            offset={offset}
-            limit={RUNS_PAGE_SIZE}
-            total={total}
-            onOffsetChange={setOffset}
-          />
+          {/* min-h-0 is what lets the grid shrink: without it the flex item's automatic
+              minimum is its content height and the column overflows instead of scrolling. */}
+          <div className="min-h-0 flex-1">
+            <RunsTable
+              runs={runs}
+              loading={loading}
+              onRowClick={() => {}}
+              selectedRunIds={selectedRunIds}
+              onSelectionChange={updateSelection}
+              groupBy={groupBy}
+              density={density}
+              experimentNames={experimentNames}
+            />
+          </div>
+          <div className="shrink-0">
+            <RunsPagination
+              offset={offset}
+              limit={RUNS_PAGE_SIZE}
+              total={total}
+              onOffsetChange={setOffset}
+            />
+          </div>
         </>
       )}
     </div>
@@ -399,12 +413,12 @@ function RunsViewContent() {
 
 export default function RunsView() {
   return (
-    <div className="px-4 lg:px-6 2xl:px-8 py-4">
+    <PageContainer fill>
       <RunsViewErrorBoundary>
         <Suspense fallback={<RunsSkeleton />}>
           <RunsViewContent />
         </Suspense>
       </RunsViewErrorBoundary>
-    </div>
+    </PageContainer>
   );
 }
