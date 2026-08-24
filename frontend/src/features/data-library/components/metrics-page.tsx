@@ -1,7 +1,9 @@
 'use client';
 
 import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
+import Link from 'next/link';
 import { useState } from 'react';
+import { PageContainer } from '@/components/page-container';
 import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
@@ -13,6 +15,30 @@ import { MetricForm } from './metric-form';
 import { MetricsEmptyState } from './metrics-empty-state';
 import { MetricsList } from './metrics-list';
 import { MetricsSkeleton } from './metrics-skeleton';
+
+/**
+ * The page heading.
+ *
+ * The route had none: it opened straight into two cards butted against both viewport
+ * edges, with nothing naming the page or saying what the catalog is for. It is reachable
+ * from the nav now, which makes the missing title the first thing a visitor notices.
+ */
+function MetricsHeader(): React.ReactElement {
+  return (
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Metrics</h1>
+        <p className="text-muted-foreground mt-1 text-sm">
+          The vocabulary uploaded columns are mapped onto. Every metric here can be assigned to a
+          column on a run&rsquo;s Mappings tab.
+        </p>
+      </div>
+      <Button asChild variant="outline" size="sm">
+        <Link href="/data-library">Back to Data Library</Link>
+      </Button>
+    </div>
+  );
+}
 
 function EmptySelectionState() {
   return (
@@ -80,7 +106,7 @@ export function MetricsPage() {
 
   if (isError) {
     return (
-      <div className="flex h-[calc(100vh-4rem)] items-center justify-center p-4">
+      <PageContainer className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center space-y-4">
           <IconAlertCircle className="h-12 w-12 text-destructive mx-auto" />
           <h2 className="text-lg font-semibold">Failed to load metrics</h2>
@@ -91,18 +117,21 @@ export function MetricsPage() {
           </p>
           <Button onClick={() => refetch()}>Try Again</Button>
         </div>
-      </div>
+      </PageContainer>
     );
   }
 
   if (isLoading || authLoading) {
     return (
-      <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
-        <div className="w-80 flex-shrink-0">
-          <MetricsSkeleton />
+      <PageContainer fill>
+        <MetricsHeader />
+        <div className="flex min-h-0 flex-1 gap-4">
+          <div className="w-80 flex-shrink-0">
+            <MetricsSkeleton />
+          </div>
+          <div className="flex-1" />
         </div>
-        <div className="flex-1" />
-      </div>
+      </PageContainer>
     );
   }
 
@@ -110,54 +139,62 @@ export function MetricsPage() {
 
   return (
     <>
-      <div className="flex h-[calc(100vh-4rem)] gap-4 p-4">
-        <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
-          <div className="flex h-full flex-col">
-            <div className="flex items-center justify-between border-b p-4">
-              <h2 className="font-semibold">Metrics</h2>
-              {isAdmin && (
-                <Button size="sm" onClick={() => openForm()}>
-                  <IconPlus className="mr-1 h-4 w-4" />
-                  New
-                </Button>
-              )}
-            </div>
-            <div className="flex-1 overflow-hidden p-4">
-              {hasGroups ? (
-                <MetricsList
-                  groups={sortedGroups}
-                  selectedMetricCode={selectedMetricCode}
-                  onSelectMetric={setSelectedMetricCode}
-                  searchQuery={internalSearchQuery}
-                  onSearchChange={handleSearchChange}
-                  showAdminFilters={isAdmin}
-                  includeInactive={includeInactive}
-                  includeUnreviewed={includeUnreviewed}
-                  onIncludeInactiveChange={setIncludeInactive}
-                  onIncludeUnreviewedChange={setIncludeUnreviewed}
-                />
-              ) : (
-                <MetricsEmptyState searchQuery={internalSearchQuery} onReset={handleResetSearch} />
-              )}
+      <PageContainer fill>
+        <MetricsHeader />
+        {/* The two panels share the height the shell hands the page; each scrolls its own
+            body rather than the window. */}
+        <div className="flex min-h-0 flex-1 gap-4">
+          <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
+            <div className="flex h-full flex-col">
+              <div className="flex items-center justify-between border-b p-4">
+                <h2 className="font-semibold">Metrics</h2>
+                {isAdmin && (
+                  <Button size="sm" onClick={() => openForm()}>
+                    <IconPlus className="mr-1 h-4 w-4" />
+                    New
+                  </Button>
+                )}
+              </div>
+              <div className="flex-1 overflow-hidden p-4">
+                {hasGroups ? (
+                  <MetricsList
+                    groups={sortedGroups}
+                    selectedMetricCode={selectedMetricCode}
+                    onSelectMetric={setSelectedMetricCode}
+                    searchQuery={internalSearchQuery}
+                    onSearchChange={handleSearchChange}
+                    showAdminFilters={isAdmin}
+                    includeInactive={includeInactive}
+                    includeUnreviewed={includeUnreviewed}
+                    onIncludeInactiveChange={setIncludeInactive}
+                    onIncludeUnreviewedChange={setIncludeUnreviewed}
+                  />
+                ) : (
+                  <MetricsEmptyState
+                    searchQuery={internalSearchQuery}
+                    onReset={handleResetSearch}
+                  />
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex-1 overflow-auto rounded-lg border bg-card">
-          {selectedMetricCode ? (
-            <MetricDetailPanel
-              metricCode={selectedMetricCode}
-              onEdit={openForm}
-              onDelete={handleDelete}
-              onReview={(code) => reviewMutation.mutate(code)}
-              isReviewing={reviewMutation.isPending}
-              canManage={isAdmin}
-            />
-          ) : (
-            <EmptySelectionState />
-          )}
+          <div className="flex-1 overflow-auto rounded-lg border bg-card">
+            {selectedMetricCode ? (
+              <MetricDetailPanel
+                metricCode={selectedMetricCode}
+                onEdit={openForm}
+                onDelete={handleDelete}
+                onReview={(code) => reviewMutation.mutate(code)}
+                isReviewing={reviewMutation.isPending}
+                canManage={isAdmin}
+              />
+            ) : (
+              <EmptySelectionState />
+            )}
+          </div>
         </div>
-      </div>
+      </PageContainer>
 
       {isAdmin && (
         <MetricForm

@@ -61,25 +61,55 @@ export function ThemeToggle(): React.ReactElement | null {
   );
 }
 
+/** system -> light -> dark -> system. `theme` is the stored choice, so it is what cycles. */
+const THEME_CYCLE = ['system', 'light', 'dark'] as const;
+
+type ThemeChoice = (typeof THEME_CYCLE)[number];
+
+const THEME_LABELS: Record<ThemeChoice, string> = {
+  system: 'system',
+  light: 'light',
+  dark: 'dark',
+};
+
+function asThemeChoice(value: string | undefined): ThemeChoice {
+  return THEME_CYCLE.find((choice) => choice === value) ?? 'system';
+}
+
+function nextTheme(current: ThemeChoice): ThemeChoice {
+  return THEME_CYCLE[(THEME_CYCLE.indexOf(current) + 1) % THEME_CYCLE.length];
+}
+
 export function ThemeToggleButton(): React.ReactElement {
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const mounted = useMounted();
 
-  const icon =
-    mounted && theme === 'dark' ? (
-      <IconSun className="h-4 w-4" />
-    ) : (
-      <IconMoon className="h-4 w-4" />
-    );
-
-  function handleClick(): void {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
-  }
+  // Three states, not two: the old toggle wrote only "light" or "dark", so the first
+  // click left System behind for good. The icon reads `resolvedTheme` -- what is
+  // actually on screen -- rather than the stored choice, which is why it used to lag a
+  // click behind: with System resolving to dark the moon was already showing, and
+  // clicking it stored "dark" for the same appearance and no visible response.
+  const current = mounted ? asThemeChoice(theme) : 'system';
+  const upcoming = nextTheme(current);
+  const isDark = mounted && resolvedTheme === 'dark';
 
   return (
-    <Button variant="ghost" size="icon" onClick={handleClick}>
-      {icon}
-      <span className="sr-only">Toggle theme</span>
+    <Button
+      variant="ghost"
+      size="icon"
+      // A cycle rather than a menu: a header affordance used often and configured
+      // rarely, with the explicit three-way picker one click away in Settings.
+      onClick={() => setTheme(upcoming)}
+      aria-label={`Theme: ${THEME_LABELS[current]}. Switch to ${THEME_LABELS[upcoming]}`}
+      title={`Theme: ${THEME_LABELS[current]}`}
+    >
+      {current === 'system' ? (
+        <IconDeviceDesktop className="h-4 w-4" />
+      ) : isDark ? (
+        <IconMoon className="h-4 w-4" />
+      ) : (
+        <IconSun className="h-4 w-4" />
+      )}
     </Button>
   );
 }

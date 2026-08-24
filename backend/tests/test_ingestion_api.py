@@ -195,18 +195,51 @@ class _FakeIngestionQuery:
     def all(self):
         end = None if self._limit is None else self._offset + self._limit
         return [
-            (row["job"], row["run_id"], row["run_name"], row["filename"])
+            (
+                row["job"],
+                row["run_id"],
+                row["run_name"],
+                row["file_id"],
+                row["filename"],
+                row["file_size"],
+            )
             for row in self.rows[self._offset : end]
         ]
+
+
+class _FakeRowCountQuery:
+    """The grouped count of curated measurements per uploaded file.
+
+    Filters are not evaluated: the endpoint restricts the count to the page's file ids,
+    and a double that re-derived that restriction would be testing itself.
+    """
+
+    def __init__(self, counts):
+        self.counts = counts
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def group_by(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        return list(self.counts.items())
 
 
 class _FakeIngestionListDB:
     """Session double returning one shared, stateful query; build a fresh instance per call."""
 
-    def __init__(self, rows):
+    def __init__(self, rows, row_counts=None):
         self.query_object = _FakeIngestionQuery(rows)
+        self.row_count_query = _FakeRowCountQuery(row_counts or {})
 
     def query(self, *entities):
+        # The endpoint runs a second, unrelated query for the row counts; handing it the
+        # stateful listing double would let its filters mutate the rows under assertion.
+        first = entities[0] if entities else None
+        if getattr(first, "table", None) is not None and first.table.name == "measurements":
+            return self.row_count_query
         return self.query_object
 
 
@@ -217,12 +250,17 @@ def _row(
     created_at: datetime = BASE_TIME,
     run_name: str = "Run A",
     filename: str | None = "batch.csv",
+    file_size: int | None = 2048,
 ) -> dict:
     return {
         "workspace_id": workspace_id,
         "run_id": uuid4(),
         "run_name": run_name,
+        # The outer join to uploaded_files yields nulls together: no file, no id and no
+        # size either.
+        "file_id": uuid4() if filename is not None else None,
         "filename": filename,
+        "file_size": file_size if filename is not None else None,
         "job": IngestionJob(
             id=uuid4(),
             data_source_id=uuid4(),
@@ -303,6 +341,29 @@ def test_list_ingestions_returns_run_and_file_context(workspace_enforcement):
     assert listed.filename == "fedbatch.csv"
     assert listed.data_source_id == str(row["job"].data_source_id)
     assert jobs[str(api_row["job"].id)].filename is None
+
+
+def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
+    """"Completed" does not say whether any data arrived; the row count does."""
+    workspace_id = uuid4()
+    landed = _row(workspace_id, filename="fedbatch.csv", file_size=4096)
+    landed_nothing = _row(workspace_id, filename="empty.csv", file_size=12)
+    from_an_api = _row(workspace_id, filename=None)
+    db = _FakeIngestionListDB(
+        [landed, landed_nothing, from_an_api],
+        row_counts={landed["file_id"]: 1_204},
+    )
+
+    jobs = {job.id: job for job in _list_ingestions(db, _viewer(workspace_id)).jobs}
+
+    assert jobs[str(landed["job"].id)].row_count == 1_204
+    assert jobs[str(landed["job"].id)].file_size_bytes == 4096
+    # A file that produced nothing counts zero -- a real answer, and the one that tells
+    # the reader to go look at the mappings.
+    assert jobs[str(landed_nothing["job"].id)].row_count == 0
+    # A source with no file has nothing to count against, which is not the same as zero.
+    assert jobs[str(from_an_api["job"].id)].row_count is None
+    assert jobs[str(from_an_api["job"].id)].file_size_bytes is None
 
 
 def test_list_ingestions_paginates_newest_first(workspace_enforcement):

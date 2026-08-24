@@ -64,6 +64,12 @@ class RunSummary(BaseModel):
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
+    # How long the run lasted, in hours. Taken from run_start/run_end when the export
+    # carried absolute timestamps, and otherwise from the extent of the curated relative
+    # time axis, which is all a run ingested from a CSV of elapsed hours ever has. None
+    # means neither was available -- an empty run, or one whose measurements have no
+    # time span yet -- and the client shows nothing rather than a zero.
+    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class RunDetail(BaseModel):

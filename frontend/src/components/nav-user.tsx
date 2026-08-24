@@ -158,11 +158,17 @@ export function NavUser(): React.ReactElement {
               <IconDotsVertical className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
+          {/* The trigger sits in the sidebar footer, so a menu anchored to its bottom
+              edge ran off the viewport and covered the trigger it belongs to. Anchored to
+              the trigger's start instead, kept a gutter away from the window edges, and
+              capped at the space Radix measured so a long workspace list scrolls inside
+              the menu rather than past the screen. */}
           <DropdownMenuContent
-            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-            side={isMobile ? 'bottom' : 'right'}
-            align="end"
+            className="max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-56 overflow-y-auto rounded-lg"
+            side={isMobile ? 'top' : 'right'}
+            align="start"
             sideOffset={4}
+            collisionPadding={12}
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">

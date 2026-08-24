@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { LineSeriesOption } from 'echarts/charts';
+import type { BarSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -208,11 +208,10 @@ describe('UsageChart ECharts registration', () => {
   // rendered markup -- not the option -- is what proves the module is installed.
   it.each([false, true])('draws every series the option declares (isDark=%s)', (isDark) => {
     const container = renderExpectingNoMissingModules(isDark);
-    const series = buildUsageChartOption(isDark, BUCKETS).series as LineSeriesOption[];
+    const series = buildUsageChartOption(isDark, BUCKETS).series as BarSeriesOption[];
 
     for (const entry of series) {
       const color = entry.itemStyle?.color;
-      expect(container.querySelectorAll(`path[stroke="${color}"]`).length).toBeGreaterThan(0);
       expect(container.querySelectorAll(`path[fill="${color}"]`).length).toBeGreaterThan(0);
     }
   });
@@ -225,6 +224,7 @@ describe('UsageChart ECharts registration', () => {
 
     expect(option?.grid).toHaveLength(1);
     expect(option?.tooltip).toHaveLength(1);
+    expect(option?.legend).toHaveLength(1);
   });
 
   // The renderer is the one module the SVG-based tests above cannot exercise, and
@@ -242,7 +242,7 @@ describe('UsageChart ECharts registration', () => {
 describe('UsageChart option', () => {
   it('plots the bucketed counts against their UTC days', () => {
     const option = buildUsageChartOption(false, BUCKETS);
-    const series = option.series as LineSeriesOption[];
+    const series = option.series as BarSeriesOption[];
 
     expect(option.xAxis).toMatchObject({ data: ['Aug 14', 'Aug 15'] });
     expect(series.map((entry) => entry.name)).toEqual(['Runs', 'Ingestions']);
@@ -252,21 +252,47 @@ describe('UsageChart option', () => {
     ]);
   });
 
-  it('draws two stacked smooth area series in the brand colours', () => {
-    const series = buildUsageChartOption(false, BUCKETS).series as LineSeriesOption[];
+  it('draws side-by-side bars, not an interpolated stack', () => {
+    // Ten events on a single day were drawn as a smooth stacked area, which read as a
+    // bell curve spanning the whole window. Daily counts are discrete, so they get bars,
+    // and they are not stacked: the card answers "how many runs, how many ingestions",
+    // not "what do the two add up to".
+    const series = buildUsageChartOption(false, BUCKETS).series as BarSeriesOption[];
 
-    expect(series.map((entry) => entry.itemStyle?.color)).toEqual(['#3b82f6', '#10b981']);
+    expect(series.map((entry) => entry.itemStyle?.color)).toEqual(['#3b82f6', '#0d9f74']);
     for (const entry of series) {
-      expect(entry.type).toBe('line');
-      expect(entry.stack).toBe('Total');
-      expect(entry.smooth).toBe(true);
-      expect(entry.areaStyle).toEqual({ color: entry.itemStyle?.color, opacity: 0.2 });
+      expect(entry.type).toBe('bar');
+      expect(entry.stack).toBeUndefined();
     }
+  });
+
+  it('labels both series with a legend', () => {
+    // Two series carried by colour alone is the accessibility failure the audit found.
+    const option = buildUsageChartOption(false, BUCKETS);
+
+    expect(option.legend).toBeDefined();
+    expect((option.series as BarSeriesOption[]).map((entry) => entry.name)).toEqual([
+      'Runs',
+      'Ingestions',
+    ]);
+  });
+
+  it('steps the count axis in whole events', () => {
+    expect(buildUsageChartOption(false, BUCKETS).yAxis).toMatchObject({ minInterval: 1 });
+  });
+
+  it('ends the axis on the last day it plots', () => {
+    // The categories are exactly the days handed in, and `utcDayKeys` ends on today, so
+    // there is no room for a tick past the window.
+    expect(buildUsageChartOption(false, BUCKETS).xAxis).toMatchObject({
+      data: ['Aug 14', 'Aug 15'],
+    });
   });
 
   it('triggers the tooltip on the axis and footnotes the sampling cap on both series', () => {
     expect(buildUsageChartOption(false, BUCKETS).tooltip).toEqual({
       trigger: 'axis',
+      axisPointer: { type: 'shadow' },
       formatter: formatUsageTooltip,
     });
 

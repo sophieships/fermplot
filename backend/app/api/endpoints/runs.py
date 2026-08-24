@@ -333,6 +333,58 @@ def _run_summary_columns():
     )
 
 
+SECONDS_PER_HOUR = 3600.0
+
+
+def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> float | None:
+    """Hours between a run's absolute start and end, or None when either is missing.
+
+    A negative span is discarded rather than shown: it means the two columns disagree,
+    and "-3 h" on a run list is a worse answer than no answer.
+    """
+    if start is None or end is None:
+        return None
+    hours = (end - start).total_seconds() / SECONDS_PER_HOUR
+    return hours if hours >= 0 else None
+
+
+def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[str, float]:
+    """Elapsed hours per run, taken from the extent of its curated relative time axis.
+
+    The fallback for runs ingested from a CSV of elapsed hours, which is most of them:
+    the export carries `time_hours` and no wall-clock timestamps at all, so `run_start`
+    and `run_end` are null and the list showed "--" for both.
+
+    One grouped query over the ids on the page, not a correlated subquery per row.
+    """
+    if not run_ids:
+        return {}
+    rows = (
+        scope_workspace_query(
+            db.query(
+                Measurement.run_id,
+                func.min(Measurement.time_hours),
+                func.max(Measurement.time_hours),
+            ),
+            Measurement.workspace_id,
+            actor,
+        )
+        .filter(Measurement.run_id.in_(run_ids))
+        .group_by(Measurement.run_id)
+        .all()
+    )
+    durations: dict[str, float] = {}
+    for run_id, lowest, highest in rows:
+        if lowest is None or highest is None:
+            continue
+        span = float(highest) - float(lowest)
+        # A run with a single reading has a real extent of zero, which is not a duration
+        # anyone wants shown as "0 h" -- it reads as "finished instantly".
+        if span > 0:
+            durations[str(run_id)] = span
+    return durations
+
+
 def _run_summary_from_row(row) -> RunSummary:
     return RunSummary(
         id=str(row.id),
@@ -354,6 +406,7 @@ def _run_summary_from_row(row) -> RunSummary:
         campaign=row.campaign,
         seed=row.seed,
         tags=row.tags,
+        duration_hours=_duration_from_timestamps(row.run_start_ts_utc, row.run_end_ts_utc),
     )
 
 
@@ -394,6 +447,9 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             if isinstance(tags, list) and all(isinstance(tag, str) and len(tag) > 0 for tag in tags)
             else None
         ),
+        # Timestamps only here: this builds a summary from one already-loaded Run, and the
+        # measurement extent is a grouped query the list route runs once for its whole page.
+        duration_hours=_duration_from_timestamps(run.run_start_ts_utc, run.run_end_ts_utc),
     )
 
 
@@ -777,8 +833,21 @@ async def list_runs(
         .all()
     )
 
+    summaries = [_run_summary_from_row(row) for row in rows]
+    # Only the rows that have no absolute span to report, so a workspace whose exports
+    # carry real timestamps never pays for the measurement scan.
+    without_timestamps = [
+        row.id
+        for row, summary in zip(rows, summaries, strict=True)
+        if summary.duration_hours is None
+    ]
+    measured = _measured_durations(db, actor, without_timestamps)
+    for summary in summaries:
+        if summary.duration_hours is None:
+            summary.duration_hours = measured.get(summary.id)
+
     return RunListResponse(
-        runs=[_run_summary_from_row(row) for row in rows],
+        runs=summaries,
         total=total,
         limit=limit,
         offset=offset,
