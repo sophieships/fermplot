@@ -165,6 +165,7 @@ class AnalysisWarningCode(StrEnum):
     METADATA_INCOMPLETE = "metadata_incomplete"
     MISSING_RELATIVE_TIME = "missing_relative_time"
     NON_NUMERIC_SKIPPED = "non_numeric_skipped"
+    NO_CURATED_MEASUREMENTS = "no_curated_measurements"
 
 
 class AnalysisWarning(TypedDict):

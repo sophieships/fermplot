@@ -89,7 +89,7 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
     assert "Starting app" not in completed.stdout
 
 
-def test_entrypoint_seeds_personas_and_metrics_after_runtime_readiness(tmp_path: Path):
+def test_entrypoint_seeds_metric_catalog_before_runtime_readiness(tmp_path: Path):
     executable = _failing_python(tmp_path)
     executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
     call_log = tmp_path / "python-calls.log"
@@ -114,12 +114,78 @@ def test_entrypoint_seeds_personas_and_metrics_after_runtime_readiness(tmp_path:
 
     assert completed.returncode == 0
     calls = call_log.read_text().splitlines()
+    # Readiness refuses an empty catalog, so the seed has to precede it.
+    assert calls.index("-m app.db.seeds.runner metrics") < calls.index(
+        "-m app.db.workspace_readiness"
+    )
     assert calls.index("-m app.db.workspace_readiness") < calls.index(
         "-m app.db.seeds.runner development"
     )
-    assert calls.index("-m app.db.seeds.runner development") < calls.index(
-        "-m app.db.seeds.runner metrics"
+
+
+@pytest.mark.parametrize("environment_name", ["production", "staging"])
+def test_entrypoint_seeds_metric_catalog_outside_development(
+    tmp_path: Path,
+    environment_name: str,
+):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
+        "DATABASE_URL": "postgresql://app@database/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+        "ENV": environment_name,
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
+
+    assert completed.returncode == 0
+    calls = call_log.read_text().splitlines()
+    assert calls == [
+        "-",
+        "-m alembic upgrade head",
+        "-m app.db.seeds.runner metrics",
+        "-m app.db.workspace_readiness",
+    ]
+    # Identity seeding stays development-only.
+    assert "-m app.db.seeds.runner development" not in calls
+
+
+def test_entrypoint_seeds_metric_catalog_without_workspace_enforcement(tmp_path: Path):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    call_log = tmp_path / "python-calls.log"
+    environment = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
+        "DATABASE_URL": "postgresql://app@database/fermplot",
+        "WORKSPACE_ENFORCEMENT_ENABLED": "false",
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "true"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0
+    assert "-m app.db.seeds.runner metrics" in call_log.read_text().splitlines()
 
 
 @pytest.mark.parametrize(
@@ -186,9 +252,9 @@ def test_entrypoint_runs_exact_development_data_profile(
     assert calls == [
         "-",
         "-m alembic upgrade head",
+        "-m app.db.seeds.runner metrics",
         "-m app.db.workspace_readiness",
         "-m app.db.seeds.runner development",
-        "-m app.db.seeds.runner metrics",
         *corpus_calls,
     ]
 

@@ -9,11 +9,36 @@ import { Separator } from '@/components/ui/separator';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { formatShortcutKey } from '@/lib/keyboard-shortcuts';
 
+const ID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^\d+$/i;
+
+/**
+ * Build the header title from the route.
+ *
+ * The old version lower-cased everything after the first character and replaced
+ * only the first hyphen, so `/analytics/compare` read "Analytics/compare" and
+ * `/data-library/metrics` read "Data library/metrics". Record ids are dropped
+ * because the page that owns them prints a real breadcrumb of its own.
+ */
+export function pageTitleFromPathname(pathname: string): string {
+  const segments = pathname
+    .split('/')
+    .filter(Boolean)
+    .filter((segment) => !ID_SEGMENT.test(segment));
+  if (segments.length === 0) return 'Dashboard';
+  return segments
+    .map((segment) =>
+      segment
+        .split('-')
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' ')
+    )
+    .join(' / ');
+}
+
 export function SiteHeader(): React.ReactElement {
   const pathname = usePathname();
   const { isMac, openModal } = useKeyboardShortcuts();
-  let pageTitle = pathname === '/' ? 'Dashboard' : pathname.substring(1).replace('-', ' ');
-  pageTitle = pageTitle.charAt(0).toUpperCase() + pageTitle.slice(1);
+  const pageTitle = pageTitleFromPathname(pathname);
 
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">

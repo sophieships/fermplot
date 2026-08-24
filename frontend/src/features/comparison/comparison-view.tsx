@@ -36,12 +36,14 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { useComparisonParams } from './hooks/use-comparison-params';
 import {
   comparisonSeriesTableRows,
   metricLabel,
   shouldFallbackToRelativeAlignment,
 } from './lib/comparison-chart-options';
+import { comparisonEmptyState, comparisonWarningLabel } from './lib/comparison-empty-state';
 
 // ECharts and react-window were 211 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
@@ -57,6 +59,10 @@ const SmallMultiplesGrid = dynamic(
 );
 
 const RUN_SELECTOR_PAGE_SIZE = 50;
+// `data-[state=on]:bg-accent` alone is indistinguishable from the card behind it in
+// both themes, so a segmented control looked like it had no selection at all.
+const SEGMENTED_TOGGLE_CLASS =
+  'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm';
 const RELATIVE_ALIGNMENT_FALLBACK_NOTICE =
   'Absolute time had no plottable timestamps, so this view switched to relative time.';
 
@@ -230,7 +236,7 @@ function ComparisonWarnings({ comparison }: { comparison: RunComparisonResponse 
             key={`${warning.code}-${String(detail.run_id ?? 'all')}-${String(detail.variable_name ?? index)}`}
             className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
           >
-            <div className="font-medium">{warning.code}</div>
+            <div className="font-medium">{comparisonWarningLabel(warning.code)}</div>
             <div>{warning.message}</div>
           </div>
         );
@@ -320,6 +326,12 @@ export default function ComparisonView() {
     setAlignmentMode,
     setViewMode,
     updateParams,
+    compatibilityMode,
+    setCompatibilityMode,
+    eventAnchor,
+    phaseFilter,
+    requestedUnit,
+    setContext,
   } = useComparisonParams();
 
   const [allRuns, setAllRuns] = useState<RunSummary[]>([]);
@@ -336,13 +348,19 @@ export default function ComparisonView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonError, setComparisonError] = useState<string | null>(null);
-  const [eventAnchor, setEventAnchor] = useState('');
-  const [phaseFilter, setPhaseFilter] = useState('');
-  const [requestedUnit, setRequestedUnit] = useState('');
-  const [compatibilityMode, setCompatibilityMode] = useState<'warn' | 'strict'>('warn');
+  // The URL owns the Context values so they survive a reload or a shared link; the
+  // draft exists only so typing does not push a history entry per keystroke.
+  const urlContext = useMemo(
+    () => ({ eventAnchor, phaseFilter, requestedUnit }),
+    [eventAnchor, phaseFilter, requestedUnit]
+  );
+  const [contextDraft, setContextDraft] = useState(urlContext);
+  const [debouncedContextDraft] = useDebounce(contextDraft, 300);
+  const lastPushedContextRef = useRef(urlContext);
   const runsRequestControllerRef = useRef<AbortController | null>(null);
   const comparisonRequestControllerRef = useRef<AbortController | null>(null);
   const setAlignmentModeRef = useRef(setAlignmentMode);
+  const setContextRef = useRef(setContext);
   const fallbackNoticeKeyRef = useRef<string | null>(null);
   const fallbackRelativeResultRef = useRef<FallbackComparisonCache | null>(null);
 
@@ -395,6 +413,38 @@ export default function ComparisonView() {
   useEffect(() => {
     setAlignmentModeRef.current = setAlignmentMode;
   }, [setAlignmentMode]);
+
+  useEffect(() => {
+    setContextRef.current = setContext;
+  }, [setContext]);
+
+  // Settled edits go to the URL.
+  useEffect(() => {
+    const pushed = lastPushedContextRef.current;
+    if (
+      debouncedContextDraft.eventAnchor === pushed.eventAnchor &&
+      debouncedContextDraft.phaseFilter === pushed.phaseFilter &&
+      debouncedContextDraft.requestedUnit === pushed.requestedUnit
+    ) {
+      return;
+    }
+    lastPushedContextRef.current = debouncedContextDraft;
+    setContextRef.current(debouncedContextDraft);
+  }, [debouncedContextDraft]);
+
+  // A URL that changed elsewhere (back, forward, a pasted link) wins over the draft.
+  useEffect(() => {
+    const pushed = lastPushedContextRef.current;
+    if (
+      urlContext.eventAnchor === pushed.eventAnchor &&
+      urlContext.phaseFilter === pushed.phaseFilter &&
+      urlContext.requestedUnit === pushed.requestedUnit
+    ) {
+      return;
+    }
+    lastPushedContextRef.current = urlContext;
+    setContextDraft(urlContext);
+  }, [urlContext]);
 
   const loadComparison = useCallback(async () => {
     comparisonRequestControllerRef.current?.abort();
@@ -572,6 +622,11 @@ export default function ComparisonView() {
     return names;
   }, [runLookup]);
 
+  const emptyState = useMemo(
+    () => (comparison ? comparisonEmptyState(comparison, runNames) : null),
+    [comparison, runNames]
+  );
+
   const toggleRun = useCallback(
     (runId: string) => {
       if (selectedRunIds.includes(runId)) {
@@ -640,6 +695,7 @@ export default function ComparisonView() {
               pressed={viewMode === 'overlay'}
               onPressedChange={() => setViewMode('overlay')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Overlay view"
             >
               <IconChartLine className="mr-1 h-4 w-4" />
@@ -649,6 +705,7 @@ export default function ComparisonView() {
               pressed={viewMode === 'grid'}
               onPressedChange={() => setViewMode('grid')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Grid view"
             >
               <IconLayoutGrid className="mr-1 h-4 w-4" />
@@ -663,6 +720,7 @@ export default function ComparisonView() {
               pressed={alignmentMode === 'absolute'}
               onPressedChange={() => setAlignmentMode('absolute')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Absolute time"
             >
               <IconClock className="mr-1 h-4 w-4" />
@@ -672,6 +730,7 @@ export default function ComparisonView() {
               pressed={alignmentMode === 'relative'}
               onPressedChange={() => setAlignmentMode('relative')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Relative time"
             >
               <IconArrowsJoin className="mr-1 h-4 w-4" />
@@ -686,6 +745,7 @@ export default function ComparisonView() {
               pressed={compatibilityMode === 'warn'}
               onPressedChange={() => setCompatibilityMode('warn')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Warn compatibility mode"
             >
               Warn
@@ -694,6 +754,7 @@ export default function ComparisonView() {
               pressed={compatibilityMode === 'strict'}
               onPressedChange={() => setCompatibilityMode('strict')}
               size="sm"
+              className={SEGMENTED_TOGGLE_CLASS}
               aria-label="Strict compatibility mode"
             >
               Strict
@@ -765,18 +826,22 @@ export default function ComparisonView() {
                     </div>
                   )}
                   <ComparisonWarnings comparison={comparison} />
-                  {/* Keyed so switching view clears a failure from the other one. */}
-                  <FeatureErrorBoundary
-                    key={viewMode}
-                    featureName="The comparison chart"
-                    minHeightClassName="min-h-[420px]"
-                  >
-                    {viewMode === 'grid' ? (
-                      <SmallMultiplesGrid comparison={comparison} />
-                    ) : (
-                      <ComparisonChart comparison={comparison} />
-                    )}
-                  </FeatureErrorBoundary>
+                  {emptyState ? (
+                    <ComparisonEmptyResult state={emptyState} />
+                  ) : (
+                    /* Keyed so switching view clears a failure from the other one. */
+                    <FeatureErrorBoundary
+                      key={viewMode}
+                      featureName="The comparison chart"
+                      minHeightClassName="min-h-[420px]"
+                    >
+                      {viewMode === 'grid' ? (
+                        <SmallMultiplesGrid comparison={comparison} />
+                      ) : (
+                        <ComparisonChart comparison={comparison} />
+                      )}
+                    </FeatureErrorBoundary>
+                  )}
                 </div>
               ) : (
                 <div className="flex h-[420px] items-center justify-center text-sm text-muted-foreground">
@@ -825,7 +890,7 @@ export default function ComparisonView() {
                 <span>
                   {workspaceHasNoRuns
                     ? 'No runs available'
-                    : `${selectedRunIds.length} of ${MAX_COMPARISON_RUNS} selected`}
+                    : `${selectedRunIds.length} selected · max ${MAX_COMPARISON_RUNS}`}
                 </span>
                 <span>{runsTotal} matching runs</span>
               </div>
@@ -917,7 +982,11 @@ export default function ComparisonView() {
                   {comparisonLoading && availableMetrics.length === 0 ? (
                     <div className="h-10 animate-pulse rounded-md bg-muted" />
                   ) : availableMetrics.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No numeric metrics returned.</p>
+                    <p className="text-sm text-muted-foreground">
+                      {emptyState?.kind === 'no-data'
+                        ? 'These runs hold no measurements, so there are no metrics to pick.'
+                        : 'The selected runs returned no numeric metrics.'}
+                    </p>
                   ) : (
                     <div className="flex flex-wrap gap-2" data-testid="metric-selector">
                       {availableMetrics.map((metric) => {
@@ -946,35 +1015,80 @@ export default function ComparisonView() {
                   <CardTitle className="text-base">Context</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
+                  <p className="text-xs text-muted-foreground">
+                    All optional. Leave blank to compare every point on run-relative time.
+                  </p>
                   <div className="space-y-1.5">
-                    <Label htmlFor="comparison-event-anchor">Event anchor</Label>
+                    <Label htmlFor="comparison-event-anchor">
+                      Event anchor{' '}
+                      <span className="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
                     <Input
                       id="comparison-event-anchor"
-                      placeholder="inoculation"
-                      value={eventAnchor}
-                      onChange={(event) => setEventAnchor(event.target.value)}
+                      placeholder="e.g. inoculation"
+                      value={contextDraft.eventAnchor}
+                      onChange={(event) =>
+                        setContextDraft((draft) => ({
+                          ...draft,
+                          eventAnchor: event.target.value,
+                        }))
+                      }
+                      aria-describedby="comparison-event-anchor-help"
                       data-testid="event-anchor-input"
                     />
+                    <p
+                      id="comparison-event-anchor-help"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Re-times every run so t=0 is this event.
+                    </p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="comparison-phase-filter">Phase filter</Label>
+                    <Label htmlFor="comparison-phase-filter">
+                      Phase filter{' '}
+                      <span className="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
                     <Input
                       id="comparison-phase-filter"
-                      placeholder="production"
-                      value={phaseFilter}
-                      onChange={(event) => setPhaseFilter(event.target.value)}
+                      placeholder="e.g. production"
+                      value={contextDraft.phaseFilter}
+                      onChange={(event) =>
+                        setContextDraft((draft) => ({
+                          ...draft,
+                          phaseFilter: event.target.value,
+                        }))
+                      }
+                      aria-describedby="comparison-phase-filter-help"
                       data-testid="phase-filter-input"
                     />
+                    <p id="comparison-phase-filter-help" className="text-xs text-muted-foreground">
+                      Keeps only points inside a named process phase.
+                    </p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="comparison-requested-unit">Requested unit</Label>
+                    <Label htmlFor="comparison-requested-unit">
+                      Requested unit{' '}
+                      <span className="font-normal text-muted-foreground">(optional)</span>
+                    </Label>
                     <Input
                       id="comparison-requested-unit"
-                      placeholder="g/L"
-                      value={requestedUnit}
-                      onChange={(event) => setRequestedUnit(event.target.value)}
+                      placeholder="e.g. g/L"
+                      value={contextDraft.requestedUnit}
+                      onChange={(event) =>
+                        setContextDraft((draft) => ({
+                          ...draft,
+                          requestedUnit: event.target.value,
+                        }))
+                      }
+                      aria-describedby="comparison-requested-unit-help"
                       data-testid="requested-unit-input"
                     />
+                    <p
+                      id="comparison-requested-unit-help"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Converts every series to this unit where the conversion is safe.
+                    </p>
                   </div>
                 </CardContent>
               </Card>
