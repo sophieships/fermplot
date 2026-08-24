@@ -583,6 +583,20 @@ class TestRunEndpointsWithMocks:
         return metric
 
     @staticmethod
+    def _curated_count_query(rows):
+        """Mock the per-run curated measurement count aggregate."""
+        query = MagicMock()
+        query.filter.return_value.group_by.return_value.all.return_value = rows
+        return query
+
+    @staticmethod
+    def _unresolved_mapping_query(rows):
+        """Mock the per-run unmapped metric-mapping count aggregate."""
+        query = MagicMock()
+        query.join.return_value.filter.return_value.group_by.return_value.all.return_value = rows
+        return query
+
+    @staticmethod
     def _measurement_rows_query(rows):
         query_rows = []
         for row in rows:
@@ -1331,7 +1345,11 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.all.return_value = [run]
 
         measurement_query = self._measurement_rows_query([])
-        mock_db.query.side_effect = [run_query, measurement_query]
+        mock_db.query.side_effect = [
+            run_query,
+            measurement_query,
+            self._curated_count_query([(RUN_A_ID, 4)]),
+        ]
 
         result = await compare_runs(
             request=make_mock_request(),
@@ -1342,6 +1360,8 @@ class TestRunEndpointsWithMocks:
 
         assert result.metrics == []
         assert result.series == []
+        # The run does hold curated rows, so the empty result is about the filters.
+        assert result.warnings == []
         assert [item.model_dump() for item in result.missing_series] == [
             {
                 "run_id": RUN_A_ID,
@@ -1349,6 +1369,37 @@ class TestRunEndpointsWithMocks:
                 "reason": "no_numeric_measurements",
             }
         ]
+
+    @pytest.mark.asyncio
+    async def test_compare_runs_warns_when_a_run_has_no_curated_measurements(self):
+        """An empty comparison must say the run was never ingested, not stay silent."""
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run]
+
+        mock_db.query.side_effect = [
+            run_query,
+            self._measurement_rows_query([]),
+            self._curated_count_query([]),
+            self._unresolved_mapping_query([(RUN_A_ID, 17)]),
+        ]
+
+        result = await compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+            actor="test",
+            db=mock_db,
+        )
+
+        assert result.series == []
+        assert [warning.code for warning in result.warnings] == ["no_curated_measurements"]
+        warning = result.warnings[0]
+        assert warning.detail["run_id"] == RUN_A_ID
+        assert warning.detail["unresolved_mapping_count"] == 17
+        assert "no curated measurements" in warning.message
 
     @pytest.mark.asyncio
     async def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):

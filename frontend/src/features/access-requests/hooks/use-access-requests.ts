@@ -55,6 +55,14 @@ export function usePendingAccessRequestCount({ enabled = true } = {}): number | 
     queryKey: [...ACCESS_REQUESTS_KEY, 'pending'],
     queryFn: () => accessRequestsAPI.list('pending'),
     enabled,
+    // The badge's own freshness window, matched to the poll below. Without it
+    // the app-wide 5-minute staleTime still applied, but any remount of the
+    // sidebar inside that window — and every remount outside it — re-asked on
+    // arrival, so a burst of navigation produced a burst of requests for a
+    // number the poll was already keeping current. staleTime is per observer,
+    // so the admin page's own observer on this key is unaffected and still
+    // refetches on its own terms.
+    staleTime: PENDING_COUNT_REFRESH_MS,
     refetchInterval: enabled ? PENDING_COUNT_REFRESH_MS : false,
     refetchIntervalInBackground: false,
   });

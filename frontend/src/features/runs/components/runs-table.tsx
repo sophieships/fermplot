@@ -144,6 +144,13 @@ export function RunsTable({
           return (
             <Link
               href={`/runs/${run.id}`}
+              // No prefetch. There is no loading.tsx above /runs/[id], so Next
+              // prefetches the whole RSC payload for every row that scrolls
+              // into view — one page of results fired ten of them at once and
+              // the origin shed three with a 503. A run page is opened one at a
+              // time and its data is fetched client-side anyway, so the
+              // speculative render buys nothing.
+              prefetch={false}
               className="text-primary underline-offset-4 hover:underline"
               onClick={(e) => e.stopPropagation()}
             >

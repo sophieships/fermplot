@@ -26,6 +26,7 @@ RunComparisonWarningCode = Literal[
     "metadata_incomplete",
     "missing_relative_time",
     "non_numeric_skipped",
+    "no_curated_measurements",
 ]
 # The status a soft-deleted run carries. Archiving is a delete as far as discovery is
 # concerned, so both the run list and anything that counts runs have to skip it

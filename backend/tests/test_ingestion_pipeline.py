@@ -16,6 +16,7 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
+    Measurement,
     MeasurementNormalized,
     MeasurementRaw,
     MeasurementType,
@@ -957,6 +958,149 @@ class TestCompleteJob:
         )
 
         assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
+
+
+class TestEmptyIngestionFinalisation:
+    """A parse that normalized nothing must not finish as a completed job."""
+
+    def _pipeline(self, *, step_details, catalog_size=170, curated_rows=0):
+        run = Run(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, name="run", status="completed")
+        uploaded_file = UploadedFile(
+            id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            filename="run.csv",
+            file_size=1,
+            status="completed",
+            upload_metadata={"total_rows": 2021},
+        )
+        data_source = _make_data_source(run_id=run.id)
+        data_source.uploaded_file_id = uploaded_file.id
+
+        def _query(model, *_args):
+            result = MagicMock()
+            if model is MeasurementType:
+                result.count.return_value = catalog_size
+            elif model is Measurement:
+                result.filter.return_value.count.return_value = curated_rows
+            return result
+
+        rows = {DataSource: data_source, UploadedFile: uploaded_file, Run: run}
+        db = MagicMock()
+        db.query.side_effect = _query
+        db.get.side_effect = lambda model, _ident: rows.get(model)
+
+        job = IngestionJob(
+            id=uuid4(),
+            data_source_id=data_source.id,
+            status="running",
+            step_details=step_details,
+        )
+        pipeline = IngestionPipeline(db)
+        return pipeline, job, run, uploaded_file
+
+    def _finalize(self, pipeline, job):
+        with patch("app.services.ingestion_pipeline.log_event"):
+            pipeline._complete_job(
+                job,
+                AuditContext(actor_name="actor", source="test"),
+                pipeline._job_audit_snapshot(job),
+            )
+
+    def test_zero_normalized_rows_fails_the_job(self):
+        """The exact beta shape: every row parsed, none normalized."""
+        pipeline, job, run, uploaded_file = self._pipeline(
+            step_details={
+                "parse": {"rows_parsed": 2021},
+                "normalize": {
+                    "rows_normalized": 0,
+                    "columns_resolved": 17,
+                    "columns_matched": 0,
+                    "unresolved_columns": ["DO (%)", "pH"],
+                },
+            },
+        )
+
+        self._finalize(pipeline, job)
+
+        assert job.status == "failed"
+        assert job.error_message.startswith(
+            "No CSV columns matched the metric catalog; 0 of 2021 rows normalized"
+        )
+        assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
+        assert job.error_detail["unresolved_columns"] == ["DO (%)", "pH"]
+        assert uploaded_file.status == "failed"
+        assert uploaded_file.upload_metadata["ingestion_error"] == job.error_message
+        assert run.status == "draft"
+
+    def test_empty_catalog_is_named_in_the_error(self):
+        """The operator needs the cause, not only the symptom."""
+        pipeline, job, _run, _uploaded_file = self._pipeline(
+            step_details={
+                "parse": {"rows_parsed": 10},
+                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
+            },
+            catalog_size=0,
+        )
+
+        self._finalize(pipeline, job)
+
+        assert "metric catalog is empty" in job.error_message
+        assert "app.db.seeds.runner metrics" in job.error_message
+        assert job.error_detail["metric_catalog_size"] == 0
+
+    def test_normalized_rows_complete_normally(self):
+        """A healthy ingestion is untouched."""
+        pipeline, job, run, uploaded_file = self._pipeline(
+            step_details={
+                "parse": {"rows_parsed": 2021},
+                "normalize": {"rows_normalized": 2021, "unresolved_columns": []},
+            },
+        )
+
+        self._finalize(pipeline, job)
+
+        assert job.status == "completed"
+        assert job.error_message is None
+        assert uploaded_file.status == "completed"
+        assert run.status == "completed"
+
+    def test_run_with_other_curated_data_is_not_demoted(self):
+        """A second bad file must not knock back a run that already holds data."""
+        pipeline, job, run, _uploaded_file = self._pipeline(
+            step_details={
+                "parse": {"rows_parsed": 5},
+                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
+            },
+            curated_rows=1200,
+        )
+
+        self._finalize(pipeline, job)
+
+        assert job.status == "failed"
+        assert run.status == "completed"
+
+    def test_assay_shaped_job_completes(self):
+        """Assay ingestion has no normalize step and must not trip the check."""
+        pipeline, job, _run, _uploaded_file = self._pipeline(
+            step_details={"assay_ingest": {"samples": 4}},
+        )
+
+        self._finalize(pipeline, job)
+
+        assert job.status == "completed"
+
+    def test_empty_file_is_not_reported_as_an_unmatched_catalog(self):
+        """Zero parsed rows is a different fault and keeps its own reporting."""
+        pipeline, job, _run, _uploaded_file = self._pipeline(
+            step_details={
+                "parse": {"rows_parsed": 0},
+                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
+            },
+        )
+
+        self._finalize(pipeline, job)
+
+        assert job.status == "completed"
 
 
 # ------------------------------------------------------------------
