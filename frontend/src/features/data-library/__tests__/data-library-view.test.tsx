@@ -1,12 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import DataLibraryView from '../data-library-view';
 
+const mocks = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+  replace: vi.fn(),
+}));
+
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+  usePathname: () => '/data-library',
+  useSearchParams: () => mocks.searchParams,
 }));
 
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
@@ -29,8 +40,25 @@ function job(overrides: Partial<IngestionJobListItem> = {}): IngestionJobListIte
   };
 }
 
-function listing(jobs: IngestionJobListItem[]) {
-  return { jobs, total: jobs.length, limit: 25, offset: 0, has_more: false };
+function listing(
+  jobs: IngestionJobListItem[],
+  overrides: { total?: number; offset?: number } = {}
+) {
+  const total = overrides.total ?? jobs.length;
+  const offset = overrides.offset ?? 0;
+  return { jobs, total, limit: 25, offset, has_more: offset + jobs.length < total };
+}
+
+/** A full page of distinguishable jobs, so paging is visible in the rendered rows. */
+function pageOfJobs(startIndex: number): IngestionJobListItem[] {
+  return Array.from({ length: 25 }, (_, i) =>
+    job({
+      id: `job-${startIndex + i}`,
+      filename: `file-${startIndex + i}.csv`,
+      run_name: `Run ${startIndex + i}`,
+      run_id: `run-${startIndex + i}`,
+    })
+  );
 }
 
 function renderView() {
@@ -45,6 +73,7 @@ function renderView() {
 describe('DataLibraryView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.searchParams = new URLSearchParams();
   });
 
   it('names the page and reaches the metric library, instead of promising a feature', async () => {
@@ -101,5 +130,87 @@ describe('DataLibraryView', () => {
 
     expect(await screen.findByText('Data sources could not load.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  describe('paging the listing', () => {
+    it('says how many ingestions there are, not just how many fit on a page', async () => {
+      // The page showed the newest 25 of 619 and said nothing about the rest (#535).
+      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      renderView();
+
+      expect(await screen.findByText('619 ingestions, newest first')).toBeInTheDocument();
+      expect(screen.getByText('Page 1 of 25')).toBeInTheDocument();
+    });
+
+    it('counts a lone ingestion in the singular', async () => {
+      listIngestions.mockResolvedValue(listing([job()]));
+      renderView();
+
+      expect(await screen.findByText('1 ingestion, newest first')).toBeInTheDocument();
+    });
+
+    it('asks the server for the page the URL names', async () => {
+      mocks.searchParams = new URLSearchParams('page=3');
+      listIngestions.mockResolvedValue(listing(pageOfJobs(51), { total: 619, offset: 50 }));
+      renderView();
+
+      await screen.findByText('file-51.csv');
+      expect(listIngestions).toHaveBeenCalledWith({ limit: 25, offset: 50 }, expect.anything());
+      expect(screen.getByText('Page 3 of 25')).toBeInTheDocument();
+    });
+
+    it('puts the page it moves to in the URL, so it can be linked to', async () => {
+      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      renderView();
+
+      await screen.findByText('file-1.csv');
+      await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+
+      expect(mocks.replace).toHaveBeenCalledWith('/data-library?page=2');
+    });
+
+    it('drops the parameter rather than writing page=1, and keeps the rest of the query', async () => {
+      mocks.searchParams = new URLSearchParams('page=2&tab=sources');
+      listIngestions.mockResolvedValue(listing(pageOfJobs(26), { total: 619, offset: 25 }));
+      renderView();
+
+      await screen.findByText('file-26.csv');
+      await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+
+      expect(mocks.replace).toHaveBeenCalledWith('/data-library?tab=sources');
+    });
+
+    it('offers a way back when the URL asks for a page past the end', async () => {
+      // A stale or hand-edited ?page= returns no rows against a non-zero total; the
+      // "nothing ingested yet" copy would be a lie.
+      mocks.searchParams = new URLSearchParams('page=99');
+      listIngestions.mockResolvedValue(listing([], { total: 619, offset: 2450 }));
+      renderView();
+
+      expect(await screen.findByText(/Page 99 is past the end/)).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing ingested yet/)).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Back to the first page' }));
+      expect(mocks.replace).toHaveBeenCalledWith('/data-library');
+    });
+
+    it('treats a page number that is not one as page 1', async () => {
+      mocks.searchParams = new URLSearchParams('page=-4');
+      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      renderView();
+
+      await screen.findByText('file-1.csv');
+      expect(listIngestions).toHaveBeenCalledWith({ limit: 25, offset: 0 }, expect.anything());
+    });
+
+    it('leaves out the controls when everything fits on one page', async () => {
+      listIngestions.mockResolvedValue(listing([job()]));
+      renderView();
+
+      await screen.findByText('fedbatch.csv');
+      expect(
+        screen.queryByRole('navigation', { name: 'Data source pages' })
+      ).not.toBeInTheDocument();
+    });
   });
 });

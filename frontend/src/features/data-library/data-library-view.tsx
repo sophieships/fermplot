@@ -2,7 +2,10 @@
 
 import { IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback } from 'react';
 import { PageContainer } from '@/components/page-container';
+import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,7 +20,7 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
-import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const NUMBER = new Intl.NumberFormat();
 
@@ -124,6 +127,14 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
   );
 }
 
+/** The 1-based page the URL asks for; anything that is not a page number is page 1. */
+function pageFromParams(searchParams: URLSearchParams): number {
+  const raw = searchParams.get('page');
+  if (!raw) return 1;
+  const page = Number(raw);
+  return Number.isInteger(page) && page >= 1 ? page : 1;
+}
+
 /**
  * What this workspace has ingested, and the way into the metric catalog.
  *
@@ -131,9 +142,34 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
  * the route is actually about: the files behind the runs, and the vocabulary those files
  * are mapped onto.
  */
-export default function DataLibraryView(): React.ReactElement {
-  const { data, isPending, isError, error, refetch } = useIngestionJobs();
+function DataLibraryContent(): React.ReactElement {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // The page lives in the URL rather than in state so a row someone found on page 12 can
+  // be linked to, and so back/forward walks the pages.
+  const page = pageFromParams(searchParams);
+  const offset = (page - 1) * INGESTION_PAGE_SIZE;
+
+  const { data, isPending, isError, error, refetch } = useIngestionJobs({ offset });
   const jobs = data?.jobs ?? [];
+  const total = data?.total ?? 0;
+
+  const goToOffset = useCallback(
+    (nextOffset: number) => {
+      const params = new URLSearchParams(searchParams.toString());
+      const nextPage = Math.floor(nextOffset / INGESTION_PAGE_SIZE) + 1;
+      if (nextPage <= 1) {
+        params.delete('page');
+      } else {
+        params.set('page', String(nextPage));
+      }
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname);
+    },
+    [pathname, router, searchParams]
+  );
 
   let sources: React.ReactNode;
   if (isError) {
@@ -148,6 +184,19 @@ export default function DataLibraryView(): React.ReactElement {
     );
   } else if (isPending) {
     sources = <Skeleton className="h-64 w-full" />;
+  } else if (jobs.length === 0 && total > 0) {
+    // A hand-edited or stale `?page=` past the end: the workspace has ingestions, this
+    // page just holds none of them, and the empty state below would say the opposite.
+    sources = (
+      <div className="space-y-3">
+        <p className="text-muted-foreground text-sm">
+          Page {page} is past the end of this listing.
+        </p>
+        <Button variant="outline" size="sm" onClick={() => goToOffset(0)}>
+          Back to the first page
+        </Button>
+      </div>
+    );
   } else if (jobs.length === 0) {
     sources = (
       <div className="space-y-3">
@@ -163,7 +212,18 @@ export default function DataLibraryView(): React.ReactElement {
       </div>
     );
   } else {
-    sources = <SourcesTable jobs={jobs} />;
+    sources = (
+      <div className="space-y-3">
+        <SourcesTable jobs={jobs} />
+        <TablePagination
+          offset={offset}
+          limit={INGESTION_PAGE_SIZE}
+          total={total}
+          onOffsetChange={goToOffset}
+          label="Data source pages"
+        />
+      </div>
+    );
   }
 
   return (
@@ -194,10 +254,24 @@ export default function DataLibraryView(): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Data sources</CardTitle>
-          <CardDescription>Newest ingestions first</CardDescription>
+          <CardDescription>
+            {total > 0
+              ? `${NUMBER.format(total)} ${total === 1 ? 'ingestion' : 'ingestions'}, newest first`
+              : 'Newest ingestions first'}
+          </CardDescription>
         </CardHeader>
         <CardContent>{sources}</CardContent>
       </Card>
     </PageContainer>
+  );
+}
+
+export default function DataLibraryView(): React.ReactElement {
+  // useSearchParams needs a boundary above it, or the whole route opts out of static
+  // rendering.
+  return (
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+      <DataLibraryContent />
+    </Suspense>
   );
 }
