@@ -825,6 +825,39 @@ describe('ComparisonView', () => {
     expect(warnings.textContent).not.toContain('missing_absolute_timestamps');
   });
 
+  it('collapses repeated downsample warnings into one summary card', async () => {
+    mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
+    const downsampleWarnings = [runAId, runBId].flatMap((runId) =>
+      ['OD600', 'pH', 'agitation'].map((metric) => ({
+        code: 'series_downsampled',
+        message: `Series '${metric}' for run '${runId}' was downsampled to 1000 points.`,
+        detail: { run_id: runId, variable_name: metric },
+      }))
+    );
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...mockComparison,
+      warnings: [...downsampleWarnings, ...mockComparison.warnings],
+    } as never);
+
+    renderWithProviders(<ComparisonView />);
+
+    const warnings = await screen.findByTestId('comparison-warnings');
+    // One card per code, not one per series.
+    expect(warnings.querySelectorAll('[data-warning-count]')).toHaveLength(2);
+    const downsampleCard = screen.getByTestId('comparison-warning-series_downsampled');
+    expect(downsampleCard.textContent).toContain('6 series downsampled to 1000 points');
+    expect(screen.queryByTestId('comparison-warning-details-series_downsampled')).toBeNull();
+
+    // The non-downsample warning keeps its own banner and needs no disclosure.
+    const fallbackCard = screen.getByTestId('comparison-warning-missing_absolute_timestamps');
+    expect(fallbackCard.textContent).toContain('Some returned points only have relative');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+
+    const details = await screen.findByTestId('comparison-warning-details-series_downsampled');
+    expect(details.querySelectorAll('li')).toHaveLength(6);
+  });
+
   it('marks the Context fields optional and keeps their placeholders illustrative', async () => {
     mockSearchParams = new URLSearchParams(`runs=${runAId},${runBId}`);
 
