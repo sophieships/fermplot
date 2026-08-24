@@ -1,27 +1,9 @@
-"""Workspace resolution shared by database-writing operator scripts."""
+"""Compatibility re-export of the shipped workspace resolver.
 
-from __future__ import annotations
+``resolve_workspace`` moved to :mod:`app.db.corpus.workspace` so operator
+commands can use it inside the production image.
+"""
 
-from uuid import UUID
+from app.db.corpus.workspace import resolve_workspace
 
-from sqlalchemy.orm import Session
-
-from app.models.domain import Workspace
-
-
-def resolve_workspace(session: Session, selector: str) -> Workspace:
-    """Resolve an explicit workspace UUID or slug and fail closed."""
-    try:
-        workspace_id = UUID(selector)
-    except ValueError:
-        workspace_id = None
-
-    query = session.query(Workspace)
-    workspace = (
-        query.filter(Workspace.id == workspace_id).first()
-        if workspace_id is not None
-        else query.filter(Workspace.slug == selector).first()
-    )
-    if workspace is None:
-        raise ValueError(f"Workspace {selector!r} was not found")
-    return workspace
+__all__ = ["resolve_workspace"]
