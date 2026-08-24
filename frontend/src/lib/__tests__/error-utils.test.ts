@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError, ValidationError } from '../api/errors';
-import { getApiErrorMessage, isChunkLoadError, logError, serializeError } from '../error-utils';
+import {
+  describeError,
+  getApiErrorMessage,
+  isChunkLoadError,
+  logError,
+  serializeError,
+} from '../error-utils';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -47,7 +53,7 @@ describe('getApiErrorMessage', () => {
     logError(new Error('identity request failed'), { operation: 'auth.me' });
 
     expect(consoleError).toHaveBeenCalledWith(
-      'Error occurred:',
+      'Error occurred: identity request failed',
       expect.objectContaining({
         error: expect.objectContaining({
           name: 'Error',
@@ -56,6 +62,71 @@ describe('getApiErrorMessage', () => {
         context: { operation: 'auth.me' },
       })
     );
+  });
+
+  it('leads the console line with the response detail rather than "Object"', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    logError(
+      new APIError(422, 'Unprocessable Entity', {
+        detail: {
+          message: 'Comparison compatibility check failed',
+          warnings: [{ code: 'missing_anchor', message: "No event 'inoculation' on this run." }],
+        },
+      }),
+      { context: 'ComparisonView.loadComparison' }
+    );
+
+    expect(consoleError.mock.calls[0][0]).toBe(
+      'Error occurred: APIError: API Error: 422 Unprocessable Entity — ' +
+        "Comparison compatibility check failed: missing_anchor: No event 'inoculation' on this run."
+    );
+  });
+});
+
+describe('describeError', () => {
+  it('joins every entry of a FastAPI validation detail list', () => {
+    const error = new APIError(422, 'Unprocessable Entity', {
+      detail: [
+        { msg: 'field required', loc: ['body', 'run_ids'] },
+        { msg: 'value is not a valid uuid', loc: ['body', 'run_ids', 0] },
+      ],
+    });
+
+    expect(describeError(error)).toContain('field required; value is not a valid uuid');
+  });
+
+  it('surfaces a string detail and a bare message body', () => {
+    expect(
+      describeError(new APIError(503, 'Service Unavailable', { detail: 'Backend starting' }))
+    ).toBe('APIError: API Error: 503 Service Unavailable — Backend starting');
+    expect(describeError(new APIError(500, 'Internal Server Error', { message: 'boom' }))).toBe(
+      'APIError: API Error: 500 Internal Server Error — boom'
+    );
+  });
+
+  it('surfaces the first Zod issue behind a ValidationError', () => {
+    const error = new ValidationError('Response validation failed', {
+      issues: [{ path: ['runs', 0, 'id'], message: 'Invalid uuid' }],
+    });
+
+    expect(describeError(error)).toBe(
+      'ValidationError: Response validation failed — runs.0.id: Invalid uuid'
+    );
+  });
+
+  it('caps a runaway detail so one log line cannot flood the console', () => {
+    const error = new APIError(400, 'Bad Request', { detail: 'x'.repeat(900) });
+
+    const described = describeError(error);
+
+    expect(described.endsWith('…')).toBe(true);
+    expect(described.length).toBeLessThan(600);
+  });
+
+  it('describes a non-Error rejection without inventing a name', () => {
+    expect(describeError('socket hang up')).toBe('socket hang up');
+    expect(describeError(new Error('plain'))).toBe('plain');
   });
 });
 
