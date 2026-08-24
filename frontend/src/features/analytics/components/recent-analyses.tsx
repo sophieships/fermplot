@@ -81,7 +81,7 @@ export function RecentAnalyses(): React.ReactElement {
               <TableRow key={analysis.id}>
                 <TableCell>
                   {analysis.run_id ? (
-                    <Link href={`/runs/${analysis.run_id}`} className="hover:underline">
+                    <Link href={`/runs/${analysis.run_id}`} prefetch={false} className="hover:underline">
                       {runNames.get(analysis.run_id) ?? analysis.run_id}
                     </Link>
                   ) : (
