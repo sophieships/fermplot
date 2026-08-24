@@ -9,6 +9,7 @@ import { renderWithProviders } from './test-utils';
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   replace: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -20,7 +21,7 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   usePathname: () => '/runs',
   useSearchParams: () => mocks.searchParams,
 }));
@@ -124,20 +125,26 @@ describe('RunsView with a page in the URL', () => {
     );
   });
 
-  it('writes the page it moves to back to the URL', async () => {
-    mocks.searchParams = new URLSearchParams();
+  function listOnePageOf(total: number) {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
       runs: [PAGE_RUN] as never,
-      total: 120,
+      total,
       limit: 50,
       offset: params?.offset ?? 0,
     }));
+  }
+
+  it('pushes the page it moves to onto the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+    listOnePageOf(120);
 
     renderWithProviders(<RunsView />);
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(mocks.replace).toHaveBeenLastCalledWith('/runs?page=2');
+    // Pushed, so Back returns to page 1 rather than leaving the list (#538).
+    expect(mocks.push).toHaveBeenLastCalledWith('/runs?page=2');
+    expect(mocks.replace).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 50 }),
@@ -148,18 +155,25 @@ describe('RunsView with a page in the URL', () => {
 
   it('keeps the filters in the URL when it pages', async () => {
     mocks.searchParams = new URLSearchParams('program=Upstream');
-    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
-      runs: [PAGE_RUN] as never,
-      total: 120,
-      limit: 50,
-      offset: params?.offset ?? 0,
-    }));
+    listOnePageOf(120);
 
     renderWithProviders(<RunsView />);
 
     await userEvent.click(await screen.findByRole('button', { name: /next/i }));
 
-    expect(mocks.replace).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
+    expect(mocks.push).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
+  });
+
+  // The correction is the list's, not the reader's. A pushed entry would leave the
+  // unreachable page one Back away, and landing on it would correct again -- Back trapped.
+  it('replaces, without a history entry, when it corrects a page past the end', async () => {
+    mocks.searchParams = new URLSearchParams('page=99');
+    listOnePageOf(120);
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenLastCalledWith('/runs?page=3'));
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 });
 

@@ -271,6 +271,28 @@ describe('runsAPI.get', () => {
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
   });
+
+  it('exposes the wire `metadata` bag as run_metadata', async () => {
+    // The route emits `metadata` (server field `run_metadata`, `alias="metadata"`), so a
+    // client reading `run_metadata` off the raw body gets undefined every time (#539).
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: runAId,
+          name: 'Run A',
+          status: 'completed',
+          created_at: '2026-08-01T00:00:00Z',
+          updated_at: '2026-08-01T00:00:00Z',
+          metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await expect(runsAPI.get(runAId)).resolves.toMatchObject({
+      run_metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
+    });
+  });
 });
 
 describe('runsAPI.archive', () => {

@@ -156,8 +156,8 @@ function DataLibraryContent(): React.ReactElement {
   const jobs = data?.jobs ?? [];
   const total = data?.total ?? 0;
 
-  const goToOffset = useCallback(
-    (nextOffset: number) => {
+  const writeOffset = useCallback(
+    (nextOffset: number, history: 'push' | 'replace') => {
       const params = new URLSearchParams(searchParams.toString());
       const nextPage = Math.floor(nextOffset / INGESTION_PAGE_SIZE) + 1;
       if (nextPage <= 1) {
@@ -166,10 +166,29 @@ function DataLibraryContent(): React.ReactElement {
         params.set('page', String(nextPage));
       }
       const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname);
+      const url = query ? `${pathname}?${query}` : pathname;
+      if (history === 'push') {
+        router.push(url);
+      } else {
+        router.replace(url);
+      }
     },
     [pathname, router, searchParams]
   );
+
+  /** A page the reader asked for, which Back should return from (#538). */
+  const goToOffset = useCallback(
+    (nextOffset: number) => writeOffset(nextOffset, 'push'),
+    [writeOffset]
+  );
+
+  /**
+   * The way out of a `?page=` past the end of the listing.
+   *
+   * Replaces rather than pushes: the URL being left shows nothing, so a pushed entry would
+   * only give Back somewhere useless to land, one step after the reader escaped it.
+   */
+  const recoverToFirstPage = useCallback(() => writeOffset(0, 'replace'), [writeOffset]);
 
   let sources: React.ReactNode;
   if (isError) {
@@ -192,7 +211,7 @@ function DataLibraryContent(): React.ReactElement {
         <p className="text-muted-foreground text-sm">
           Page {page} is past the end of this listing.
         </p>
-        <Button variant="outline" size="sm" onClick={() => goToOffset(0)}>
+        <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
           Back to the first page
         </Button>
       </div>

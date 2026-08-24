@@ -10,6 +10,9 @@ import { RunStatus } from '../types';
 /** The first page, which the URL leaves unsaid. */
 const FIRST_PAGE = 1;
 
+/** Whether a URL write becomes a history entry of its own, or overwrites the current one. */
+type HistoryMode = 'push' | 'replace';
+
 /** The query string `filters` would produce; the URL keeps only non-default values. */
 function filtersToQueryString(filters: RunsFilterState, page: number): string {
   const params = new URLSearchParams();
@@ -107,17 +110,30 @@ export function useRunsFilters() {
   // command-palette filter jump, a pasted link, back/forward — and wins.
   const syncedQueryRef = useRef(searchParams.toString());
 
+  /**
+   * Write a query string to the URL, either as a new history entry or over the current one.
+   *
+   * Filter edits replace: they are debounced, and a typed search term would otherwise
+   * leave one history entry per keystroke for the back button to grind through. Deliberate
+   * page moves push, so back/forward walk the pages the way they walk any other navigation
+   * (#538) -- `?page=` alone made a page linkable but left Back leaving the list entirely.
+   */
   const writeUrl = useCallback(
-    (queryString: string) => {
+    (queryString: string, history: HistoryMode) => {
       syncedQueryRef.current = queryString;
-      router.replace(queryString ? `${pathname}?${queryString}` : pathname);
+      const url = queryString ? `${pathname}?${queryString}` : pathname;
+      if (history === 'push') {
+        router.push(url);
+      } else {
+        router.replace(url);
+      }
     },
     [pathname, router]
   );
 
   const updateUrl = useDebouncedCallback(
     (newFilters: RunsFilterState, newPage: number) =>
-      writeUrl(filtersToQueryString(newFilters, newPage)),
+      writeUrl(filtersToQueryString(newFilters, newPage), 'replace'),
     300
   );
 
@@ -166,14 +182,26 @@ export function useRunsFilters() {
    * the same filters this one carries -- letting it land afterwards would put the URL back
    * on the page just left.
    */
-  const setPage = useCallback(
-    (nextPage: number) => {
+  const movePage = useCallback(
+    (nextPage: number, history: HistoryMode) => {
       setPageState(nextPage);
       updateUrl.cancel();
-      latest.current.writeUrl(filtersToQueryString(latest.current.filters, nextPage));
+      latest.current.writeUrl(filtersToQueryString(latest.current.filters, nextPage), history);
     },
     [updateUrl]
   );
+
+  /** A page the reader asked for. Pushes, so Back returns to the page they came from. */
+  const setPage = useCallback((nextPage: number) => movePage(nextPage, 'push'), [movePage]);
+
+  /**
+   * A page nobody asked for: the list correcting a `?page=` past the end of the result set.
+   *
+   * Replaces rather than pushes. The URL being corrected is one the reader cannot use, so
+   * pushing would build a history entry whose only effect is to bounce them straight back
+   * here on Back -- the correction re-runs, and Back is trapped.
+   */
+  const correctPage = useCallback((nextPage: number) => movePage(nextPage, 'replace'), [movePage]);
 
   const clearFilters = useCallback(() => {
     const clearedFilters: RunsFilterState = {
@@ -193,7 +221,7 @@ export function useRunsFilters() {
     setFilters(clearedFilters);
     setPageState(FIRST_PAGE);
     updateUrl.cancel();
-    writeUrl('');
+    writeUrl('', 'replace');
   }, [updateUrl, writeUrl]);
 
   const hasActiveFilters = useMemo(
@@ -217,6 +245,7 @@ export function useRunsFilters() {
     filters,
     page,
     setPage,
+    correctPage,
     debouncedSearch,
     updateFilters,
     clearFilters,

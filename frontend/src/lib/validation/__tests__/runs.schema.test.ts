@@ -3,6 +3,7 @@ import {
   RunComparisonRequestSchema,
   RunComparisonResponseSchema,
   RunDataResponseSchema,
+  RunDetailSchema,
   RunFacetsResponseSchema,
 } from '../runs.schema';
 
@@ -452,5 +453,52 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/Invalid enum value/);
+  });
+});
+
+describe('RunDetailSchema', () => {
+  // Exactly what `GET /api/runs/{id}` puts on the wire: the metadata bag is keyed
+  // `metadata`, because the server field carries `alias="metadata"` and FastAPI
+  // serializes by alias. Parsing a hand-written `run_metadata` shape instead is what let
+  // the Overview ship with an always-undefined metadata bag (#539).
+  const wireRunWithoutMetadata = {
+    id: 'run-a',
+    name: 'Run A',
+    status: 'completed',
+    timezone: 'UTC',
+    run_start_ts_utc: '2026-05-01T00:00:00Z',
+    run_end_ts_utc: '2026-05-03T00:00:00Z',
+    experiment_id: null,
+    created_at: '2026-05-01T00:00:00Z',
+    updated_at: '2026-05-01T00:00:00Z',
+  };
+
+  it('reads the wire key `metadata` into run_metadata', () => {
+    const parsed = RunDetailSchema.parse({
+      ...wireRunWithoutMetadata,
+      metadata: { site: 'Singapore MSAT', program: 'FP-MAB-310', scale_l: 2.0 },
+    });
+
+    expect(parsed.run_metadata).toEqual({
+      site: 'Singapore MSAT',
+      program: 'FP-MAB-310',
+      scale_l: 2.0,
+    });
+  });
+
+  it.each([
+    ['omitted', {}],
+    ['null', { metadata: null }],
+  ])('normalises %s metadata to null', (_label, override) => {
+    expect(
+      RunDetailSchema.parse({ ...wireRunWithoutMetadata, ...override }).run_metadata
+    ).toBeNull();
+  });
+
+  it('ignores a server-side `run_metadata` key that never reaches the wire', () => {
+    expect(
+      RunDetailSchema.parse({ ...wireRunWithoutMetadata, run_metadata: { site: 'nope' } })
+        .run_metadata
+    ).toBeNull();
   });
 });
