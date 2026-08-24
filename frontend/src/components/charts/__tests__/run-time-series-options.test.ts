@@ -72,6 +72,25 @@ describe('run time-series chart options', () => {
     ]);
   });
 
+  it('names a legend entry once when the CSV column already carried its unit', () => {
+    // #537: `Agitation (RPM) (RPM)` in the run-detail legend.
+    const doubled: RunDataResponse = {
+      ...runData,
+      variables: [
+        {
+          variable_name: 'AGITATION',
+          variable_display_name: 'Agitation (RPM)',
+          unit: 'RPM',
+          times: [0, 2],
+          values: [100, 200],
+        },
+      ],
+    };
+    const [series] = buildRunTimeSeriesSeries(doubled, ['#000'], layoutFor(doubled));
+
+    expect(series.name).toBe('Agitation (RPM)');
+  });
+
   it('detects when variables exist but contain no chartable points', () => {
     expect(
       hasRunTimeSeriesPoints({

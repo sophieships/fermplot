@@ -55,6 +55,7 @@ export function RunsFilters({
       searchQuery: '',
       program: '',
       site: '',
+      scaleL: '',
       modelKey: '',
       anomalyProfile: '',
       tag: '',
@@ -70,6 +71,7 @@ export function RunsFilters({
     filters.searchQuery.length > 0 ||
     filters.program.length > 0 ||
     filters.site.length > 0 ||
+    Boolean(filters.scaleL) ||
     filters.modelKey.length > 0 ||
     filters.anomalyProfile.length > 0 ||
     filters.tag.length > 0 ||
@@ -82,6 +84,12 @@ export function RunsFilters({
     (facets?.[field].buckets ?? [])
       .map((bucket) => bucket.value)
       .filter((value): value is string => typeof value === 'string');
+
+  // The only numeric discovery facet: its buckets arrive as numbers (2, 15, 250, 2000)
+  // where every other field's arrive as strings.
+  const scaleOptions = (facets?.scale_l.buckets ?? [])
+    .map((bucket) => bucket.value)
+    .filter((value): value is number => typeof value === 'number');
 
   return (
     <div className="space-y-2">
@@ -171,13 +179,13 @@ export function RunsFilters({
       </div>
 
       {showMoreFilters && (
-        // Five equal tracks that wrap together. The selects are shadcn triggers, which
+        // Six equal tracks that wrap together. The selects are shadcn triggers, which
         // are `w-fit` by default, so each one used to be as wide as its own longest
         // option -- "All sites" beside "All anomaly profiles" -- and the tag input, the
         // only full-width control, ended up alone against the right edge.
         <div
           id="run-discovery-filters"
-          className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+          className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
         >
           {(
             [
@@ -207,6 +215,24 @@ export function RunsFilters({
               </SelectContent>
             </Select>
           ))}
+          {/* Not part of the loop above: the value is a number and the option text carries
+              its unit, where the string facets print their value as it arrives. */}
+          <Select
+            value={filters.scaleL || 'all'}
+            onValueChange={(value) => onFiltersChange({ scaleL: value === 'all' ? '' : value })}
+          >
+            <SelectTrigger aria-label="All scales" className="w-full min-w-0">
+              <SelectValue placeholder="All scales" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All scales</SelectItem>
+              {scaleOptions.map((value) => (
+                <SelectItem key={value} value={String(value)}>
+                  {value} L
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Input
             aria-label="Filter by tag"
             className="w-full min-w-0"
@@ -256,6 +282,21 @@ export function RunsFilters({
                   aria-label="Clear experiment filter"
                   className="ml-1 rounded p-0.5 hover:bg-accent/50"
                   onClick={() => onFiltersChange({ experimentId: '' })}
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+            {filters.scaleL && (
+              // Also outside the generic chip list: those print the filter value alone,
+              // and a scale without its unit reads as a count of something.
+              <Badge variant="outline" className="pl-2 pr-1">
+                <span>Scale: {filters.scaleL} L</span>
+                <button
+                  type="button"
+                  aria-label="Clear scale filter"
+                  className="ml-1 rounded p-0.5 hover:bg-accent/50"
+                  onClick={() => onFiltersChange({ scaleL: '' })}
                 >
                   <IconX className="h-3 w-3" />
                 </button>

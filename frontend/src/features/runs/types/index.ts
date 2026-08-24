@@ -46,6 +46,15 @@ export interface RunsFilterState {
   searchQuery: string;
   program: string;
   site: string;
+  /**
+   * One scale bucket from the `scale_l` facet, held as the string the select round-trips
+   * and sent as equal `scale_l_min`/`scale_l_max` bounds -- the list endpoint filters
+   * scale by range, while the facet reports the four discrete values the corpus uses.
+   *
+   * Optional for the same reason organism/product/campaign are: existing
+   * `RunsFilterState` literals stay valid.
+   */
+  scaleL?: string;
   modelKey: string;
   anomalyProfile: string;
   tag: string;

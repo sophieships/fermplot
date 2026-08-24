@@ -1,3 +1,4 @@
+import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
@@ -370,7 +371,9 @@ export function axisTitle(
   const label = (name: string) => displayNames?.get(name) ?? name;
 
   if (axis.unit && !axis.mixed) {
-    return axis.variables.length === 1 ? `${label(axis.variables[0])} (${axis.unit})` : axis.unit;
+    return axis.variables.length === 1
+      ? formatMetricLabel(label(axis.variables[0]), axis.unit)
+      : axis.unit;
   }
 
   const shown = axis.variables.slice(0, MAX_TITLE_NAMES).map(label).join(', ');

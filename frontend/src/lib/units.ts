@@ -56,3 +56,52 @@ export function formatRawUnitSymbols(symbols: readonly string[]): string | null 
     .filter((symbol): symbol is string => symbol !== null);
   return formatted.length > 0 ? [...new Set(formatted)].join(', ') : null;
 }
+
+/**
+ * Compare two unit-ish strings the way a reader would: `( RPM )` and `RPM` are the same
+ * symbol, and so are `mmol/L*hr` and `mmol / L*hr`. Case is folded because a CSV header
+ * writes `um` where the mapping stores `uM`.
+ */
+function sameUnit(a: string, b: string): boolean {
+  const normalise = (value: string) => value.toLowerCase().replaceAll(/\s+/gu, '');
+  return normalise(a) === normalise(b);
+}
+
+/**
+ * A metric's name with its unit appended exactly once.
+ *
+ * Column names are CSV-derived, so a great many of them already end in the unit the
+ * header wrote between parentheses -- `Agitation (RPM)`, `Cell Diameter (um)`. Appending
+ * the mapped unit unconditionally produced `Agitation (RPM) (RPM)` in the run-detail
+ * legend, the compare metric chips and the compare grid subtitles (#537).
+ *
+ * So a trailing parenthesised group is dropped first, but only when it *is* this metric's
+ * own unit: `Feed A (bolus)` keeps its qualifier, and `Off-gas CO2 (%)` reported in `g/L`
+ * keeps both, because the name's parenthetical is then saying something the unit does not.
+ *
+ * `units` takes the array form the comparison API returns; several units are joined the
+ * way the endpoint's own label did, and a name ending in any one of them still sheds it.
+ */
+export function formatMetricLabel(
+  displayName: string,
+  units: string | readonly string[] | null | undefined
+): string {
+  const name = displayName.trim();
+  const symbols = (typeof units === 'string' ? [units] : (units ?? []))
+    .map((symbol) => symbol?.trim())
+    .filter((symbol): symbol is string => Boolean(symbol));
+  if (symbols.length === 0) return name;
+
+  const suffix = symbols.join(', ');
+  const trailing = /^(.*?)\s*\(([^()]*)\)$/u.exec(name);
+  const parenthesised = trailing?.[2];
+  // A name that is *only* its unit -- `(RPM)` -- has no head left to keep, so it stays whole
+  // rather than being reduced to a bare unit twice over.
+  const head = trailing?.[1]?.trim();
+  const isOwnUnit =
+    parenthesised !== undefined &&
+    Boolean(head) &&
+    (sameUnit(parenthesised, suffix) || symbols.some((symbol) => sameUnit(parenthesised, symbol)));
+
+  return `${isOwnUnit && head ? head : name} (${suffix})`;
+}

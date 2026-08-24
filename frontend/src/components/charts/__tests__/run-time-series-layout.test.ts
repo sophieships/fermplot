@@ -310,6 +310,14 @@ describe('showMarkers', () => {
 describe('axisTitle', () => {
   it('names a single-variable axis with its unit in parentheses', () => {
     expect(axisTitle({ id: 3, unit: 'AU', variables: ['OD600'] })).toBe('OD600 (AU)');
+
+    // #537: a display name that already ends in its own unit is not given a second copy.
+    expect(
+      axisTitle(
+        { id: 3, unit: 'RPM', variables: ['AGITATION'] },
+        new Map([['AGITATION', 'Agitation (RPM)']])
+      )
+    ).toBe('Agitation (RPM)');
   });
 
   it('names a shared-unit axis by the unit alone', () => {

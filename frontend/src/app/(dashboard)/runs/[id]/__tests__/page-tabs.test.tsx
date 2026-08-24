@@ -229,3 +229,107 @@ describe('run detail tab addressing', () => {
     expect(await screen.findByText('No analysis yet')).toBeInTheDocument();
   });
 });
+
+// The corpus fields are what the runs table filters and sorts by; the Overview used to
+// leave them in the raw metadata dump, unlabelled (#539).
+describe('run detail overview corpus details', () => {
+  const CORPUS_METADATA = {
+    program: 'Upstream',
+    site: 'Basel',
+    scale_l: 250,
+    organism: 'E. coli',
+    product: 'mAb-1',
+    campaign: 'C-7',
+    source_file: 'batch-17.csv',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.search = '';
+    state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
+    state.listAnalysisRuns.mockResolvedValue({
+      analysis_runs: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+    });
+    state.derivedMetrics.mockResolvedValue({
+      run_id: runId,
+      requested_quality_filter: ['good', 'suspect'],
+      metrics: [],
+      total: 0,
+    });
+  });
+
+  /** The Details card's terms and values, as `Label: value` lines. */
+  function detailEntries(): string[] {
+    const terms = [...document.querySelectorAll('dt')];
+    return terms.map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+  }
+
+  it('names each corpus field in the Details panel', async () => {
+    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining([
+        'Program: Upstream',
+        'Site: Basel',
+        'Scale (L): 250',
+        'Organism: E. coli',
+        'Product: mAb-1',
+        'Campaign: C-7',
+      ])
+    );
+  });
+
+  it('leaves the rest of the metadata to the Metadata card, and repeats none of it', async () => {
+    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(screen.getByText('Metadata')).toBeInTheDocument();
+    expect(screen.getByText('source_file')).toBeInTheDocument();
+    expect(screen.getAllByText('Program')).toHaveLength(1);
+    expect(screen.queryByText('scale_l')).toBeNull();
+  });
+
+  it('dashes a corpus field the run is missing', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      run_metadata: { program: 'Upstream', scale_l: 2 },
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
+    // Nothing else was in the metadata, so the raw card has nothing left to show.
+    expect(screen.queryByText('Metadata')).toBeNull();
+  });
+
+  it('shows nothing at all for a run that carries no corpus fields', async () => {
+    // A QA or hand-uploaded run: six dashes would be six rows of noise.
+    state.get.mockResolvedValue({ ...run(), run_metadata: { source_file: 'qa.csv' } });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(screen.queryByText('Program')).toBeNull();
+    expect(screen.queryByText('Scale (L)')).toBeNull();
+    expect(screen.getByText('source_file')).toBeInTheDocument();
+  });
+
+  it('ignores a metadata value that is not text or a number', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      run_metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining(['Site: --', 'Scale (L): --', 'Program: Upstream'])
+    );
+  });
+});

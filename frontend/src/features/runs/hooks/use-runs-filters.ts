@@ -7,14 +7,18 @@ import { UuidSchema } from '@/lib/validation/common.schema';
 import type { RunsFilterState } from '../types';
 import { RunStatus } from '../types';
 
+/** The first page, which the URL leaves unsaid. */
+const FIRST_PAGE = 1;
+
 /** The query string `filters` would produce; the URL keeps only non-default values. */
-function filtersToQueryString(filters: RunsFilterState): string {
+function filtersToQueryString(filters: RunsFilterState, page: number): string {
   const params = new URLSearchParams();
 
   if (filters.status !== 'all') params.set('status', filters.status);
   if (filters.searchQuery) params.set('search', filters.searchQuery);
   if (filters.program) params.set('program', filters.program);
   if (filters.site) params.set('site', filters.site);
+  if (filters.scaleL) params.set('scale_l', filters.scaleL);
   if (filters.modelKey) params.set('model', filters.modelKey);
   if (filters.anomalyProfile) params.set('anomaly', filters.anomalyProfile);
   if (filters.tag) params.set('tag', filters.tag);
@@ -22,8 +26,35 @@ function filtersToQueryString(filters: RunsFilterState): string {
   if (filters.product) params.set('product', filters.product);
   if (filters.campaign) params.set('campaign', filters.campaign);
   if (filters.experimentId) params.set('experiment_id', filters.experimentId);
+  if (page > FIRST_PAGE) params.set('page', String(page));
 
   return params.toString();
+}
+
+/**
+ * The 1-based page the URL asks for, which is what makes a page shareable and reachable
+ * with the back button (#538). Anything that is not a whole page number -- a hand-edited
+ * `?page=abc`, `?page=0`, a float -- degrades to the first page rather than to an offset
+ * the list cannot show.
+ */
+function initialPage(searchParams: URLSearchParams): number {
+  const value = Number(searchParams.get('page'));
+  return Number.isInteger(value) && value >= FIRST_PAGE ? value : FIRST_PAGE;
+}
+
+/**
+ * The scale the URL asks to filter by, as the raw string the select round-trips.
+ *
+ * Sent as `scale_l_min`/`scale_l_max` bounds, which the backend rejects with 422 unless
+ * they are finite numbers (`runs.py`, "scale_l bounds must be finite"). A hand-edited
+ * `?scale_l=big` would take the whole list down with it, so a non-numeric value is
+ * dropped the way a malformed `experiment_id` is.
+ */
+function scaleLParam(searchParams: URLSearchParams): string {
+  const value = searchParams.get('scale_l');
+  if (!value) return '';
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? value : '';
 }
 
 /**
@@ -52,6 +83,7 @@ function initialFilters(searchParams: URLSearchParams): RunsFilterState {
     searchQuery: searchParams.get('search') || '',
     program: searchParams.get('program') || '',
     site: searchParams.get('site') || '',
+    scaleL: scaleLParam(searchParams),
     modelKey: searchParams.get('model') || '',
     anomalyProfile: searchParams.get('anomaly') || '',
     tag: searchParams.get('tag') || '',
@@ -68,6 +100,7 @@ export function useRunsFilters() {
   const searchParams = useSearchParams();
 
   const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
+  const [page, setPageState] = useState<number>(() => initialPage(searchParams));
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
   // The query string the filter state currently reflects: what this hook last wrote, or
   // what it was mounted with. Anything else arriving on the URL came from outside — a
@@ -83,7 +116,8 @@ export function useRunsFilters() {
   );
 
   const updateUrl = useDebouncedCallback(
-    (newFilters: RunsFilterState) => writeUrl(filtersToQueryString(newFilters)),
+    (newFilters: RunsFilterState, newPage: number) =>
+      writeUrl(filtersToQueryString(newFilters, newPage)),
     300
   );
 
@@ -98,16 +132,47 @@ export function useRunsFilters() {
     // filter bar showing something the URL no longer says.
     updateUrl.cancel();
     syncedQueryRef.current = queryString;
-    setFilters(initialFilters(new URLSearchParams(queryString)));
+    const params = new URLSearchParams(queryString);
+    setFilters(initialFilters(params));
+    setPageState(initialPage(params));
   }, [queryString, updateUrl]);
 
   const updateFilters = useCallback(
     (partialFilters: Partial<RunsFilterState>) => {
       const newFilters = { ...filters, ...partialFilters };
       setFilters(newFilters);
-      updateUrl(newFilters);
+      // Page 7 of the old filter is not page 7 of the new one -- usually it does not exist
+      // at all -- so a filter change starts the result set over.
+      setPageState(FIRST_PAGE);
+      updateUrl(newFilters, FIRST_PAGE);
     },
     [filters, updateUrl]
+  );
+
+  // What `setPage` needs to write a URL, kept in a ref so the callback itself never
+  // changes identity. The runs view reloads its list from an effect that depends on
+  // `setPage`; a `setPage` rebuilt whenever `filters` or the router object changed would
+  // make that effect refetch on every render.
+  const latest = useRef({ filters, writeUrl });
+  useEffect(() => {
+    latest.current = { filters, writeUrl };
+  });
+
+  /**
+   * Move to a 1-based page, writing it to the URL at once.
+   *
+   * Not debounced, unlike a filter edit: paging is a single deliberate click with nothing
+   * to coalesce, and the pending filter write is cancelled first because it closes over
+   * the same filters this one carries -- letting it land afterwards would put the URL back
+   * on the page just left.
+   */
+  const setPage = useCallback(
+    (nextPage: number) => {
+      setPageState(nextPage);
+      updateUrl.cancel();
+      latest.current.writeUrl(filtersToQueryString(latest.current.filters, nextPage));
+    },
+    [updateUrl]
   );
 
   const clearFilters = useCallback(() => {
@@ -116,6 +181,7 @@ export function useRunsFilters() {
       searchQuery: '',
       program: '',
       site: '',
+      scaleL: '',
       modelKey: '',
       anomalyProfile: '',
       tag: '',
@@ -125,6 +191,7 @@ export function useRunsFilters() {
       experimentId: '',
     };
     setFilters(clearedFilters);
+    setPageState(FIRST_PAGE);
     updateUrl.cancel();
     writeUrl('');
   }, [updateUrl, writeUrl]);
@@ -135,6 +202,7 @@ export function useRunsFilters() {
       filters.searchQuery.length > 0 ||
       filters.program.length > 0 ||
       filters.site.length > 0 ||
+      Boolean(filters.scaleL) ||
       filters.modelKey.length > 0 ||
       filters.anomalyProfile.length > 0 ||
       filters.tag.length > 0 ||
@@ -147,6 +215,8 @@ export function useRunsFilters() {
 
   return {
     filters,
+    page,
+    setPage,
     debouncedSearch,
     updateFilters,
     clearFilters,
