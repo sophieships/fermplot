@@ -997,11 +997,13 @@ container-side load **detached** under `setsid` and tails its log. Useful flags:
 
 **Expected duration.** The load walks every run through the full ingestion
 pipeline one at a time. Measured on an M-series Mac against local PostgreSQL:
-**~9-10 s per run**, i.e. ~2.5 h for 1,000 runs, plus ~2 min of up-front
-manifest and checksum validation over the whole corpus. A `t4g.medium` is
-slower; budget **4-8 h** and expect to leave it running. Nothing is lost if you
-walk away: the load is detached and survives the `ssh` session ending, and
-`--load-timeout-hours` only bounds how long the Mac follows the log.
+**~10.3 s per run**, i.e. **~3 h for 1,000 runs**, after ~2 min of up-front
+manifest and checksum validation over the whole corpus. The rate is flat — it
+does not degrade as the database grows — so `--limit N` costs about `N × 10 s`.
+A `t4g.medium` is slower; budget **5-9 h** and expect to leave it running.
+Nothing is lost if you walk away: the load is detached and survives the `ssh`
+session ending, and `--load-timeout-hours` (default 12) only bounds how long the
+Mac follows the log.
 
 **Watching and resuming.** The container writes to
 `/srv/fermplot/corpus/load-company_history_1k.log` on the host, and its exit

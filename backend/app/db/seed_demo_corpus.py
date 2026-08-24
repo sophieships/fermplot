@@ -128,7 +128,7 @@ CONTAINER_CORPUS_DIR = "/corpus"
 HOMEBREW_RSYNC = Path("/opt/homebrew/bin/rsync")
 # The load is detached on the host, so these bound how long this command follows
 # it - not how long it may take. Interrupting the tail never stops the load.
-# 1,000 runs measured ~2.5 h on an M-series Mac; a t4g.medium is slower, so the
+# 1,000 runs measured ~3 h on an M-series Mac; a t4g.medium is slower, so the
 # follow window is generous rather than a guess at the real duration.
 DEFAULT_LOAD_POLL_SECONDS = 20.0
 DEFAULT_LOAD_TIMEOUT_SECONDS = 12 * 60 * 60
