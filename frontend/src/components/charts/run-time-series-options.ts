@@ -1,3 +1,4 @@
+import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -125,9 +126,7 @@ export function buildRunTimeSeriesSeries(
     );
 
     lineSeries.push({
-      name: variable.unit
-        ? `${variable.variable_display_name} (${variable.unit})`
-        : variable.variable_display_name,
+      name: formatMetricLabel(variable.variable_display_name, variable.unit),
       type: 'line' as const,
       data: variable.times.map((time, idx) => [time, variable.values[idx]]),
       smooth: true,

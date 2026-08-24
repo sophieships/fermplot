@@ -1,4 +1,5 @@
 import type { EChartsCoreOption } from 'echarts/core';
+import { formatMetricLabel } from '@/lib/units';
 import type {
   RunComparisonMetric,
   RunComparisonResponse,
@@ -32,15 +33,12 @@ const SERIES_COLORS_DARK = [
 ];
 
 export function metricLabel(metric: RunComparisonMetric): string {
-  return metric.units.length > 0
-    ? `${metric.variable_display_name} (${metric.units.join(', ')})`
-    : metric.variable_display_name;
+  return formatMetricLabel(metric.variable_display_name, metric.units);
 }
 
 function seriesLabel(series: RunComparisonSeries, runNames: Map<string, string>): string {
   const runName = runNames.get(series.run_id) ?? series.run_id;
-  const unit = series.unit ? ` (${series.unit})` : '';
-  return `${runName} - ${series.variable_display_name}${unit}`;
+  return `${runName} - ${formatMetricLabel(series.variable_display_name, series.unit)}`;
 }
 
 function latestPoint(
