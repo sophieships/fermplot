@@ -194,30 +194,33 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
 
   return (
-    <div className="max-w-xl mx-auto p-6 bg-card shadow-lg rounded-lg border">
-      <h2 className="text-2xl font-semibold text-center text-foreground mb-6">Upload Your Files</h2>
-
+    <div className="rounded-lg border bg-card p-6 shadow-sm">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Drop zone uses label/input for keyboard access */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
-        className={`border-2 border-dashed rounded-md p-8 text-center cursor-pointer transition-colors duration-200 ease-in-out ${dropZoneClasses}`}
+        className={`rounded-md border-2 border-dashed p-8 text-center transition-colors duration-200 ease-in-out ${dropZoneClasses}`}
       >
+        {/* sr-only, not hidden: `display: none` takes the input out of the tab order, so
+            the label that used to be the only affordance had no keyboard path behind it. */}
         <input
           type="file"
           multiple
           onChange={handleFileChange}
-          className="hidden"
+          className="sr-only"
           id="file-browse-input"
         />
-        <label htmlFor="file-browse-input" className="cursor-pointer">
-          <p className="text-muted-foreground">
-            {isDragOver ? 'Release to drop files' : 'Drag & drop files here, or click to browse'}
-          </p>
-          <span className="mt-2 block text-sm text-primary hover:text-primary/80">
-            Browse for files
-          </span>
+        <p className="text-muted-foreground">
+          {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
+        </p>
+        {/* A real button, not a line of blue text: the only affordance on the page was
+            styled as prose and read as a caption. */}
+        <label
+          htmlFor="file-browse-input"
+          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
+        >
+          Browse for files
         </label>
       </div>
 

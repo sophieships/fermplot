@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssayEntryForm } from '../assay-entry-form';
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
@@ -57,13 +57,34 @@ const metricsResponse = {
   ],
 };
 
+// Radix builds its listbox on open, so the analyte options exist only while the trigger
+// is expanded. The old native <select> kept them all in the DOM, which is what the
+// assertions below used to lean on.
+async function openAnalytes(): Promise<void> {
+  await userEvent.click(screen.getByLabelText('Analyte'));
+  await screen.findByRole('option', { name: 'Glucose' });
+}
+
+async function chooseAnalyte(name: string): Promise<void> {
+  await userEvent.click(await screen.findByRole('option', { name }));
+}
+
 async function fillRequiredFields() {
   await userEvent.type(screen.getByLabelText('Sample code'), 'S-001');
   await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
-  await userEvent.selectOptions(screen.getByLabelText('Analyte'), 'glucose');
+  await openAnalytes();
+  await chooseAnalyte('Glucose');
   await userEvent.type(screen.getByLabelText('Value'), '4.2');
   await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
 }
+
+beforeAll(() => {
+  // Radix's Select needs these to open under jsdom.
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 describe('AssayEntryForm', () => {
   beforeEach(() => {
@@ -76,9 +97,8 @@ describe('AssayEntryForm', () => {
   it('renders only offline, active analytes from the metrics registry', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
+    await openAnalytes();
+
     expect(metricsAPI.list).toHaveBeenCalledWith({ limit: 200 });
     expect(screen.queryByRole('option', { name: 'Dissolved Oxygen' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Legacy Assay' })).not.toBeInTheDocument();
@@ -88,9 +108,6 @@ describe('AssayEntryForm', () => {
     const onCreated = vi.fn();
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
@@ -124,9 +141,6 @@ describe('AssayEntryForm', () => {
       <AssayEntryForm runId={RUN_ID} existingSamples={[existing as never]} onCreated={vi.fn()} />
     );
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
@@ -138,9 +152,6 @@ describe('AssayEntryForm', () => {
   it('surfaces validation errors without calling the API', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     expect(await screen.findByText('Sample code is required.')).toBeInTheDocument();
@@ -151,9 +162,6 @@ describe('AssayEntryForm', () => {
   it('rejects a non-positive dilution factor before calling the API', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Dilution factor (optional)'), '0');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
@@ -167,9 +175,6 @@ describe('AssayEntryForm', () => {
   it('includes optional fields in the assay-result payload', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Method (optional)'), 'HPLC');
     await userEvent.type(screen.getByLabelText('Preparation (optional)'), '1:10');
@@ -195,9 +200,6 @@ describe('AssayEntryForm', () => {
     const onCreated = vi.fn();
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
@@ -209,9 +211,6 @@ describe('AssayEntryForm', () => {
   it('clears value fields but keeps the sample after a successful save', async () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
-    await waitFor(() =>
-      expect(screen.getByRole('option', { name: 'Glucose' })).toBeInTheDocument()
-    );
     await fillRequiredFields();
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
