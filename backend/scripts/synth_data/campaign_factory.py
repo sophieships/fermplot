@@ -162,6 +162,14 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
             f"scale_{int(scale_l)}l",
             site.lower().replace(" ", "_"),
         ]
+        feed_start_h = program["feed_start_h"] * (0.94 + 0.012 * (idx % 9))
+        induction_h = program["induction_h"] * (0.95 + 0.01 * ((idx + 3) % 9))
+        if program["induction_h"] >= program["feed_start_h"]:
+            # The two jitters are independent, so programs whose base hours tie
+            # (72/72, 8/8, 10/10) could land induction before feed start (#549).
+            # Clamping keeps the program's own ordering without touching runs
+            # whose jittered hours were already ordered.
+            induction_h = max(induction_h, feed_start_h)
         overrides = {
             **program,
             "name": run_name,
@@ -173,8 +181,8 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
             "sampling_profile": "company_history",
             "run_start_day": (idx * 17) % 730,
             "tags": tags,
-            "feed_start_h": program["feed_start_h"] * (0.94 + 0.012 * (idx % 9)),
-            "induction_h": program["induction_h"] * (0.95 + 0.01 * ((idx + 3) % 9)),
+            "feed_start_h": feed_start_h,
+            "induction_h": induction_h,
         }
         runs.append(
             CampaignRun(

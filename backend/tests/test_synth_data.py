@@ -34,7 +34,11 @@ from app.db.corpus.loader import (
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
-from scripts.synth_data.campaign_factory import build_campaign
+from scripts.synth_data.campaign_factory import (
+    PROGRAMS,
+    build_campaign,
+    generated_campaign_names,
+)
 from scripts.synth_data.generate import _load_campaign
 from scripts.synth_data.models import (
     GENERATOR_REVISION,
@@ -353,6 +357,29 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
         "Cork Supply",
     }
     assert {run.overrides["scale_l"] for run in campaign.runs} == {2.0, 15.0, 250.0, 2000.0}
+
+
+def test_generated_campaigns_keep_induction_at_or_after_feed_start():
+    """Jitter must never invert a program's feed-start/induction order (#549).
+
+    feed_start_h and induction_h are jittered independently, so programs whose
+    base hours tie (72/72, 8/8, 10/10) could otherwise emit runs that induce
+    before feeding starts.
+    """
+    bases = {program["program"]: program for program in PROGRAMS}
+    assert any(program["induction_h"] == program["feed_start_h"] for program in PROGRAMS), (
+        "no tied program left to exercise the clamp"
+    )
+
+    for name in generated_campaign_names():
+        runs = build_campaign(name).runs
+        assert runs
+        for run in runs:
+            overrides = run.overrides
+            assert overrides["operation_mode"] == "fed_batch"
+            base = bases[overrides["program"]]
+            if base["induction_h"] >= base["feed_start_h"]:
+                assert overrides["induction_h"] >= overrides["feed_start_h"], run.name
 
 
 def test_generated_manifest_has_canonical_identity_and_artifact_hashes(tmp_path):
