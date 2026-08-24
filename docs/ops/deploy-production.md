@@ -1031,3 +1031,41 @@ some runs failed and the ledger is resumable, `2` it could not start at all.
 Everything loaded is synthetic. Program, site, scale, organism, and product
 land in `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets`
 read the Runs table's Program / Site / Scale columns from.
+
+### Repairing a corpus loaded before absolute timestamps
+
+A corpus loaded before the loader anchored its runs (#533) has a correct run
+start and nothing else absolute: `measurements.ts_utc` is NULL, the events sit
+about eighteen months earlier at the loader's old fixed epoch, and the phases
+have no timestamps at all — so Compare warns `missing_absolute_timestamps` on
+every corpus series and anchoring to an event silently changes nothing.
+Reloading would fix it and costs the 3-9 h above; the backfill derives every
+value from each run's own start instead, in minutes. Preview first:
+
+```bash
+dcp exec -T backend python -m app.db.backfill_corpus_timestamps \
+  --workspace demo-lab --dry-run
+```
+
+Drop `--dry-run` to write. Only runs the corpus loader created are touched, so
+an operator's own uploads in the same workspace are left alone; each run is
+committed on its own, so an interrupted sweep keeps what it finished and is
+resumed by re-running it; and a second run reports no work. The sweep also gives
+the `feed` phase extent on corpora generated with a zero-length one.
+
+Confirm — all three counts must be 0:
+
+```bash
+dcp exec -T db psql -U fermplot -d fermplot -c \
+  "SELECT count(*) AS measurements_without_ts
+     FROM measurements m JOIN runs r ON r.id = m.run_id
+    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL AND m.ts_utc IS NULL;
+   SELECT count(*) AS events_outside_run_window
+     FROM run_events e JOIN runs r ON r.id = e.run_id
+    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL
+      AND (e.event_ts_utc < r.run_start_ts_utc OR e.event_ts_utc > r.run_end_ts_utc);
+   SELECT count(*) AS phases_without_extent
+     FROM process_phases p JOIN runs r ON r.id = p.run_id
+    WHERE r.run_metadata->>'corpus_run_key' IS NOT NULL
+      AND (p.start_ts_utc IS NULL OR p.end_ts_utc <= p.start_ts_utc);"
+```

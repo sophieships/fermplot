@@ -23,6 +23,10 @@ PhaseType = Literal["batch", "feed", "production"]
 EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
 MANIFEST_SCHEMA_VERSION = 2
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+# Share of a run given to feeding when a process starts production at feed start
+# and has no later induction to transition on. Read by the generator and by
+# ``app.db.backfill_corpus_timestamps``, which repairs phases already loaded.
+MIN_FEED_PHASE_FRACTION = 0.05
 
 
 class Phase(BaseModel):

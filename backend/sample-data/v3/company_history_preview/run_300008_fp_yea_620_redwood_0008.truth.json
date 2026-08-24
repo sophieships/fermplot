@@ -42,14 +42,14 @@
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 10.24,
+      "end_time_hours": 13.24,
       "phase_type": "feed",
       "start_time_hours": 10.24
     },
     {
       "end_time_hours": 60.0,
       "phase_type": "production",
-      "start_time_hours": 10.24
+      "start_time_hours": 13.24
     }
   ],
   "product": "isobutanol FP-620",

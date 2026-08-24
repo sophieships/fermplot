@@ -42,14 +42,14 @@
       "start_time_hours": 0.0
     },
     {
-      "end_time_hours": 30.464,
+      "end_time_hours": 71.28,
       "phase_type": "feed",
       "start_time_hours": 30.464
     },
     {
       "end_time_hours": 220.0,
       "phase_type": "production",
-      "start_time_hours": 30.464
+      "start_time_hours": 71.28
     }
   ],
   "product": "penicillin FP-810",

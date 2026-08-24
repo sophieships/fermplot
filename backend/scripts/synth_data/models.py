@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.corpus.manifest import (
     MANIFEST_SCHEMA_VERSION,
+    MIN_FEED_PHASE_FRACTION,
     SHA256_PATTERN,
     AnomalyProfile,
     Event,
@@ -30,6 +31,7 @@ GENERATOR_REVISION = "v3-corpus-2"
 __all__ = [
     "GENERATOR_REVISION",
     "MANIFEST_SCHEMA_VERSION",
+    "MIN_FEED_PHASE_FRACTION",
     "SHA256_PATTERN",
     "AnomalyProfile",
     "Artifact",

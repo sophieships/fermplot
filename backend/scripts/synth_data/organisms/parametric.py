@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from scripts.synth_data.models import Event, Phase, RunRecipe
+from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, Phase, RunRecipe
 
 
 @dataclass(frozen=True)
@@ -85,25 +85,47 @@ def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Eve
 
 
 def default_phases(recipe: RunRecipe, production_start_h: float) -> list[Phase]:
-    """Build relative process phases common to synthetic runs."""
+    """Build relative process phases common to synthetic runs.
+
+    The three phases are contiguous, so the feed phase is whatever lies between
+    feed start and the production transition. Models that begin production at
+    feed start (CHO, yeast, Bacillus, Penicillium) would leave that interval
+    empty, which is what made corpus runs report a zero-length feed phase, so
+    the transition falls back to induction and then to a minimum feed ramp.
+    """
     harvest_h = recipe.duration_h
+    feed_start_h = min(recipe.feed_start_h, harvest_h)
+    transition_h = _production_start(recipe, production_start_h, feed_start_h, harvest_h)
     return [
         Phase(
             phase_type="batch",
             start_time_hours=0.0,
-            end_time_hours=round(recipe.feed_start_h, 3),
+            end_time_hours=round(feed_start_h, 3),
         ),
         Phase(
             phase_type="feed",
-            start_time_hours=round(recipe.feed_start_h, 3),
-            end_time_hours=round(production_start_h, 3),
+            start_time_hours=round(feed_start_h, 3),
+            end_time_hours=round(transition_h, 3),
         ),
         Phase(
             phase_type="production",
-            start_time_hours=round(production_start_h, 3),
+            start_time_hours=round(transition_h, 3),
             end_time_hours=round(harvest_h, 3),
         ),
     ]
+
+
+def _production_start(
+    recipe: RunRecipe,
+    requested_h: float,
+    feed_start_h: float,
+    harvest_h: float,
+) -> float:
+    """Return the first production transition that leaves the feed phase real."""
+    for candidate_h in (requested_h, recipe.induction_h):
+        if candidate_h > feed_start_h:
+            return min(candidate_h, harvest_h)
+    return min(feed_start_h + MIN_FEED_PHASE_FRACTION * harvest_h, harvest_h)
 
 
 def standard_groups(

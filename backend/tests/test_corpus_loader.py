@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid4
@@ -19,7 +20,7 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
     sha256_json as _sha256_json,
 )
-from app.db.corpus.loader import _validate_artifacts, load_corpus
+from app.db.corpus.loader import _corpus_timeline, _validate_artifacts, load_corpus
 from app.db.corpus.loader import read_manifest as _read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
@@ -27,8 +28,11 @@ from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
+    Measurement,
     MeasurementType,
+    ProcessPhase,
     Run,
+    RunEvent,
     UploadedFile,
     Workspace,
 )
@@ -661,6 +665,75 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
         assert retained_csv.is_file()
         assert db.query(Run).count() == 1
         assert db.query(DataSource).count() == 1
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_corpus_timeline_ends_the_history_at_the_load_anchor():
+    """The last run of a corpus finishes at the anchor, never in the future."""
+    anchor = datetime(2026, 8, 24, 9, 0, tzinfo=timezone.utc)
+    entries = [
+        {"run_start_day": 0, "phases": [{"end_time_hours": 48.0}], "events": []},
+        {
+            "run_start_day": 30,
+            "phases": [{"end_time_hours": 336.0}],
+            "events": [{"time_hours": 336.0}],
+        },
+    ]
+
+    timeline = _corpus_timeline(entries, anchor)
+
+    last_start = timeline.run_start(entries[1])
+    assert last_start + timedelta(hours=336.0) == anchor
+    assert timeline.run_start(entries[0]) == last_start - timedelta(days=30)
+
+
+@pytest.mark.integration
+def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
+    """Every measurement, event and phase is anchored to the run's own start."""
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "absolute-timestamps")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        entry = _read_manifest(manifest_path)[0]
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+        )
+
+        assert result.created == 1
+        run = db.query(Run).one()
+        assert run.run_start_ts_utc is not None
+        assert run.run_end_ts_utc is not None
+        # A completed corpus run may not be dated into the future.
+        assert run.run_end_ts_utc <= datetime.now(timezone.utc)
+
+        measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
+        assert measurements
+        for measurement in measurements:
+            assert measurement.ts_utc == run.run_start_ts_utc + timedelta(
+                hours=measurement.time_hours
+            )
+
+        events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
+        assert len(events) == len(entry["events"])
+        for event in events:
+            assert run.run_start_ts_utc <= event.event_ts_utc <= run.run_end_ts_utc
+
+        phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
+        assert len(phases) == len(entry["phases"])
+        for phase in phases:
+            assert phase.start_ts_utc == run.run_start_ts_utc + timedelta(
+                hours=phase.start_time_hours
+            )
+            assert phase.end_ts_utc == run.run_start_ts_utc + timedelta(hours=phase.end_time_hours)
+        feed = next(phase for phase in phases if phase.phase_type == "feed")
+        assert feed.end_ts_utc > feed.start_ts_utc
     finally:
         db.close()
         engine.dispose()

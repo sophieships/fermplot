@@ -28,6 +28,10 @@ from app.db.corpus.fingerprint import (
     sha256_json as _sha256_json,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.timestamps import (
+    apply_measurement_timestamps,
+    measurement_span_hours,
+)
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
     AssayResult,
@@ -64,6 +68,50 @@ class CorpusLoadSummary:
     skipped: int = 0
     failed: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _CorpusTimeline:
+    """Where one corpus load sits on the calendar.
+
+    A corpus declares only relative time: each manifest entry carries a
+    ``run_start_day`` offset, and its phases and events are hours from that
+    run's own t=0. The timeline turns those offsets into absolute timestamps by
+    pinning the corpus to an anchor — the ledger's creation time — so the
+    generated company history reads as history that ends when it was loaded.
+    Deriving the epoch from the ledger rather than the wall clock keeps a
+    resumed load placing later entries exactly where the first pass placed the
+    earlier ones.
+    """
+
+    epoch: datetime
+
+    def run_start(self, entry: dict[str, Any]) -> datetime:
+        """Return the absolute t=0 of one manifest entry."""
+        return self.epoch + timedelta(days=entry.get("run_start_day") or 0)
+
+
+def _entry_span_hours(entry: dict[str, Any]) -> float:
+    """Return how many hours of process one manifest entry describes."""
+    ends = [float(phase["end_time_hours"]) for phase in entry.get("phases", [])]
+    ends += [
+        float(event["time_hours"])
+        for event in entry.get("events", [])
+        if event.get("time_hours") is not None
+    ]
+    return max(ends, default=0.0)
+
+
+def _corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> _CorpusTimeline:
+    """Place a corpus so that its last run ends at ``anchor``.
+
+    Every corpus run is loaded as ``completed``, so none of them may end in the
+    future; the epoch therefore steps back from the anchor by both the spread of
+    the corpus's ``run_start_day`` offsets and the longest run in it.
+    """
+    span_days = max((entry.get("run_start_day") or 0) for entry in entries)
+    longest_run_h = max(_entry_span_hours(entry) for entry in entries)
+    return _CorpusTimeline(epoch=anchor - timedelta(days=span_days, hours=longest_run_h))
 
 
 class MetricCatalogNotReadyError(RuntimeError):
@@ -305,11 +353,13 @@ def load_corpus(
             actor=actor,
             entries=entries,
         )
+        timeline = _corpus_timeline(entries, ledger.created_at)
         selected_entries = entries if limit is None else entries[:limit]
         for processed, entry in enumerate(selected_entries, start=1):
             _load_or_resume_entry(
                 db,
                 ledger_id=ledger.id,
+                timeline=timeline,
                 workspace=workspace,
                 actor=actor,
                 timezone_name=timezone_name,
@@ -406,6 +456,7 @@ def _load_or_resume_entry(
     db: Session,
     *,
     ledger_id,
+    timeline: _CorpusTimeline,
     workspace: Workspace,
     actor: str,
     timezone_name: str,
@@ -466,6 +517,7 @@ def _load_or_resume_entry(
                 timezone_name,
                 actor,
                 workspace,
+                run_start=timeline.run_start(entry),
                 storage_root=storage_root,
             )
             disposition = "created"
@@ -602,6 +654,7 @@ def _load_entry(
     actor: str,
     workspace: Workspace,
     *,
+    run_start: datetime,
     storage_root: Path | None = None,
 ) -> tuple[Run, DataSource, UploadedFile]:
     csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
@@ -617,16 +670,13 @@ def _load_entry(
     retained_dir = resolve_upload_path(str(source_id), storage_root=retained_root)
     retained_dir_preexisted = retained_dir.exists()
 
-    start_ts = datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(
-        days=entry.get("run_start_day") or 0
-    )
     run = Run(
         workspace_id=workspace.id,
         name=entry["run_name"],
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
         status="completed",
         timezone=timezone_name,
-        run_start_ts_utc=start_ts,
+        run_start_ts_utc=run_start,
         run_metadata=_run_metadata(entry),
     )
     db.add(run)
@@ -702,7 +752,8 @@ def _load_entry(
         uploaded.status = "completed" if job.status == "completed" else "failed"
         if job.status != "completed":
             raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
-        _create_events_and_phases(db, run, entry, timezone_name, start_ts, actor)
+        _apply_run_timestamps(db, run, run_start, timezone_name)
+        _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
         if retained_truth is not None:
             _create_samples_and_assays(
                 db,
@@ -861,12 +912,38 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _apply_run_timestamps(
+    db: Session,
+    run: Run,
+    run_start: datetime,
+    timezone_name: str,
+) -> None:
+    """Give one freshly ingested corpus run the absolute clock its CSV lacks.
+
+    Corpus CSVs hold relative hours only, so the ingestion pipeline leaves
+    ``ts_utc`` NULL and falls back to the upload time for the run's boundaries.
+    Projecting the corpus anchor over the measurements makes the run's absolute
+    axis real, which is what Compare's absolute alignment and event anchoring
+    read, and restates the boundaries from that same anchor.
+    """
+    apply_measurement_timestamps(
+        db,
+        run_id=run.id,
+        run_start=run_start,
+        timezone_name=timezone_name,
+    )
+    span_hours = measurement_span_hours(db, run_id=run.id)
+    run.run_start_ts_utc = run_start
+    if span_hours is not None:
+        run.run_end_ts_utc = run_start + timedelta(hours=float(span_hours))
+
+
 def _create_events_and_phases(
     db: Session,
     run: Run,
     entry: dict[str, Any],
     timezone_name: str,
-    start_ts: datetime,
+    run_start: datetime,
     actor: str,
 ) -> None:
     for event in entry.get("events", []):
@@ -875,7 +952,7 @@ def _create_events_and_phases(
             RunEvent(
                 run_id=run.id,
                 event_type=event["event_type"],
-                event_ts_utc=start_ts + timedelta(hours=float(time_h))
+                event_ts_utc=run_start + timedelta(hours=float(time_h))
                 if time_h is not None
                 else None,
                 time_source="synthetic",
@@ -888,12 +965,20 @@ def _create_events_and_phases(
     db.flush()
 
     for phase in entry.get("phases", []):
+        start_h = phase.get("start_time_hours")
+        end_h = phase.get("end_time_hours")
         db.add(
             ProcessPhase(
                 run_id=run.id,
                 phase_type=phase["phase_type"],
-                start_time_hours=phase.get("start_time_hours"),
-                end_time_hours=phase.get("end_time_hours"),
+                start_time_hours=start_h,
+                end_time_hours=end_h,
+                start_ts_utc=run_start + timedelta(hours=float(start_h))
+                if start_h is not None
+                else None,
+                end_ts_utc=run_start + timedelta(hours=float(end_h))
+                if end_h is not None
+                else None,
                 description=f"Synthetic {phase['phase_type']} phase",
                 phase_metadata={"synthetic": True},
             )
