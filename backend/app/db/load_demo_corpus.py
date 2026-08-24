@@ -34,7 +34,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -243,8 +243,8 @@ def _progress_printer(
     *,
     every: int,
     stream: TextIO,
-    clock: object = time.monotonic,
-):
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[int, int, CorpusLoadSummary], None]:
     """Return a loader progress hook that prints at most one line per ``every``.
 
     The first and last entries always print, so a short load still shows that it
