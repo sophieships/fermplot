@@ -483,3 +483,20 @@ def test_company_full_never_asks_for_a_password(monkeypatch, tmp_path):
     assert seen["slug"] == DEMO_WORKSPACE_SLUG
     assert seen["actor"] == "seed_demo_corpus"
     assert seen["corpus_dir"] == tmp_path
+
+
+def test_generation_refuses_a_corpus_directory_git_tracks(tmp_path, monkeypatch):
+    """Should never drop 70 MB of generated CSVs into a tracked path."""
+    seen = {}
+
+    def refuse(corpus_dir):
+        seen["corpus_dir"] = corpus_dir
+        raise RuntimeError(f"refusing company corpus generation: {corpus_dir} is not ignored")
+
+    monkeypatch.setattr(
+        "scripts.synth_data.demo_bootstrap._require_ignored_full_corpus_path", refuse
+    )
+    with pytest.raises(DemoCorpusError, match="not ignored"):
+        ensure_local_corpus(tmp_path / "tracked")
+    # The guard sees the directory being written, not the module-level default.
+    assert seen["corpus_dir"] == tmp_path / "tracked"

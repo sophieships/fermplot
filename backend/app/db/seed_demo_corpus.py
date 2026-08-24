@@ -583,7 +583,9 @@ def ensure_local_corpus(corpus_dir: Path) -> Path:
             f"(cd backend && uv run python -m app.db.seed_demo_corpus): {exc}"
         ) from None
     try:
-        _require_ignored_full_corpus_path()
+        # Guards the directory actually being written, so --corpus-dir cannot
+        # drop 70 MB of generated CSVs into a tracked path.
+        _require_ignored_full_corpus_path(corpus_dir)
     except RuntimeError as exc:
         raise DemoCorpusError(str(exc)) from None
     print(f"Generating {FULL_CORPUS_NAME} into {corpus_dir} (a few minutes) ...")
