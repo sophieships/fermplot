@@ -71,7 +71,7 @@ class CorpusLoadSummary:
 
 
 @dataclass(frozen=True)
-class _CorpusTimeline:
+class CorpusTimeline:
     """Where one corpus load sits on the calendar.
 
     A corpus declares only relative time: each manifest entry carries a
@@ -102,7 +102,7 @@ def _entry_span_hours(entry: dict[str, Any]) -> float:
     return max(ends, default=0.0)
 
 
-def _corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> _CorpusTimeline:
+def corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> CorpusTimeline:
     """Place a corpus so that its last run ends at ``anchor``.
 
     Every corpus run is loaded as ``completed``, so none of them may end in the
@@ -111,7 +111,7 @@ def _corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> _Corpus
     """
     span_days = max((entry.get("run_start_day") or 0) for entry in entries)
     longest_run_h = max(_entry_span_hours(entry) for entry in entries)
-    return _CorpusTimeline(epoch=anchor - timedelta(days=span_days, hours=longest_run_h))
+    return CorpusTimeline(epoch=anchor - timedelta(days=span_days, hours=longest_run_h))
 
 
 class MetricCatalogNotReadyError(RuntimeError):
@@ -353,7 +353,7 @@ def load_corpus(
             actor=actor,
             entries=entries,
         )
-        timeline = _corpus_timeline(entries, ledger.created_at)
+        timeline = corpus_timeline(entries, ledger.created_at)
         selected_entries = entries if limit is None else entries[:limit]
         for processed, entry in enumerate(selected_entries, start=1):
             _load_or_resume_entry(
@@ -456,7 +456,7 @@ def _load_or_resume_entry(
     db: Session,
     *,
     ledger_id,
-    timeline: _CorpusTimeline,
+    timeline: CorpusTimeline,
     workspace: Workspace,
     actor: str,
     timezone_name: str,
