@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
@@ -63,6 +63,15 @@ const EMPTY_FACETS_RESPONSE = {
   total: 0,
 };
 
+// Radix's Select drives its trigger with the pointer-capture APIs happy-dom does not
+// implement, and the scale filter below is one.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
@@ -89,6 +98,133 @@ describe('RunsView with palette filter params in the URL', () => {
         expect.anything()
       )
     );
+  });
+});
+
+// A page of results is a link worth sending, and the back button has to be able to walk
+// back through the pages a reader visited (#538).
+describe('RunsView with a page in the URL', () => {
+  const PAGE_RUN = {
+    id: 'page-run',
+    name: 'Page Run',
+    status: 'completed',
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  it('opens on the page the URL names', async () => {
+    mocks.searchParams = new URLSearchParams('page=3');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({ limit: 50, offset: 100 }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('writes the page it moves to back to the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
+      runs: [PAGE_RUN] as never,
+      total: 120,
+      limit: 50,
+      offset: params?.offset ?? 0,
+    }));
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /next/i }));
+
+    expect(mocks.replace).toHaveBeenLastCalledWith('/runs?page=2');
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 50 }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('keeps the filters in the URL when it pages', async () => {
+    mocks.searchParams = new URLSearchParams('program=Upstream');
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
+      runs: [PAGE_RUN] as never,
+      total: 120,
+      limit: 50,
+      offset: params?.offset ?? 0,
+    }));
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /next/i }));
+
+    expect(mocks.replace).toHaveBeenLastCalledWith('/runs?program=Upstream&page=2');
+  });
+});
+
+// The scale column is on screen, and the facet has four populated buckets, so the filter
+// bar has to offer it (#538).
+describe('RunsView scale filter', () => {
+  it('forwards a URL scale as equal min and max bounds', async () => {
+    mocks.searchParams = new URLSearchParams('scale_l=250');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({ scale_l_min: 250, scale_l_max: 250 }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('offers the populated scale buckets under More filters', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.facets).mockResolvedValue({
+      ...EMPTY_FACETS_RESPONSE,
+      facets: {
+        ...EMPTY_FACETS_RESPONSE.facets,
+        scale_l: {
+          buckets: [
+            { value: 2, count: 4 },
+            { value: 15, count: 6 },
+            { value: 250, count: 3 },
+            { value: 2000, count: 2 },
+          ],
+          missing_count: 0,
+        },
+      },
+    });
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /more filters/i }));
+    await userEvent.click(screen.getByLabelText('All scales'));
+
+    expect(await screen.findByRole('option', { name: '250 L' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: '2000 L' }));
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ scale_l_min: 2000, scale_l_max: 2000 }),
+        expect.anything()
+      )
+    );
+    expect(screen.getByText('Scale: 2000 L')).toBeInTheDocument();
+  });
+
+  it('drops a non-numeric scale instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('scale_l=big');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(runsAPI.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ scale_l_min: expect.anything() }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
   });
 });
 

@@ -30,7 +30,7 @@ import { exportRuns } from './lib/export';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
-import type { GroupingOption, RunsFilterState, RunView } from './types';
+import type { GroupingOption, RunView } from './types';
 
 // ag-grid was 253 kB of the /runs first load until this went dynamic.
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
@@ -96,15 +96,18 @@ function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [facets, setFacets] = useState<RunFacets>();
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
   const requestControllerRef = useRef<AbortController | null>(null);
 
-  const { filters, debouncedSearch, updateFilters, clearFilters, hasActiveFilters } =
+  // The page lives in the URL beside the filters, so a page is shareable and the back
+  // button walks back through it (#538).
+  const { filters, page, setPage, debouncedSearch, updateFilters, clearFilters, hasActiveFilters } =
     useRunsFilters();
+  const offset = (page - 1) * RUNS_PAGE_SIZE;
+  const scaleL = Number(filters.scaleL);
 
   const discoveryParams = useMemo<RunsListParams>(
     () => ({
@@ -114,6 +117,11 @@ function RunsViewContent() {
       ...(filters.status !== 'all' ? { status: filters.status } : {}),
       ...(filters.program ? { program: filters.program } : {}),
       ...(filters.site ? { site: filters.site } : {}),
+      // The facet reports the discrete scales the corpus holds; the list endpoint filters
+      // by range, so one bucket is a range of itself.
+      ...(Number.isFinite(scaleL) && scaleL > 0
+        ? { scale_l_min: scaleL, scale_l_max: scaleL }
+        : {}),
       ...(filters.modelKey ? { model_key: filters.modelKey } : {}),
       ...(filters.anomalyProfile ? { anomaly_profile: filters.anomalyProfile } : {}),
       ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
@@ -135,6 +143,7 @@ function RunsViewContent() {
       filters.status,
       filters.tag,
       offset,
+      scaleL,
     ]
   );
 
@@ -159,7 +168,7 @@ function RunsViewContent() {
       ]);
       if (controller.signal.aborted) return;
       if (response.total > 0 && offset >= response.total) {
-        setOffset(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) * RUNS_PAGE_SIZE);
+        setPage(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) + 1);
         return;
       }
       setRuns(response.runs.map(toRunView));
@@ -177,20 +186,12 @@ function RunsViewContent() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [discoveryParams, offset]);
+  }, [discoveryParams, offset, setPage]);
 
   useEffect(() => {
     void loadData();
     return () => requestControllerRef.current?.abort();
   }, [loadData]);
-
-  const handleFiltersChange = useCallback(
-    (nextFilters: Partial<RunsFilterState>) => {
-      setOffset(0);
-      updateFilters(nextFilters);
-    },
-    [updateFilters]
-  );
 
   const router = useRouter();
   const {
@@ -309,7 +310,7 @@ function RunsViewContent() {
       <div className="shrink-0">
         <RunsFilters
           filters={filters}
-          onFiltersChange={handleFiltersChange}
+          onFiltersChange={updateFilters}
           groupBy={groupBy}
           onGroupByChange={setGroupBy}
           facets={facets}
@@ -375,13 +376,7 @@ function RunsViewContent() {
       </Dialog>
 
       {runs.length === 0 ? (
-        <RunsEmptyState
-          hasFilters={hasActiveFilters}
-          onClearFilters={() => {
-            setOffset(0);
-            clearFilters();
-          }}
-        />
+        <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
       ) : (
         <>
           {/* min-h-0 is what lets the grid shrink: without it the flex item's automatic
@@ -399,11 +394,13 @@ function RunsViewContent() {
             />
           </div>
           <div className="shrink-0">
+            {/* The shared control speaks offsets, because that is what the list
+                endpoints take; this view keeps its page in the URL and converts here. */}
             <TablePagination
               offset={offset}
               limit={RUNS_PAGE_SIZE}
               total={total}
-              onOffsetChange={setOffset}
+              onOffsetChange={(nextOffset) => setPage(Math.floor(nextOffset / RUNS_PAGE_SIZE) + 1)}
               label="Run library pages"
             />
           </div>

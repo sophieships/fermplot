@@ -14,13 +14,23 @@ describe('formatDuration', () => {
     expect(formatDuration(0.25)).toBe('0.25 h');
   });
 
-  it('reports a fermentation-length run in hours', () => {
-    expect(formatDuration(36.48)).toBe('36.5 h');
+  it('reports a sub-day run in hours', () => {
+    expect(formatDuration(12)).toBe('12.0 h');
     expect(formatDuration(1)).toBe('1.0 h');
+    expect(formatDuration(23.4)).toBe('23.4 h');
   });
 
-  it('switches to days once hours stop being legible', () => {
+  it('measures every run past a day in days and hours', () => {
+    // #538: `36.0 h` used to sit beside `3 d 12 h` in the same column.
+    expect(formatDuration(24)).toBe('1 d');
+    expect(formatDuration(36.48)).toBe('1 d 12 h');
     expect(formatDuration(48)).toBe('2 d');
     expect(formatDuration(52.4)).toBe('2 d 4 h');
+    expect(formatDuration(84)).toBe('3 d 12 h');
+  });
+
+  it('carries a rounded-up remainder into the day count', () => {
+    // 47.6 h is 1 d and 23.6 h, which rounds to a whole second day rather than `1 d 24 h`.
+    expect(formatDuration(47.6)).toBe('2 d');
   });
 });

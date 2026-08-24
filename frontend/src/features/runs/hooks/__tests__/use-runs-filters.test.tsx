@@ -137,6 +137,109 @@ describe('useRunsFilters facet passthrough', () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
+  // A scale bucket is a filter like any other, and one the URL has to carry: the runs
+  // table shows the column, so a filtered list is a link worth sending (#538).
+  it('round-trips the scale filter between the URL and the filter state', async () => {
+    mocks.searchParams = new URLSearchParams('scale_l=250');
+
+    const { result } = renderHook(() => useRunsFilters());
+    expect(result.current.filters.scaleL).toBe('250');
+    expect(result.current.hasActiveFilters).toBe(true);
+
+    act(() => result.current.updateFilters({ scaleL: '2000' }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+    expect(Object.fromEntries(lastReplacedParams())).toEqual({ scale_l: '2000' });
+  });
+
+  // The value leaves as `scale_l_min`/`scale_l_max`, which the backend 422s unless both
+  // are finite numbers -- and the error card that replaces the list hides the chip that
+  // would clear it.
+  it.each(['big', '0', '-5', ''])('ignores the non-numeric scale %o', (value) => {
+    mocks.searchParams = new URLSearchParams(`scale_l=${value}`);
+
+    const { result } = renderHook(() => useRunsFilters());
+
+    expect(result.current.filters.scaleL).toBe('');
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
+
+  describe('page', () => {
+    it('reads the page from the URL', () => {
+      mocks.searchParams = new URLSearchParams('page=3&program=Upstream');
+
+      const { result } = renderHook(() => useRunsFilters());
+
+      expect(result.current.page).toBe(3);
+    });
+
+    it.each(['abc', '0', '-2', '1.5'])('falls back to the first page for %o', (value) => {
+      mocks.searchParams = new URLSearchParams(`page=${value}`);
+
+      const { result } = renderHook(() => useRunsFilters());
+
+      expect(result.current.page).toBe(1);
+    });
+
+    it('writes the page to the URL beside the filters, and leaves page 1 unsaid', () => {
+      mocks.searchParams = new URLSearchParams('program=Upstream');
+      const { result } = renderHook(() => useRunsFilters());
+
+      act(() => result.current.setPage(2));
+
+      expect(result.current.page).toBe(2);
+      expect(Object.fromEntries(lastReplacedParams())).toEqual({
+        program: 'Upstream',
+        page: '2',
+      });
+
+      act(() => result.current.setPage(1));
+
+      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?program=Upstream');
+    });
+
+    it('starts the result set over when a filter changes', async () => {
+      mocks.searchParams = new URLSearchParams('page=4');
+      const { result } = renderHook(() => useRunsFilters());
+      expect(result.current.page).toBe(4);
+
+      act(() => result.current.updateFilters({ program: 'Upstream' }));
+
+      expect(result.current.page).toBe(1);
+      await waitFor(() => expect(mocks.replace).toHaveBeenCalled());
+      expect(Object.fromEntries(lastReplacedParams())).toEqual({ program: 'Upstream' });
+    });
+
+    it('follows the page the back button restores', () => {
+      const { result, rerender } = renderHook(() => useRunsFilters());
+      expect(result.current.page).toBe(1);
+
+      mocks.searchParams = new URLSearchParams('page=2');
+      rerender();
+
+      expect(result.current.page).toBe(2);
+    });
+
+    it('drops a pending filter write rather than letting it undo the page', async () => {
+      const { result } = renderHook(() => useRunsFilters());
+
+      act(() => result.current.updateFilters({ searchQuery: 'ferm' }));
+      act(() => result.current.setPage(3));
+
+      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mocks.replace).toHaveBeenLastCalledWith('/runs?search=ferm&page=3');
+    });
+
+    it('keeps the same identity across renders, so a list effect can depend on it', () => {
+      const { result, rerender } = renderHook(() => useRunsFilters());
+      const first = result.current.setPage;
+
+      rerender();
+
+      expect(result.current.setPage).toBe(first);
+    });
+  });
+
   it('does not clobber typed filters with the URL it just wrote itself', async () => {
     const { result } = renderHook(() => useRunsFilters());
 
