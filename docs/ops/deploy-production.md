@@ -409,9 +409,12 @@ read-only `/corpus` bind mount that `docker-compose.prod.yml` declares.
    ```
 
    The container only ever reads it (`:ro`), so world-readable is enough on the
-   container side. The republished backend image is not required for the mount
-   — but it **is** required for `app.db.load_demo_corpus`, which only exists in
-   images built after this change. Pull first (section (g)).
+   container side. Two more things have to be in place before the mount and the
+   command exist on the box: the updated `docker-compose.prod.yml` has to be
+   synced and the backend container recreated (`up -d` — a running container
+   never gains a volume), and the backend image has to be one published after
+   this change, because `app.db.load_demo_corpus` is not in older ones. Both are
+   an ordinary deploy: section (g).
 
 **Then run it, from the Mac, as one command:**
 
