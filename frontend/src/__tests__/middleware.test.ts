@@ -40,6 +40,26 @@ describe('middleware', () => {
     expect(redirectTarget('/', { cookie: true })).toBeNull();
   });
 
+  it('passes a client-side navigation through on the strength of the cookie alone', () => {
+    // The contract with backend/app/api/endpoints/auth.py `_set_session_cookies`:
+    // the access cookie's Max-Age comes from the *refresh* lifetime, so it is
+    // still here after the token inside it lapses. This check must therefore
+    // let the request reach the app — where one /auth/refresh repairs the
+    // session — instead of reading a lapsed token as a sign-out. The refresh
+    // cookie is scoped to /api/auth and is never sent with a request like this
+    // one, so it is not available to check as well.
+    expect(redirectTarget('/runs/abc?tab=data&_rsc=1f2e3d', { cookie: true })).toBeNull();
+  });
+
+  it('keeps Next internals out of the next it hands the login page', () => {
+    // A client-side navigation asks for its destination with `_rsc` appended;
+    // returning to that URL after sign-in would serve a payload, not a page.
+    expect(redirectTarget('/runs/abc?tab=data&_rsc=1f2e3d')).toBe(
+      '/login?next=%2Fruns%2Fabc%3Ftab%3Ddata'
+    );
+    expect(redirectTarget('/runs/abc?_rsc=1f2e3d')).toBe('/login?next=%2Fruns%2Fabc');
+  });
+
   it('leaves a visitor with a cookie on /login alone (the page handles it)', () => {
     // A dead cookie plus a middleware bounce to /runs would loop with the
     // login page; the page itself moves a live session on and keeps ?next=.
