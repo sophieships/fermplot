@@ -28,9 +28,9 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
       type="button"
       className={cn(
         'flex items-center gap-1.5 py-1.5 px-1.5 w-full',
-        'bg-gray-50 dark:bg-gray-800/50',
-        'border-l-4 border-blue-500',
-        'cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50',
+        'bg-muted',
+        'border-l-4 border-primary',
+        'cursor-pointer hover:bg-accent',
         'transition-colors duration-150'
       )}
       onClick={handleClick}
@@ -38,20 +38,20 @@ export function GroupHeaderRenderer({ data, onToggleGroup }: GroupHeaderRenderer
       {/* Expand/Collapse Icon */}
       <div className="flex-shrink-0">
         {isExpanded ? (
-          <IconChevronDown className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+          <IconChevronDown className="h-4 w-4 text-muted-foreground" />
         ) : (
-          <IconChevronRight className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+          <IconChevronRight className="h-4 w-4 text-muted-foreground" />
         )}
       </div>
 
       {/* Group Name */}
-      <span className="font-semibold text-gray-900 dark:text-gray-100">{groupName}</span>
+      <span className="font-semibold text-foreground">{groupName}</span>
 
       {/* Count Badge */}
       <span
         className={cn(
           'inline-flex items-center px-1.5 py-0.5 ml-1 rounded-full text-xs font-medium',
-          'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300'
+          'bg-accent text-accent-foreground'
         )}
       >
         {groupCount} {groupCount === 1 ? 'run' : 'runs'}

@@ -6,119 +6,274 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Direction C "Hybrid Instrument" (chosen 2026-08-25, #564). The rules the values encode:
+   --primary (teal) is every piece of interactive chrome; --event / --cta (orange) are
+   reserved for run events, phase markers and the single primary CTA on a screen, and are
+   never a warning — warning is its own yellow-amber; accent colours never appear as chart
+   series. Source of record: docs/design/claude-design-pack/tokens/hybrid-instrument-theme.css */
+
+:root {
+  --background: #f2f6f7;
+  --foreground: #283749;
+  --card: #ffffff;
+  --card-foreground: #283749;
+  --popover: #ffffff;
+  --popover-foreground: #283749;
+  --primary: #1d6b62;
+  --primary-foreground: #ffffff;
+  --secondary: #e7edee;
+  --secondary-foreground: #283749;
+  --muted: #e8eef0;
+  --muted-foreground: #57646f;
+  --accent: #e3efed;
+  --accent-foreground: #155a50;
+  --destructive: #c03434;
+  --destructive-foreground: #ffffff;
+  --border: #dbe3e7;
+  --input: #dbe3e7;
+  --ring: #1d6b62;
+  --brand: var(--primary);   /* the product mark (#562) reads --brand; C recolours it teal */
+
+  --sidebar: #eef3f4;
+  --sidebar-foreground: #283749;
+  --sidebar-primary: #1d6b62;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e3efed;
+  --sidebar-accent-foreground: #155a50;
+  --sidebar-border: #dbe3e7;
+  --sidebar-ring: #1d6b62;
+
+  /* Reserved orange — events/phase markers (3:1 graphical) and the one CTA (AA text) */
+  --event: #db7028;
+  --cta: #b45114;
+  --cta-foreground: #ffffff;
+
+  /* Status — text color on its tint (all >= 4.5:1) */
+  --success: #1e7a43;
+  --success-bg: #e0f4e7;
+  --warning: #8a6210;          /* yellow-amber, never orange */
+  --warning-bg: #fbf3dd;
+  --error: #c03434;
+  --error-bg: #fce8e8;
+  --info: #1d5fa8;
+  --info-bg: #e3eefb;
+
+  /* Run statuses beyond the semantic four */
+  --status-running: #1e63b4;
+  --status-running-bg: #e1edfb;
+  --status-aborted: #9a3412;
+  --status-aborted-bg: #f9e9e1;
+  --status-neutral: #57646f;   /* draft (dashed border) + archived (solid) */
+  --status-neutral-bg: #e8eef0;
+
+  /* Data quality — always icon + label, never color alone */
+  --quality-good: #1e7a43;
+  --quality-good-bg: #e0f4e7;
+  --quality-suspect: #8a6210;
+  --quality-suspect-bg: #fbf3dd;
+  --quality-bad: #c03434;
+  --quality-bad-bg: #fce8e8;
+
+  /* Charts — 8 categorical slots, assigned BY SLOT ORDER within one chart (first plotted
+     series = --chart-1), never by a global run identity: no 8-colour set passes the
+     all-pairs CVD test, so only adjacent slots are guaranteed separable. Re-picking these
+     casually breaks that guarantee — re-run the validator if you change one:
+
+       python3 <dataviz-skill>/scripts/validate_palette.py \
+         "#2a78d6,#3a8f00,#d6409f,#b8860b,#7c4dff,#8a6a00,#00879e,#e34948" \
+         --mode light --surface "#ffffff"
+
+       Palette (light, surface #ffffff, categorical): 8 slots
+         [PASS] Lightness band         all 8 inside L 0.43–0.77
+         [PASS] Chroma floor           all 8 >= 0.1
+         [PASS] CVD separation         worst adjacent #e34948↔#00879e ΔE 13.0 (protan) · tritan 5.2
+         [PASS] Normal-vision floor    worst adjacent #00879e↔#8a6a00 ΔE 19.3 (normal)
+         [PASS] Contrast vs surface    all 8 >= 3:1
+         → ALL CHECKS PASS
+
+     CVD sits in the 6–8 floor band, which is legal only with a secondary encoding, and
+     --chart-4 is 3.2:1 on white / 2.99:1 on the canvas — direct labels or a legend are
+     mandatory on every chart. Direction C's own "4 families × 2 tints" set failed CVD
+     separation in both themes and was replaced by this one. */
+  --chart-1: #2a78d6;
+  --chart-2: #3a8f00;
+  --chart-3: #d6409f;
+  --chart-4: #b8860b;
+  --chart-5: #7c4dff;
+  --chart-6: #8a6a00;
+  --chart-7: #00879e;
+  --chart-8: #e34948;
+  --chart-axis: #64707a;
+  --chart-grid: #e3eaec;
+
+  --radius: 0.5rem;
+}
+
+.dark {
+  --background: #0f1720;
+  --foreground: #dce5ea;
+  --card: #16212c;
+  --card-foreground: #dce5ea;
+  --popover: #16212c;
+  --popover-foreground: #dce5ea;
+  --primary: #4fb3a0;
+  --primary-foreground: #0f1720;
+  --secondary: #1f2b36;
+  --secondary-foreground: #dce5ea;
+  --muted: #1c2731;
+  --muted-foreground: #8fa0ad;
+  --accent: #17332f;
+  --accent-foreground: #79c9b8;
+  --destructive: #f08c8c;
+  --destructive-foreground: #0f1720;
+  --border: #24313d;
+  --input: #24313d;
+  --ring: #4fb3a0;
+  --brand: var(--primary);
+
+  --sidebar: #0d141c;
+  --sidebar-foreground: #dce5ea;
+  --sidebar-primary: #4fb3a0;
+  --sidebar-primary-foreground: #0f1720;
+  --sidebar-accent: #17332f;
+  --sidebar-accent-foreground: #79c9b8;
+  --sidebar-border: #24313d;
+  --sidebar-ring: #4fb3a0;
+
+  --event: #dd7733;
+  --cta: #e08a48;
+  --cta-foreground: #0f1720;
+
+  --success: #6fce93;
+  --success-bg: #143022;
+  --warning: #dfc06a;
+  --warning-bg: #322a12;
+  --error: #f08c8c;
+  --error-bg: #3a1a1a;
+  --info: #7cb5f0;
+  --info-bg: #152a44;
+
+  --status-running: #7cb5f0;
+  --status-running-bg: #152a44;
+  --status-aborted: #e89a6e;
+  --status-aborted-bg: #341f12;
+  --status-neutral: #8fa0ad;
+  --status-neutral-bg: #1f2b36;
+
+  --quality-good: #6fce93;
+  --quality-good-bg: #143022;
+  --quality-suspect: #dfc06a;
+  --quality-suspect-bg: #322a12;
+  --quality-bad: #f08c8c;
+  --quality-bad-bg: #3a1a1a;
+
+  /* Dark charts — same slot-order rule, validated against the dark card surface:
+
+       python3 <dataviz-skill>/scripts/validate_palette.py \
+         "#3a84dc,#44a828,#d0529f,#b98c0c,#8b73ec,#9c7d16,#189bb6,#dd5252" \
+         --mode dark --surface "#16212c"
+
+       Palette (dark, surface #16212c, categorical): 8 slots
+         [PASS] Lightness band         all 8 inside L 0.48–0.67
+         [PASS] Chroma floor           all 8 >= 0.1
+         [PASS] CVD separation         worst adjacent #d0529f↔#44a828 ΔE 14.2 (deutan) · tritan 5.3
+         [PASS] Normal-vision floor    worst adjacent #189bb6↔#9c7d16 ΔE 20.5 (normal)
+         [PASS] Contrast vs surface    all 8 >= 3:1
+         → ALL CHECKS PASS */
+  --chart-1: #3a84dc;
+  --chart-2: #44a828;
+  --chart-3: #d0529f;
+  --chart-4: #b98c0c;
+  --chart-5: #8b73ec;
+  --chart-6: #9c7d16;
+  --chart-7: #189bb6;
+  --chart-8: #dd5252;
+  --chart-axis: #8fa0ad;
+  --chart-grid: #212d38;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-brand: var(--brand);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-event: var(--event);
+  --color-cta: var(--cta);
+  --color-cta-foreground: var(--cta-foreground);
+
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-error: var(--error);
+  --color-error-bg: var(--error-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+
+  --color-status-running: var(--status-running);
+  --color-status-running-bg: var(--status-running-bg);
+  --color-status-aborted: var(--status-aborted);
+  --color-status-aborted-bg: var(--status-aborted-bg);
+  --color-status-neutral: var(--status-neutral);
+  --color-status-neutral-bg: var(--status-neutral-bg);
+
+  --color-quality-good: var(--quality-good);
+  --color-quality-good-bg: var(--quality-good-bg);
+  --color-quality-suspect: var(--quality-suspect);
+  --color-quality-suspect-bg: var(--quality-suspect-bg);
+  --color-quality-bad: var(--quality-bad);
+  --color-quality-bad-bg: var(--quality-bad-bg);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-grid: var(--chart-grid);
+
+  /* Type: Geist for UI + display (600), JetBrains Mono for IDs/hashes/units.
+     Use font-feature-settings 'tnum' (or tabular-nums) on all numeric columns. */
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-jetbrains-mono);
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-:root {
-  --radius: 0.625rem;
-  /* Brand accent: the mark's impeller and data points. Placeholder iris until the
-     palette direction is chosen; every brand-coloured surface reads this one token. */
-  --brand: #5b50e6;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --brand: #7b72ec;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
+/* Which status and quality token each run state wears is decided in one place —
+   RUN_STATUS_META / QUALITY_META in src/lib/status.ts. Do not re-derive it here. */
 
 @layer base {
   * {

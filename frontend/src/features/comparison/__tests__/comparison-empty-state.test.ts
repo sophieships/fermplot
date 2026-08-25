@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  RunComparisonResponse,
-  RunComparisonWarning,
-} from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
 import {
   COMPARISON_WARNING_LABELS,
   comparisonEmptyState,
@@ -12,9 +9,7 @@ import {
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
-function buildComparison(
-  overrides: Partial<RunComparisonResponse> = {}
-): RunComparisonResponse {
+function buildComparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
   return {
     request: { run_ids: [runAId, runBId], compatibility_mode: 'warn' },
     alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },

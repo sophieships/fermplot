@@ -6,7 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -47,7 +47,6 @@ import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -71,29 +70,6 @@ function parseRunTab(value: string | null): RunTab {
   // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
   // this function exists to check.
   return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
-}
-
-function getStatusColor(status: RunStatus): string {
-  switch (status) {
-    case RunStatus.COMPLETED:
-      return 'text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-900';
-    case RunStatus.RUNNING:
-      return 'text-blue-600 bg-blue-100 dark:text-blue-400 dark:bg-blue-900';
-    case RunStatus.FAILED:
-      return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
-    case RunStatus.ABORTED:
-      return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
-    case RunStatus.PENDING:
-      return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
-    case RunStatus.ARCHIVED:
-      return 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900';
-    case RunStatus.DRAFT:
-      return 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800';
-    default: {
-      const _exhaustive: never = status;
-      return _exhaustive;
-    }
-  }
 }
 
 function formatTimestamp(dateStr: string | null | undefined): string {
@@ -279,7 +255,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Status</dt>
               <dd className="mt-0.5">
-                <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+                <StatusBadge status={run.status} className="text-xs" />
               </dd>
             </div>
             <div className={detailItemClassName}>
@@ -581,7 +557,7 @@ function RunDetailContent() {
           >
             {run.name}
           </h1>
-          <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+          <StatusBadge status={run.status} className="text-xs" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

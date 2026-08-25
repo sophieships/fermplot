@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { IconAlertCircle, IconRefresh } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,7 +28,7 @@ export default function Error({
       <Card className="w-full max-w-lg">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-6 w-6 text-destructive" />
+            <IconAlertCircle className="h-6 w-6 text-destructive" />
             <CardTitle>Application Error</CardTitle>
           </div>
           <CardDescription>
@@ -49,7 +49,7 @@ export default function Error({
         </CardContent>
         <CardFooter className="flex gap-2">
           <Button onClick={reset} className="flex-1">
-            <RefreshCw className="mr-2 h-4 w-4" />
+            <IconRefresh className="mr-2 h-4 w-4" />
             Try Again
           </Button>
           <Button variant="outline" onClick={() => window.location.assign('/')} className="flex-1">

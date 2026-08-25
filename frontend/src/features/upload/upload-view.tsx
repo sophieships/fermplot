@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
-import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -73,9 +74,7 @@ function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactEleme
           <span className="min-w-0 flex-1 truncate font-medium">
             {job.filename || job.run_name}
           </span>
-          <Badge variant={job.status === 'failed' ? 'destructive' : 'secondary'}>
-            {job.status}
-          </Badge>
+          <StatusBadge status={job.status} />
           <Link href={`/runs/${job.run_id}`} className="text-primary underline underline-offset-4">
             View run
           </Link>
@@ -117,15 +116,9 @@ export default function UploadView() {
         <div className="space-y-4">
           <FileUpload onUploadComplete={handleUploadComplete} />
           {uploadStatus && (
-            <div
-              className={`rounded-md p-4 text-center text-sm ${
-                uploadStatus.includes('Successfully')
-                  ? 'bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400'
-                  : 'bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400'
-              }`}
-            >
-              {uploadStatus}
-            </div>
+            <Alert variant={uploadStatus.includes('Successfully') ? 'success' : 'error'}>
+              <AlertDescription className="block text-center">{uploadStatus}</AlertDescription>
+            </Alert>
           )}
         </div>
 

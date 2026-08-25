@@ -36,7 +36,7 @@ export class RunsViewErrorBoundary extends Component<Props, State> {
         <div className="flex flex-col items-center justify-center py-16 px-4 text-center min-h-[50vh]">
           <IconAlertCircle className="h-12 w-12 text-destructive mb-4" />
           <h3 className="text-lg font-semibold mb-2">Something went wrong</h3>
-          <p className="text-gray-500 dark:text-gray-400 mb-4 max-w-md">
+          <p className="text-muted-foreground mb-4 max-w-md">
             {staleChunk
               ? 'Part of this page could not be downloaded, usually because the app was updated while this tab was open. Reloading picks up the new version.'
               : this.state.error?.message}

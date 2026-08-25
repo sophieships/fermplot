@@ -3,6 +3,7 @@
 import { IconArchive } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
@@ -47,18 +48,17 @@ export function ArchivedRunBanner({ run, onRestored, workspaceRole }: ArchivedRu
   }
 
   return (
-    <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40"
+    <Alert
+      variant="warning"
+      className="flex flex-wrap items-center justify-between gap-3 p-3"
       data-testid="run-archived-banner"
     >
-      <span className="flex items-center gap-2 text-amber-900 dark:text-amber-100">
-        <IconArchive className="h-4 w-4" />
+      <AlertDescription className="flex items-center gap-2">
+        <IconArchive className="h-4 w-4 shrink-0" />
         This run is archived. It is hidden from the run list until it is restored.
-      </span>
+      </AlertDescription>
       <div className="flex flex-wrap items-center gap-2">
-        {!canRestore && (
-          <span className="text-xs text-amber-800 dark:text-amber-200">{RESTORE_DENIED}</span>
-        )}
+        {!canRestore && <span className="text-xs">{RESTORE_DENIED}</span>}
         <Button
           variant="outline"
           size="sm"
@@ -69,6 +69,6 @@ export function ArchivedRunBanner({ run, onRestored, workspaceRole }: ArchivedRu
           Restore as completed
         </Button>
       </div>
-    </div>
+    </Alert>
   );
 }

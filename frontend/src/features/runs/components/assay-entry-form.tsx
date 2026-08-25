@@ -1,6 +1,6 @@
 'use client';
 
-import { Save } from 'lucide-react';
+import { IconDeviceFloppy } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -273,7 +273,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
         <div className="flex items-center gap-3">
           <Button onClick={submit} disabled={submitting}>
-            <Save className="mr-2 size-4" />
+            <IconDeviceFloppy className="mr-2 size-4" />
             Save assay result
           </Button>
           {error && <p className="text-sm text-destructive">{error}</p>}

@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react';
+import { IconAlertCircle, IconArrowLeft, IconRefresh } from '@tabler/icons-react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
@@ -31,7 +31,7 @@ export default function AnalyticsError({
       <Card className="w-full max-w-lg">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive" />
+            <IconAlertCircle className="h-5 w-5 text-destructive" />
             <CardTitle>Analytics Loading Error</CardTitle>
           </div>
           <CardDescription>
@@ -50,11 +50,11 @@ export default function AnalyticsError({
         </CardContent>
         <CardFooter className="flex gap-2">
           <Button onClick={() => router.back()} variant="outline" className="flex-1">
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <IconArrowLeft className="mr-2 h-4 w-4" />
             Go Back
           </Button>
           <Button onClick={reset} className="flex-1">
-            <RefreshCw className="mr-2 h-4 w-4" />
+            <IconRefresh className="mr-2 h-4 w-4" />
             Retry
           </Button>
         </CardFooter>

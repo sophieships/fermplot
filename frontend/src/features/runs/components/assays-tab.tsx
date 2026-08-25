@@ -1,7 +1,9 @@
 'use client';
 
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,6 +22,7 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import type { Quality } from '@/lib/validation/common.schema';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -54,7 +57,8 @@ interface AssayRow {
   unit: string | null;
   method: string | null;
   dilution: number | null;
-  quality: string;
+  /** Narrowed, not `string`: the badge is the only renderer and it needs the three-value union. */
+  quality: Quality;
   createdAt: string;
 }
 
@@ -213,7 +217,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         >
           {label}
           {active &&
-            (sortDir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+            (sortDir === 'asc' ? (
+              <IconArrowUp className="size-3" />
+            ) : (
+              <IconArrowDown className="size-3" />
+            ))}
         </button>
       </TableHead>
     );
@@ -231,12 +239,14 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         </CardHeader>
         <CardContent>
           {!loading && !error && (samplesTruncated || resultsTruncated) && (
-            <output className="mb-3 block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-              Assay data is incomplete.
-              {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}
-              {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
-              remaining records are not shown.
-            </output>
+            <Alert variant="warning" className="mb-3 px-3 py-2">
+              <AlertDescription className="block">
+                Assay data is incomplete.
+                {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}
+                {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
+                remaining records are not shown.
+              </AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <Skeleton className="h-40 w-full" />
@@ -284,7 +294,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableCell>{row.unit ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
-                      <TableCell>{row.quality}</TableCell>
+                      <TableCell>
+                        <QualityBadge quality={row.quality} />
+                      </TableCell>
                       <TableCell className={SECONDARY_COLUMN}>
                         {formatTimestamp(row.createdAt)}
                       </TableCell>

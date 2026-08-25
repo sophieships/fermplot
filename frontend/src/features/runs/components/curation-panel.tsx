@@ -1,8 +1,8 @@
 'use client';
 
-import { RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -59,12 +59,6 @@ function actionLabel(actionType: string): string {
   return actionType.replaceAll('_', ' ');
 }
 
-function statusVariant(status: CurationAction['status']): 'default' | 'secondary' | 'destructive' {
-  if (status === 'failed') return 'destructive';
-  if (status === 'reversed') return 'secondary';
-  return 'default';
-}
-
 interface ReverseActionDialogProps {
   action: CurationAction;
   disabled: boolean;
@@ -99,7 +93,7 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
           disabled={disabled}
           aria-label={`Reverse ${actionLabel(action.action_type)}`}
         >
-          <RotateCcw className="size-4" />
+          <IconRotate className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -332,13 +326,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
             </div>
             <div className="flex items-end gap-2">
               <Button onClick={submitSelectionAction} disabled={submitting}>
-                <Save className="mr-2 size-4" />
+                <IconDeviceFloppy className="mr-2 size-4" />
                 Apply
               </Button>
               <Dialog open={editOpen} onOpenChange={setEditOpen}>
                 <DialogTrigger asChild>
                   <Button variant="outline" disabled={submitting}>
-                    <ShieldAlert className="mr-2 size-4" />
+                    <IconShieldExclamation className="mr-2 size-4" />
                     Edit value
                   </Button>
                 </DialogTrigger>
@@ -425,7 +419,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   <TableRow key={action.id}>
                     <TableCell className="font-medium">{actionLabel(action.action_type)}</TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(action.status)}>{action.status}</Badge>
+                      <StatusBadge status={action.status} />
                     </TableCell>
                     <TableCell>{action.actor}</TableCell>
                     <TableCell>{action.affected_count}</TableCell>

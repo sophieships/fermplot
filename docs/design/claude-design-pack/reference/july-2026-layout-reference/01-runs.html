@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fermPlot · Runs (redesign)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside id="sidebar"></aside>
+  <div class="main">
+    <div class="topbar">
+      <button class="icon-btn"><svg><use href="#ic-sidebar"/></svg></button>
+      <div class="breadcrumb"><span class="cur">Runs</span></div>
+      <div style="flex:1"></div>
+      <button class="icon-btn"><svg><use href="#ic-sun"/></svg></button>
+    </div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Runs</div>
+          <div class="page-sub">8 runs · Process Scale Up Study</div>
+        </div>
+        <div class="btn-split">
+          <button class="btn btn-primary"><svg><use href="#ic-chart"/></svg> Analyze</button>
+          <button class="btn btn-primary caret"><svg><use href="#ic-chevron-down"/></svg></button>
+        </div>
+      </div>
+
+      <!-- Filter chip bar -->
+      <div class="chip-bar" style="margin-bottom:12px">
+        <button class="icon-btn"><svg><use href="#ic-funnel"/></svg></button>
+        <span class="filter-chip">
+          <span class="attr"><svg><use href="#ic-tag"/></svg> Status</span>
+          <span class="op">is</span><span class="val">Completed</span>
+          <span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span>
+        </span>
+        <span class="conj">and</span>
+        <span class="filter-chip">
+          <span class="attr"><svg><use href="#ic-flask"/></svg> Cell Line</span>
+          <span class="op">is</span><span class="val">DXB11 (CHO)</span>
+          <span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span>
+        </span>
+        <span class="conj">and</span>
+        <span class="filter-chip">
+          <span class="attr"><svg><use href="#ic-gauge"/></svg> Reactor Volume</span>
+          <span class="op">is</span><span class="val">250 L</span>
+          <span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span>
+        </span>
+        <button class="chip-add"><svg style="width:14px;height:14px"><use href="#ic-plus"/></svg> Filter</button>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="toolbar">
+        <span class="field search"><svg><use href="#ic-search"/></svg><input placeholder="Search runs…"></span>
+        <div class="spacer"></div>
+        <button class="select"><svg><use href="#ic-columns"/></svg> Grouped by Experiment <svg><use href="#ic-chevron-down"/></svg></button>
+        <div style="position:relative">
+          <button class="select" style="color:var(--iris-700);border-color:var(--iris-200);background:var(--iris-50)"><svg><use href="#ic-plus"/></svg> Add column <svg><use href="#ic-chevron-down"/></svg></button>
+          <!-- open column picker popover -->
+          <div class="pop" style="position:absolute;right:0;top:36px;z-index:30">
+            <div class="pop-search"><span class="field" style="width:100%;box-shadow:none"><svg><use href="#ic-search"/></svg><input placeholder="Search metrics & attributes"></span></div>
+            <div class="pop-list">
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-wave"/></svg></span> Cumulative Specific Productivity <span class="ty">num</span></div>
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-wave"/></svg></span> Cystine <span class="ty">num</span></div>
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-hash"/></svg></span> Dextrose, LOT# <span class="ty">text</span></div>
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-wave"/></svg></span> Dissolved oxygen (%) <span class="ty">num</span></div>
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-wave"/></svg></span> Dissolved oxygen (mg/L) <span class="ty">num</span></div>
+              <div class="pop-item on"><span class="ic" style="color:var(--iris-600)"><svg><use href="#ic-gauge"/></svg></span> Dissolved Oxygen (DO) (%) <span class="ty">num</span></div>
+              <div class="pop-item"><span class="ic"><svg><use href="#ic-tag"/></svg></span> Media Recipe <span class="ty">enum</span></div>
+            </div>
+          </div>
+        </div>
+        <button class="btn"><svg><use href="#ic-download"/></svg> Export</button>
+      </div>
+
+      <!-- Table -->
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th style="width:34px"><span class="ckbox"></span></th>
+              <th><span class="th"><svg><use href="#ic-flask"/></svg> Run</span></th>
+              <th><span class="th"><svg><use href="#ic-tag"/></svg> Status</span></th>
+              <th><span class="th"><svg><use href="#ic-clock"/></svg> Duration</span></th>
+              <th><span class="th"><svg><use href="#ic-flask"/></svg> Cell Line</span></th>
+              <th class="num"><span class="th"><svg><use href="#ic-wave"/></svg> Offline Product Titer [g/L] (Mean)</span></th>
+              <th class="num"><span class="th"><svg><use href="#ic-gauge"/></svg> DO [%] (Min)</span></th>
+              <th class="num"><span class="th"><svg><use href="#ic-gauge"/></svg> Reactor Volume</span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <span class="result-count">Showing 1–8 of 8</span>
+        <div class="spacer"></div>
+        <button class="btn btn-sm" disabled style="opacity:.5">Previous</button>
+        <button class="btn btn-sm" disabled style="opacity:.5">Next</button>
+      </div>
+
+      <p class="spec-note" style="margin-top:22px">Reference mockup — <b>Runs</b>. Key upgrades over the current build: filter-chip bar (attribute · operator · value), <b>group-by-experiment</b> rows with counts, metric columns added on demand from a searchable picker with type icons, right-aligned tabular-figure numerics, and a primary <b>Analyze</b> action that carries the current selection into Compare/Reports.</p>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="chart-data.js"></script>
+<script>
+renderSidebar("runs");
+
+const RUNS = [
+  ["P061","ok","Completed","10d 0h","DXB11 (CHO)","15.66","41","250 L"],
+  ["P062","ok","Completed","9d 13h","DXB11 (CHO)","17.55","36","250 L"],
+  ["P063","ok","Completed","9d 13h","DXB11 (CHO)","15.90","42","250 L"],
+  ["P064","ok","Completed","9d 13h","DXB11 (CHO)","16.58","34","250 L"],
+  ["P065","ok","Completed","9d 14h","DXB11 (CHO)","17.31","39","250 L"],
+  ["P066","ok","Completed","9d 13h","DXB11 (CHO)","14.54","33","250 L"],
+  ["P067","warn","Completed","6d 22h","DXB11 (CHO)","9.90","28","250 L"],
+  ["P068","ok","Completed","9d 13h","DXB11 (CHO)","15.85","37","250 L"],
+];
+
+const tb = document.getElementById("rows");
+// group header
+const gh = document.createElement("tr");
+gh.className = "group-row";
+const gc = document.createElement("td");
+gc.colSpan = 8;
+const caret = document.createElement("span"); caret.className = "caret";
+const cs = document.createElementNS("http://www.w3.org/2000/svg","svg"); cs.style.width="14px"; cs.style.height="14px";
+const cu = document.createElementNS("http://www.w3.org/2000/svg","use"); cu.setAttribute("href","#ic-chevron-down"); cs.appendChild(cu); caret.appendChild(cs);
+gc.appendChild(caret);
+gc.appendChild(document.createTextNode("Experiment: Process Scale Up Study"));
+const cnt = document.createElement("span"); cnt.className="count"; cnt.textContent="8 runs"; gc.appendChild(cnt);
+gh.appendChild(gc); tb.appendChild(gh);
+
+RUNS.forEach((r) => {
+  const tr = document.createElement("tr");
+  const cells = [
+    { html: '<span class="ckbox"></span>' },
+    { link: r[0] },
+    { badge: [r[1], r[2]] },
+    { txt: r[3] },
+    { txt: r[4] },
+    { num: r[5] },
+    { num: r[6] },
+    { num: r[7] },
+  ];
+  cells.forEach((c) => {
+    const td = document.createElement("td");
+    if (c.html) { const s=document.createElement("span"); s.className="ckbox"; td.appendChild(s); }
+    else if (c.link) { const a=document.createElement("a"); a.className="run-link"; a.href="02-run-detail.html"; a.textContent=c.link; td.appendChild(a); }
+    else if (c.badge) { const b=document.createElement("span"); b.className="badge "+c.badge[0]; const d=document.createElement("span"); d.className="dot"; b.appendChild(d); b.appendChild(document.createTextNode(c.badge[1])); td.appendChild(b); }
+    else if (c.num != null) { td.className="num"; td.textContent=c.num; }
+    else { td.textContent=c.txt; }
+    tr.appendChild(td);
+  });
+  tb.appendChild(tr);
+});
+</script>
+</body>
+</html>

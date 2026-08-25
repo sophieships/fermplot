@@ -109,7 +109,7 @@ export function PlotBuilder({
               <span className="ml-1 text-muted-foreground">{axis.unit ?? NO_UNIT_KEY}</span>
             </span>
             {axis.mixed && (
-              <Badge variant="outline" className="text-amber-700 dark:text-amber-300">
+              <Badge variant="outline" className="border-warning/30 bg-warning-bg text-warning">
                 mixed units
               </Badge>
             )}
