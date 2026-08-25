@@ -1,6 +1,11 @@
 'use client';
 
-import { IconArrowsSort, IconSortAscending, IconSortDescending } from '@tabler/icons-react';
+import {
+  IconArrowsSort,
+  IconDatabase,
+  IconSortAscending,
+  IconSortDescending,
+} from '@tabler/icons-react';
 import {
   type ColumnSort,
   columnSizingFeature,
@@ -16,6 +21,7 @@ import {
 } from '@tanstack/react-table';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -468,9 +474,13 @@ export function RunsTable({
       {groupBy === 'none' ? (
         <TableBody>
           {rows.length === 0 ? (
-            <TableRow className={rowClass}>
-              <TableCell colSpan={columnCount} className="text-center text-muted-foreground">
-                No runs found
+            <TableRow>
+              <TableCell colSpan={columnCount}>
+                <EmptyState
+                  icon={IconDatabase}
+                  title="No runs found"
+                  description="This page of the run library has nothing to list."
+                />
               </TableCell>
             </TableRow>
           ) : (

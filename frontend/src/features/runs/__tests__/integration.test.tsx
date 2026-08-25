@@ -246,6 +246,35 @@ describe('Integration Tests', () => {
     });
   });
 
+  describe('Layout', () => {
+    // What this can check is the containment contract, not the containment: happy-dom
+    // runs no layout, so `scrollWidth`, `clientHeight` and a sticky offset are all 0 here.
+    // The measurement that proves it -- the page not scrolling sideways at 1024 and 1440,
+    // the header holding its place after the container scrolls -- is the browser pass on
+    // the PR.
+    it('sizes the table inside its own scrollport', () => {
+      renderWithProviders(
+        <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
+      );
+
+      const table = screen.getByRole('table');
+      // Fixed layout plus a minimum width: the columns keep the widths the model gives
+      // them, and the overflow that creates has to land somewhere.
+      expect(table).toHaveClass('table-fixed');
+      expect(Number.parseInt(table.style.minWidth, 10)).toBeGreaterThan(0);
+
+      // Somewhere is the container, which scrolls in both axes and takes the height the
+      // page gives it -- the header sticks against this box, so it has to be the thing
+      // that scrolls.
+      const container = table.parentElement;
+      expect(container).toHaveAttribute('data-slot', 'table-container');
+      expect(container).toHaveClass('h-full', 'overflow-auto');
+
+      // And the header is sticky against it.
+      expect(screen.getAllByRole('columnheader')[0]).toHaveClass('sticky', 'top-0');
+    });
+  });
+
   describe('Dark Mode Compatibility', () => {
     it('should render correctly in dark mode', () => {
       renderWithProviders(

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PageContainer } from '@/components/page-container';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
 
@@ -41,9 +42,17 @@ vi.mock('@/components/site-header', () => ({
   SiteHeader: () => <header>Header</header>,
 }));
 
+// className is forwarded because the shell's layout contract lives in the classes it
+// hands these two: see "gives a filling page a bounded box to scroll inside".
 vi.mock('@/components/ui/sidebar', () => ({
-  SidebarInset: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
-  SidebarProvider: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SidebarInset: ({ children, className }: React.ComponentProps<'main'>) => (
+    <main className={className}>{children}</main>
+  ),
+  SidebarProvider: ({ children, className }: React.ComponentProps<'div'>) => (
+    <div data-testid="sidebar-wrapper" className={className}>
+      {children}
+    </div>
+  ),
 }));
 
 function currentUser(scopeKey: string) {
@@ -120,6 +129,26 @@ describe('WorkspaceAppShell', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
+  });
+
+  it('gives a filling page a bounded box to scroll inside', () => {
+    render(
+      <WorkspaceAppShell>
+        <PageContainer fill>Runs</PageContainer>
+      </WorkspaceAppShell>
+    );
+
+    // `fill` is the page saying it will own the space it is given; `h-svh` is the shell
+    // agreeing to bound it. A chain of `min-h-0 flex-1` boxes resolves to nothing until
+    // one of them has a definite height, and only this one can.
+    expect(screen.getByTestId('sidebar-wrapper')).toHaveClass('has-data-[fill=true]:h-svh');
+    expect(screen.getByText('Runs')).toHaveAttribute('data-fill', 'true');
+
+    // The other axis: <main> is a flex item, so without this its automatic minimum is the
+    // widest thing inside it and a wide table pushes the page sideways instead of
+    // scrolling in place. (happy-dom does no layout, so the widths themselves are the
+    // browser pass on the PR, not this test.)
+    expect(screen.getByRole('main')).toHaveClass('min-w-0');
   });
 
   it('offers a direct retry when identity loading fails', () => {
