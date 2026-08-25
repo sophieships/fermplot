@@ -253,11 +253,10 @@ describe('Run detail Compare button', () => {
       'max-w-full',
       '[overflow-wrap:anywhere]'
     );
-    expect(screen.getByTestId('run-detail-breadcrumb-page')).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
+    // The page draws no breadcrumb of its own any more -- the app header owns the single
+    // trail, and a long run name truncates there rather than wrapping.
+    expect(screen.queryByTestId('run-detail-breadcrumb-page')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('[data-slot="breadcrumb"]')).toHaveLength(0);
     expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
       'min-w-0',
       'max-w-full',
