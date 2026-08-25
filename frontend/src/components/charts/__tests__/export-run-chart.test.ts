@@ -1,6 +1,6 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LIGHT_CHART_CLASS } from '@/lib/chart-theme';
+import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
@@ -170,10 +170,12 @@ describe('exportRunChart SVG', () => {
     }
   });
 
+  // The light `--card` token, which is white. Read through `lightChartTheme`, so
+  // in this DOM -- no stylesheet -- it is the fallback of the same colour.
   it('backs the figure in white', async () => {
     const svg = await exportedSVG();
 
-    expect(svg).toMatch(/<rect[^>]*fill="#ffffff"/);
+    expect(svg).toMatch(new RegExp(`<rect[^>]*fill="${UNSTYLED_CHART_THEME.card}"`));
   });
 
   // The white background alone would not catch a dark-theme figure: it keeps
@@ -243,7 +245,7 @@ describe('exportRunChart SVG', () => {
 
     expect(mocks.setOptions.at(-1)).toMatchObject({
       animation: false,
-      backgroundColor: '#ffffff',
+      backgroundColor: UNSTYLED_CHART_THEME.card,
       toolbox: { show: false },
       dataZoom: [],
     });
@@ -345,7 +347,7 @@ describe('exportRunChart PNG', () => {
       height: EXPORT_HEIGHT_PX,
     });
     expect(mocks.dataURLCalls).toEqual([
-      { type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: '#ffffff' },
+      { type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: UNSTYLED_CHART_THEME.card },
     ]);
   });
 

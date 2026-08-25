@@ -12,7 +12,6 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useTheme } from 'next-themes';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -21,6 +20,8 @@ import {
   USAGE_WINDOW_DAYS,
   useDashboardUsage,
 } from '@/features/dashboard/hooks/use-dashboard-data';
+import { CHART_ANIMATION } from '@/lib/chart-rules';
+import { type ChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { ActivityDay } from '@/lib/validation/activity.schema';
 
@@ -39,13 +40,16 @@ export type UsageChartOption = echarts.ComposeOption<
  */
 export type UsageBucket = ActivityDay;
 
-// Two categorical slots, checked against the light and dark chart surfaces for the
-// lightness band, the chroma floor, CVD separation and 3:1 contrast. The green moved from
-// #10b981, which sat under 3:1 on a light surface and above the dark band.
-const SERIES_COLORS = {
-  runs: '#3b82f6',
-  ingestions: '#0d9f74',
-};
+/**
+ * Two categorical slots, `--chart-1` and `--chart-2`.
+ *
+ * The palette they come from is validated as a whole for the lightness band,
+ * the chroma floor, CVD separation and 3:1 contrast (see the block beside the
+ * tokens in `globals.css`), and adjacent slots are the pair that guarantee is
+ * strongest for.
+ */
+const RUNS_SLOT = 0;
+const INGESTIONS_SLOT = 1;
 
 const DAY_LABEL = new Intl.DateTimeFormat('en-US', {
   month: 'short',
@@ -97,11 +101,13 @@ function createBarSeries(name: string, data: number[], color: string): BarSeries
   };
 }
 
-export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): UsageChartOption {
-  const axisColor = isDark ? '#ccc' : '#333';
-  const splitColor = isDark ? '#333' : '#eee';
+export function buildUsageChartOption(theme: ChartTheme, buckets: UsageBucket[]): UsageChartOption {
+  const axisColor = theme.axis;
+  const splitColor = theme.grid;
 
   return {
+    // Rule 1: whole events on discrete days do not grow out of the axis.
+    animation: CHART_ANIMATION,
     // Two series, so a legend is not optional: identity was carried by colour alone.
     legend: {
       bottom: 0,
@@ -109,7 +115,7 @@ export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): 
       itemHeight: 8,
       itemWidth: 12,
       // Text tokens, not the series colour -- the swatch beside each label carries identity.
-      textStyle: { color: axisColor },
+      textStyle: { color: theme.foreground },
     },
     tooltip: {
       trigger: 'axis',
@@ -144,19 +150,19 @@ export function buildUsageChartOption(isDark: boolean, buckets: UsageBucket[]): 
       createBarSeries(
         'Runs',
         buckets.map((bucket) => bucket.runs),
-        SERIES_COLORS.runs
+        theme.series[RUNS_SLOT]
       ),
       createBarSeries(
         'Ingestions',
         buckets.map((bucket) => bucket.ingestions),
-        SERIES_COLORS.ingestions
+        theme.series[INGESTIONS_SLOT]
       ),
     ],
   };
 }
 
 export function UsageChart(): React.ReactElement {
-  const { resolvedTheme } = useTheme();
+  const theme = useChartTheme();
   const { buckets, isLoading, isError, error, refetch } = useDashboardUsage();
 
   let body: React.ReactNode;
@@ -176,7 +182,7 @@ export function UsageChart(): React.ReactElement {
     body = (
       <ReactEChartsCore
         echarts={echarts}
-        option={buildUsageChartOption(resolvedTheme === 'dark', buckets)}
+        option={buildUsageChartOption(theme, buckets)}
         style={{ height: '350px', width: '100%' }}
       />
     );
