@@ -87,9 +87,7 @@ function comparison(
       sparse: true,
       interpolation: 'none',
     },
-    runs: [
-      { id: RUN_ID, name: 'Run A', status: 'completed', created_at: '2026-05-01T00:00:00Z' },
-    ],
+    runs: [{ id: RUN_ID, name: 'Run A', status: 'completed', created_at: '2026-05-01T00:00:00Z' }],
     metrics: [
       {
         variable_name: 'OD600',
@@ -153,7 +151,10 @@ function tickLabels(container: HTMLElement, axis: 'x' | 'y', axisName?: string):
     .map((label) => label.text);
 }
 
-function xTicks(mode: 'absolute' | 'relative', span: { samples?: number; stepHours?: number } = {}) {
+function xTicks(
+  mode: 'absolute' | 'relative',
+  span: { samples?: number; stepHours?: number } = {}
+) {
   const option = buildComparisonChartOption(comparison(mode, span), false);
   const { container } = renderChart(option);
   const axisName = (option.xAxis as { name: string }).name;

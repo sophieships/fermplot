@@ -19,6 +19,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { processStatusMeta } from '@/lib/status';
+import { cn } from '@/lib/utils';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -64,11 +66,11 @@ function RowCount({ job }: { job: IngestionJobListItem }): React.ReactElement {
 }
 
 function StatusBadge({ status }: { status: string }): React.ReactElement {
-  const variant =
-    status === 'completed' ? 'secondary' : status === 'failed' ? 'destructive' : 'outline';
+  // Ingestion-job states share the run status tokens; `lib/status.ts` owns the mapping.
+  const meta = processStatusMeta(status);
   return (
-    <Badge variant={variant} className="capitalize">
-      {status}
+    <Badge variant="outline" className={cn(meta.textClass, meta.bgClass, 'border-current/25')}>
+      {meta.label}
     </Badge>
   );
 }

@@ -26,10 +26,10 @@ function renderHookWithProviders<TProps, TResult>(
   return renderHook(hook, { wrapper, ...options });
 }
 
+import { processStatusMeta, QUALITY_META, RUN_STATUS_META, runStatusMeta } from '@/lib/status';
 import { useRunsFilters } from '../hooks/use-runs-filters';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns, sanitizeCsvCell } from '../lib/export';
-import { getStatusColor } from '../lib/run-utils';
 import { type ExportOptions, RunStatus, type RunView } from '../types';
 
 // Mock Next.js router for useRunsFilters tests
@@ -421,35 +421,67 @@ describe('Hooks and Utilities Tests', () => {
   });
 
   describe('Status Utilities', () => {
-    describe('getStatusColor', () => {
-      it('should return correct color for completed status', () => {
-        const color = getStatusColor(RunStatus.COMPLETED);
-        expect(color).toContain('green');
+    describe('RUN_STATUS_META', () => {
+      it.each([
+        [RunStatus.DRAFT, 'Draft', 'text-status-neutral', 'dashed'],
+        [RunStatus.PENDING, 'Pending', 'text-warning', 'solid'],
+        [RunStatus.RUNNING, 'Running', 'text-status-running', 'solid'],
+        [RunStatus.COMPLETED, 'Completed', 'text-success', 'solid'],
+        [RunStatus.FAILED, 'Failed', 'text-error', 'solid'],
+        [RunStatus.ABORTED, 'Aborted', 'text-status-aborted', 'solid'],
+        [RunStatus.ARCHIVED, 'Archived', 'text-status-neutral', 'solid'],
+      ])('maps %s to a labelled token pair', (status, label, textClass, border) => {
+        const meta = RUN_STATUS_META[status];
+        expect(meta.label).toBe(label);
+        expect(meta.textClass).toBe(textClass);
+        expect(meta.border).toBe(border);
       });
 
-      it('should return correct color for running status', () => {
-        const color = getStatusColor(RunStatus.RUNNING);
-        expect(color).toContain('blue');
+      it('covers every member of RunStatus', () => {
+        expect(Object.keys(RUN_STATUS_META).sort()).toEqual(Object.values(RunStatus).sort());
       });
 
-      it('should return correct color for failed status', () => {
-        const color = getStatusColor(RunStatus.FAILED);
-        expect(color).toContain('red');
+      it('names tokens, never raw Tailwind palette colours', () => {
+        for (const meta of Object.values(RUN_STATUS_META)) {
+          expect(`${meta.textClass} ${meta.bgClass}`).not.toMatch(
+            /(green|red|amber|blue|yellow|orange|emerald|slate|gray)-\d/
+          );
+        }
+      });
+    });
+
+    describe('runStatusMeta', () => {
+      it('falls back to the neutral token for a status no schema vouches for', () => {
+        const meta = runStatusMeta('unknown');
+        expect(meta.label).toBe('Unknown');
+        expect(meta.textClass).toBe('text-status-neutral');
+      });
+    });
+
+    describe('processStatusMeta', () => {
+      it.each([
+        ['completed', 'Completed', 'text-success'],
+        ['applied', 'Completed', 'text-success'],
+        ['failed', 'Failed', 'text-error'],
+        ['reversed', 'Reversed', 'text-status-neutral'],
+        ['processing', 'Processing', 'text-status-running'],
+      ])('maps the job/curation state %s onto the run tokens', (status, label, textClass) => {
+        const meta = processStatusMeta(status);
+        expect(meta.label).toBe(label);
+        expect(meta.textClass).toBe(textClass);
       });
 
-      it('should return correct color for aborted status', () => {
-        const color = getStatusColor(RunStatus.ABORTED);
-        expect(color).toContain('orange');
+      it('humanizes an unmapped state rather than printing a raw enum', () => {
+        expect(processStatusMeta('needs_review').label).toBe('Needs review');
       });
+    });
 
-      it('should return correct color for pending status', () => {
-        const color = getStatusColor(RunStatus.PENDING);
-        expect(color).toContain('gray');
-      });
-
-      it('should handle unknown status', () => {
-        const color = getStatusColor('unknown' as RunStatus);
-        expect(color).toContain('gray');
+    describe('QUALITY_META', () => {
+      it('gives every quality flag a glyph as well as a label', () => {
+        for (const meta of Object.values(QUALITY_META)) {
+          expect(meta.glyph).not.toBe('');
+          expect(meta.label).not.toBe('');
+        }
       });
     });
   });

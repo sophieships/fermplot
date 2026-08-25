@@ -1093,10 +1093,7 @@ export default function ComparisonView() {
                       aria-describedby="comparison-event-anchor-help"
                       data-testid="event-anchor-input"
                     />
-                    <p
-                      id="comparison-event-anchor-help"
-                      className="text-xs text-muted-foreground"
-                    >
+                    <p id="comparison-event-anchor-help" className="text-xs text-muted-foreground">
                       Re-times every run so t=0 is this event.
                     </p>
                   </div>

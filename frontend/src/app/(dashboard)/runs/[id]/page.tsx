@@ -47,6 +47,7 @@ import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
+import { RUN_STATUS_META } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -73,27 +74,22 @@ function parseRunTab(value: string | null): RunTab {
   return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
 }
 
-function getStatusColor(status: RunStatus): string {
-  switch (status) {
-    case RunStatus.COMPLETED:
-      return 'text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-900';
-    case RunStatus.RUNNING:
-      return 'text-blue-600 bg-blue-100 dark:text-blue-400 dark:bg-blue-900';
-    case RunStatus.FAILED:
-      return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900';
-    case RunStatus.ABORTED:
-      return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900';
-    case RunStatus.PENDING:
-      return 'text-gray-600 bg-gray-100 dark:text-gray-400 dark:bg-gray-900';
-    case RunStatus.ARCHIVED:
-      return 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-900';
-    case RunStatus.DRAFT:
-      return 'text-slate-600 bg-slate-100 dark:text-slate-300 dark:bg-slate-800';
-    default: {
-      const _exhaustive: never = status;
-      return _exhaustive;
-    }
-  }
+/** The one status pill on this page; colour and label both come from the status module. */
+function RunStatusBadge({ status }: { status: RunStatus }) {
+  const meta = RUN_STATUS_META[status];
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        'text-xs',
+        meta.textClass,
+        meta.bgClass,
+        meta.border === 'dashed' ? 'border-dashed border-current/45' : 'border-current/25'
+      )}
+    >
+      {meta.label}
+    </Badge>
+  );
 }
 
 function formatTimestamp(dateStr: string | null | undefined): string {
@@ -279,7 +275,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Status</dt>
               <dd className="mt-0.5">
-                <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+                <RunStatusBadge status={run.status} />
               </dd>
             </div>
             <div className={detailItemClassName}>
@@ -581,7 +577,7 @@ function RunDetailContent() {
           >
             {run.name}
           </h1>
-          <Badge className={cn('text-xs', getStatusColor(run.status))}>{run.status}</Badge>
+          <RunStatusBadge status={run.status} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

@@ -1,6 +1,6 @@
 'use client';
 
-import { IconChartLine, IconFilterOff, IconDatabaseOff } from '@tabler/icons-react';
+import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import type { ComparisonEmptyState } from '../lib/comparison-empty-state';
@@ -37,9 +37,7 @@ export function ComparisonEmptyResult({ state }: { state: ComparisonEmptyState }
               className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
             >
               <span className="font-medium">{cause.label}</span>
-              {cause.runName && (
-                <span className="text-muted-foreground"> · {cause.runName}</span>
-              )}
+              {cause.runName && <span className="text-muted-foreground"> · {cause.runName}</span>}
               <p className="text-muted-foreground">{cause.message}</p>
               {cause.hint && <p className="mt-1 text-xs text-foreground">{cause.hint}</p>}
             </li>

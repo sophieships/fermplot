@@ -223,22 +223,22 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           isCustom={isCustom}
         />
         <div className="flex items-center justify-end gap-3">
-            {exportError && <output className="text-sm text-destructive">{exportError}</output>}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
-                  Export
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void exportChart(data, 'svg')}>
-                  SVG (1200×400)
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void exportChart(data, 'png')}>
-                  PNG (2400×800 @2x)
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {exportError && <output className="text-sm text-destructive">{exportError}</output>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm">
+                Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void exportChart(data, 'svg')}>
+                SVG (1200×400)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void exportChart(data, 'png')}>
+                PNG (2400×800 @2x)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         <RunTimeSeriesChart
           data={data}

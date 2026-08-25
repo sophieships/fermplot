@@ -11,6 +11,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload from '@/features/upload/components/file-upload';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { processStatusMeta } from '@/lib/status';
+import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /** Uploads shown under the form. Enough to confirm the last one landed, not a log. */
@@ -45,6 +47,16 @@ function AcceptedFormats(): React.ReactElement | null {
 }
 
 /** The last few ingestions, so an upload's outcome is visible without leaving the page. */
+/** Recent-upload states come from the ingestion pipeline; `lib/status.ts` owns the colours. */
+function UploadStatusBadge({ status }: { status: string }) {
+  const meta = processStatusMeta(status);
+  return (
+    <Badge variant="outline" className={cn(meta.textClass, meta.bgClass, 'border-current/25')}>
+      {meta.label}
+    </Badge>
+  );
+}
+
 function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactElement {
   const { scopeKey } = useCurrentUser();
   const { data, isPending, isError } = useQuery({
@@ -73,9 +85,7 @@ function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactEleme
           <span className="min-w-0 flex-1 truncate font-medium">
             {job.filename || job.run_name}
           </span>
-          <Badge variant={job.status === 'failed' ? 'destructive' : 'secondary'}>
-            {job.status}
-          </Badge>
+          <UploadStatusBadge status={job.status} />
           <Link href={`/runs/${job.run_id}`} className="text-primary underline underline-offset-4">
             View run
           </Link>

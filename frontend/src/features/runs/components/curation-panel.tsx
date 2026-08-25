@@ -33,6 +33,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
+import { processStatusMeta } from '@/lib/status';
+import { cn } from '@/lib/utils';
 import type { CurationAction } from '@/lib/validation/curation.schema';
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
@@ -59,10 +61,14 @@ function actionLabel(actionType: string): string {
   return actionType.replaceAll('_', ' ');
 }
 
-function statusVariant(status: CurationAction['status']): 'default' | 'secondary' | 'destructive' {
-  if (status === 'failed') return 'destructive';
-  if (status === 'reversed') return 'secondary';
-  return 'default';
+/** Curation actions are not runs, but they wear the same status tokens (`lib/status.ts`). */
+function CurationStatusBadge({ status }: { status: CurationAction['status'] }) {
+  const meta = processStatusMeta(status);
+  return (
+    <Badge variant="outline" className={cn(meta.textClass, meta.bgClass, 'border-current/25')}>
+      {meta.label}
+    </Badge>
+  );
 }
 
 interface ReverseActionDialogProps {
@@ -425,7 +431,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   <TableRow key={action.id}>
                     <TableCell className="font-medium">{actionLabel(action.action_type)}</TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(action.status)}>{action.status}</Badge>
+                      <CurationStatusBadge status={action.status} />
                     </TableCell>
                     <TableCell>{action.actor}</TableCell>
                     <TableCell>{action.affected_count}</TableCell>
