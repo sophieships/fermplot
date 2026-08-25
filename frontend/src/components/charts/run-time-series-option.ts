@@ -3,19 +3,19 @@ import type {
   DataZoomComponentOption,
   GridComponentOption,
   LegendComponentOption,
+  MarkLineComponentOption,
   ToolboxComponentOption,
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import type { ChartTheme } from '@/lib/chart-theme';
+import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
+import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import {
-  axisLayout,
-  axisTitle,
-  drawnAxes,
-  SERIES_COLORS,
-  SERIES_COLORS_DARK,
-} from './run-time-series-layout';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import { runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
+import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
@@ -24,6 +24,7 @@ export type RunTimeSeriesOption = ComposeOption<
   | GridComponentOption
   | LegendComponentOption
   | LineSeriesOption
+  | MarkLineComponentOption
   | ScatterSeriesOption
   | ToolboxComponentOption
   | TooltipComponentOption
@@ -92,11 +93,77 @@ const NARROW_LEGEND_MAX_WIDTH_PX = 600;
 /** Width, in px, of the label text box the narrow branch truncates within. */
 const NARROW_LEGEND_LABEL_WIDTH_PX = 120;
 
+/**
+ * The fields this tooltip reads; ECharts hands over a superset of them. `value`
+ * is the `[time, value]` pair the series was given, and `axisValue` the x the
+ * crosshair is on.
+ */
+export interface RunTooltipEntry {
+  axisValue?: unknown;
+  marker?: unknown;
+  seriesName?: string;
+  value?: unknown;
+}
+
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/**
+ * ECharts renders a formatter's return value as HTML, and a series is named
+ * after a metric's display name -- workspace data, so not to be trusted with
+ * markup.
+ */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+}
+
+/** The number out of an entry: a line or scatter point arrives as `[x, y]`. */
+function entryValue(entry: RunTooltipEntry): number | null {
+  const raw = Array.isArray(entry.value) ? entry.value[1] : entry.value;
+  return typeof raw === 'number' ? raw : null;
+}
+
+/**
+ * Axis tooltip: the elapsed time, then one row per series carrying its unit
+ * (rule 3 of `lib/chart-rules.ts`).
+ *
+ * Without a formatter ECharts prints the raw float -- `18.420000000000002` --
+ * and no unit at all, which is the one place a reader looks for an exact value.
+ */
+export function formatRunTooltip(
+  params: RunTooltipEntry | RunTooltipEntry[],
+  unitBySeriesName: ReadonlyMap<string, string | null>
+): string {
+  const entries = Array.isArray(params) ? params : [params];
+  const axisValue = entries[0]?.axisValue;
+  const header = escapeHtml(formatElapsedHours(typeof axisValue === 'number' ? axisValue : null));
+  const rows = entries.map((entry) => {
+    const marker = typeof entry.marker === 'string' ? entry.marker : '';
+    const name = entry.seriesName ?? '';
+    // An assay overlay series is named `<metric> (assay)` and shares the
+    // metric's unit; the lookup misses it, and an unknown unit prints none
+    // rather than a wrong one.
+    const unit = unitBySeriesName.get(name) ?? null;
+    return `${marker}${escapeHtml(name)}: ${escapeHtml(formatMeasurement(entryValue(entry), unit))}`;
+  });
+  return [header, ...rows].join('<br/>');
+}
+
 export interface RunTimeSeriesOptionInput {
-  isDark: boolean;
+  /** The resolved design tokens; the builder never reads the DOM itself. */
+  theme: ChartTheme;
   /** Measured container width in px, or null before the ResizeObserver reports. */
   width: number | null;
   overlay?: RunAssayOverlay;
+  /** The run's events, drawn as markers on the time axis; absent, none are. */
+  events?: readonly RunEventSummary[];
+  /** The run's wall-clock start, which is what places an event on an elapsed-time axis. */
+  runStartTsUtc?: string | null;
   /**
    * Whether this figure gets the zoom slider. Off for the publication export,
    * which is a figure rather than a control: it costs the slider its `dataZoom`
@@ -116,11 +183,10 @@ export interface RunTimeSeriesOptionInput {
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { isDark, width, overlay, drawsZoomSlider = true }: RunTimeSeriesOptionInput
+  { theme, width, overlay, events, runStartTsUtc, drawsZoomSlider = true }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
-  const colors = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
-  const axisColor = isDark ? '#e5e7eb' : '#333';
-  const gridColor = isDark ? '#27272a' : '#e5e7eb';
+  const axisColor = theme.axis;
+  const gridColor = theme.grid;
 
   // Resolve `hidden` once, here. The invariant to keep is that the list `yAxis`
   // is mapped from and the list `placementOf` searches are the same one --
@@ -138,7 +204,15 @@ export function buildRunTimeSeriesOption(
     data.variables.map((variable) => [variable.variable_name, variable.variable_display_name])
   );
   const colorByVariable = new Map(
-    data.variables.map((variable, index) => [variable.variable_name, colors[index % colors.length]])
+    data.variables.map((variable, index) => [variable.variable_name, seriesColorFor(index, theme)])
+  );
+  // Keyed by the name the series is drawn under, which is how the tooltip gets
+  // back from an ECharts entry to the unit its number is in.
+  const unitBySeriesName = new Map(
+    data.variables.map((variable) => [
+      formatMetricLabel(variable.variable_display_name, variable.unit),
+      variable.unit ?? null,
+    ])
   );
 
   // With one axis there is nothing to tell apart, so it keeps the neutral axis
@@ -147,7 +221,7 @@ export function buildRunTimeSeriesOption(
   const multiAxis = visible.axes.length > 1;
 
   const yAxis = visible.axes.map((axis, index) => ({
-    type: 'value' as const,
+    ...baseValueAxis(),
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,
@@ -167,19 +241,41 @@ export function buildRunTimeSeriesOption(
     nameTextStyle: { color: axisColor },
   }));
 
+  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  // The events go on a series of their own rather than on whichever curve is
+  // drawn first. A markLine is a property of the series carrying it, so hanging
+  // it on `series[0]` made the run's process context disappear the moment a
+  // reader muted that one variable from the legend -- the legend hides a series
+  // without rebuilding the option, so nothing moved the markers on. Appended
+  // last, which also draws the verticals over the curves rather than under them.
+  const eventSeries = runEventAnnotationSeries(
+    runEventMarkers(data, events, runStartTsUtc),
+    theme
+  );
+  const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
+
   return {
+    animation: CHART_ANIMATION,
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
-      textStyle: { color: axisColor },
-      backgroundColor: isDark ? '#23272e' : '#fff',
-      borderColor: isDark ? '#52525b' : '#d1d5db',
+      formatter: (params: unknown) =>
+        formatRunTooltip(params as RunTooltipEntry | RunTooltipEntry[], unitBySeriesName),
+      textStyle: { color: theme.foreground },
+      backgroundColor: theme.card,
+      borderColor: theme.grid,
       borderWidth: 1,
     },
     legend: {
       type: 'scroll',
       top: 0,
-      textStyle: { color: axisColor },
+      textStyle: { color: theme.foreground },
+      // Named explicitly rather than left to ECharts' "one entry per series":
+      // the event annotation series is a series so its markLine has a coordinate
+      // system, not a thing to switch on and off, and an "__fermplot_run_events__"
+      // entry in the legend would be both meaningless and clickable. `selected`
+      // is untouched, so the variable entries keep their own toggle state.
+      data: variableSeries.map((entry) => entry.name),
     },
     // No saveAsImage: it wrote a canvas PNG at the on-screen size and theme,
     // which is the export the data tab's Export menu replaces (#466). Two
@@ -206,6 +302,12 @@ export function buildRunTimeSeriesOption(
       { type: 'inside', start: 0, end: 100 },
       ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
     ],
+    // Deliberately no colour in either unit below. A media unit is merged when
+    // its query starts matching and is not re-applied by a later setOption, so a
+    // colour set here outlives the theme it was read in: toggling to light left
+    // the legend in the dark theme's foreground until a reload. Colour lives on
+    // the legend itself, which every rebuild replaces.
+    //
     // The second unit has no query, which makes it the media *default*: ECharts
     // merges a matching unit's option into the current one and never unmerges it
     // (`echarts/lib/model/Global.js:205-212`), and a default unit is the
@@ -222,7 +324,6 @@ export function buildRunTimeSeriesOption(
             itemWidth: 18,
             pageIconSize: 10,
             textStyle: {
-              color: axisColor,
               width: NARROW_LEGEND_LABEL_WIDTH_PX,
               overflow: 'truncate',
               ellipsis: '…',
@@ -243,7 +344,6 @@ export function buildRunTimeSeriesOption(
             itemWidth: 25,
             pageIconSize: 15,
             textStyle: {
-              color: axisColor,
               width: undefined,
               overflow: 'none',
               // Not ECharts' default ('...'), and inert anyway while nothing is
@@ -256,7 +356,7 @@ export function buildRunTimeSeriesOption(
       },
     ],
     xAxis: {
-      type: 'value',
+      ...baseValueAxis(),
       name: 'Time (h)',
       nameLocation: 'middle',
       nameGap: 30,
@@ -266,6 +366,6 @@ export function buildRunTimeSeriesOption(
       nameTextStyle: { color: axisColor },
     },
     yAxis,
-    series: buildRunTimeSeriesSeries(data, colors, visible, overlay),
+    series,
   };
 }

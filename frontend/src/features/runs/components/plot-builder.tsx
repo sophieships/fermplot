@@ -1,6 +1,5 @@
 'use client';
 
-import { useTheme } from 'next-themes';
 import {
   drawnAxes,
   MAX_AXES,
@@ -27,6 +26,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
@@ -58,15 +58,14 @@ export function PlotBuilder({
   onReset,
   isCustom,
 }: PlotBuilderProps) {
-  const { resolvedTheme } = useTheme();
+  const chartTheme = useChartTheme();
   const isMobile = useIsMobile();
-  const isDark = resolvedTheme === 'dark';
   const hidden = new Set(layout.hidden);
   const displayNames = new Map(
     variables.map((variable) => [variable.variable_name, variable.variable_display_name])
   );
   const colors = new Map(
-    variables.map((variable, index) => [variable.variable_name, seriesColorFor(index, isDark)])
+    variables.map((variable, index) => [variable.variable_name, seriesColorFor(index, chartTheme)])
   );
   const options = axisOptions(layout.axes.length);
 

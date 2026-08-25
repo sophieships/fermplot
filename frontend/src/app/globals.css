@@ -12,7 +12,12 @@
    never a warning — warning is its own yellow-amber; accent colours never appear as chart
    series. Source of record: docs/design/claude-design-pack/tokens/hybrid-instrument-theme.css */
 
-:root {
+/* `.chart-light` shares this block so the publication export can read the light token
+   values while the UI is dark (#565): an element carrying the class matches these
+   declarations directly, which beats the `.dark` values it would otherwise inherit. It
+   is never applied to anything the user sees. */
+:root,
+.chart-light {
   --background: #f2f6f7;
   --foreground: #283749;
   --card: #ffffff;

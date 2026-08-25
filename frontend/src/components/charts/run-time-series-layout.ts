@@ -1,3 +1,4 @@
+import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
@@ -101,44 +102,18 @@ export const NO_UNIT_KEY = '—';
 export const MAX_AXES = 4;
 
 /**
- * Series colours, one per variable in `data.variables` order and cycled past
- * the tenth; the dark palette is the same list, one step lighter. They live in
- * this pure module rather than beside the option builder because the plot
- * builder (`features/runs/components/plot-builder.tsx`) paints a swatch per
- * axis and has to land on the same colour the curve does. The option builder
- * indexes these arrays by hand rather than through {@link seriesColorFor}, so
- * the two indexings have to move together.
+ * The colour a variable's curve is drawn in, keyed by its index in
+ * `data.variables`.
+ *
+ * Slot order within the chart, cycled past the last token (rule 4 of
+ * `lib/chart-rules.ts`): the index is over *all* the run's variables, not the
+ * drawn ones, so hiding a variable leaves every other curve the colour it
+ * already had. It lives in this pure module rather than beside the option
+ * builder because the plot builder (`features/runs/components/plot-builder.tsx`)
+ * paints a swatch per axis and has to land on the same colour the curve does.
  */
-export const SERIES_COLORS = [
-  '#2563eb',
-  '#22c55e',
-  '#f59e42',
-  '#a855f7',
-  '#ec4899',
-  '#14b8a6',
-  '#f43f5e',
-  '#8b5cf6',
-  '#06b6d4',
-  '#84cc16',
-];
-
-export const SERIES_COLORS_DARK = [
-  '#60a5fa',
-  '#34d399',
-  '#fbbf24',
-  '#c084fc',
-  '#f472b6',
-  '#2dd4bf',
-  '#fb7185',
-  '#a78bfa',
-  '#22d3ee',
-  '#a3e635',
-];
-
-/** The colour a variable's curve is drawn in, keyed by its index in `data.variables`. */
-export function seriesColorFor(variableIndex: number, isDark: boolean): string {
-  const palette = isDark ? SERIES_COLORS_DARK : SERIES_COLORS;
-  return palette[variableIndex % palette.length];
+export function seriesColorFor(variableIndex: number, theme: ChartTheme): string {
+  return theme.series[variableIndex % theme.series.length];
 }
 
 const MARKER_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow'] as const;

@@ -35,6 +35,7 @@ import {
   analysisErrorMessage,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
+import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -403,6 +404,8 @@ function RunDetailContent() {
   const [failureRunId, setFailureRunId] = useState<string | null>(null);
   const [dataRefreshKey, setDataRefreshKey] = useState(0);
   const requestControllerRef = useRef<AbortController | null>(null);
+  // Only the data tab draws the markers, so only it pays for the request.
+  const chartEvents = useRunEvents(runId, { enabled: activeTab === 'data' });
 
   const loadRun = useCallback(async () => {
     requestControllerRef.current?.abort();
@@ -594,7 +597,12 @@ function RunDetailContent() {
           <OverviewTab run={run} />
         </TabsContent>
         <TabsContent value="data" className="mt-4 min-w-0">
-          <DataTab runId={runId} refreshKey={dataRefreshKey} />
+          <DataTab
+            runId={runId}
+            refreshKey={dataRefreshKey}
+            events={chartEvents}
+            runStartTsUtc={run.run_start_ts_utc}
+          />
         </TabsContent>
         <TabsContent value="analysis" className="mt-4 min-w-0">
           <AnalysisTab key={runId} runId={runId} />

@@ -9,12 +9,17 @@ import {
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it } from 'vitest';
+import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import {
   type RunComparisonMetric,
   type RunComparisonResponse,
   RunComparisonResponseSchema,
 } from '@/lib/validation/runs.schema';
-import { buildComparisonChartOption, metricLabel } from '../lib/comparison-chart-options';
+import {
+  buildComparisonChartOption,
+  formatComparisonTooltip,
+  metricLabel,
+} from '../lib/comparison-chart-options';
 
 // The same registration `comparison-charts.tsx` makes, except SVG for the
 // renderer -- happy-dom cannot paint a 2d context. Registering here rather than
@@ -155,7 +160,7 @@ function xTicks(
   mode: 'absolute' | 'relative',
   span: { samples?: number; stepHours?: number } = {}
 ) {
-  const option = buildComparisonChartOption(comparison(mode, span), false);
+  const option = buildComparisonChartOption(comparison(mode, span), TEST_CHART_THEME);
   const { container } = renderChart(option);
   const axisName = (option.xAxis as { name: string }).name;
   return tickLabels(container, 'x', axisName);
@@ -191,20 +196,75 @@ describe('buildComparisonChartOption absolute-mode x axis', () => {
   });
 
   it('leaves the value axis numeric in absolute mode', () => {
-    const { container } = renderChart(buildComparisonChartOption(comparison('absolute'), false));
+    const { container } = renderChart(
+      buildComparisonChartOption(comparison('absolute'), TEST_CHART_THEME)
+    );
 
-    expect(tickLabels(container, 'y')).toEqual(['3', '2.5', '2', '1.5', '1', '0.5', '0']);
+    // Numeric, and scaled to the data: the axis no longer reaches down to a zero
+    // no sample is anywhere near (rule 2 of `lib/chart-rules.ts`).
+    expect(tickLabels(container, 'y')).toEqual(['3', '2.5', '2', '1.5', '1', '0.5']);
   });
 
   it('heads the tooltip with the sample UTC timestamp', () => {
     // The tooltip and the axis-pointer label read the time scale directly rather
     // than through the tick formatter, so UTC there rides on `useUTC` (#548).
     const { chart, container } = renderChart(
-      buildComparisonChartOption(comparison('absolute'), false)
+      buildComparisonChartOption(comparison('absolute'), TEST_CHART_THEME)
     );
     chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 });
 
     const tooltips = [...container.querySelectorAll('div')].map((node) => node.textContent ?? '');
     expect(tooltips.some((text) => text.startsWith('2026-05-01 06:00:00'))).toBe(true);
+  });
+});
+
+describe('formatComparisonTooltip', () => {
+  const units = new Map([['Run A - OD600 (AU)', 'AU']]);
+
+  it('heads a relative comparison with the elapsed time and units every value', () => {
+    const html = formatComparisonTooltip(
+      [
+        {
+          axisValue: 18.46,
+          marker: '<span></span>',
+          seriesName: 'Run A - OD600 (AU)',
+          value: [18.46, 0.123456],
+        },
+      ],
+      units,
+      false
+    );
+
+    expect(html).toContain('t = 18.5 h');
+    expect(html).toContain('0.1235 AU');
+  });
+
+  // #548: the timestamp is ECharts' own, formatted under `useUTC`; reformatting
+  // the epoch here would put the viewer's local zone on a UTC axis.
+  it("keeps ECharts' UTC label as the header in absolute mode", () => {
+    const html = formatComparisonTooltip(
+      [
+        {
+          axisValue: 1_777_000_000_000,
+          axisValueLabel: '2026-05-01 06:00:00',
+          seriesName: 'Run A - OD600 (AU)',
+          value: [1_777_000_000_000, 0.5],
+        },
+      ],
+      units,
+      true
+    );
+
+    expect(html.startsWith('2026-05-01 06:00:00')).toBe(true);
+  });
+
+  it('escapes a series name built from run and metric names', () => {
+    const html = formatComparisonTooltip(
+      [{ axisValue: 0, seriesName: '<img src=x>', value: [0, 1] }],
+      units,
+      false
+    );
+
+    expect(html).not.toContain('<img');
   });
 });

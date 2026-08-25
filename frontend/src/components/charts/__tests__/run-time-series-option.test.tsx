@@ -11,17 +11,27 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../run-time-series-chart';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { ChartTheme } from '@/lib/chart-theme';
+import { NO_VALUE } from '@/lib/format-measurement';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import {
   BOTTOM_BAND_PX,
   buildRunTimeSeriesOption,
+  formatRunTooltip,
   type RunTimeSeriesOption,
   X_AXIS_BAND_PX,
 } from '../run-time-series-option';
 import type { RunTimeSeriesSeries } from '../run-time-series-options';
-import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
+import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
+import {
+  fourUnitRun,
+  narrowBandRun,
+  singleUnitRun,
+  sixUnitRun,
+  syntheticRuns,
+} from './fixtures/synthetic-runs';
 
 // SVG rather than canvas because happy-dom cannot paint a 2d context. As in
 // src/components/dashboard/__tests__/usage-chart.test.tsx, this only proves
@@ -61,10 +71,10 @@ afterEach(() => {
 
 function optionFor(
   data: (typeof syntheticRuns)[number],
-  overrides: { isDark?: boolean; width?: number | null } = {}
+  overrides: { theme?: ChartTheme; width?: number | null } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
-    isDark: overrides.isDark ?? false,
+    theme: overrides.theme ?? TEST_CHART_THEME,
     width: overrides.width ?? null,
   });
 }
@@ -308,7 +318,7 @@ describe('buildRunTimeSeriesOption bottom band', () => {
     const grid = buildRunTimeSeriesOption(
       fourUnitRun,
       defaultAxisAssignment(fourUnitRun.variables),
-      { isDark: false, width: RENDER_WIDTH, drawsZoomSlider: false }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH, drawsZoomSlider: false }
     ).grid as { bottom: number };
 
     expect(grid.bottom).toBe(X_AXIS_BAND_PX);
@@ -332,6 +342,19 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
       textStyle: { width: undefined, overflow: 'none' },
       tooltip: { show: false },
     });
+  });
+
+  // A media unit is merged when its query starts matching and is not re-applied
+  // by a later setOption, so anything the theme decides has to stay out of them:
+  // a colour set here survived a toggle to light in the dark theme's foreground
+  // until the page was reloaded.
+  it('leaves colour to the legend itself, which every rebuild replaces', () => {
+    const option = optionFor(fourUnitRun);
+    const [narrow, wide] = mediaUnits(option);
+
+    expect(keyPaths(narrow.option).some((path) => path.endsWith('color'))).toBe(false);
+    expect(keyPaths(wide.option).some((path) => path.endsWith('color'))).toBe(false);
+    expect(option.legend).toMatchObject({ textStyle: { color: TEST_CHART_THEME.foreground } });
   });
 
   // ECharts merges a matching media unit into the current option and never
@@ -426,15 +449,17 @@ describe('buildRunTimeSeriesOption rendering', () => {
     });
   });
 
-  it('keeps the dark theme axis colours', () => {
-    const dark = optionFor(fourUnitRun, { isDark: true });
+  // The builder is pure in the theme, which is what lets the toggle recolour a
+  // mounted chart: nothing here reads the document.
+  it('takes its axis colours from the theme it is handed', () => {
+    const dark = optionFor(fourUnitRun, { theme: TEST_DARK_CHART_THEME });
 
-    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject([
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-    ]);
+    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject(
+      Array.from({ length: 4 }, () => ({ color: TEST_DARK_CHART_THEME.axis }))
+    );
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.axisLabel)).toMatchObject(
+      Array.from({ length: 4 }, () => ({ color: TEST_CHART_THEME.axis }))
+    );
   });
 });
 
@@ -447,7 +472,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: ['pH'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option).map((axis) => axis.name)).toEqual([
@@ -477,12 +502,14 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       sharedAxis,
       { ...layout, hidden: ['DO'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     // Colours stay indexed off data.variables, so CO2 keeps the second colour
     // rather than inheriting the hidden DO's first one.
-    expect(yAxes(option)[0].axisLine).toMatchObject({ lineStyle: { color: '#22c55e' } });
+    expect(yAxes(option)[0].axisLine).toMatchObject({
+      lineStyle: { color: TEST_CHART_THEME.series[1] },
+    });
     expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
   });
 
@@ -493,7 +520,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: ['DO'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right']);
@@ -509,7 +536,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: fourUnitRun.variables.map((variable) => variable.variable_name) },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option)).toHaveLength(4);
@@ -526,7 +553,7 @@ describe('buildRunTimeSeriesOption axis colours', () => {
     const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
     const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
 
-    expect(seriesColors).toEqual(['#2563eb', '#22c55e', '#f59e42', '#a855f7']);
+    expect(seriesColors).toEqual(TEST_CHART_THEME.series.slice(0, 4));
     expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
       seriesColors.map((color) => ({ lineStyle: { color } }))
     );
@@ -536,7 +563,7 @@ describe('buildRunTimeSeriesOption axis colours', () => {
   // theme colour it had before this branch.
   it('leaves a single axis the neutral theme colour', () => {
     expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
-      lineStyle: { color: '#333' },
+      lineStyle: { color: TEST_CHART_THEME.axis },
     });
   });
 });
@@ -558,5 +585,191 @@ describe('buildRunTimeSeriesOption single-unit runs', () => {
     expect(yAxes(option)[0].name).toBe('%');
     expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
     expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
+  });
+});
+
+/**
+ * The numbers on the left-hand value axis of a rendered chart.
+ *
+ * ECharts right-aligns a left-hand axis's tick labels and centres the x axis's,
+ * so `text-anchor` is what separates the two on a single-axis chart.
+ */
+function leftAxisTickLabels(container: HTMLElement): number[] {
+  return [...container.querySelectorAll('text')]
+    .filter((text) => text.getAttribute('text-anchor') === 'end')
+    .map((text) => Number(text.textContent))
+    .filter((value) => Number.isFinite(value));
+}
+
+// Rule 2. `type: 'value'` with no `scale` anchors the axis at zero, so a curve
+// living between 0.2 and 0.9 was drawn as a near-flat line across the top of the
+// plot -- every sample inside the extent, and none of them readable. Only the
+// rendered ticks show it; the option looks the same either way.
+describe('buildRunTimeSeriesOption value extents', () => {
+  it('scales the axis to the data rather than to zero', () => {
+    const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
+    const ticks = leftAxisTickLabels(container);
+
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.min(...ticks)).toBeLessThanOrEqual(0.2);
+    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(0.9);
+    // The zero anchor this replaces: it would have put a 0 tick on the axis.
+    expect(ticks).not.toContain(0);
+  });
+
+  it('marks every value axis as scaled', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+
+    for (const axis of yAxes(option)) expect(axis).toMatchObject({ scale: true });
+    expect(option.xAxis).toMatchObject({ scale: true });
+  });
+});
+
+// Rule 1. A monotone spline through decimated process data invents readings
+// between the samples, and an ease-in shows values the run never had.
+describe('buildRunTimeSeriesOption honesty', () => {
+  it('never smooths a series, never bridges a null and never animates', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+
+    expect(option.animation).toBe(false);
+    for (const series of lineSeries(option)) {
+      expect(series.smooth).toBe(false);
+      expect(series.connectNulls).toBe(false);
+    }
+  });
+});
+
+describe('formatRunTooltip', () => {
+  const units = new Map([['Dissolved Oxygen (%)', '%']]);
+
+  it('heads the tooltip with the elapsed time and gives every value its unit', () => {
+    const html = formatRunTooltip(
+      [
+        {
+          axisValue: 18.46,
+          marker: '<span></span>',
+          seriesName: 'Dissolved Oxygen (%)',
+          value: [18.46, 18.420000000000002],
+        },
+      ],
+      units
+    );
+
+    expect(html).toContain('t = 18.5 h');
+    expect(html).toContain('18.42 %');
+    expect(html).not.toContain('18.420000000000002');
+  });
+
+  it('prints a series it has no unit for without one', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 1, seriesName: 'Dissolved Oxygen (assay)', value: [1, 42] }],
+      units
+    );
+
+    expect(html).toContain('Dissolved Oxygen (assay): 42');
+  });
+
+  it('prints a gap in the record as the no-value dash', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 2, seriesName: 'Dissolved Oxygen (%)', value: [2, null] }],
+      units
+    );
+
+    expect(html).toContain(`Dissolved Oxygen (%): ${NO_VALUE}`);
+  });
+
+  // A series is named after a metric's display name, which is workspace data.
+  it('escapes a series name', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 0, seriesName: '<img src=x onerror=alert(1)>', value: [0, 1] }],
+      units
+    );
+
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img');
+  });
+});
+
+/** Every dashed path drawn in the event colour, i.e. rule 6's verticals. */
+function eventPaths(container: HTMLElement): SVGPathElement[] {
+  return [...container.querySelectorAll('path')].filter(
+    (path) =>
+      path.getAttribute('stroke') === TEST_CHART_THEME.event &&
+      path.getAttribute('stroke-dasharray') !== null
+  );
+}
+
+/**
+ * The numeric text in the SVG, which on this chart is exactly the axis tick
+ * labels -- axis names, legend entries and event labels are all words.
+ */
+function tickLabels(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('text')]
+    .map((text) => text.textContent ?? '')
+    .filter((text) => /^-?\d+(?:\.\d+)?$/.test(text));
+}
+
+const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
+  (event_type, index) => ({
+    id: `e${index}`,
+    event_type,
+    // fourUnitRun spans t = 0..3 h, so one event lands on each hour.
+    event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    time_source: 'synthetic' as const,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+);
+
+// The markLine component has to be registered where the chart is mounted or
+// ECharts drops the markers with a console note and draws the rest.
+describe('buildRunTimeSeriesOption event markers render', () => {
+  function optionWithEvents(events: RunEventSummary[]): RunTimeSeriesOption {
+    return buildRunTimeSeriesOption(fourUnitRun, defaultAxisAssignment(fourUnitRun.variables), {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      events,
+      runStartTsUtc: '2026-01-01T00:00:00Z',
+    });
+  }
+
+  it('draws a labelled marker for an event inside the plotted span', () => {
+    const container = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
+
+    expect(container.textContent).toContain('induction');
+    // Rule 6's colour, drawn as a dash pattern rather than a solid rule.
+    expect(eventPaths(container).length).toBeGreaterThan(0);
+  });
+
+  it('draws one vertical per event, labelled with its type', () => {
+    const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
+
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+  });
+
+  // The defect this replaced: the markLine hung on `series[0]`, and the ECharts
+  // legend hides a series without rebuilding the option, so muting the first
+  // variable took every event marker with it. Its own series is unaffected --
+  // and the legend cannot switch it off, because it has no entry there.
+  it('keeps the markers when the first variable is hidden from the legend', () => {
+    const option = optionWithEvents(FOUR_EVENTS);
+    const firstName = (option.legend as { data: string[] }).data[0];
+    const container = renderExpectingNoMissingModules({
+      ...option,
+      legend: { ...(option.legend as object), selected: { [firstName]: false } },
+    } as RunTimeSeriesOption);
+
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+  });
+
+  // The annotation series is bound to y axis 0 so its markLine has a cartesian
+  // system to resolve against. It carries no data, and an empty series must not
+  // drag that axis' extent -- rule 2 is about what the axis contains.
+  it('leaves every axis extent exactly where it was without the events', () => {
+    const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
+    const without = renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }));
+
+    expect(tickLabels(withEvents)).toEqual(tickLabels(without));
   });
 });

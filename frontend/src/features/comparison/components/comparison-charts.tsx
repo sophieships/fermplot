@@ -11,10 +11,10 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FixedSizeList, type ListChildComponentProps } from 'react-window';
 import { Badge } from '@/components/ui/badge';
+import { useChartTheme } from '@/lib/chart-theme';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import {
   buildComparisonChartOption,
@@ -40,11 +40,18 @@ const GRID_ROW_GAP = 16;
 
 export type ComparisonChartInstance = echarts.EChartsType & { group?: string };
 
-export function ComparisonChart({ comparison }: { comparison: RunComparisonResponse }) {
-  const { resolvedTheme } = useTheme();
+export function ComparisonChart({
+  comparison,
+  runSlots,
+}: {
+  comparison: RunComparisonResponse;
+  /** Per-run colour slots, owned by the view so every panel agrees. */
+  runSlots: ReadonlyMap<string, number>;
+}) {
+  const theme = useChartTheme();
   const option = useMemo(
-    () => buildComparisonChartOption(comparison, resolvedTheme === 'dark'),
-    [comparison, resolvedTheme]
+    () => buildComparisonChartOption(comparison, theme, { runSlots }),
+    [comparison, theme, runSlots]
   );
 
   const plottedPointCount = comparison.series.reduce((total, series) => {
@@ -115,17 +122,19 @@ export function disconnectComparisonChartGroup(
 function SmallMultipleChart({
   comparison,
   panel,
+  runSlots,
   onChartReady,
 }: {
   comparison: RunComparisonResponse;
   panel: SmallMultiplePanel;
+  runSlots: ReadonlyMap<string, number>;
   onChartReady: (chart: ComparisonChartInstance) => () => void;
 }) {
-  const { resolvedTheme } = useTheme();
+  const theme = useChartTheme();
   const cleanupRef = useRef<(() => void) | null>(null);
   const option = useMemo(
-    () => buildSmallMultipleChartOption(comparison, resolvedTheme === 'dark', panel),
-    [comparison, panel, resolvedTheme]
+    () => buildSmallMultipleChartOption(comparison, theme, panel, runSlots),
+    [comparison, panel, theme, runSlots]
   );
   const handleChartReady = useCallback(
     (chart: ComparisonChartInstance) => {
@@ -174,7 +183,13 @@ function SmallMultipleChart({
   );
 }
 
-export function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonResponse }) {
+export function SmallMultiplesGrid({
+  comparison,
+  runSlots,
+}: {
+  comparison: RunComparisonResponse;
+  runSlots: ReadonlyMap<string, number>;
+}) {
   const columns = useGridColumnCount();
   const reactId = useId();
   const chartGroupId = useMemo(() => `comparison-grid-${reactId.replace(/:/g, '')}`, [reactId]);
@@ -298,6 +313,7 @@ export function SmallMultiplesGrid({ comparison }: { comparison: RunComparisonRe
                   key={panel.key}
                   comparison={comparison}
                   panel={panel}
+                  runSlots={runSlots}
                   onChartReady={registerChart}
                 />
               ))}

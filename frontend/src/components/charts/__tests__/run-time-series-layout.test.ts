@@ -9,11 +9,11 @@ import {
   drawnAxes,
   groupVariablesByUnit,
   markerSymbolFor,
-  SERIES_COLORS,
   seriesColorFor,
   showMarkers,
   UNMEASURED_WIDTH_PX,
 } from '../run-time-series-layout';
+import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun, singleUnitRun, sixUnitRun } from './fixtures/synthetic-runs';
 
 // Expected values read straight off the legacy Python
@@ -267,15 +267,17 @@ describe('drawnAxes', () => {
 });
 
 describe('seriesColorFor', () => {
-  // The option builder indexes the same palette off `data.variables`, so a
-  // swatch drawn from this helper matches the curve only while they agree.
-  it('cycles the palette past its last colour', () => {
-    expect(seriesColorFor(0, false)).toBe(SERIES_COLORS[0]);
-    expect(seriesColorFor(SERIES_COLORS.length, false)).toBe(SERIES_COLORS[0]);
+  // The option builder colours its series through this same helper, so a swatch
+  // drawn from it matches the curve by construction.
+  it('cycles the slots past the last one', () => {
+    expect(seriesColorFor(0, TEST_CHART_THEME)).toBe(TEST_CHART_THEME.series[0]);
+    expect(seriesColorFor(TEST_CHART_THEME.series.length, TEST_CHART_THEME)).toBe(
+      TEST_CHART_THEME.series[0]
+    );
   });
 
-  it('serves the dark palette in dark mode', () => {
-    expect(seriesColorFor(0, true)).not.toBe(seriesColorFor(0, false));
+  it('takes its colours from the theme it is handed', () => {
+    expect(seriesColorFor(0, TEST_DARK_CHART_THEME)).not.toBe(seriesColorFor(0, TEST_CHART_THEME));
   });
 });
 

@@ -1,20 +1,24 @@
+import { baseSeries } from '@/lib/chart-rules';
+import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { markerSymbolFor, showMarkers } from './run-time-series-layout';
+import { markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
   name: string;
   type: 'line';
   data: [number, number | null][];
-  smooth: boolean;
+  /** Rule 1: a process curve is a polyline through its samples, never a spline. */
+  smooth: false;
   showSymbol: boolean;
   symbol: string;
   yAxisIndex: number;
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
-  connectNulls: boolean;
+  /** Rule 1: a null is a gap in the record, so it is drawn as one. */
+  connectNulls: false;
 }
 
 export interface RunAssayScatterSeries {
@@ -68,7 +72,7 @@ export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
  */
 export function buildRunAssayScatterSeries(
   data: RunDataResponse,
-  colors: string[],
+  theme: ChartTheme,
   layout: PlotLayout,
   overlay: RunAssayOverlay
 ): RunAssayScatterSeries[] {
@@ -100,7 +104,7 @@ export function buildRunAssayScatterSeries(
       symbolSize: 10,
       // The overlay only means anything read against its own variable's scale.
       yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
-      itemStyle: { color: colors[i % colors.length] },
+      itemStyle: { color: seriesColorFor(i, theme) },
       emphasis: { focus: 'series' },
     });
   });
@@ -110,7 +114,7 @@ export function buildRunAssayScatterSeries(
 
 export function buildRunTimeSeriesSeries(
   data: RunDataResponse,
-  colors: string[],
+  theme: ChartTheme,
   layout: PlotLayout,
   overlay?: RunAssayOverlay
 ): RunChartSeries[] {
@@ -126,21 +130,20 @@ export function buildRunTimeSeriesSeries(
     );
 
     lineSeries.push({
+      ...baseSeries(),
       name: formatMetricLabel(variable.variable_display_name, variable.unit),
       type: 'line' as const,
       data: variable.times.map((time, idx) => [time, variable.values[idx]]),
-      smooth: true,
       // Legacy `add_trace_with_mode`: dense series drop their markers so the
       // line stays legible.
       showSymbol: showMarkers(nonNullCount),
       symbol: markerSymbolFor(axisIndex, seriesIndex),
       yAxisIndex: axisIndex,
-      itemStyle: { color: colors[i % colors.length] },
+      itemStyle: { color: seriesColorFor(i, theme) },
       emphasis: { focus: 'series' as const },
-      connectNulls: false,
     });
   });
 
   if (!overlay) return lineSeries;
-  return [...lineSeries, ...buildRunAssayScatterSeries(data, colors, layout, overlay)];
+  return [...lineSeries, ...buildRunAssayScatterSeries(data, theme, layout, overlay)];
 }

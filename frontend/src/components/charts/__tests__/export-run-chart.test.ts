@@ -1,7 +1,9 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
@@ -61,6 +63,18 @@ import {
 const X_AXIS_NAME_HALF_HEIGHT_PX = 6;
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
+
+/** `fourUnitRun` spans t = 0..3 h, so one event lands on each plotted hour. */
+const RUN_START = '2026-01-01T00:00:00Z';
+const runEvents: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
+  (event_type, index) => ({
+    id: `ev-${index}`,
+    event_type,
+    event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    time_source: 'synthetic',
+    created_at: '2026-01-01T00:00:00Z',
+  })
+);
 const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
 
 const assaySample: SampleRead = {
@@ -169,20 +183,41 @@ describe('exportRunChart SVG', () => {
     }
   });
 
+  // The light `--card` token, which is white. Read through `lightChartTheme`, so
+  // in this DOM -- no stylesheet -- it is the fallback of the same colour.
   it('backs the figure in white', async () => {
     const svg = await exportedSVG();
 
-    expect(svg).toMatch(/<rect[^>]*fill="#ffffff"/);
+    expect(svg).toMatch(new RegExp(`<rect[^>]*fill="${UNSTYLED_CHART_THEME.card}"`));
   });
 
-  // The white background alone would not catch this: a dark-theme figure keeps
-  // it and draws near-invisible #e5e7eb axes on top. #333 is the light axis
-  // colour and #60a5fa a dark-only series colour, so the pair separates them.
+  // The white background alone would not catch a dark-theme figure: it keeps
+  // the background and draws near-invisible axes on top. The light values live
+  // in the stylesheet, under the `.chart-light` block `lightChartTheme` reads
+  // through, and happy-dom applies no stylesheet -- so what is asserted here is
+  // that the export reads through that element and never off the document root,
+  // which is what the UI's own theme is on. The colours themselves are a Chrome
+  // check.
   it('draws in the light theme whatever the UI is set to', async () => {
-    const svg = await exportedSVG();
+    document.documentElement.style.setProperty('--chart-axis', 'rebeccapurple');
+    const original = window.getComputedStyle.bind(window);
+    const readClasses: string[] = [];
+    const spy = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((element: Element, pseudo?: string | null) => {
+        readClasses.push((element as HTMLElement).className);
+        return original(element, pseudo);
+      });
 
-    expect(svg).toContain('#333');
-    expect(svg).not.toContain('#60a5fa');
+    try {
+      const svg = await exportedSVG();
+
+      expect(readClasses).toContain(LIGHT_CHART_CLASS);
+      expect(svg).not.toContain('rebeccapurple');
+    } finally {
+      spy.mockRestore();
+      document.documentElement.style.removeProperty('--chart-axis');
+    }
   });
 
   // The instance is sized 1200px wide; an option budgeted for a different width
@@ -223,7 +258,7 @@ describe('exportRunChart SVG', () => {
 
     expect(mocks.setOptions.at(-1)).toMatchObject({
       animation: false,
-      backgroundColor: '#ffffff',
+      backgroundColor: UNSTYLED_CHART_THEME.card,
       toolbox: { show: false },
       dataZoom: [],
     });
@@ -262,6 +297,32 @@ describe('exportRunChart SVG', () => {
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
 
     expect(await blob.text()).toContain('>OD600 (assay)</text>');
+  });
+
+  // The published figure has to match the screen, events included -- and they now
+  // ride a dedicated annotation series, which the export gets only because it
+  // shares the option builder. Rendered, not asserted off the option: the
+  // markLine component has to be registered here too or ECharts drops it.
+  it('draws the run events it is given on their own annotation series', async () => {
+    exportRunChart({
+      data: fourUnitRun,
+      layout,
+      format: 'svg',
+      runName: 'Fed-batch Run 42',
+      events: runEvents,
+      runStartTsUtc: RUN_START,
+    });
+    const blob = blobs.at(-1);
+    if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
+    const svg = await blob.text();
+
+    const series = (mocks.setOptions.at(-1)?.series as Array<Record<string, unknown>>) ?? [];
+    expect(series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID)).toHaveLength(1);
+    // Nothing in the legend gained an entry for it.
+    expect((mocks.setOptions.at(-1)?.legend as { data: string[] }).data).not.toContain(
+      RUN_EVENT_SERIES_ID
+    );
+    for (const event of runEvents) expect(svg).toContain(`>${event.event_type}</text>`);
   });
 
   // A click that throws must not strand the anchor in the body or the object URL
@@ -325,7 +386,7 @@ describe('exportRunChart PNG', () => {
       height: EXPORT_HEIGHT_PX,
     });
     expect(mocks.dataURLCalls).toEqual([
-      { type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: '#ffffff' },
+      { type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: UNSTYLED_CHART_THEME.card },
     ]);
   });
 

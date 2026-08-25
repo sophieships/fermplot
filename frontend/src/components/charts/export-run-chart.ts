@@ -3,13 +3,15 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   ToolboxComponent,
   TooltipComponent,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+import { lightChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
@@ -29,6 +31,7 @@ echarts.use([
   GridComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkLineComponent,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -50,9 +53,10 @@ export const EXPORT_PIXEL_RATIO = 2;
 /**
  * Publication output is white-backed and light-themed whatever the UI is set to:
  * a dark-theme figure pasted into a report is unreadable, and the on-screen
- * chart's `transparent` background would leave a PNG with none at all.
+ * chart's `transparent` background would leave a PNG with none at all. The
+ * background is the light `--card` token -- the surface the chart is drawn on in
+ * the app -- so the figure and the app cannot drift apart.
  */
-const EXPORT_BACKGROUND = '#ffffff';
 
 export type RunChartExportFormat = 'svg' | 'png';
 
@@ -64,6 +68,9 @@ export interface ExportRunChartInput {
   runName: string;
   /** The assay scatter the mounted chart draws. Omitted, the export loses it. */
   overlay?: RunAssayOverlay;
+  /** The event markers the mounted chart draws, for the same reason. */
+  events?: readonly RunEventSummary[];
+  runStartTsUtc?: string | null;
 }
 
 /**
@@ -122,7 +129,12 @@ export function exportRunChart({
   format,
   runName,
   overlay,
+  events,
+  runStartTsUtc,
 }: ExportRunChartInput): void {
+  // One read for the whole export: the figure and its background have to come
+  // from the same snapshot of the tokens.
+  const theme = lightChartTheme();
   const container = document.createElement('div');
   const chart = echarts.init(container, undefined, {
     renderer: format === 'svg' ? 'svg' : 'canvas',
@@ -133,17 +145,21 @@ export function exportRunChart({
   try {
     chart.setOption({
       ...buildRunTimeSeriesOption(data, layout, {
-        isDark: false,
+        theme,
         width: EXPORT_WIDTH_PX,
         overlay,
+        events,
+        runStartTsUtc,
         // No slider on a published figure, and so no band reserved to clear one:
         // asking for it here is what keeps those two together.
         drawsZoomSlider: false,
       }),
       // `renderToSVGString` and `getDataURL` both read the instant setOption
-      // returns, so an animating chart would be captured mid-transition.
+      // returns, so an animating chart would be captured mid-transition. The
+      // builder already sets this (rule 1); restated because the capture is the
+      // one place where it would be silently wrong.
       animation: false,
-      backgroundColor: EXPORT_BACKGROUND,
+      backgroundColor: theme.card,
       // Interaction chrome, not figure: a save icon and a wheel-zoom binding baked
       // into a published plot are noise. Overridden off rather than omitted -- the
       // option is spread from the shared builder, which always declares both. The
@@ -167,7 +183,7 @@ export function exportRunChart({
       chart.getDataURL({
         type: 'png',
         pixelRatio: EXPORT_PIXEL_RATIO,
-        backgroundColor: EXPORT_BACKGROUND,
+        backgroundColor: theme.card,
       }),
       exportFilename(runName, format)
     );
