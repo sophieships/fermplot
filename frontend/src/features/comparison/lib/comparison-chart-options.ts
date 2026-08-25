@@ -373,6 +373,10 @@ export function buildComparisonChartOption(
         emphasis: { focus: 'series' },
       };
     }),
+    // No colour in either unit: a media unit is merged when its query starts
+    // matching and is not re-applied by a later setOption, so a colour set here
+    // survives a theme toggle that rebuilt everything else. It belongs on the
+    // legend itself.
     media: [
       {
         query: { maxWidth: 600 },
@@ -385,7 +389,6 @@ export function buildComparisonChartOption(
             pageIconSize: 10,
             pageButtonGap: 6,
             textStyle: {
-              color: theme.foreground,
               width: 120,
               overflow: 'truncate',
               ellipsis: '…',
@@ -404,7 +407,6 @@ export function buildComparisonChartOption(
             pageIconSize: 15,
             pageButtonGap: 6,
             textStyle: {
-              color: theme.foreground,
               width: 260,
               overflow: 'truncate',
               ellipsis: '…',

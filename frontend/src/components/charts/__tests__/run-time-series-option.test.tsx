@@ -344,6 +344,19 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
     });
   });
 
+  // A media unit is merged when its query starts matching and is not re-applied
+  // by a later setOption, so anything the theme decides has to stay out of them:
+  // a colour set here survived a toggle to light in the dark theme's foreground
+  // until the page was reloaded.
+  it('leaves colour to the legend itself, which every rebuild replaces', () => {
+    const option = optionFor(fourUnitRun);
+    const [narrow, wide] = mediaUnits(option);
+
+    expect(keyPaths(narrow.option).some((path) => path.endsWith('color'))).toBe(false);
+    expect(keyPaths(wide.option).some((path) => path.endsWith('color'))).toBe(false);
+    expect(option.legend).toMatchObject({ textStyle: { color: TEST_CHART_THEME.foreground } });
+  });
+
   // ECharts merges a matching media unit into the current option and never
   // unmerges it, so a key only the narrow unit sets stays set after the canvas
   // widens. Compared over the whole unit and to any depth, not over `legend` and

@@ -290,6 +290,12 @@ export function buildRunTimeSeriesOption(
       { type: 'inside', start: 0, end: 100 },
       ...(drawsZoomSlider ? [{ type: 'slider' as const, start: 0, end: 100 }] : []),
     ],
+    // Deliberately no colour in either unit below. A media unit is merged when
+    // its query starts matching and is not re-applied by a later setOption, so a
+    // colour set here outlives the theme it was read in: toggling to light left
+    // the legend in the dark theme's foreground until a reload. Colour lives on
+    // the legend itself, which every rebuild replaces.
+    //
     // The second unit has no query, which makes it the media *default*: ECharts
     // merges a matching unit's option into the current one and never unmerges it
     // (`echarts/lib/model/Global.js:205-212`), and a default unit is the
@@ -306,7 +312,6 @@ export function buildRunTimeSeriesOption(
             itemWidth: 18,
             pageIconSize: 10,
             textStyle: {
-              color: theme.foreground,
               width: NARROW_LEGEND_LABEL_WIDTH_PX,
               overflow: 'truncate',
               ellipsis: '…',
@@ -327,7 +332,6 @@ export function buildRunTimeSeriesOption(
             itemWidth: 25,
             pageIconSize: 15,
             textStyle: {
-              color: theme.foreground,
               width: undefined,
               overflow: 'none',
               // Not ECharts' default ('...'), and inert anyway while nothing is

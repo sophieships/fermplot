@@ -1,12 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-// next-themes needs a provider and a matchMedia; the hook only reads the
-// resolved name, so standing in for it keeps the test about the token read.
-let resolvedTheme = 'light';
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ resolvedTheme }),
-}));
 
 import {
   CHART_SLOT_COUNT,
@@ -38,7 +31,7 @@ const LIGHT_TOKENS = {
 
 afterEach(() => {
   document.documentElement.removeAttribute('style');
-  resolvedTheme = 'light';
+  document.documentElement.className = '';
 });
 
 describe('readChartTheme', () => {
@@ -125,16 +118,20 @@ describe('useChartTheme', () => {
     expect(screen.getByTestId('axis')).toHaveTextContent(LIGHT_TOKENS['--chart-axis']);
   });
 
-  // The toggle swaps the values behind the same variables; nothing re-mounts,
-  // so only re-reading on `resolvedTheme` recolours the chart.
-  it('re-reads the tokens when the resolved theme changes', () => {
+  // The toggle swaps the values behind the same variables and nothing re-mounts,
+  // so the re-read is what recolours a chart. It hangs off the document rather
+  // than next-themes' `resolvedTheme`: the provider writes the class in an
+  // effect of its own, which runs *after* this hook's, so reading on the theme
+  // name read the theme being left and left every chart a toggle behind.
+  it('re-reads the tokens when the document theme changes', async () => {
     setTokens(LIGHT_TOKENS);
-    const { rerender } = render(<ThemeProbe />);
+    render(<ThemeProbe />);
 
     setTokens({ '--chart-axis': 'rgb(143, 160, 173)' });
-    resolvedTheme = 'dark';
-    rerender(<ThemeProbe />);
+    document.documentElement.className = 'dark';
 
-    expect(screen.getByTestId('axis')).toHaveTextContent('rgb(143, 160, 173)');
+    await waitFor(() => {
+      expect(screen.getByTestId('axis')).toHaveTextContent('rgb(143, 160, 173)');
+    });
   });
 });

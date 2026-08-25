@@ -209,12 +209,16 @@ describe('ComparisonView', () => {
     expect(legend.tooltip?.extraCssText).toContain('white-space: normal');
     expect(narrowMedia.query.maxWidth).toBe(600);
     expect(narrowMedia.option.legend).toMatchObject({ left: 8, right: 8 });
+    // No colour in the media unit: it is merged once and never re-applied, so a
+    // colour here would outlive the theme it was read in.
     expect(narrowMedia.option.legend.textStyle).toEqual({
-      color: TEST_CHART_THEME.foreground,
       width: 120,
       overflow: 'truncate',
       ellipsis: '…',
     });
+    expect((option.legend as { textStyle: { color: string } }).textStyle.color).toBe(
+      TEST_CHART_THEME.foreground
+    );
     expect(wideMedia.query.minWidth).toBe(601);
     expect(wideMedia.option.legend.textStyle.width).toBe(260);
     expect(series.name).toContain(longRunName);

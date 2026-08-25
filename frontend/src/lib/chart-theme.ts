@@ -1,4 +1,3 @@
-import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 
 /**
@@ -135,22 +134,42 @@ export function chartThemeEquals(left: ChartTheme, right: ChartTheme): boolean {
  * The chart tokens for the theme currently on screen.
  *
  * Read during the first client render rather than in an effect, so a chart's
- * first paint is already in the right palette; re-read when `resolvedTheme`
- * changes, which is what makes the toggle recolour the series and axes without
- * a reload. `resolvedTheme` rather than `theme` because `"system"` -- the
- * default -- has to follow the OS.
+ * first paint is already in the right palette, and re-read whenever the document
+ * element's attributes change -- which is what a theme toggle is.
+ *
+ * Watching the DOM rather than next-themes' `resolvedTheme`: the provider writes
+ * the class in an effect of its own, and a child's effect runs *before* its
+ * parent's, so a hook that re-read on `resolvedTheme` read the tokens of the
+ * theme being left. Measured, that left every chart a toggle behind -- light
+ * gridlines on the dark canvas, the light foreground on the dark legend -- until
+ * the page was reloaded. The tokens live on the document, so the document is
+ * what to watch.
  */
 export function useChartTheme(): ChartTheme {
-  const { resolvedTheme } = useTheme();
   const [chartTheme, setChartTheme] = useState<ChartTheme>(() => readChartTheme());
 
   useEffect(() => {
-    // The theme is the trigger, not an input: it is the document's tokens that
-    // change behind the same variable names, and only re-reading them shows it.
-    void resolvedTheme;
-    const next = readChartTheme();
-    setChartTheme((previous) => (chartThemeEquals(previous, next) ? previous : next));
-  }, [resolvedTheme]);
+    const sync = () => {
+      const next = readChartTheme();
+      // A rebuild costs the user their zoom (`notMerge`), so an unchanged read
+      // stays the same object.
+      setChartTheme((previous) => (chartThemeEquals(previous, next) ? previous : next));
+    };
+
+    // The class may already have been written between the first render's read
+    // and this effect.
+    sync();
+
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      // `class` is how next-themes marks dark; the others are what a different
+      // theme mechanism would write, and an inline custom property is how a test
+      // sets one.
+      attributeFilter: ['class', 'style', 'data-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   return chartTheme;
 }
