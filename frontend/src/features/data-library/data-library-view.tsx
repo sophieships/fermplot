@@ -1,9 +1,10 @@
 'use client';
 
-import { IconRulerMeasure, IconUpload } from '@tabler/icons-react';
+import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
@@ -198,28 +199,32 @@ function DataLibraryContent(): React.ReactElement {
     // A hand-edited or stale `?page=` past the end: the workspace has ingestions, this
     // page just holds none of them, and the empty state below would say the opposite.
     sources = (
-      <div className="space-y-3">
-        <p className="text-muted-foreground text-sm">
-          Page {page} is past the end of this listing.
-        </p>
-        <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
-          Back to the first page
-        </Button>
-      </div>
+      <EmptyState
+        icon={IconDatabase}
+        title={`Page ${page} is past the end of this listing`}
+        description="This workspace has ingested files; this page just holds none of them."
+        action={
+          <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
+            Back to the first page
+          </Button>
+        }
+      />
     );
   } else if (jobs.length === 0) {
     sources = (
-      <div className="space-y-3">
-        <p className="text-muted-foreground text-sm">
-          Nothing ingested yet. Every CSV you upload appears here with the run it landed in.
-        </p>
-        <Button asChild size="sm">
-          <Link href="/upload">
-            <IconUpload className="h-4 w-4" />
-            Upload a file
-          </Link>
-        </Button>
-      </div>
+      <EmptyState
+        icon={IconDatabase}
+        title="Nothing ingested yet"
+        description="Every CSV you upload appears here with the run it landed in."
+        action={
+          <Button asChild size="sm">
+            <Link href="/upload">
+              <IconUpload className="h-4 w-4" />
+              Upload a file
+            </Link>
+          </Button>
+        }
+      />
     );
   } else {
     sources = (

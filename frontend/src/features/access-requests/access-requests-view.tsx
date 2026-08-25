@@ -1,6 +1,8 @@
 'use client';
 
+import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -146,7 +148,11 @@ export default function AccessRequestsView(): React.ReactElement {
       ) : query.isPending ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : requests.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No {status} requests.</p>
+        <EmptyState
+          icon={IconUserPlus}
+          title={`No ${status} requests`}
+          description="Requests land here when someone asks for a fermPlot account."
+        />
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <Table>

@@ -11,6 +11,7 @@ import {
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
+import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -862,14 +863,16 @@ export default function ComparisonView() {
             </CardHeader>
             <CardContent className="p-4">
               {selectedRunIds.length === 0 ? (
-                <div className="flex h-[420px] flex-col items-center justify-center text-center text-muted-foreground">
-                  <IconChartLine className="mb-3 h-12 w-12 opacity-30" />
-                  <p className="text-sm">
-                    {workspaceHasNoRuns
+                <EmptyState
+                  className="h-[420px]"
+                  icon={IconChartLine}
+                  title={workspaceHasNoRuns ? 'Nothing to compare' : 'No runs selected'}
+                  description={
+                    workspaceHasNoRuns
                       ? 'This workspace has no runs to compare'
-                      : 'Select runs from the side rail to begin comparison'}
-                  </p>
-                </div>
+                      : 'Select runs from the side rail to begin comparison'
+                  }
+                />
               ) : comparisonError ? (
                 <div className="flex h-[420px] flex-col items-center justify-center gap-3 text-center">
                   <p className="text-sm text-destructive">
