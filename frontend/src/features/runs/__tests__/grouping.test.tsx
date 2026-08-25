@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GroupHeaderRenderer } from '../components/group-header-renderer';
+import { GroupRow } from '../components/group-row';
 import { RunsTable } from '../components/runs-table';
 import {
   collapseAllGroups,
@@ -12,7 +12,7 @@ import {
   toggleGroupExpansion,
 } from '../lib/grouping';
 import { RunStatus, type RunView } from '../types';
-import { createMockCellRendererParams, generateTestRuns, renderWithProviders } from './test-utils';
+import { dataRows, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('Grouping Functionality', () => {
   let mockRuns: RunView[];
@@ -43,13 +43,9 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Should contain both group headers and data rows
-      const gridContent = screen.getByTestId('grid-content');
-      expect(gridContent).toBeInTheDocument();
+      // Every group starts collapsed, so the table shows headers and no run rows at all.
+      expect(screen.getAllByRole('button', { expanded: false }).length).toBeGreaterThan(0);
+      expect(dataRows()).toHaveLength(0);
 
       // Test that grouping transformation works
       const expandedGroups = new Set<string>();
@@ -60,8 +56,7 @@ describe('Grouping Functionality', () => {
       expect(groupHeaders.length).toBeGreaterThan(0);
 
       // Groups should be collapsed by default (no data rows visible)
-      const dataRows = groupedData.filter((row) => row.rowType === 'data');
-      expect(dataRows.length).toBe(0);
+      expect(groupedData.filter((row) => row.rowType === 'data')).toHaveLength(0);
     });
 
     // The grouped table is the only consumer of `experimentNames`, so this renders through
@@ -83,9 +78,6 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
       expect(screen.getByText('Glucose feed screen')).toBeInTheDocument();
       expect(screen.getByText('aaaaaaaa')).toBeInTheDocument();
       expect(screen.queryByText(named)).toBeNull();
@@ -258,81 +250,87 @@ describe('Grouping Functionality', () => {
     });
   });
 
-  describe('Group Header Component', () => {
-    it('should render group header with correct information', () => {
-      const mockOnToggleGroup = vi.fn();
-      const groupData = {
-        rowType: 'group' as const,
-        groupName: 'Test Group',
-        groupCount: 5,
-        groupKey: 'test-group',
-        isExpanded: false,
-      };
+  describe('Group Row Component', () => {
+    function renderGroupRow(overrides: Partial<Parameters<typeof GroupRow>[0]> = {}) {
+      const onToggle = vi.fn();
+      renderWithProviders(
+        <table>
+          <tbody id="group-region">
+            <GroupRow
+              groupKey="test-group"
+              groupName="Test Group"
+              groupCount={5}
+              isExpanded={false}
+              controls="group-region"
+              columnCount={10}
+              onToggle={onToggle}
+              {...overrides}
+            />
+          </tbody>
+        </table>
+      );
+      return { onToggle };
+    }
 
-      const props = createMockCellRendererParams(groupData, { onToggleGroup: mockOnToggleGroup });
-      renderWithProviders(<GroupHeaderRenderer {...props} />);
+    it('should render group header with correct information', () => {
+      renderGroupRow();
 
       expect(screen.getByText('Test Group')).toBeInTheDocument();
       expect(screen.getByText('5 runs')).toBeInTheDocument();
     });
 
-    it('should call toggle function when clicked', async () => {
-      const user = userEvent.setup();
-      const mockOnToggleGroup = vi.fn();
-      const groupData = {
-        rowType: 'group' as const,
-        groupName: 'Test Group',
-        groupCount: 3,
-        groupKey: 'test-group',
-        isExpanded: false,
-      };
+    it('spans the whole row from a single cell', () => {
+      renderGroupRow();
 
-      const props = createMockCellRendererParams(groupData, { onToggleGroup: mockOnToggleGroup });
-      renderWithProviders(<GroupHeaderRenderer {...props} />);
-
-      const groupHeader = screen.getByRole('button');
-      await user.click(groupHeader);
-
-      expect(mockOnToggleGroup).toHaveBeenCalledWith('test-group');
+      expect(screen.getByRole('cell')).toHaveAttribute('colspan', '10');
     });
 
-    it('should show correct expansion state', () => {
-      const mockOnToggleGroup = vi.fn();
+    it('should call toggle function when clicked', async () => {
+      const user = userEvent.setup();
+      const { onToggle } = renderGroupRow({ groupCount: 3 });
 
-      // Test collapsed state
-      const collapsedGroup = {
-        rowType: 'group' as const,
-        groupName: 'Collapsed Group',
-        groupCount: 2,
-        groupKey: 'collapsed',
-        isExpanded: false,
-      };
+      await user.click(screen.getByRole('button'));
 
-      const collapsedProps = createMockCellRendererParams(collapsedGroup, {
-        onToggleGroup: mockOnToggleGroup,
-      });
-      const { rerender } = renderWithProviders(<GroupHeaderRenderer {...collapsedProps} />);
+      expect(onToggle).toHaveBeenCalledWith('test-group');
+    });
 
-      // Should show collapsed indicator (chevron right or similar)
-      expect(screen.getByRole('button')).toBeInTheDocument();
+    // The renderer this replaces put a bare <button> inside a `gridcell` with no expanded
+    // state at all, so a screen reader announced a control and could not say what it did.
+    it('announces its expansion state and the rows it controls', () => {
+      const { unmount } = renderWithProviders(
+        <table>
+          <tbody id="collapsed-region">
+            <GroupRow
+              groupKey="collapsed"
+              groupName="Collapsed Group"
+              groupCount={2}
+              isExpanded={false}
+              controls="collapsed-region"
+              columnCount={10}
+              onToggle={vi.fn()}
+            />
+          </tbody>
+        </table>
+      );
 
-      // Test expanded state
-      const expandedGroup = {
-        ...collapsedGroup,
-        isExpanded: true,
-      };
+      const collapsed = screen.getByRole('button');
+      expect(collapsed).toHaveAttribute('aria-expanded', 'false');
+      expect(collapsed).toHaveAttribute('aria-controls', 'collapsed-region');
+      unmount();
 
-      const expandedProps = createMockCellRendererParams(expandedGroup, {
-        onToggleGroup: mockOnToggleGroup,
-      });
-      rerender(<GroupHeaderRenderer {...expandedProps} />);
+      renderGroupRow({ isExpanded: true });
+      expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+    });
 
-      expect(screen.getByRole('button')).toBeInTheDocument();
+    it('says "run" for a group of one', () => {
+      renderGroupRow({ groupCount: 1 });
+      expect(screen.getByText('1 run')).toBeInTheDocument();
     });
   });
 
   describe('Grouping with Table Integration', () => {
-    it('should render grouped table with expand/collapse functionality', async () => {
+    it('expands and collapses a group from the keyboard', async () => {
+      const user = userEvent.setup();
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 8)}
@@ -341,16 +339,26 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
+      firstGroup.focus();
+      await user.keyboard('{Enter}');
 
-      // Table should render with grouped data
-      const gridContent = screen.getByTestId('grid-content');
-      expect(gridContent).toBeInTheDocument();
+      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
+      const revealed = dataRows();
+      expect(revealed.length).toBeGreaterThan(0);
+      // The rows it revealed live in the region it names, which is what makes the
+      // `aria-controls` claim true rather than decorative.
+      const region = document.getElementById(firstGroup.getAttribute('aria-controls') ?? '');
+      expect(region).not.toBeNull();
+      for (const row of revealed) expect(region).toContainElement(row);
+
+      await user.keyboard('{Enter}');
+      expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
+      expect(dataRows()).toHaveLength(0);
     });
 
     it('should maintain selection within groups', async () => {
+      const user = userEvent.setup();
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 6)}
@@ -359,27 +367,14 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
+      await user.click(firstGroup);
 
-      // Should have checkboxes for data rows but not group headers
-      const checkboxes = screen.getAllByRole('checkbox');
-      expect(checkboxes.length).toBeGreaterThan(0);
+      const [firstRow] = dataRows();
+      await user.click(within(firstRow).getByRole('checkbox'));
 
-      // Selection should work for visible data rows
-      if (checkboxes.length > 1) {
-        const dataCheckbox = checkboxes.find((cb) =>
-          cb.getAttribute('data-testid')?.includes('row-checkbox')
-        );
-
-        if (dataCheckbox) {
-          await userEvent.setup().click(dataCheckbox);
-          await waitFor(() => {
-            expect(mockOnSelectionChange).toHaveBeenCalled();
-          });
-        }
-      }
+      expect(mockOnSelectionChange).toHaveBeenCalledOnce();
+      expect([...mockOnSelectionChange.mock.calls[0][0]]).toHaveLength(1);
     });
   });
 
@@ -443,8 +438,8 @@ describe('Grouping Functionality', () => {
     });
   });
 
-  describe('Auto-sizing Integration', () => {
-    it('should handle column auto-sizing with grouping changes', async () => {
+  describe('Switching grouping modes', () => {
+    it('replaces the flat rows with group headers, and back', () => {
       const { rerender } = renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 6)}
@@ -453,11 +448,9 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      expect(dataRows()).toHaveLength(6);
+      expect(screen.queryAllByRole('button', { expanded: false })).toHaveLength(0);
 
-      // Change grouping mode
       rerender(
         <RunsTable
           runs={mockRuns.slice(0, 6)}
@@ -466,12 +459,9 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Table should re-render successfully with new grouping
-      expect(screen.getByTestId('grid-content')).toBeInTheDocument();
+      expect(dataRows()).toHaveLength(0);
+      // exp-a, exp-b and the two runs the beforeEach left on their generated experiments.
+      expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(4);
     });
   });
 });

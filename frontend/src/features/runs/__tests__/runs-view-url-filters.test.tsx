@@ -85,6 +85,98 @@ beforeEach(() => {
   });
 });
 
+// A sorted list is a link worth sending, and the order has to reach the server: the client
+// only ever holds 50 of a thousand rows, so it cannot answer "the oldest run" itself (#560).
+describe('RunsView with a sort in the URL', () => {
+  it('forwards the sort field and order to the runs request', async () => {
+    mocks.searchParams = new URLSearchParams('sort=start_time&order=asc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: 'start_time', order: 'asc' }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('asks for no order at all when the URL names none', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    const [params] = vi.mocked(runsAPI.list).mock.calls[0];
+    expect(params).not.toHaveProperty('sort');
+    expect(params).not.toHaveProperty('order');
+  });
+
+  // The server 422s on a field outside its allowlist, and a 422 here replaces the whole
+  // list with an error card — the trap `experiment_id` fell into (#470).
+  it('drops a sort field the server would reject', async () => {
+    mocks.searchParams = new URLSearchParams('sort=workspace_id&order=asc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).not.toHaveProperty('sort');
+  });
+
+  // The header is the only sort control there is, so it has to reach the request. Closes
+  // the gap #560 named: 21 pages of runs and no way to ask for the oldest one.
+  it('asks the server for a new order when a column header is clicked', async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'run-1',
+          name: 'Sortable Run',
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+
+    const header = await screen.findByRole('button', { name: 'Start Time' });
+    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+      'aria-sort',
+      'none'
+    );
+
+    await user.click(header);
+
+    expect(mocks.push).toHaveBeenCalledWith('/runs?sort=start_time&order=asc');
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'start_time', order: 'asc' }),
+        expect.anything()
+      )
+    );
+    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    );
+  });
+
+  it('never sends the order to the facets route', async () => {
+    mocks.searchParams = new URLSearchParams('sort=name&order=desc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.facets).toHaveBeenCalled());
+    const [facetParams] = vi.mocked(runsAPI.facets).mock.calls[0];
+    expect(facetParams).not.toHaveProperty('sort');
+    expect(facetParams).not.toHaveProperty('order');
+  });
+});
+
 // The command palette's only lever on this view is the URL it lands on, so the params it
 // writes have to survive all the way into the request.
 describe('RunsView with palette filter params in the URL', () => {

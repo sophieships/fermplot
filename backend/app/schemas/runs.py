@@ -40,6 +40,25 @@ RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
+# The columns `GET /runs` will order by. An allowlist rather than a free-form column
+# name: the value reaches SQL, and three of these are JSON metadata expressions rather
+# than columns at all, so there is no generic mapping to fall back on. A name outside
+# this set is a 422 from FastAPI's own `Literal` validation.
+RunSortField = Literal[
+    "name",
+    "status",
+    "start_time",
+    "end_time",
+    "duration_hours",
+    "created_at",
+    "program",
+    "site",
+    "scale_l",
+]
+# `desc` for every field, not just the default one: every sortable column here reads
+# "most first" -- newest run, longest run, last alphabetically -- and the client always
+# names the direction it wants anyway.
+RunSortOrder = Literal["asc", "desc"]
 
 
 class RunSummary(BaseModel):

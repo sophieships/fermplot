@@ -1,5 +1,4 @@
-import { type RenderOptions, render } from '@testing-library/react';
-import type { ICellRendererParams } from 'ag-grid-community';
+import { type RenderOptions, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
@@ -135,36 +134,19 @@ export function mockFileDownload() {
   return mockElement;
 }
 
-type MockCellRendererParams<T> = ICellRendererParams<T> & {
-  data: T;
-  onToggleGroup?: (groupKey: string) => void;
-};
+/**
+ * The table's data rows.
+ *
+ * A row is a run's row when it carries the id the table stamps on it; the header row and
+ * the group rows are `<tr>`s too, and every one of them answers to `getAllByRole('row')`.
+ */
+export function dataRows(): HTMLElement[] {
+  return screen.getAllByRole('row').filter((row) => row.id.startsWith('runs-row-'));
+}
 
-// Helper to create mock AG Grid cell renderer params
-// This is needed because GroupHeaderRenderer extends ICellRendererParams
-export function createMockCellRendererParams<T, R = MockCellRendererParams<T>>(
-  data: T,
-  overrides: Record<string, unknown> = {}
-): R {
-  return {
-    data,
-    value: null,
-    valueFormatted: null,
-    node: { id: 'mock-node' },
-    colDef: {},
-    column: null,
-    api: {},
-    context: {},
-    eGridCell: document.createElement('div'),
-    eParentOfValue: document.createElement('div'),
-    getValue: vi.fn(),
-    setValue: vi.fn(),
-    formatValue: vi.fn(),
-    refreshCell: vi.fn(),
-    registerRowDragger: vi.fn(),
-    setTooltip: vi.fn(),
-    ...overrides,
-  } as R;
+/** One run's selection checkbox, found the way a screen reader finds it. */
+export function runCheckbox(name: string): HTMLElement {
+  return screen.getByRole('checkbox', { name: `Select ${name}` });
 }
 
 // Export the custom render as the default render

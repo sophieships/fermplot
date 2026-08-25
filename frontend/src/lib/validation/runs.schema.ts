@@ -16,6 +16,27 @@ const NullableDiscoveryNumberSchema = z
   .optional()
   .transform((value) => value ?? null);
 
+/**
+ * The columns `GET /runs` will order by, mirroring the server's allowlist
+ * (`backend/app/schemas/runs.py`, `RunSortField`). Anything else is a 422 there, so the
+ * URL is parsed through this before it can reach a request.
+ */
+export const RunSortFieldSchema = z.enum([
+  'name',
+  'status',
+  'start_time',
+  'end_time',
+  'duration_hours',
+  'created_at',
+  'program',
+  'site',
+  'scale_l',
+]);
+export type RunSortField = z.infer<typeof RunSortFieldSchema>;
+
+export const RunSortOrderSchema = z.enum(['asc', 'desc']);
+export type RunSortOrder = z.infer<typeof RunSortOrderSchema>;
+
 export const RunSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),

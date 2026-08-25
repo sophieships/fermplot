@@ -1,12 +1,12 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunsTable } from '../components/runs-table';
+import { type RunsSort, RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import { RunStatus, type RunsFilterState, type RunView } from '../types';
-import { generateTestRuns, renderWithProviders } from './test-utils';
+import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 const EMPTY_FILTERS: RunsFilterState = {
   status: 'all',
@@ -59,435 +59,224 @@ describe('Integration Tests', () => {
           setFilters((prev) => ({ ...prev, ...newFilters }));
         };
 
-        const { updateSelection, clearSelection, selectionCount, selectedRuns } =
+        const { selectedRunIds, updateSelection, clearSelection, selectionCount, selectedRuns } =
           useRunsSelection(filteredRuns);
 
         const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'status'>('none');
-        const [exportCalls, setExportCalls] = React.useState<
-          Array<{ format: string; runs: RunView[] }>
-        >([]);
+        const [exported, setExported] = React.useState<string[]>([]);
 
-        const handleExport = (format: 'csv' | 'json') => {
-          const runsToExport = selectionCount > 0 ? selectedRuns : filteredRuns;
-          setExportCalls((prev) => [...prev, { format, runs: runsToExport }]);
-        };
+        const handleExport = () => setExported(selectedRuns.map((run) => run.name));
 
         return (
           <div>
-            {/* Filters */}
-            <div data-testid="filters-section">
-              <button
-                type="button"
-                data-testid="filter-completed"
-                onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
-              >
-                Filter Completed
-              </button>
-              <button
-                type="button"
-                data-testid="clear-filters"
-                onClick={() =>
-                  updateFilters({
-                    status: 'all',
-                    searchQuery: '',
-                  })
-                }
-              >
-                Clear Filters
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
+            >
+              Filter Completed
+            </button>
+            <button type="button" onClick={() => setGroupBy('experiment')}>
+              Group by Experiment
+            </button>
+            <button type="button" onClick={() => setGroupBy('none')}>
+              No Grouping
+            </button>
+            <output data-testid="filtered-count">{filteredRuns.length}</output>
+            <output data-testid="exported">{exported.join(',')}</output>
 
-            {/* Grouping Controls */}
-            <div data-testid="grouping-section">
-              <button
-                type="button"
-                data-testid="group-by-experiment"
-                onClick={() => setGroupBy('experiment')}
-              >
-                Group by Experiment
-              </button>
-              <button type="button" data-testid="group-by-none" onClick={() => setGroupBy('none')}>
-                No Grouping
-              </button>
-            </div>
-
-            {/* Stats */}
-            <div data-testid="stats">
-              <span data-testid="filtered-count">{filteredRuns.length}</span>
-              <span data-testid="selected-count">{selectionCount}</span>
-              <span data-testid="export-calls">{exportCalls.length}</span>
-            </div>
-
-            {/* Selection Toolbar */}
             <SelectionToolbar
               selectedCount={selectionCount}
               onClearSelection={clearSelection}
               onExport={handleExport}
             />
 
-            {/* Table */}
-            <RunsTable runs={filteredRuns} onSelectionChange={updateSelection} groupBy={groupBy} />
+            <RunsTable
+              runs={filteredRuns}
+              selectedRunIds={selectedRunIds}
+              onSelectionChange={updateSelection}
+              groupBy={groupBy}
+            />
           </div>
         );
       }
 
       renderWithProviders(<IntegratedRunsInterface />);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('stats')).toBeInTheDocument();
-      });
-
-      // Step 1: Initial state - should show all 100 runs
+      // 1. Everything, ungrouped.
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('100');
-      expect(screen.getByTestId('selected-count')).toHaveTextContent('0');
+      expect(dataRows()).toHaveLength(100);
 
-      // Step 2: Apply filter - show only completed runs
-      await user.click(screen.getByTestId('filter-completed'));
-
-      await waitFor(() => {
-        const filteredCount = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
-        expect(filteredCount).toBeLessThan(100);
-        expect(filteredCount).toBeGreaterThan(0);
-      });
-
-      // Step 3: Apply grouping
-      await user.click(screen.getByTestId('group-by-experiment'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Step 4: Switch to no grouping to see data rows
-      await user.click(screen.getByTestId('group-by-none'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Now we should have data rows with checkboxes
-      const checkboxes = screen.getAllByRole('checkbox');
-      // Should have header checkbox plus row checkboxes
-      expect(checkboxes.length).toBeGreaterThan(1);
-
-      // Try to find a row checkbox and click it
-      const rowCheckboxes = checkboxes.filter((cb) =>
-        cb.getAttribute('data-testid')?.includes('row-checkbox')
-      );
-
-      if (rowCheckboxes.length > 0) {
-        await user.click(rowCheckboxes[0]);
-      }
-
-      // Step 5: Verify checkboxes are available
-      expect(rowCheckboxes.length).toBeGreaterThan(0);
-
-      // Step 6: Verify workflow completes successfully
-      // The complete integration test verifies that:
-      // 1. Filtering works (25 completed runs from 100 total)
-      // 2. Grouping can be toggled
-      // 3. Selection interface is available with checkboxes
-      // 4. Export interface would be available when items are selected
-
+      // 2. Filter down to the completed runs.
+      await user.click(screen.getByRole('button', { name: 'Filter Completed' }));
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('25');
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-    });
+      expect(dataRows()).toHaveLength(25);
 
-    it('should handle complex filtering combinations', async () => {
-      const user = userEvent.setup();
+      // 3. Group them: the rows fold away behind collapsed headers.
+      await user.click(screen.getByRole('button', { name: 'Group by Experiment' }));
+      expect(dataRows()).toHaveLength(0);
+      expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(3);
 
-      function FilterTestComponent() {
-        const [filters, setFilters] = React.useState<RunsFilterState>(EMPTY_FILTERS);
+      // 4. Back to a flat list, and select two runs.
+      await user.click(screen.getByRole('button', { name: 'No Grouping' }));
+      await user.click(runCheckbox('BPR-2024-001'));
+      await user.click(runCheckbox('BPR-2024-005'));
+      expect(screen.getByText('2 runs selected')).toBeInTheDocument();
 
-        const updateFilters = (newFilters: Partial<RunsFilterState>) => {
-          setFilters((prev) => ({ ...prev, ...newFilters }));
-        };
-
-        const filteredRuns = React.useMemo(() => {
-          return mockRuns.filter((run) => {
-            if (filters.status !== 'all' && run.status !== filters.status) return false;
-            if (filters.searchQuery && !run.name.includes(filters.searchQuery)) return false;
-            return true;
-          });
-        }, [filters]);
-
-        const hasActiveFilters = filters.status !== 'all' || filters.searchQuery !== '';
-
-        return (
-          <div>
-            <div data-testid="filter-controls">
-              <button
-                type="button"
-                data-testid="filter-completed"
-                onClick={() =>
-                  updateFilters({
-                    status: RunStatus.COMPLETED,
-                  })
-                }
-              >
-                Filter Completed
-              </button>
-              <button
-                type="button"
-                data-testid="add-search"
-                onClick={() =>
-                  updateFilters({
-                    searchQuery: 'BPR-2024-001',
-                  })
-                }
-              >
-                Add Search
-              </button>
-            </div>
-            <div data-testid="results">
-              <span data-testid="filtered-count">{filteredRuns.length}</span>
-              <span data-testid="has-filters">{hasActiveFilters.toString()}</span>
-            </div>
-          </div>
-        );
-      }
-
-      renderWithProviders(<FilterTestComponent />);
-
-      // Initially no filters
-      expect(screen.getByTestId('has-filters')).toHaveTextContent('false');
-      expect(screen.getByTestId('filtered-count')).toHaveTextContent('100');
-
-      // Apply status filter
-      await user.click(screen.getByTestId('filter-completed'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('has-filters')).toHaveTextContent('true');
-        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
-        expect(count).toBeLessThan(100);
-      });
-
-      // Add search filter
-      await user.click(screen.getByTestId('add-search'));
-
-      await waitFor(() => {
-        const count = parseInt(screen.getByTestId('filtered-count').textContent || '0', 10);
-        expect(count).toBeLessThanOrEqual(1); // Should be very specific
-      });
+      // 5. Export exports the selection, not the page.
+      await user.click(screen.getByRole('button', { name: /export csv/i }));
+      expect(screen.getByTestId('exported')).toHaveTextContent('BPR-2024-001,BPR-2024-005');
     });
   });
 
-  describe('Performance Tests', () => {
-    it('should handle 1000+ rows efficiently', async () => {
-      const largeDataset = generateTestRuns(1000);
+  describe('Sorting', () => {
+    function SortableTable() {
+      const [sort, setSort] = React.useState<RunsSort>(null);
+      return (
+        <div>
+          <output data-testid="sort">{sort ? `${sort.field}:${sort.order}` : 'default'}</output>
+          <RunsTable
+            runs={mockRuns.slice(0, 3)}
+            onSelectionChange={vi.fn()}
+            groupBy="none"
+            sort={sort}
+            onSortChange={setSort}
+          />
+        </div>
+      );
+    }
 
-      const startTime = performance.now();
+    it('cycles a column ascending, descending, then back to the default order', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<SortableTable />);
 
-      const TestPerformanceComponent = () => {
-        const [selectionCount, setSelectionCount] = React.useState(0);
+      const header = () => screen.getByRole('columnheader', { name: /Start Time/ });
+      expect(header()).toHaveAttribute('aria-sort', 'none');
 
-        return (
-          <div>
-            <RunsTable
-              runs={largeDataset}
-              onSelectionChange={(selectedIds) => setSelectionCount(selectedIds.size)}
-              groupBy="none"
-            />
-            <div data-testid="selection-count">{selectionCount}</div>
-          </div>
-        );
-      };
+      await user.click(screen.getByRole('button', { name: 'Start Time' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:asc');
+      expect(header()).toHaveAttribute('aria-sort', 'ascending');
 
-      renderWithProviders(<TestPerformanceComponent />);
+      await user.click(screen.getByRole('button', { name: 'Start Time' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:desc');
+      expect(header()).toHaveAttribute('aria-sort', 'descending');
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      const endTime = performance.now();
-      const renderTime = endTime - startTime;
-
-      // Should render large dataset within reasonable time
-      expect(renderTime).toBeLessThan(2000); // 2 seconds max
-
-      // Verify the grid received all data
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '1000');
+      await user.click(screen.getByRole('button', { name: 'Start Time' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('default');
+      expect(header()).toHaveAttribute('aria-sort', 'none');
     });
 
-    it('should handle rapid filter changes without performance degradation', async () => {
+    it('sorts by one column at a time', async () => {
       const user = userEvent.setup();
+      renderWithProviders(<SortableTable />);
 
-      function RapidFilterComponent() {
-        const [filterState, setFilterState] = React.useState<RunsFilterState>(EMPTY_FILTERS);
+      await user.click(screen.getByRole('button', { name: 'Name' }));
+      await user.click(screen.getByRole('button', { name: 'Duration' }));
 
-        const filteredRuns = React.useMemo(() => {
-          return mockRuns.filter((run) => {
-            if (filterState.status !== 'all' && run.status !== filterState.status) return false;
-            return true;
-          });
-        }, [filterState]);
-
-        return (
-          <div>
-            <div data-testid="rapid-filters">
-              {['completed', 'running', 'failed'].map((status) => (
-                <button
-                  type="button"
-                  key={status}
-                  data-testid={`filter-${status}`}
-                  onClick={() =>
-                    setFilterState((prev) => ({
-                      ...prev,
-                      status: status as RunStatus,
-                    }))
-                  }
-                >
-                  {status}
-                </button>
-              ))}
-            </div>
-            <RunsTable runs={filteredRuns} onSelectionChange={() => {}} groupBy="none" />
-            <div data-testid="count">{filteredRuns.length}</div>
-          </div>
-        );
-      }
-
-      renderWithProviders(<RapidFilterComponent />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      const startTime = performance.now();
-
-      // Rapidly change filters
-      for (const status of ['completed', 'running', 'failed', 'completed']) {
-        await user.click(screen.getByTestId(`filter-${status}`));
-        await waitFor(() => {
-          expect(screen.getByTestId('count')).toBeInTheDocument();
-        });
-      }
-
-      const endTime = performance.now();
-      const totalTime = endTime - startTime;
-
-      // Should handle rapid changes efficiently
-      expect(totalTime).toBeLessThan(1000); // 1 second max for all changes
-    });
-  });
-
-  describe('Keyboard Navigation', () => {
-    it('should support tab navigation through interface', async () => {
-      const user = userEvent.setup();
-
-      function KeyboardTestComponent() {
-        const { selectedRunIds, updateSelection } = useRunsSelection(mockRuns.slice(0, 5));
-
-        return (
-          <div>
-            <button type="button" data-testid="first-button">
-              First Button
-            </button>
-            <SelectionToolbar
-              selectedCount={selectedRunIds.size}
-              onClearSelection={() => updateSelection(new Set())}
-              onExport={() => {}}
-            />
-            <RunsTable
-              runs={mockRuns.slice(0, 5)}
-              onSelectionChange={updateSelection}
-              groupBy="none"
-            />
-            <button type="button" data-testid="last-button">
-              Last Button
-            </button>
-          </div>
-        );
-      }
-
-      renderWithProviders(<KeyboardTestComponent />);
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Test tab navigation
-      const firstButton = screen.getByTestId('first-button');
-      firstButton.focus();
-      expect(firstButton).toHaveFocus();
-
-      // Tab through the interface
-      await user.tab();
-      // Should move to next focusable element
-
-      // Test that the interface is navigable
-      expect(document.activeElement).not.toBe(firstButton);
+      expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:asc');
+      expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+        'aria-sort',
+        'none'
+      );
+      expect(screen.getByRole('columnheader', { name: /Duration/ })).toHaveAttribute(
+        'aria-sort',
+        'ascending'
+      );
     });
 
-    it('should support keyboard selection in table', async () => {
-      const user = userEvent.setup();
-
+    it('shows plain headers when there is nowhere to record a sort', () => {
       renderWithProviders(
-        <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
+        <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      expect(screen.queryByRole('button', { name: 'Start Time' })).toBeNull();
+      expect(screen.getByRole('columnheader', { name: /Start Time/ })).not.toHaveAttribute(
+        'aria-sort'
+      );
+    });
 
-      // Test keyboard interaction with checkboxes
-      const checkboxes = screen.getAllByRole('checkbox');
-      if (checkboxes.length > 0) {
-        const firstCheckbox = checkboxes[0];
-        firstCheckbox.focus();
+    // Server-side sorting is the point (#560): the table holds one page, so reordering
+    // the rows it already has could never surface the oldest run in the workspace.
+    it('never reorders the rows it was given', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<SortableTable />);
 
-        // Test space key for selection
-        await user.keyboard(' ');
+      await user.click(screen.getByRole('button', { name: 'Name' }));
 
-        // Checkbox should be toggled (checked state would change in real implementation)
-        expect(firstCheckbox).toBeDefined();
-      }
+      expect(dataRows().map((row) => row.id)).toEqual([
+        'runs-row-test-run-1',
+        'runs-row-test-run-2',
+        'runs-row-test-run-3',
+      ]);
     });
   });
 
   describe('Accessibility Features', () => {
-    it('should have proper ARIA labels and roles', async () => {
+    it('is a labelled data table with scoped column headers', () => {
       renderWithProviders(
-        <div>
-          <SelectionToolbar selectedCount={3} onClearSelection={vi.fn()} onExport={vi.fn()} />
-          <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
-        </div>
+        <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Check for proper button roles
-      const buttons = screen.getAllByRole('button');
-      expect(buttons.length).toBeGreaterThan(0);
-
-      // Check for proper checkbox roles
-      const checkboxes = screen.getAllByRole('checkbox');
-      expect(checkboxes.length).toBeGreaterThan(0);
-
-      // Selection toolbar should be accessible
-      expect(screen.getByText('3 runs selected')).toBeInTheDocument();
+      expect(screen.getByRole('table', { name: 'Run library' })).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).toBeNull();
+      for (const header of screen.getAllByRole('columnheader')) {
+        expect(header).toHaveAttribute('scope', 'col');
+      }
     });
 
-    it('should maintain focus management during interactions', async () => {
-      const user = userEvent.setup();
-
+    it('names every checkbox after what it selects', () => {
       renderWithProviders(
-        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
+        <RunsTable runs={mockRuns.slice(0, 5)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
-      const clearButton = screen.getByRole('button', { name: /clear selection/i });
+      const checkboxes = screen.getAllByRole('checkbox');
+      expect(checkboxes).toHaveLength(6); // five rows plus the header
+      for (const checkbox of checkboxes) {
+        expect(checkbox).toHaveAccessibleName();
+      }
+    });
 
-      // Focus should be manageable
-      await user.click(clearButton);
+    it('keeps a run link out of a button, and a button out of a cell', () => {
+      renderWithProviders(
+        <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
+      );
 
-      // Button should still be in DOM and focusable
-      expect(clearButton).toBeInTheDocument();
+      const [row] = dataRows();
+      expect(within(row).queryAllByRole('button')).toHaveLength(0);
+      expect(within(row).getByRole('link')).toBeInTheDocument();
+    });
+  });
+
+  describe('Layout', () => {
+    // What this can check is the containment contract, not the containment: happy-dom
+    // runs no layout, so `scrollWidth`, `clientHeight` and a sticky offset are all 0 here.
+    // The measurement that proves it -- the page not scrolling sideways at 1024 and 1440,
+    // the header holding its place after the container scrolls -- is the browser pass on
+    // the PR.
+    it('sizes the table inside its own scrollport', () => {
+      renderWithProviders(
+        <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
+      );
+
+      const table = screen.getByRole('table');
+      // Fixed layout plus a minimum width: the columns keep the widths the model gives
+      // them, and the overflow that creates has to land somewhere.
+      expect(table).toHaveClass('table-fixed');
+      expect(Number.parseInt(table.style.minWidth, 10)).toBeGreaterThan(0);
+
+      // Somewhere is the container, which scrolls in both axes and takes the height the
+      // page gives it -- the header sticks against this box, so it has to be the thing
+      // that scrolls.
+      const container = table.parentElement;
+      expect(container).toHaveAttribute('data-slot', 'table-container');
+      expect(container).toHaveClass('h-full', 'overflow-auto');
+
+      // And the header is sticky against it.
+      expect(screen.getAllByRole('columnheader')[0]).toHaveClass('sticky', 'top-0');
     });
   });
 
   describe('Dark Mode Compatibility', () => {
-    it('should render correctly in dark mode', async () => {
+    it('should render correctly in dark mode', () => {
       renderWithProviders(
         <div>
           <SelectionToolbar selectedCount={1} onClearSelection={vi.fn()} onExport={vi.fn()} />
@@ -496,73 +285,21 @@ describe('Integration Tests', () => {
         { initialTheme: 'dark' }
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Components should render without errors in dark mode
       expect(screen.getByText('1 run selected')).toBeInTheDocument();
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-    });
-  });
-
-  describe('Responsive Behavior', () => {
-    it('should adapt to different viewport sizes', async () => {
-      // Mock window resize
-      const originalInnerWidth = window.innerWidth;
-      const originalInnerHeight = window.innerHeight;
-
-      // Test mobile viewport
-      Object.defineProperty(window, 'innerWidth', {
-        writable: true,
-        configurable: true,
-        value: 375,
-      });
-      Object.defineProperty(window, 'innerHeight', {
-        writable: true,
-        configurable: true,
-        value: 667,
-      });
-
-      renderWithProviders(
-        <RunsTable runs={mockRuns.slice(0, 10)} onSelectionChange={vi.fn()} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Table should render on mobile viewport
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-
-      // Restore original values
-      Object.defineProperty(window, 'innerWidth', {
-        writable: true,
-        configurable: true,
-        value: originalInnerWidth,
-      });
-      Object.defineProperty(window, 'innerHeight', {
-        writable: true,
-        configurable: true,
-        value: originalInnerHeight,
-      });
+      expect(dataRows()).toHaveLength(3);
     });
   });
 
   describe('Error Handling', () => {
-    it('should handle empty data gracefully', async () => {
+    it('should handle empty data gracefully', () => {
       renderWithProviders(<RunsTable runs={[]} onSelectionChange={vi.fn()} groupBy="none" />);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Should render empty state without errors
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '0');
+      expect(dataRows()).toHaveLength(0);
+      expect(screen.getByText('No runs found')).toBeInTheDocument();
     });
 
-    it('should handle invalid run data gracefully', async () => {
-      // Create runs with missing optional fields
+    it('should handle invalid run data gracefully', () => {
+      // Runs with every optional field missing, which is what a CSV-only ingest produces.
       const invalidRuns = [
         { id: 'invalid-1', name: 'Run 1', status: 'pending', createdAt: new Date() },
         { id: 'invalid-2', name: 'Run 2', status: 'running', createdAt: new Date() },
@@ -572,99 +309,47 @@ describe('Integration Tests', () => {
         <RunsTable runs={invalidRuns} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Should handle data without crashing
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '2');
+      expect(dataRows()).toHaveLength(2);
+      expect(screen.getByRole('link', { name: 'Run 1' })).toHaveAttribute(
+        'href',
+        '/runs/invalid-1'
+      );
     });
   });
 
   describe('State Consistency', () => {
-    it('should maintain consistent state across re-renders', async () => {
+    it('keeps a selection made before the page changed', async () => {
       const user = userEvent.setup();
 
       function StateConsistencyTest() {
         const [runs, setRuns] = React.useState(mockRuns.slice(0, 10));
-        const { selectedRunIds, updateSelection } = useRunsSelection(runs);
+        const { selectedRunIds, updateSelection, selectionCount } = useRunsSelection(runs);
 
         return (
           <div>
-            <button
-              type="button"
-              data-testid="update-data"
-              onClick={() => setRuns(mockRuns.slice(5, 15))}
-            >
-              Update Data
+            <button type="button" onClick={() => setRuns(mockRuns.slice(10, 20))}>
+              Next page
             </button>
-            <div data-testid="selection-state">{selectedRunIds.size}</div>
-            <RunsTable runs={runs} onSelectionChange={updateSelection} groupBy="none" />
+            <output data-testid="selection-state">{selectionCount}</output>
+            <RunsTable
+              runs={runs}
+              selectedRunIds={selectedRunIds}
+              onSelectionChange={updateSelection}
+              groupBy="none"
+            />
           </div>
         );
       }
 
       renderWithProviders(<StateConsistencyTest />);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      await user.click(runCheckbox('BPR-2024-001'));
+      expect(screen.getByTestId('selection-state')).toHaveTextContent('1');
 
-      // Make selection
-      const checkbox = screen.getByTestId('row-checkbox-test-run-1');
-      await user.click(checkbox);
+      await user.click(screen.getByRole('button', { name: 'Next page' }));
 
-      // Note: Our mock doesn't actually update the hook state, so we just verify the checkbox interaction
-      expect(checkbox).toBeInTheDocument();
-
-      // Update data
-      await user.click(screen.getByTestId('update-data'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Selection state should be maintained (or cleared based on implementation)
-      expect(screen.getByTestId('selection-state')).toBeInTheDocument();
-    });
-  });
-
-  describe('Export Integration', () => {
-    it('should render export functionality interface', async () => {
-      const user = userEvent.setup();
-
-      function ExportTestComponent() {
-        const [exportCount, setExportCount] = React.useState(0);
-
-        const handleExport = () => {
-          setExportCount((prev) => prev + 1);
-        };
-
-        return (
-          <div>
-            <SelectionToolbar
-              selectedCount={1}
-              onClearSelection={() => {}}
-              onExport={handleExport}
-            />
-            <div data-testid="export-count">{exportCount}</div>
-          </div>
-        );
-      }
-
-      renderWithProviders(<ExportTestComponent />);
-
-      // Should show selection toolbar
-      expect(screen.getByText('1 run selected')).toBeInTheDocument();
-
-      // Trigger export
-      const exportButton = screen.getByRole('button', { name: /export csv/i });
-      await user.click(exportButton);
-
-      // Verify export was triggered
-      await waitFor(() => {
-        expect(screen.getByTestId('export-count')).toHaveTextContent('1');
-      });
+      expect(screen.getByRole('link', { name: 'BPR-2024-011' })).toBeInTheDocument();
+      expect(screen.getByTestId('selection-state')).toHaveTextContent('1');
     });
   });
 });

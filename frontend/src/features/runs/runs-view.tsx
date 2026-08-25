@@ -35,7 +35,8 @@ import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunView } from './types';
 
-// ag-grid was 253 kB of the /runs first load until this went dynamic.
+// The table is the heaviest thing on this route; the boundary keeps it off every other
+// one, and the skeleton is what /runs shows until it arrives.
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   ssr: false,
   loading: () => <RunsTableSkeleton />,
@@ -112,6 +113,8 @@ function RunsViewContent() {
     page,
     setPage,
     correctPage,
+    sort,
+    setSort,
     debouncedSearch,
     updateFilters,
     clearFilters,
@@ -140,6 +143,9 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
+      // Absent unless the reader chose an order, so the server's newest-first default is
+      // the one thing an unsorted list can be.
+      ...(sort ? { sort: sort.field, order: sort.order } : {}),
     }),
     [
       debouncedSearch,
@@ -155,6 +161,7 @@ function RunsViewContent() {
       filters.tag,
       offset,
       scaleL,
+      sort,
     ]
   );
 
@@ -168,6 +175,10 @@ function RunsViewContent() {
       const facetParams = { ...discoveryParams };
       delete facetParams.limit;
       delete facetParams.offset;
+      // Facets are counts; ordering them by a run column would be meaningless and the
+      // route does not take the params at all.
+      delete facetParams.sort;
+      delete facetParams.order;
       const [response, facetResponse] = await Promise.all([
         runsAPI.list(discoveryParams, { signal: controller.signal }),
         runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {
@@ -405,6 +416,8 @@ function RunsViewContent() {
               groupBy={groupBy}
               density={density}
               experimentNames={experimentNames}
+              sort={sort}
+              onSortChange={setSort}
             />
           </div>
           <div className="shrink-0">

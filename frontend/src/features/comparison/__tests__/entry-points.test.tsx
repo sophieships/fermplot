@@ -184,9 +184,9 @@ describe('RunsView — Compare navigation', () => {
     });
   });
 
-  // Selection runs through ag-grid, which this suite cannot drive, so the
-  // compare-navigation path itself is untested here — see #452. What this does
-  // cover is that RunsView mounts and resolves its list without throwing.
+  // The compare-navigation path itself is untested here — see #452; the runs table's own
+  // suites drive selection against the real DOM. What this covers is that RunsView mounts
+  // and resolves its list without throwing.
   it('renders the runs list once loading resolves', async () => {
     // Import RunsView dynamically to ensure navigation mock is in place
     const { default: RunsView } = await import('@/features/runs/runs-view');

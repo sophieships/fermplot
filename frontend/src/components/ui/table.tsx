@@ -2,9 +2,25 @@ import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-function Table({ className, ...props }: React.ComponentProps<'table'>) {
+function Table({
+  className,
+  containerClassName,
+  ...props
+}: React.ComponentProps<'table'> & {
+  /**
+   * Classes for the scroll container, not the table.
+   *
+   * The container is the scrollport, so a table that wants a sticky header or a bounded
+   * height has to reach it: `position: sticky` resolves against the nearest scrolling
+   * ancestor, and this div is it.
+   */
+  containerClassName?: string;
+}) {
   return (
-    <div data-slot="table-container" className="relative w-full overflow-x-auto">
+    <div
+      data-slot="table-container"
+      className={cn('relative w-full overflow-x-auto', containerClassName)}
+    >
       <table
         data-slot="table"
         className={cn('w-full caption-bottom text-sm', className)}

@@ -14,6 +14,10 @@ import { cn } from '@/lib/utils';
  * its own scrolling — the run list scrolls its table and pins the pagination under it.
  * Without it the container grows with its content and the window scrolls, which is what
  * an ordinary page wants.
+ *
+ * `data-fill` is how the shell hears about it: a chain of `min-h-0 flex-1` boxes bounds
+ * nothing unless something above it has a definite height, and the shell only takes one
+ * (`h-svh`) when a page on screen says it will fill the space (`workspace-app-shell.tsx`).
  */
 export function PageContainer({
   className,
@@ -23,6 +27,7 @@ export function PageContainer({
   return (
     <div
       data-slot="page-container"
+      data-fill={fill ? 'true' : undefined}
       className={cn(
         'w-full min-w-0 px-4 py-6 lg:px-6 2xl:px-8',
         fill && 'flex min-h-0 flex-1 flex-col',

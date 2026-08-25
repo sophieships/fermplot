@@ -1,72 +1,89 @@
 'use client';
 
 import {
-  CellStyleModule,
-  ClientSideRowModelModule,
-  type ColDef,
-  ColumnAutoSizeModule,
-  colorSchemeDark,
-  DateFilterModule,
-  ExternalFilterModule,
-  type ICellRendererParams,
-  ModuleRegistry,
-  NumberFilterModule,
-  RowApiModule,
-  RowSelectionModule,
-  type RowSelectionOptions,
-  RowStyleModule,
-  type SelectionChangedEvent,
-  type SelectionColumnDef,
-  TextFilterModule,
-  TooltipModule,
-  themeBalham,
-  ValidationModule,
-  type ValueGetterParams,
-} from 'ag-grid-community';
-import type { AgGridReact as AgGridReactType } from 'ag-grid-react';
-import { AgGridReact } from 'ag-grid-react';
+  IconArrowsSort,
+  IconDatabase,
+  IconSortAscending,
+  IconSortDescending,
+} from '@tabler/icons-react';
+import {
+  type ColumnSort,
+  columnSizingFeature,
+  createColumnHelper,
+  type Row,
+  type RowSelectionState,
+  rowSelectionFeature,
+  rowSortingFeature,
+  type SortingState,
+  tableFeatures,
+  type Updater,
+  useTable,
+} from '@tanstack/react-table';
 import Link from 'next/link';
-import { useTheme } from 'next-themes';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { StatusBadge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { cn } from '@/lib/utils';
+import type { RunSortField, RunSortOrder } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import type { GroupingOption, RunView } from '../types';
-import { GroupHeaderRenderer } from './group-header-renderer';
+import { GroupRow } from './group-row';
 
-ModuleRegistry.registerModules([
-  ClientSideRowModelModule,
-  ValidationModule,
-  CellStyleModule,
-  TextFilterModule,
-  NumberFilterModule,
-  DateFilterModule,
-  ExternalFilterModule,
-  RowStyleModule,
-  TooltipModule,
-  RowApiModule,
-  RowSelectionModule,
-  ColumnAutoSizeModule,
+/** The order the list is in, or `null` for the server's default (newest first). */
+export type RunsSort = { field: RunSortField; order: RunSortOrder } | null;
+
+/**
+ * What a column needs beyond its cell: how to align it, and nothing else.
+ *
+ * Sortability is not here — a column is sortable exactly when its id is one of the
+ * server's allowlisted sort fields, which is a property of the id itself.
+ */
+interface RunsColumnMeta {
+  align?: 'right';
+}
+
+// Only what this table uses. No sorted, filtered, grouped or paginated row model is
+// registered: the server does all four, so the core row model renders the page it sent,
+// in the order it sent it. `columnSizingFeature` supplies the numeric widths the fixed
+// table layout below applies; it replaces three `setTimeout`s and a `window.resize`
+// listener that measured the DOM and wrote widths back into it.
+const features = tableFeatures({
+  rowSelectionFeature,
+  rowSortingFeature,
+  columnSizingFeature,
+  columnMeta: {} as RunsColumnMeta,
+});
+
+const helper = createColumnHelper<typeof features, GroupedRow>();
+
+/**
+ * Column ids are the server's sort field names, so a header knows what to ask for without
+ * a second table mapping the two vocabularies onto each other.
+ */
+const SORT_FIELDS: ReadonlySet<string> = new Set<RunSortField>([
+  'name',
+  'status',
+  'start_time',
+  'end_time',
+  'duration_hours',
+  'created_at',
+  'program',
+  'site',
+  'scale_l',
 ]);
 
-interface RunsTableProps {
-  runs: RunView[];
-  loading?: boolean;
-  onRowClick?: (run: RunView) => void;
-  selectedRunIds?: Set<string>;
-  onSelectionChange: (selectedIds: Set<string>) => void;
-  groupBy: GroupingOption;
-  density?: 'comfortable' | 'compact';
-  /** Experiment names by id, for the group headers when grouping by experiment. */
-  experimentNames?: ReadonlyMap<string, string>;
-}
-
-function isDataRow(params: { data?: { rowType?: string } }): boolean {
-  return params.data?.rowType === 'data';
-}
-
-function getRunField<T>(params: ValueGetterParams, field: keyof RunView): T | null {
-  if (!isDataRow(params)) return null;
-  return (params.data?.data?.[field] as T) ?? null;
+/** The id the DOM gives a group's rows, so its toggle can name them in `aria-controls`. */
+function groupRegionId(groupKey: string): string {
+  return `runs-group-${groupKey}`;
 }
 
 export function formatDate(date: Date | undefined): string {
@@ -96,12 +113,6 @@ export function formatDuration(hours: number | undefined): string {
   return remainder === 0 ? `${days} d` : `${days} d ${remainder} h`;
 }
 
-function StatusCellRenderer({ data }: ICellRendererParams) {
-  const status = data?.data?.status;
-  if (!status) return null;
-  return <StatusBadge status={status} className="text-xs" />;
-}
-
 export function mergeVisibleSelection(
   selectedIds: Set<string>,
   representedIds: Set<string>,
@@ -114,6 +125,137 @@ export function mergeVisibleSelection(
   return merged;
 }
 
+/** A run cell's value, or the em-dash-free placeholder the table has always used. */
+function orDash(value: string | number | undefined | null): string {
+  return value === undefined || value === null || value === '' ? '--' : String(value);
+}
+
+const NUMERIC_CELL = 'text-right font-mono tabular-nums';
+
+const columns = helper.columns([
+  helper.display({
+    id: 'select',
+    size: 44,
+    minSize: 44,
+    header: () => null,
+    cell: () => null,
+  }),
+  helper.accessor((row) => row.data?.name, {
+    id: 'name',
+    header: 'Name',
+    size: 240,
+    minSize: 160,
+    cell: ({ row }) => {
+      const run = row.original.data;
+      if (!run) return null;
+      return (
+        <Link
+          href={`/runs/${run.id}`}
+          // No prefetch. There is no loading.tsx above /runs/[id], so Next prefetches the
+          // whole RSC payload for every row that scrolls into view — one page of results
+          // fired ten of them at once and the origin shed three with a 503. A run page is
+          // opened one at a time and its data is fetched client-side anyway, so the
+          // speculative render buys nothing.
+          prefetch={false}
+          className="font-medium text-primary underline-offset-4 hover:underline"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {run.name}
+        </Link>
+      );
+    },
+  }),
+  helper.accessor((row) => row.data?.status, {
+    id: 'status',
+    header: 'Status',
+    size: 130,
+    minSize: 110,
+    cell: ({ row }) => {
+      const status = row.original.data?.status;
+      return status ? <StatusBadge status={status} className="text-xs" /> : null;
+    },
+  }),
+  helper.accessor((row) => row.data?.startTime, {
+    id: 'start_time',
+    header: 'Start Time',
+    size: 150,
+    minSize: 130,
+    cell: ({ row }) => formatDate(row.original.data?.startTime),
+  }),
+  helper.accessor((row) => row.data?.endTime, {
+    id: 'end_time',
+    header: 'End Time',
+    size: 150,
+    minSize: 130,
+    cell: ({ row }) => formatDate(row.original.data?.endTime),
+  }),
+  helper.accessor((row) => row.data?.durationHours, {
+    id: 'duration_hours',
+    header: 'Duration',
+    size: 110,
+    minSize: 100,
+    meta: { align: 'right' },
+    cell: ({ row }) => formatDuration(row.original.data?.durationHours),
+  }),
+  helper.accessor((row) => row.data?.createdAt, {
+    id: 'created_at',
+    header: 'Created At',
+    size: 150,
+    minSize: 130,
+    cell: ({ row }) => formatDate(row.original.data?.createdAt),
+  }),
+  helper.accessor((row) => row.data?.program, {
+    id: 'program',
+    header: 'Program',
+    size: 130,
+    minSize: 110,
+    cell: ({ row }) => orDash(row.original.data?.program),
+  }),
+  helper.accessor((row) => row.data?.site, {
+    id: 'site',
+    header: 'Site',
+    size: 110,
+    minSize: 90,
+    cell: ({ row }) => orDash(row.original.data?.site),
+  }),
+  helper.accessor((row) => row.data?.scaleL, {
+    id: 'scale_l',
+    header: 'Scale (L)',
+    size: 110,
+    minSize: 90,
+    meta: { align: 'right' },
+    cell: ({ row }) => orDash(row.original.data?.scaleL),
+  }),
+]);
+
+/** Row heights, as classes rather than the pixel options a canvas grid needed. */
+const DENSITY_ROW_CLASS = {
+  compact: 'h-7',
+  comfortable: 'h-[38px]',
+} as const;
+const DENSITY_HEAD_CLASS = {
+  compact: 'h-[30px]',
+  comfortable: 'h-10',
+} as const;
+
+const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
+
+interface RunsTableProps {
+  runs: RunView[];
+  loading?: boolean;
+  onRowClick?: (run: RunView) => void;
+  selectedRunIds?: Set<string>;
+  onSelectionChange: (selectedIds: Set<string>) => void;
+  groupBy: GroupingOption;
+  density?: 'comfortable' | 'compact';
+  /** Experiment names by id, for the group headers when grouping by experiment. */
+  experimentNames?: ReadonlyMap<string, string>;
+  /** The order the server applied, or `null` for its default. */
+  sort?: RunsSort;
+  /** Absent, the headers are plain text: there is nowhere for a sort to be recorded. */
+  onSortChange?: (sort: RunsSort) => void;
+}
+
 export function RunsTable({
   runs,
   loading = false,
@@ -123,264 +265,277 @@ export function RunsTable({
   groupBy,
   density = 'comfortable',
   experimentNames,
+  sort = null,
+  onSortChange,
 }: RunsTableProps) {
-  const { resolvedTheme } = useTheme();
-  const gridRef = useRef<AgGridReactType>(null);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-
-  const onToggleGroup = useCallback((groupKey: string) => {
-    setExpandedGroups((prev) => toggleGroupExpansion(prev, groupKey));
-    setTimeout(() => gridRef.current?.api?.sizeColumnsToFit(), 50);
-  }, []);
-
-  const autoSizeColumns = useCallback(() => {
-    gridRef.current?.api?.sizeColumnsToFit();
-  }, []);
-
-  const onGridReady = useCallback(() => {
-    setTimeout(autoSizeColumns, 100);
-  }, [autoSizeColumns]);
-
-  useEffect(() => {
-    window.addEventListener('resize', autoSizeColumns);
-    return () => window.removeEventListener('resize', autoSizeColumns);
-  }, [autoSizeColumns]);
-
-  const columnDefs = useMemo<ColDef[]>(
-    () => [
-      {
-        field: 'name',
-        headerName: 'Name',
-        flex: 2.5,
-        minWidth: 140,
-        cellClass: 'font-medium',
-        valueGetter: (params) => getRunField<string>(params, 'name'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (params.data?.rowType === 'group') {
-            return <GroupHeaderRenderer {...params} onToggleGroup={onToggleGroup} />;
-          }
-          const run = params.data?.data;
-          if (!run?.id) return run?.name || '';
-          return (
-            <Link
-              href={`/runs/${run.id}`}
-              // No prefetch. There is no loading.tsx above /runs/[id], so Next
-              // prefetches the whole RSC payload for every row that scrolls
-              // into view — one page of results fired ten of them at once and
-              // the origin shed three with a 503. A run page is opened one at a
-              // time and its data is fetched client-side anyway, so the
-              // speculative render buys nothing.
-              prefetch={false}
-              className="text-primary underline-offset-4 hover:underline"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {run.name}
-            </Link>
-          );
-        },
-      },
-      {
-        field: 'status',
-        headerName: 'Status',
-        flex: 1,
-        minWidth: 100,
-        valueGetter: (params) => getRunField<string>(params, 'status'),
-        cellRenderer: (params: ICellRendererParams) =>
-          isDataRow(params) ? <StatusCellRenderer {...params} /> : null,
-      },
-      {
-        field: 'startTime',
-        headerName: 'Start Time',
-        flex: 1.5,
-        minWidth: 130,
-        valueGetter: (params) => getRunField<Date>(params, 'startTime'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return formatDate(params.data?.data?.startTime);
-        },
-      },
-      {
-        field: 'endTime',
-        headerName: 'End Time',
-        flex: 1.5,
-        minWidth: 130,
-        valueGetter: (params) => getRunField<Date>(params, 'endTime'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return formatDate(params.data?.data?.endTime);
-        },
-      },
-      {
-        field: 'durationHours',
-        headerName: 'Duration',
-        flex: 1,
-        minWidth: 100,
-        valueGetter: (params) => getRunField<number>(params, 'durationHours'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return formatDuration(params.data?.data?.durationHours);
-        },
-      },
-      {
-        field: 'createdAt',
-        headerName: 'Created At',
-        flex: 1.5,
-        minWidth: 130,
-        valueGetter: (params) => getRunField<Date>(params, 'createdAt'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return formatDate(params.data?.data?.createdAt);
-        },
-      },
-      {
-        field: 'program',
-        headerName: 'Program',
-        flex: 1.2,
-        minWidth: 110,
-        valueGetter: (params) => getRunField<string>(params, 'program'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return params.data?.data?.program || '--';
-        },
-      },
-      {
-        field: 'site',
-        headerName: 'Site',
-        flex: 1,
-        minWidth: 90,
-        valueGetter: (params) => getRunField<string>(params, 'site'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return params.data?.data?.site || '--';
-        },
-      },
-      {
-        field: 'scaleL',
-        headerName: 'Scale (L)',
-        flex: 0.8,
-        minWidth: 90,
-        valueGetter: (params) => getRunField<number>(params, 'scaleL'),
-        cellRenderer: (params: ICellRendererParams) => {
-          if (!isDataRow(params)) return null;
-          return params.data?.data?.scaleL ?? '--';
-        },
-      },
-    ],
-    [onToggleGroup]
-  );
-
-  const defaultColDef = useMemo(
-    () => ({
-      sortable: false,
-      filter: false,
-      resizable: true,
-      suppressHeaderMenuButton: true,
-    }),
+  // Expansion is the table's own business: it is a view state of the rows on screen, not
+  // something the server or the URL has an opinion about.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroup = useCallback(
+    (groupKey: string) => setOpenGroups((previous) => toggleGroupExpansion(previous, groupKey)),
     []
-  );
-
-  const selectionColumnDef = useMemo<SelectionColumnDef>(
-    () => ({
-      width: 50,
-      pinned: 'left',
-      resizable: false,
-      suppressSizeToFit: true,
-      suppressHeaderMenuButton: false,
-    }),
-    []
-  );
-
-  const rowSelection = useMemo<RowSelectionOptions<GroupedRow>>(
-    () => ({
-      mode: 'multiRow',
-      checkboxes: (params) => params.data?.rowType === 'data',
-      headerCheckbox: true,
-      hideDisabledCheckboxes: true,
-      isRowSelectable: (node) => node.data?.rowType === 'data',
-      enableClickSelection: false,
-    }),
-    []
-  );
-
-  const onSelectionChanged = useCallback(
-    (event?: SelectionChangedEvent<GroupedRow>) => {
-      const selectedNodes = event?.selectedNodes ?? gridRef.current?.api?.getSelectedNodes() ?? [];
-      const selectedIds = new Set(
-        selectedNodes
-          .filter((node) => node.data?.rowType === 'data' && node.data?.data?.id)
-          .map((node) => node.data.data.id)
-      );
-      const representedIds = new Set<string>();
-      gridRef.current?.api?.forEachNode((node) => {
-        if (node.data?.rowType === 'data') {
-          representedIds.add(node.data.data.id);
-        }
-      });
-      onSelectionChange(mergeVisibleSelection(selectedIds, representedIds, selectedRunIds));
-    },
-    [onSelectionChange, selectedRunIds]
   );
 
   const displayData = useMemo(
-    () => groupData(runs, groupBy, expandedGroups, experimentNames),
-    [runs, groupBy, expandedGroups, experimentNames]
+    () => groupData(runs, groupBy, openGroups, experimentNames),
+    [runs, groupBy, openGroups, experimentNames]
   );
 
-  const syncSelection = useCallback(() => {
-    gridRef.current?.api?.forEachNode((node) => {
-      const runId = node.data?.rowType === 'data' ? node.data.data.id : null;
-      node.setSelected(Boolean(runId && selectedRunIds.has(runId)));
-    });
-  }, [selectedRunIds]);
+  const pageRunIds = useMemo(
+    () =>
+      displayData
+        .filter((row) => row.rowType === 'data' && row.data)
+        .map((row) => row.data?.id as string),
+    [displayData]
+  );
 
-  useEffect(() => {
-    if (gridRef.current?.api) {
-      setTimeout(autoSizeColumns, 100);
+  // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in
+  // `useRunsSelection`, which is why a selection survives paging (#463). Every write goes
+  // back out through `mergeVisibleSelection` so rows the reader cannot see are untouched.
+  const rowSelection = useMemo(() => {
+    const selection: RowSelectionState = {};
+    for (const runId of pageRunIds) {
+      if (selectedRunIds.has(runId)) selection[`run-${runId}`] = true;
     }
-  }, [autoSizeColumns]);
+    return selection;
+  }, [pageRunIds, selectedRunIds]);
 
-  useEffect(() => {
-    syncSelection();
-  }, [syncSelection]);
+  const sorting = useMemo<SortingState>(
+    () => (sort ? [{ id: sort.field, desc: sort.order === 'desc' }] : []),
+    [sort]
+  );
 
-  const themeClass = resolvedTheme === 'dark' ? themeBalham.withPart(colorSchemeDark) : themeBalham;
+  const onSortingChange = useCallback(
+    (updater: Updater<SortingState>) => {
+      if (!onSortChange) return;
+      const next = typeof updater === 'function' ? updater(sorting) : updater;
+      const [first]: (ColumnSort | undefined)[] = next;
+      if (!first || !SORT_FIELDS.has(first.id)) {
+        onSortChange(null);
+        return;
+      }
+      onSortChange({ field: first.id as RunSortField, order: first.desc ? 'desc' : 'asc' });
+    },
+    [onSortChange, sorting]
+  );
 
-  const rowHeight = density === 'compact' ? 28 : 38;
-  const headerHeight = density === 'compact' ? 30 : 40;
+  const onRowSelectionChange = useCallback(
+    (updater: Updater<RowSelectionState>) => {
+      const next = typeof updater === 'function' ? updater(rowSelection) : updater;
+      const visible = new Set(pageRunIds.filter((runId) => next[`run-${runId}`] === true));
+      onSelectionChange(mergeVisibleSelection(visible, new Set(pageRunIds), selectedRunIds));
+    },
+    [onSelectionChange, pageRunIds, rowSelection, selectedRunIds]
+  );
+
+  const table = useTable({
+    features,
+    columns,
+    data: displayData,
+    getRowId: (row) =>
+      row.rowType === 'data' && row.data ? `run-${row.data.id}` : `group-${row.groupKey}`,
+    // The server sorts and pages; the table renders what arrived. Without a sorted or
+    // paginated row model these flags are belt and braces, but they are also the contract
+    // a future reader needs to see before adding one.
+    manualSorting: true,
+    enableSorting: Boolean(onSortChange),
+    // First click ascending, then descending, then back to the server's default order.
+    sortDescFirst: false,
+    enableMultiSort: false,
+    enableRowSelection: (row: Row<typeof features, GroupedRow>) => row.original.rowType === 'data',
+    enableSubRowSelection: false,
+    state: { sorting, rowSelection },
+    onSortingChange,
+    onRowSelectionChange,
+  });
+
+  const rows = table.getRowModel().rows;
+  const columnCount = table.getAllLeafColumns().length;
+  const rowClass = DENSITY_ROW_CLASS[density];
+  const allSelected = pageRunIds.length > 0 && pageRunIds.every((id) => selectedRunIds.has(id));
+  const someSelected = !allSelected && pageRunIds.some((id) => selectedRunIds.has(id));
+
+  const renderDataRow = (row: Row<typeof features, GroupedRow>) => {
+    const run = row.original.data;
+    if (!run) return null;
+    return (
+      <TableRow
+        key={row.id}
+        id={`runs-row-${run.id}`}
+        data-state={row.getIsSelected() ? 'selected' : undefined}
+        className={rowClass}
+        onClick={() => onRowClick?.(run)}
+      >
+        <TableCell className="px-2 py-0">
+          <Checkbox
+            aria-label={`Select ${run.name}`}
+            checked={row.getIsSelected()}
+            onCheckedChange={(checked) => row.toggleSelected(checked === true)}
+            onClick={(event) => event.stopPropagation()}
+          />
+        </TableCell>
+        {row
+          .getAllCells()
+          .slice(1)
+          .map((cell) => (
+            <TableCell
+              key={cell.id}
+              className={cn(
+                'overflow-hidden text-ellipsis px-2 py-0',
+                cell.column.columnDef.meta?.align === 'right' && NUMERIC_CELL
+              )}
+            >
+              <table.FlexRender cell={cell} />
+            </TableCell>
+          ))}
+      </TableRow>
+    );
+  };
 
   return (
-    // Fills whatever box the page gives it. It used to measure the window and subtract a
-    // constant 220px for the chrome above, which was wrong the moment that chrome changed
-    // height -- expanding the run filters pushed the pagination off the screen.
-    <div className="ag-theme-balham h-full min-h-[360px] w-full">
-      <AgGridReact
-        ref={gridRef}
-        theme={themeClass}
-        rowData={displayData}
-        columnDefs={columnDefs}
-        defaultColDef={defaultColDef}
-        animateRows={true}
-        loading={loading}
-        onGridReady={onGridReady}
-        onRowDataUpdated={syncSelection}
-        rowHeight={rowHeight}
-        headerHeight={headerHeight}
-        loadingOverlayComponent={() => <div>Loading runs...</div>}
-        noRowsOverlayComponent={() => <div>No runs found</div>}
-        onRowClicked={(event) => {
-          if (event.data?.rowType === 'data' && event.data?.data && onRowClick) {
-            onRowClick(event.data.data);
-          }
-        }}
-        rowSelection={rowSelection}
-        selectionColumnDef={selectionColumnDef}
-        onSelectionChanged={onSelectionChanged}
-        getRowId={(params) =>
-          params.data.rowType === 'data'
-            ? `run-${params.data.data.id}`
-            : `group-${params.data.groupKey}`
-        }
-      />
-    </div>
+    <Table
+      aria-label="Run library"
+      aria-busy={loading}
+      containerClassName="h-full overflow-auto rounded-md border"
+      // Fixed layout plus a minimum width is the whole sizing story: columns keep the
+      // widths the model gives them, and a narrow viewport scrolls the table inside its
+      // own box instead of scrolling the page.
+      className="table-fixed"
+      style={{ minWidth: table.getTotalSize() }}
+    >
+      <TableHeader>
+        {table.getHeaderGroups().map((headerGroup) => (
+          <TableRow key={headerGroup.id}>
+            {headerGroup.headers.map((header) => {
+              const column = header.column;
+              const sorted = column.getCanSort() ? column.getIsSorted() : false;
+              const SortIcon =
+                sorted === 'asc'
+                  ? IconSortAscending
+                  : sorted === 'desc'
+                    ? IconSortDescending
+                    : IconArrowsSort;
+              return (
+                <TableHead
+                  key={header.id}
+                  scope="col"
+                  aria-sort={
+                    column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
+                  }
+                  style={{ width: header.getSize() }}
+                  className={cn(
+                    DENSITY_HEAD_CLASS[density],
+                    'sticky top-0 z-10 bg-background px-2',
+                    // Sticky cells in a collapsed-border table lose their bottom rule, so
+                    // the header's own rule is drawn inside it.
+                    'shadow-[inset_0_-1px_0_var(--border)]',
+                    column.columnDef.meta?.align === 'right' && 'text-right'
+                  )}
+                >
+                  {header.id === 'select' ? (
+                    <Checkbox
+                      aria-label={
+                        allSelected
+                          ? 'Deselect all runs on this page'
+                          : 'Select all runs on this page'
+                      }
+                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                      disabled={pageRunIds.length === 0}
+                      onCheckedChange={(checked) => table.toggleAllRowsSelected(checked === true)}
+                    />
+                  ) : column.getCanSort() ? (
+                    <button
+                      type="button"
+                      onClick={column.getToggleSortingHandler()}
+                      className={cn(
+                        'inline-flex w-full items-center gap-1 rounded-sm outline-none',
+                        'hover:text-primary focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+                        column.columnDef.meta?.align === 'right' && 'justify-end'
+                      )}
+                    >
+                      <table.FlexRender header={header} />
+                      <SortIcon
+                        aria-hidden="true"
+                        className={cn(
+                          'size-3.5 shrink-0',
+                          sorted ? 'text-primary' : 'text-muted-foreground/60'
+                        )}
+                      />
+                    </button>
+                  ) : (
+                    <table.FlexRender header={header} />
+                  )}
+                </TableHead>
+              );
+            })}
+          </TableRow>
+        ))}
+      </TableHeader>
+      {groupBy === 'none' ? (
+        <TableBody>
+          {rows.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={columnCount}>
+                <EmptyState
+                  icon={IconDatabase}
+                  title="No runs found"
+                  description="This page of the run library has nothing to list."
+                />
+              </TableCell>
+            </TableRow>
+          ) : (
+            rows.map(renderDataRow)
+          )}
+        </TableBody>
+      ) : (
+        groupSections(rows).map((section) => (
+          <tbody key={section.groupKey} id={groupRegionId(section.groupKey)}>
+            <GroupRow
+              groupKey={section.groupKey}
+              groupName={section.groupName}
+              groupCount={section.groupCount}
+              isExpanded={openGroups.has(section.groupKey)}
+              controls={groupRegionId(section.groupKey)}
+              columnCount={columnCount}
+              onToggle={toggleGroup}
+            />
+            {section.rows.map(renderDataRow)}
+          </tbody>
+        ))
+      )}
+    </Table>
   );
+}
+
+interface GroupSection {
+  groupKey: string;
+  groupName: string;
+  groupCount: number;
+  rows: Row<typeof features, GroupedRow>[];
+}
+
+/**
+ * Re-fold the flat `GroupedRow[]` into the sections it came from.
+ *
+ * `grouping.ts` emits a group row followed by its (expanded) data rows, which is what a
+ * canvas grid with one row per array entry needed. A real `<table>` wants one `<tbody>` per
+ * group so the group's toggle has a single element to name in `aria-controls`, in both the
+ * expanded and the collapsed state.
+ */
+function groupSections(rows: Row<typeof features, GroupedRow>[]): GroupSection[] {
+  const sections: GroupSection[] = [];
+  for (const row of rows) {
+    const source = row.original;
+    if (source.rowType === 'group') {
+      sections.push({
+        groupKey: source.groupKey ?? row.id,
+        groupName: source.groupName ?? '',
+        groupCount: source.groupCount ?? 0,
+        rows: [],
+      });
+      continue;
+    }
+    sections.at(-1)?.rows.push(row);
+  }
+  return sections;
 }
