@@ -94,6 +94,7 @@ from app.services.audit_snapshots import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
+from app.services.downsample import downsample_series
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
@@ -1496,13 +1497,11 @@ async def get_run_data(
     )
 
     variables_dict: dict = {}
-    time_set: set[float] = set()
 
     for row in rows:
         measurement, _ = split_measurement_type_row(row)
         if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        time_set.add(measurement.time_hours)
 
         identity = measurement_metric_identity(row)
         if identity.used_metadata_fallback:
@@ -1531,33 +1530,29 @@ async def get_run_data(
         variables_dict[var_name]["times"].append(measurement.time_hours)
         variables_dict[var_name]["values"].append(measurement.value_numeric)
 
-    unified_time = sorted(time_set)
-
-    # Downsample to max_points by selecting evenly-spaced indices
-    if len(unified_time) > max_points:
-        step = len(unified_time) / max_points
-        keep_indices = {int(i * step) for i in range(max_points)}
-        keep_times = {unified_time[i] for i in keep_indices}
-        unified_time = [unified_time[i] for i in sorted(keep_indices)]
-    else:
-        keep_times = None  # no filtering needed
-
-    variables = [
-        RunDataVariable(
-            variable_name=v["variable_name"],
-            variable_display_name=v["variable_display_name"],
-            unit=v["unit"],
-            times=(
-                [t for t in v["times"] if t in keep_times] if keep_times is not None else v["times"]
-            ),
-            values=(
-                [val for t, val in zip(v["times"], v["values"]) if t in keep_times]
-                if keep_times is not None
-                else v["values"]
-            ),
+    # Each variable is decimated on its own axis: a sparsely sampled variable
+    # must not lose points just because another variable on the run is dense.
+    variables: list[RunDataVariable] = []
+    time_set: set[float] = set()
+    for v in variables_dict.values():
+        kept_times, kept_values, _original_count = downsample_series(
+            v["times"],
+            v["values"],
+            max_points,
         )
-        for v in variables_dict.values()
-    ]
+        time_set.update(kept_times)
+        variables.append(
+            RunDataVariable(
+                variable_name=v["variable_name"],
+                variable_display_name=v["variable_display_name"],
+                unit=v["unit"],
+                times=kept_times,
+                values=kept_values,
+            )
+        )
+
+    # The union of per-variable grids, so it can exceed max_points by design.
+    unified_time = sorted(time_set)
 
     return RunDataResponse(
         run_id=str(run.id),

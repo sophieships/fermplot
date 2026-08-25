@@ -843,6 +843,62 @@ class TestRunEndpointsWithMocks:
         assert set(od_var.times) == set(result.unified_time)
 
     @pytest.mark.asyncio
+    async def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
+        """A sparse variable keeps every point even next to a 1 Hz probe."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        def measurement_row(variable: str, time_hours: float, value: float):
+            metric = SimpleNamespace(code=variable, name=variable)
+            measurement = SimpleNamespace(
+                run_id=mock_run.id,
+                time_hours=time_hours,
+                ts_utc=None,
+                value_numeric=value,
+                quality="good",
+                measurement_metadata={"unit_symbol": "AU"},
+            )
+            return (measurement, metric)
+
+        dense_rows = [
+            measurement_row("DO", index / 3600.0, float(index % 97)) for index in range(50_000)
+        ]
+        sparse_rows = [
+            measurement_row("offline_glucose", float(index), 10.0 + index) for index in range(25)
+        ]
+
+        measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await get_run_data(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            max_points=100,
+            quality=None,
+            actor="test",
+            db=mock_db,
+        )
+
+        variables = {variable.variable_name: variable for variable in result.variables}
+        sparse = variables["offline_glucose"]
+        assert len(sparse.times) == 25
+        assert sparse.times == [float(index) for index in range(25)]
+
+        dense = variables["DO"]
+        assert len(dense.times) <= 100
+        assert min(dense.values) == 0.0
+        assert max(dense.values) == 96.0
+
+        # unified_time is the union of the kept per-variable grids, so it may
+        # exceed max_points.
+        assert set(result.unified_time) == set(dense.times) | set(sparse.times)
+
+    @pytest.mark.asyncio
     async def test_get_run_data_filters_by_quality(self):
         """Should exclude non-matching quality rows from curated run data."""
         from app.api.endpoints.runs import get_run_data
