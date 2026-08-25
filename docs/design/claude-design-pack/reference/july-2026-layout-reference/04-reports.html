@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fermPlot · Reports (redesign)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside id="sidebar"></aside>
+  <div class="main">
+    <div class="topbar">
+      <button class="icon-btn"><svg><use href="#ic-sidebar"/></svg></button>
+      <div class="breadcrumb"><a href="04-reports.html">Reports</a><span class="sep">/</span><span class="cur">Biologics Process Scale-Up Campaign</span></div>
+      <div style="flex:1"></div>
+      <button class="btn"><svg><use href="#ic-share"/></svg> Share</button>
+      <button class="icon-btn"><svg><use href="#ic-sun"/></svg></button>
+    </div>
+
+    <div class="content" style="max-width:1080px">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Biologics Process Scale-Up Campaign</div>
+          <div class="page-sub">Living report · 5 blocks · last edited 2h ago by Isabella Nguyen</div>
+        </div>
+        <button class="btn btn-primary"><svg><use href="#ic-plus"/></svg> Add block</button>
+      </div>
+
+      <!-- Report block 1 -->
+      <div class="report-block">
+        <div class="rb-head">
+          <div>
+            <h3 style="font-size:16px">Max Titer &amp; Titer / Feed by Scale — Summary Statistics</h3>
+            <div class="section-desc" style="margin-top:5px">Pilot scale produces slightly higher mean yields; benchtop reactors show lower spread for titer / feed.</div>
+          </div>
+          <div class="rb-actions">
+            <button class="icon-btn"><svg><use href="#ic-edit"/></svg></button>
+            <button class="icon-btn"><svg><use href="#ic-download"/></svg></button>
+            <button class="icon-btn"><svg><use href="#ic-copy"/></svg></button>
+            <button class="icon-btn" style="color:var(--fail)"><svg><use href="#ic-trash"/></svg></button>
+          </div>
+        </div>
+        <div class="rb-config">
+          <span class="axis-chip"><span class="k">X</span> Reactor Volume</span>
+          <span class="axis-chip"><span class="k">Y</span> Offline Product Titer <span class="agg">[g/L] · Mean</span></span>
+          <span class="axis-chip"><span class="k">Y</span> Product / Totalized Feed <span class="agg">[g/L/L] · Mean</span></span>
+          <button class="chip-add"><svg style="width:14px;height:14px"><use href="#ic-plus"/></svg> Field</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:0 18px 6px">
+          <div>
+            <div class="panel-title" style="margin-bottom:4px">Offline Product Titer <span class="unit">[g/L]</span></div>
+            <div style="height:230px"><div id="dp1" style="height:100%"></div></div>
+          </div>
+          <div>
+            <div class="panel-title" style="margin-bottom:4px">Product / Totalized Feed <span class="unit">[g/L/L]</span></div>
+            <div style="height:230px"><div id="dp2" style="height:100%"></div></div>
+          </div>
+        </div>
+        <div style="padding:6px 18px 4px">
+          <div class="tabs" style="margin-bottom:0;border-bottom:none">
+            <div class="tab on" style="padding:6px 10px">Metadata</div>
+            <div class="tab" style="padding:6px 10px">Statistics</div>
+          </div>
+        </div>
+        <table class="tbl">
+          <thead><tr>
+            <th style="width:34px"><span class="ckbox on"></span></th>
+            <th><span class="th"><svg><use href="#ic-flask"/></svg> Run</span></th>
+            <th><span class="th"><svg><use href="#ic-gauge"/></svg> Reactor Volume</span></th>
+            <th><span class="th"><svg><use href="#ic-flask"/></svg> Cell Line</span></th>
+            <th><span class="th"><svg><use href="#ic-tag"/></svg> Site</span></th>
+            <th class="num"><span class="th"><svg><use href="#ic-wave"/></svg> Offline Titer [g/L] (Max)</span></th>
+            <th class="num"><span class="th"><svg><use href="#ic-wave"/></svg> Offgas CO₂ [%] (Mean)</span></th>
+          </tr></thead>
+          <tbody id="rtbl"></tbody>
+        </table>
+      </div>
+
+      <!-- Report block 2 (compact trend) -->
+      <div class="report-block">
+        <div class="rb-head">
+          <div>
+            <h3 style="font-size:16px">Clone Selection — Titer Trajectories</h3>
+            <div class="section-desc" style="margin-top:5px">Clone H7 (P063) demonstrates a significantly higher yield; screen with the CHO media panel before process optimization.</div>
+          </div>
+          <div class="rb-actions">
+            <button class="icon-btn"><svg><use href="#ic-edit"/></svg></button>
+            <button class="icon-btn"><svg><use href="#ic-copy"/></svg></button>
+            <button class="icon-btn" style="color:var(--fail)"><svg><use href="#ic-trash"/></svg></button>
+          </div>
+        </div>
+        <div class="rb-config"><span class="axis-chip"><span class="k">Y</span> Offline Product Titer <span class="agg">[g/L]</span></span><span class="axis-chip"><span class="k">group</span> Run</span></div>
+        <div class="legend" id="leg2" style="padding:0 18px 10px"></div>
+        <div style="padding:0 14px 16px"><div class="panel" style="height:230px"><div class="panel-body" id="trend" style="height:100%"></div></div></div>
+      </div>
+
+      <p class="spec-note" style="margin-top:6px">Reference mockup — <b>Reports</b>. A report is a stack of composable <b>blocks</b>; each pins its own field/axis configuration, a chart (statistical dot-plots or trajectories), and a linked run table with per-run color identity. Blocks are individually editable, duplicable, exportable, and shareable — replacing today's single fixed Analytics dashboard.</p>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="chart-data.js"></script>
+<script src="chart.js"></script>
+<script>
+renderSidebar("reports");
+const sc = window.FERM.scale;
+window.FermChart.drawDotPlot(document.getElementById("dp1"), {
+  cats:[{label:"250 L", values:sc["250L"].titer}, {label:"5 L", values:sc["5L"].titer}],
+  domain:[14,18], ticks:4, fmt:(v)=>v.toFixed(0),
+});
+window.FermChart.drawDotPlot(document.getElementById("dp2"), {
+  cats:[{label:"250 L", values:sc["250L"].titerFeed}, {label:"5 L", values:sc["5L"].titerFeed}],
+  domain:[0.0014,0.0020], ticks:3, fmt:(v)=>v.toFixed(4),
+});
+
+// report table grouped by scale
+const rows = [
+  ["250 L","250 L","DG44 (CHO)","Georgia","28.17","1.39"],
+  ["P079","250 L","DG44 (CHO)","Georgia","31.54","1.47"],
+  ["P080","250 L","DG44 (CHO)","Georgia","30.42","1.38"],
+  ["P081","250 L","DG44 (CHO)","Georgia","33.17","1.52"],
+];
+const groups = [
+  { label:"Reactor Volume: 250 L", count:"4 runs", rows:[
+    ["P078","250 L","DG44 (CHO)","Georgia","28.17","1.39"],
+    ["P079","250 L","DG44 (CHO)","Georgia","31.54","1.47"],
+    ["P080","250 L","DG44 (CHO)","Georgia","30.42","1.38"],
+    ["P081","250 L","DG44 (CHO)","Georgia","33.17","1.52"],
+  ]},
+  { label:"Reactor Volume: 5 L", count:"4 runs", rows:[
+    ["P071","5 L","DG44 (CHO)","Texas","26.18","1.51"],
+    ["P073","5 L","DG44 (CHO)","Texas","24.60","1.44"],
+    ["P075","5 L","DG44 (CHO)","Texas","22.90","1.39"],
+    ["P077","5 L","DG44 (CHO)","Texas","25.31","1.47"],
+  ]},
+];
+const tb = document.getElementById("rtbl");
+groups.forEach((g) => {
+  const gr=document.createElement("tr"); gr.className="group-row";
+  const gc=document.createElement("td"); gc.colSpan=7;
+  const car=document.createElement("span"); car.className="caret";
+  const cs=document.createElementNS("http://www.w3.org/2000/svg","svg"); cs.style.width="14px"; cs.style.height="14px"; const cu=document.createElementNS("http://www.w3.org/2000/svg","use"); cu.setAttribute("href","#ic-chevron-down"); cs.appendChild(cu); car.appendChild(cs); gc.appendChild(car);
+  gc.appendChild(document.createTextNode(g.label));
+  const cn=document.createElement("span"); cn.className="count"; cn.textContent=g.count; gc.appendChild(cn);
+  gr.appendChild(gc); tb.appendChild(gr);
+  g.rows.forEach((r) => {
+    const tr=document.createElement("tr");
+    const c0=document.createElement("td"); const ck=document.createElement("span"); ck.className="ckbox on"; c0.appendChild(ck); tr.appendChild(c0);
+    const c1=document.createElement("td"); const a=document.createElement("a"); a.className="run-link"; a.href="02-run-detail.html"; a.textContent=r[0]; c1.appendChild(a); tr.appendChild(c1);
+    r.slice(1).forEach((v,i) => { const td=document.createElement("td"); if(i>=3){td.className="num";} td.textContent=v; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+});
+
+// trend panel: titer trajectories for 4 clones
+const S = window.FermChart.SERIES;
+const trendRuns=[["P061",S[0]],["P062",S[1]],["P063",S[2]],["P064",S[3]]];
+const leg2=document.getElementById("leg2");
+trendRuns.forEach(([id,c])=>{ const it=document.createElement("span"); it.className="item"; const st=document.createElement("span"); st.className="stroke"; st.style.background=c; it.appendChild(st); it.appendChild(document.createTextNode(id)); leg2.appendChild(it); });
+window.FermChart.drawPanel(document.getElementById("trend"), {
+  metric:"titer", height:230,
+  series: trendRuns.map(([id,c])=>({points:window.FERM.runs[id].titer, color:c, dots:true})),
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fermPlot Redesign — Reference Mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="index-wrap">
+  <div style="display:flex;align-items:center;gap:14px;margin-bottom:6px">
+    <span class="brand-mark" style="width:38px;height:38px"><svg style="width:21px;height:21px"><use href="#ic-flask"/></svg></span>
+    <div>
+      <div style="font-size:24px;font-weight:650;letter-spacing:-.02em">fermPlot Frontend Redesign</div>
+      <div class="page-sub">High-fidelity reference mockups · light-first · Geist type · iris accent</div>
+    </div>
+  </div>
+  <p class="section-desc" style="margin:14px 0 26px">These static pages define the <b>target design</b> the implementing agent should build toward. They share one stylesheet (<span class="mono">styles.css</span>), one icon set (<span class="mono">icons.js</span>), and a validated chart palette (<span class="mono">chart.js</span>). Open each surface below. Read <span class="mono">REDESIGN_PLAN.md</span> (one level up) for the PR-by-PR implementation plan.</p>
+
+  <a class="index-card" href="00-design-system.html"><span class="n">00</span><div><div style="font-weight:600">Design System</div><div class="section-desc">Tokens, colors, status, type, buttons, chips, table, chart palette</div></div></a>
+  <a class="index-card" href="01-runs.html"><span class="n">01</span><div><div style="font-weight:600">Runs</div><div class="section-desc">Filter-chip bar · group-by-experiment · metric columns · Analyze</div></div></a>
+  <a class="index-card" href="02-run-detail.html"><span class="n">02</span><div><div style="font-weight:600">Run Detail · Data tab</div><div class="section-desc">Metric-chip selector · small-multiples panels · event markers</div></div></a>
+  <a class="index-card" href="03-compare.html"><span class="n">03</span><div><div style="font-weight:600">Compare</div><div class="section-desc">One panel per metric · stable run color identity · run picker · metadata</div></div></a>
+  <a class="index-card" href="04-reports.html"><span class="n">04</span><div><div style="font-weight:600">Reports</div><div class="section-desc">Composable report blocks · statistical dot-plots · linked run tables</div></div></a>
+</div>
+<script src="icons.js"></script>
+</body>
+</html>

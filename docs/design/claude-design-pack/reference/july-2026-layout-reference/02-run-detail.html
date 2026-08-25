@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fermPlot · Run detail (redesign)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside id="sidebar"></aside>
+  <div class="main">
+    <div class="topbar">
+      <button class="icon-btn"><svg><use href="#ic-sidebar"/></svg></button>
+      <div class="breadcrumb"><a href="01-runs.html">Runs</a><span class="sep">/</span><span class="cur">P061</span></div>
+      <div style="flex:1"></div>
+      <button class="icon-btn"><svg><use href="#ic-sun"/></svg></button>
+    </div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="page-title">P061</div>
+            <span class="badge ok"><span class="dot"></span>Completed</span>
+          </div>
+          <div class="page-sub">Process Scale Up Study · DXB11 (CHO) · 250 L · EX-CELL® Advanced Medium · Georgia</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn"><svg><use href="#ic-arrows"/></svg> Compare</button>
+          <button class="btn btn-primary"><svg><use href="#ic-chart"/></svg> Analyze</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <div class="tab">Overview</div>
+        <div class="tab on">Data</div>
+        <div class="tab">Assays</div>
+        <div class="tab">Quality</div>
+        <div class="tab">Mappings</div>
+        <div class="tab">Events</div>
+      </div>
+
+      <!-- Metric selector chips -->
+      <div class="chip-bar" style="margin-bottom:16px">
+        <span class="metric-chip"><span class="stroke" style="background:#4a3aa7"></span> pH <span class="unit">[pH]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <span class="metric-chip"><span class="stroke" style="background:#2a78d6"></span> Dissolved Oxygen <span class="unit">[%]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <span class="metric-chip"><span class="stroke" style="background:#eb6834"></span> Temperature <span class="unit">[°C]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <span class="metric-chip"><span class="stroke" style="background:#e87ba4"></span> Offline Product Titer <span class="unit">[g/L]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <span class="metric-chip"><span class="stroke" style="background:#1baf7a"></span> Oxygen Uptake Rate <span class="unit">[mmol/L/h]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <span class="metric-chip"><span class="stroke" style="background:#eda100"></span> Glucose <span class="unit">[g/L]</span><span class="x"><svg style="width:12px;height:12px"><use href="#ic-x"/></svg></span></span>
+        <button class="chip-add"><svg style="width:14px;height:14px"><use href="#ic-plus"/></svg> Add metric</button>
+        <div style="flex:1"></div>
+        <div class="seg">
+          <button class="on"><svg><use href="#ic-grid"/></svg> Panels</button>
+          <button><svg><use href="#ic-overlay"/></svg> Overlay</button>
+        </div>
+      </div>
+
+      <!-- Small-multiples: one metric per panel, single Y-axis -->
+      <div class="panel-grid" id="panels"></div>
+
+      <div class="spec-note" style="margin-top:6px;display:flex;gap:16px;align-items:center">
+        <span><svg style="width:12px;height:12px;vertical-align:-1px"><use href="#ic-camera"/></svg> Markers on the time axis are logged events &amp; observations — hover reveals notes and attached photos.</span>
+      </div>
+
+      <!-- Run metadata card -->
+      <div class="card card-pad" style="margin-top:20px">
+        <div class="section-title" style="margin-bottom:12px">Run metadata</div>
+        <dl class="kv" style="grid-template-columns:auto 1fr auto 1fr;gap:10px 24px">
+          <dt>Duration</dt><dd class="mono">10d 0h 48m</dd>
+          <dt>Media Recipe</dt><dd>EX-CELL® Advanced Medium</dd>
+          <dt>pH (Max)</dt><dd class="mono">6.98</dd>
+          <dt>DO conc. (Min)</dt><dd class="mono">8.14 mg/L</dd>
+          <dt>Offline Titer (Last)</dt><dd class="mono">3.22 g/L</dd>
+          <dt>Agitation (Mean)</dt><dd class="mono">305 RPM</dd>
+          <dt>Reactor Volume</dt><dd>250 L</dd>
+          <dt>Site</dt><dd>Georgia</dd>
+        </dl>
+      </div>
+
+      <p class="spec-note" style="margin-top:22px">Reference mockup — <b>Run detail · Data tab</b>. The current build stacks every metric on one shared Y-axis; the redesign renders <b>small multiples</b> (one metric per panel, its own axis, real units), driven by a removable <b>metric-chip</b> selector with a Panels/Overlay toggle. Event markers sit on the shared time axis with rich hover cards.</p>
+    </div>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="shell.js"></script>
+<script src="chart-data.js"></script>
+<script src="chart.js"></script>
+<script>
+renderSidebar("runs");
+const run = window.FERM.runs.P061;
+const metrics = ["ph","do","temp","titer","our","glucose"];
+const grid = document.getElementById("panels");
+
+metrics.forEach((mk) => {
+  const m = window.FermChart.METRIC[mk];
+  const panel = document.createElement("div");
+  panel.className = "panel";
+  const head = document.createElement("div"); head.className = "panel-head";
+  const title = document.createElement("div"); title.className = "panel-title";
+  const sw = document.createElement("span"); sw.className = "stroke"; sw.style.background = m.color;
+  sw.style.width="14px"; sw.style.height="2px"; sw.style.borderRadius="2px"; sw.style.display="inline-block";
+  title.appendChild(sw);
+  title.appendChild(document.createTextNode(m.label + " "));
+  const u = document.createElement("span"); u.className="unit"; u.textContent = "["+m.unit+"]"; title.appendChild(u);
+  head.appendChild(title);
+  const dots = document.createElement("button"); dots.className="icon-btn";
+  const ds=document.createElementNS("http://www.w3.org/2000/svg","svg"); const du=document.createElementNS("http://www.w3.org/2000/svg","use"); du.setAttribute("href","#ic-dots"); ds.appendChild(du); dots.appendChild(ds);
+  head.appendChild(dots);
+  panel.appendChild(head);
+  const body = document.createElement("div"); body.className = "panel-body"; panel.appendChild(body);
+  grid.appendChild(panel);
+  window.FermChart.drawPanel(body, { metric: mk, series: [{ points: run[mk], color: m.color }] });
+});
+</script>
+</body>
+</html>
