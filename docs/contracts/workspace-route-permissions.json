@@ -58,7 +58,6 @@
   "GET /api/runs/{run_id}/export": "workspace_viewer",
   "POST /api/runs/compare": "workspace_viewer",
   "GET /api/data/{file_id}": "workspace_viewer",
-  "GET /api/data/{file_id}/interpolated": "workspace_viewer",
   "GET /api/data/normalized": "workspace_viewer",
   "POST /api/upload": "workspace_technician",
   "GET /api/upload/limits": "authenticated",
