@@ -1,211 +1,68 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunsTable } from '../components/runs-table';
+import { formatDate, formatDuration, RunsTable } from '../components/runs-table';
 import { RunStatus, type RunView } from '../types';
-import { generateTestRuns, renderWithProviders } from './test-utils';
+import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
-describe('Pagination Functionality', () => {
+/** What the runs view asks the list endpoint for, and therefore what one page holds. */
+const RUNS_PAGE_SIZE = 50;
+
+describe('Paging the runs table', () => {
   let mockRuns: RunView[];
   let mockOnSelectionChange: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    // Generate enough runs to test pagination thoroughly
     mockRuns = generateTestRuns(150);
     mockOnSelectionChange = vi.fn();
   });
 
-  describe('Initial Page Load', () => {
-    it('should render table with pagination configuration', async () => {
+  describe('A page of rows', () => {
+    it('renders exactly the rows it was handed, one row each', () => {
       renderWithProviders(
-        <RunsTable runs={mockRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // AG Grid should render with all data in our mock
-      const gridElement = screen.getByTestId('ag-grid-mock');
-      expect(gridElement).toBeInTheDocument();
-      expect(gridElement).toHaveAttribute('data-row-count', '150');
-
-      // In real AG Grid, pagination would limit to 20 items, but our mock shows all
-      // Test that the first item is present to verify table is working
-      expect(screen.getByTestId('row-content-test-run-1')).toBeInTheDocument();
-    });
-
-    it('should show all data when fewer than 20 items exist', async () => {
-      const smallDataset = generateTestRuns(10);
-
-      renderWithProviders(
-        <RunsTable runs={smallDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '10');
-
-      // All 10 items should be visible
-      expect(screen.getByTestId('row-content-test-run-1')).toBeInTheDocument();
-      expect(screen.getByTestId('row-content-test-run-10')).toBeInTheDocument();
-    });
-  });
-
-  describe('Page Size Configuration', () => {
-    it('should support different page sizes: 10, 20, 50, 100', async () => {
-      // Test that the table can be configured with different page sizes
-      // Since we're mocking AG Grid, we test that it receives the correct props
-
-      const { rerender } = renderWithProviders(
-        <RunsTable runs={mockRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // The AG Grid mock should render all available data
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '150');
-
-      // Re-render with different dataset to simulate page size change effects
-      const mediumDataset = generateTestRuns(50);
-      rerender(
-        <RunsTable runs={mediumDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '50');
-      });
-    });
-  });
-
-  describe('Data Consistency Across Pages', () => {
-    it('should maintain data integrity when dataset changes', async () => {
-      const { rerender } = renderWithProviders(
         <RunsTable
-          runs={mockRuns.slice(0, 25)}
+          runs={mockRuns.slice(0, RUNS_PAGE_SIZE)}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      expect(dataRows()).toHaveLength(RUNS_PAGE_SIZE);
+      expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'BPR-2024-050' })).toBeInTheDocument();
+      // The table never pages by itself: run 51 is on the server's next page, not hidden
+      // behind a client-side page control.
+      expect(screen.queryByRole('link', { name: 'BPR-2024-051' })).toBeNull();
+    });
 
-      // Verify initial data
-      expect(screen.getByTestId('row-content-test-run-1')).toBeInTheDocument();
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '25');
-
-      // Simulate page change by updating data
-      rerender(
+    it('shows a short page whole', () => {
+      renderWithProviders(
         <RunsTable
-          runs={mockRuns.slice(25, 50)}
+          runs={generateTestRuns(10)}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '25');
-      });
-
-      // New data should be displayed
-      expect(screen.getByTestId('row-content-test-run-26')).toBeInTheDocument();
-      expect(screen.queryByTestId('row-content-test-run-1')).not.toBeInTheDocument();
+      expect(dataRows()).toHaveLength(10);
     });
 
-    it('should handle empty state correctly', async () => {
+    it('keeps its header and says so when there is nothing to list', () => {
       renderWithProviders(
         <RunsTable runs={[]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '0');
+      expect(dataRows()).toHaveLength(0);
+      expect(screen.getAllByRole('columnheader')).toHaveLength(10);
+      expect(screen.getByText('No runs found')).toBeInTheDocument();
+      expect(
+        screen.getByRole('checkbox', { name: 'Select all runs on this page' })
+      ).toBeDisabled();
     });
   });
 
-  describe('Pagination with Filtering', () => {
-    it('should handle filtered datasets correctly', async () => {
-      // Simulate filtering by using a subset of runs
-      const filteredRuns = mockRuns.filter((run) => run.status === RunStatus.COMPLETED);
-
-      renderWithProviders(
-        <RunsTable runs={filteredRuns} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Should display the filtered dataset
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute(
-        'data-row-count',
-        filteredRuns.length.toString()
-      );
-
-      // Check that only completed runs are displayed
-      const gridContent = screen.getByTestId('grid-content');
-      expect(gridContent).toBeInTheDocument();
-    });
-
-    it('should reset pagination when filters change', async () => {
-      const initialData = mockRuns.slice(0, 30);
-      const { rerender } = renderWithProviders(
-        <RunsTable runs={initialData} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '30');
-
-      // Simulate filter change with different data
-      const filteredData = mockRuns.filter((run) => run.experimentId === 'test-exp-1').slice(0, 15);
-      rerender(
-        <RunsTable runs={filteredData} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '15');
-      });
-    });
-  });
-
-  describe('Pagination Performance', () => {
-    it('should handle large datasets efficiently', async () => {
-      // Test with a larger dataset
-      const largeDataset = generateTestRuns(1000);
-
-      const startTime = performance.now();
-
-      renderWithProviders(
-        <RunsTable runs={largeDataset} onSelectionChange={mockOnSelectionChange} groupBy="none" />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      const endTime = performance.now();
-      const renderTime = endTime - startTime;
-
-      // Keep this as a smoke signal; shared CI runners can be noisy.
-      expect(renderTime).toBeLessThan(2000);
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '1000');
-    });
-  });
-
-  describe('Pagination State Management', () => {
-    it('should preserve table state when data updates', async () => {
+  describe('Moving between pages', () => {
+    it('swaps one page of rows for the next', () => {
       const { rerender } = renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 25)}
@@ -214,14 +71,8 @@ describe('Pagination Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toBeInTheDocument();
 
-      const originalGridElement = screen.getByTestId('ag-grid-mock');
-      expect(originalGridElement).toBeInTheDocument();
-
-      // Update with new data (simulating pagination or filtering)
       rerender(
         <RunsTable
           runs={mockRuns.slice(25, 50)}
@@ -230,137 +81,149 @@ describe('Pagination Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Grid should still be functional after data update
-      const updatedGridElement = screen.getByTestId('ag-grid-mock');
-      expect(updatedGridElement).toBeInTheDocument();
+      expect(dataRows()).toHaveLength(25);
+      expect(screen.getByRole('link', { name: 'BPR-2024-026' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'BPR-2024-001' })).toBeNull();
     });
-  });
 
-  describe('Pagination with Selection', () => {
-    it('should maintain selection state when pagination data changes', async () => {
-      // This test verifies that selection state is preserved at the component level
-      // even when the data displayed on current page changes
-
+    it('carries a selection made on one page across to the next', async () => {
+      const user = userEvent.setup();
       const { rerender } = renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 20)}
+          selectedRunIds={new Set()}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      await user.click(runCheckbox('BPR-2024-001'));
+      expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
 
-      // Simulate selection by clicking a checkbox
-      const checkbox = screen.getByTestId('row-checkbox-test-run-1');
-      await userEvent.setup().click(checkbox);
-
-      await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalled();
-      });
-
-      // Clear mock to test next interaction
-      mockOnSelectionChange.mockClear();
-
-      // Change to next page data
+      // Page two: the selected run is off-screen, and selecting a row here must not
+      // discard it — that merge is the whole reason `mergeVisibleSelection` exists.
       rerender(
         <RunsTable
           runs={mockRuns.slice(20, 40)}
+          selectedRunIds={new Set(['test-run-1'])}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      await user.click(runCheckbox('BPR-2024-021'));
+      expect(mockOnSelectionChange).toHaveBeenLastCalledWith(
+        new Set(['test-run-21', 'test-run-1'])
+      );
+    });
 
-      // New page should render correctly
-      expect(screen.getByTestId('row-content-test-run-21')).toBeInTheDocument();
-      expect(screen.queryByTestId('row-content-test-run-1')).not.toBeInTheDocument();
+    it('shows a filtered result set as its own page', () => {
+      const completed = mockRuns.filter((run) => run.status === RunStatus.COMPLETED);
+
+      renderWithProviders(
+        <RunsTable runs={completed} onSelectionChange={mockOnSelectionChange} groupBy="none" />
+      );
+
+      expect(dataRows()).toHaveLength(completed.length);
     });
   });
 
-  describe('Pagination Edge Cases', () => {
-    it('should handle single item correctly', async () => {
-      const singleItem = generateTestRuns(1);
+  describe('Cells', () => {
+    it('prints the columns the reader came for', () => {
+      const run = generateTestRuns(1)[0];
+      run.program = 'mAb-1';
+      run.site = 'Basel';
+      run.scaleL = 250;
+      run.durationHours = 36;
 
       renderWithProviders(
-        <RunsTable runs={singleItem} onSelectionChange={mockOnSelectionChange} groupBy="none" />
+        <RunsTable runs={[run]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '1');
-      expect(screen.getByTestId('row-content-test-run-1')).toBeInTheDocument();
+      const [row] = dataRows();
+      const cells = within(row).getAllByRole('cell');
+      expect(cells[3]).toHaveTextContent(formatDate(run.startTime));
+      expect(cells[4]).toHaveTextContent(formatDate(run.endTime));
+      expect(cells[5]).toHaveTextContent(formatDuration(36));
+      expect(cells[6]).toHaveTextContent(formatDate(run.createdAt));
+      expect(cells[7]).toHaveTextContent('mAb-1');
+      expect(cells[8]).toHaveTextContent('Basel');
+      expect(cells[9]).toHaveTextContent('250');
     });
 
-    it('should handle exactly 20 items (one full page)', async () => {
-      const exactPageSize = generateTestRuns(20);
+    it('leaves a dash where a run has nothing to report', () => {
+      const run = generateTestRuns(1)[0];
+      run.startTime = undefined;
+      run.endTime = undefined;
+      run.durationHours = undefined;
 
       renderWithProviders(
-        <RunsTable runs={exactPageSize} onSelectionChange={mockOnSelectionChange} groupBy="none" />
+        <RunsTable runs={[run]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '20');
-      expect(screen.getByTestId('row-content-test-run-1')).toBeInTheDocument();
-      expect(screen.getByTestId('row-content-test-run-20')).toBeInTheDocument();
+      const [row] = dataRows();
+      const cells = within(row).getAllByRole('cell');
+      expect(cells[3]).toHaveTextContent('--');
+      expect(cells[4]).toHaveTextContent('--');
+      expect(cells[5]).toHaveTextContent('--');
+      expect(cells[7]).toHaveTextContent('--');
     });
 
-    it('should handle 21 items (one full page plus one)', async () => {
-      const slightlyOverPage = generateTestRuns(21);
+    it('badges the status as a word, not a raw enum', () => {
+      const run = generateTestRuns(1)[0];
+      run.status = RunStatus.ABORTED;
+
+      renderWithProviders(
+        <RunsTable runs={[run]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
+      );
+
+      expect(screen.getByText('Aborted')).toBeInTheDocument();
+    });
+  });
+
+  describe('Density', () => {
+    it('gives a compact row less height than a comfortable one', () => {
+      const runs = generateTestRuns(1);
+      const { rerender } = renderWithProviders(
+        <RunsTable
+          runs={runs}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+          density="comfortable"
+        />
+      );
+
+      expect(dataRows()[0].className).toContain('h-[38px]');
+
+      rerender(
+        <RunsTable
+          runs={runs}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+          density="compact"
+        />
+      );
+
+      expect(dataRows()[0].className).toContain('h-7');
+    });
+  });
+
+  describe('Rendering cost', () => {
+    it('renders a full page without a virtualizer', () => {
+      const start = performance.now();
 
       renderWithProviders(
         <RunsTable
-          runs={slightlyOverPage}
+          runs={mockRuns.slice(0, RUNS_PAGE_SIZE)}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '21');
-      // With our mock, all data is shown, but in real AG Grid this would be paginated
-      expect(screen.getByTestId('row-content-test-run-21')).toBeInTheDocument();
-    });
-  });
-
-  describe('Pagination with Grouping Integration', () => {
-    it('should handle pagination when grouping is enabled', async () => {
-      renderWithProviders(
-        <RunsTable
-          runs={mockRuns.slice(0, 30)}
-          onSelectionChange={mockOnSelectionChange}
-          groupBy="experiment"
-        />
-      );
-
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // When grouping is enabled, data is transformed into grouped structure
-      // The mock should handle both group headers and data rows
-      const gridContent = screen.getByTestId('grid-content');
-      expect(gridContent).toBeInTheDocument();
-
-      // Should contain both group rows and data rows
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
+      // A smoke signal, not a benchmark: shared CI runners are noisy. The point is that
+      // 50 rows of plain DOM is cheap enough that no virtualization is warranted (#567).
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(dataRows()).toHaveLength(RUNS_PAGE_SIZE);
     });
   });
 });

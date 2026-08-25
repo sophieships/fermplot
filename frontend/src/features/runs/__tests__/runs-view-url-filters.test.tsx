@@ -123,6 +123,48 @@ describe('RunsView with a sort in the URL', () => {
     expect(vi.mocked(runsAPI.list).mock.calls[0][0]).not.toHaveProperty('sort');
   });
 
+  // The header is the only sort control there is, so it has to reach the request. Closes
+  // the gap #560 named: 21 pages of runs and no way to ask for the oldest one.
+  it('asks the server for a new order when a column header is clicked', async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'run-1',
+          name: 'Sortable Run',
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+
+    const header = await screen.findByRole('button', { name: 'Start Time' });
+    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+      'aria-sort',
+      'none'
+    );
+
+    await user.click(header);
+
+    expect(mocks.push).toHaveBeenCalledWith('/runs?sort=start_time&order=asc');
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: 'start_time', order: 'asc' }),
+        expect.anything()
+      )
+    );
+    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    );
+  });
+
   it('never sends the order to the facets route', async () => {
     mocks.searchParams = new URLSearchParams('sort=name&order=desc');
 

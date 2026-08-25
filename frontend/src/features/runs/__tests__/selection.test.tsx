@@ -1,13 +1,11 @@
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ModuleRegistry, RowApiModule } from 'ag-grid-community';
-import { AgGridReact } from 'ag-grid-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeVisibleSelection, RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
 import type { RunView } from '../types';
-import { generateTestRuns, renderWithProviders } from './test-utils';
+import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 describe('Selection Functionality', () => {
   let mockRuns: RunView[];
@@ -19,12 +17,6 @@ describe('Selection Functionality', () => {
   });
 
   describe('Single Row Selection', () => {
-    it('registers the row API used to synchronize selection', () => {
-      expect(ModuleRegistry.registerModules).toHaveBeenCalledWith(
-        expect.arrayContaining([RowApiModule])
-      );
-    });
-
     it('preserves hidden selections while removing deselected visible rows', () => {
       expect(
         mergeVisibleSelection(
@@ -35,9 +27,9 @@ describe('Selection Functionality', () => {
       ).toEqual(new Set(['visible-selected', 'hidden-selected']));
     });
 
-    it('preserves an off-grid selection through component callbacks', async () => {
+    it('preserves an off-page selection through component callbacks', async () => {
       const user = userEvent.setup();
-      renderWithProviders(
+      const { rerender } = renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 2)}
           selectedRunIds={new Set(['hidden-run'])}
@@ -46,14 +38,25 @@ describe('Selection Functionality', () => {
         />
       );
 
-      await user.click(screen.getByTestId('row-checkbox-test-run-1'));
+      await user.click(runCheckbox('BPR-2024-001'));
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1', 'hidden-run']));
 
-      await user.click(screen.getByTestId('row-checkbox-test-run-1'));
+      // The parent owns the selection, so the row only shows as checked once it comes back.
+      rerender(
+        <RunsTable
+          runs={mockRuns.slice(0, 2)}
+          selectedRunIds={new Set(['hidden-run', 'test-run-1'])}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+      expect(runCheckbox('BPR-2024-001')).toBeChecked();
+
+      await user.click(runCheckbox('BPR-2024-001'));
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['hidden-run']));
     });
 
-    it('should render table with selection checkboxes when groupBy is none', async () => {
+    it('gives every run row a checkbox labelled with the run name', () => {
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 5)}
@@ -62,75 +65,43 @@ describe('Selection Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
-
-      // Verify the grid is rendered with row data
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '5');
-
-      // Check that we have checkboxes for selection
-      const checkboxes = screen.getAllByRole('checkbox');
-      expect(checkboxes.length).toBeGreaterThan(0);
+      expect(dataRows()).toHaveLength(5);
+      for (const run of mockRuns.slice(0, 5)) {
+        expect(runCheckbox(run.name)).toBeInTheDocument();
+      }
     });
 
-    it('configures AG Grid row selection with the v33 object API', async () => {
+    it('links each name to the run, without prefetching it', () => {
       renderWithProviders(
         <RunsTable
-          runs={mockRuns.slice(0, 5)}
+          runs={mockRuns.slice(0, 3)}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      const link = screen.getByRole('link', { name: 'BPR-2024-002' });
+      expect(link).toHaveAttribute('href', '/runs/test-run-2');
+      // next/link renders no `prefetch` attribute; what it does render is a plain anchor
+      // with no speculative fetch attached. The regression this guards is a link that
+      // starts prefetching a whole RSC payload per visible row (#546).
+      expect(link).not.toHaveAttribute('data-prefetch');
+    });
 
-      const props = vi.mocked(AgGridReact).mock.calls.at(-1)?.[0] as {
-        columnDefs: Array<Record<string, unknown>>;
-        rowSelection: {
-          mode: string;
-          headerCheckbox: boolean;
-          hideDisabledCheckboxes: boolean;
-          enableClickSelection: boolean;
-          checkboxes: (params: { data?: { rowType?: string } }) => boolean;
-          isRowSelectable: (node: { data?: { rowType?: string } }) => boolean;
-        };
-        selectionColumnDef: Record<string, unknown>;
-        getRowId: (params: {
-          data: { rowType: 'data'; data: { id: string } } | { rowType: 'group'; groupKey: string };
-        }) => string;
-        suppressRowClickSelection?: boolean;
-      };
-
-      expect(props.rowSelection).toMatchObject({
-        mode: 'multiRow',
-        headerCheckbox: true,
-        hideDisabledCheckboxes: true,
-        enableClickSelection: false,
-      });
-      expect(props.rowSelection.checkboxes({ data: { rowType: 'data' } })).toBe(true);
-      expect(props.rowSelection.checkboxes({ data: { rowType: 'group' } })).toBe(false);
-      expect(props.rowSelection.isRowSelectable({ data: { rowType: 'data' } })).toBe(true);
-      expect(props.rowSelection.isRowSelectable({ data: { rowType: 'group' } })).toBe(false);
-      expect(props.selectionColumnDef).toMatchObject({ pinned: 'left', width: 50 });
-      expect(
-        props.getRowId({
-          data: { rowType: 'group', groupKey: 'status-completed' },
-        })
-      ).toBe('group-status-completed');
-      expect(props.suppressRowClickSelection).toBeUndefined();
-      expect(props.columnDefs).not.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            checkboxSelection: expect.anything(),
-          }),
-          expect.objectContaining({
-            headerCheckboxSelection: expect.anything(),
-          }),
-        ])
+    it('is a data table, not a grid', () => {
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 3)}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
       );
+
+      const table = screen.getByRole('table', { name: 'Run library' });
+      expect(table).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).toBeNull();
+      expect(screen.queryByRole('gridcell')).toBeNull();
+      expect(screen.getAllByRole('columnheader')).toHaveLength(10);
     });
 
     it('should call selection change callback when row checkbox is clicked', async () => {
@@ -144,37 +115,40 @@ describe('Selection Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      await user.click(runCheckbox('BPR-2024-001'));
 
-      // Find a row checkbox and click it
-      const rowCheckbox = screen.getByTestId('row-checkbox-test-run-1');
-      await user.click(rowCheckbox);
-
-      await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
-      });
+      expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
     });
   });
 
   describe('Select All Functionality', () => {
-    it('should have header checkbox when multiple selection is enabled', async () => {
+    it('offers a header checkbox that reports the page as partly selected', () => {
       renderWithProviders(
         <RunsTable
-          runs={mockRuns.slice(0, 5)}
+          runs={mockRuns.slice(0, 3)}
+          selectedRunIds={new Set(['test-run-1'])}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      const header = screen.getByRole('checkbox', { name: 'Select all runs on this page' });
+      expect(header).toHaveAttribute('aria-checked', 'mixed');
+    });
 
-      // Find the header checkbox
-      const headerCheckbox = screen.getByTestId('header-checkbox');
-      expect(headerCheckbox).toBeInTheDocument();
+    it('reads as checked once every row on the page is selected', () => {
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 3)}
+          selectedRunIds={new Set(['test-run-1', 'test-run-2', 'test-run-3'])}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+
+      expect(
+        screen.getByRole('checkbox', { name: 'Deselect all runs on this page' })
+      ).toBeChecked();
     });
 
     it('should call selection change when header checkbox is clicked', async () => {
@@ -188,18 +162,113 @@ describe('Selection Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
 
-      const headerCheckbox = screen.getByTestId('header-checkbox');
-      await user.click(headerCheckbox);
+      expect(mockOnSelectionChange).toHaveBeenCalledWith(
+        new Set(['test-run-1', 'test-run-2', 'test-run-3'])
+      );
+    });
 
-      await waitFor(() => {
-        expect(mockOnSelectionChange).toHaveBeenCalledWith(
-          new Set(['test-run-1', 'test-run-2', 'test-run-3'])
-        );
-      });
+    it('selects nothing but the page it can see', async () => {
+      const user = userEvent.setup();
+
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 2)}
+          selectedRunIds={new Set(['off-page-run'])}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+
+      await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
+
+      expect(mockOnSelectionChange).toHaveBeenCalledWith(
+        new Set(['test-run-1', 'test-run-2', 'off-page-run'])
+      );
+    });
+  });
+
+  describe('Keyboard selection', () => {
+    it('reaches every checkbox with Tab and toggles it with Space', async () => {
+      const user = userEvent.setup();
+
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 2)}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+        />
+      );
+
+      const first = runCheckbox('BPR-2024-001');
+      first.focus();
+      expect(first).toHaveFocus();
+
+      await user.keyboard(' ');
+      expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1']));
+
+      // Tab leaves the checkbox for the row's own link, then the next row's checkbox --
+      // ordinary document order, because there is no roving focus to escape from.
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toHaveFocus();
+      await user.tab();
+      expect(runCheckbox('BPR-2024-002')).toHaveFocus();
+
+      await user.keyboard(' ');
+      expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-2']));
+    });
+
+    it('puts every sortable header on the tab ring', async () => {
+      const user = userEvent.setup();
+
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 1)}
+          onSelectionChange={mockOnSelectionChange}
+          onSortChange={vi.fn()}
+          groupBy="none"
+        />
+      );
+
+      const headerCheckbox = screen.getByRole('checkbox', { name: 'Select all runs on this page' });
+      headerCheckbox.focus();
+
+      for (const label of [
+        'Name',
+        'Status',
+        'Start Time',
+        'End Time',
+        'Duration',
+        'Created At',
+        'Program',
+        'Site',
+        'Scale (L)',
+      ]) {
+        await user.tab();
+        expect(screen.getByRole('button', { name: label })).toHaveFocus();
+      }
+    });
+  });
+
+  describe('Group rows', () => {
+    it('gives a group row no checkbox of its own', () => {
+      renderWithProviders(
+        <RunsTable
+          runs={mockRuns.slice(0, 6)}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="status"
+        />
+      );
+
+      const groupRows = screen
+        .getAllByRole('row')
+        .filter((row) => within(row).queryByRole('button', { expanded: false }) !== null);
+
+      expect(groupRows.length).toBeGreaterThan(0);
+      for (const row of groupRows) {
+        expect(within(row).queryByRole('checkbox')).toBeNull();
+      }
     });
   });
 
@@ -466,37 +535,38 @@ describe('Selection Functionality', () => {
   });
 
   describe('Selection Persistence', () => {
-    it('should re-render table when data changes (simulating pagination)', () => {
-      // Initial render with first set of runs
+    it('shows the next page of runs when the data changes', () => {
       const { rerender } = renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 5)}
+          selectedRunIds={new Set(['test-run-1'])}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      // Simulate selection by checking if grid renders
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '5');
+      expect(dataRows()).toHaveLength(5);
+      expect(runCheckbox('BPR-2024-001')).toBeChecked();
 
-      // Re-render with different set of runs (simulating page change)
       rerender(
         <RunsTable
           runs={mockRuns.slice(5, 10)}
+          selectedRunIds={new Set(['test-run-1'])}
           onSelectionChange={mockOnSelectionChange}
           groupBy="none"
         />
       );
 
-      // Grid should still be present and functional with new data
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      expect(screen.getByTestId('ag-grid-mock')).toHaveAttribute('data-row-count', '5');
+      expect(dataRows()).toHaveLength(5);
+      expect(screen.getByRole('link', { name: 'BPR-2024-006' })).toBeInTheDocument();
+      // The off-page run stays selected: the table never rewrites the set it was handed.
+      expect(mockOnSelectionChange).not.toHaveBeenCalled();
     });
   });
 
   describe('Selection with Grouping', () => {
-    it('should render table with grouping enabled', async () => {
+    it('hides a group\'s rows until the group is expanded', async () => {
+      const user = userEvent.setup();
       renderWithProviders(
         <RunsTable
           runs={mockRuns.slice(0, 6)}
@@ -505,16 +575,15 @@ describe('Selection Functionality', () => {
         />
       );
 
-      await waitFor(() => {
-        expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
-      });
+      expect(screen.queryAllByRole('checkbox', { name: /^Select BPR/ })).toHaveLength(0);
 
-      // When grouping is enabled, the table should still render
-      expect(screen.getByTestId('ag-grid-mock')).toBeInTheDocument();
+      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
+      await user.click(firstGroup);
 
-      // Should have both group rows and data rows
-      const gridContent = screen.getByTestId('grid-content');
-      expect(gridContent).toBeInTheDocument();
+      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
+      // test-exp-1 holds runs 1 and 4; both arrive with the group, both selectable.
+      expect(dataRows()).toHaveLength(2);
+      expect(runCheckbox('BPR-2024-001')).toBeInTheDocument();
     });
   });
 

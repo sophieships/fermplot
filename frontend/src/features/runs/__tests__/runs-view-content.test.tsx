@@ -147,9 +147,9 @@ describe('RunsViewContent', () => {
     }));
 
     renderWithProviders(<RunsView />);
-    await user.click(await screen.findByTestId('row-checkbox-page-one'));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Page One Run' }));
     await user.click(screen.getByRole('button', { name: /next/i }));
-    await user.click(await screen.findByTestId('row-checkbox-page-two'));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Page Two Run' }));
 
     expect(runsAPI.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ limit: 50, offset: 50 }),
@@ -188,8 +188,8 @@ describe('RunsViewContent bulk archive', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
     renderWithProviders(<RunsView />);
-    for (const [index] of names.entries()) {
-      await user.click(await screen.findByTestId(`row-checkbox-run-${index}`));
+    for (const name of names) {
+      await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
     }
     await user.click(screen.getByTestId('archive-runs-button'));
     return user;
@@ -294,7 +294,7 @@ describe('RunsViewContent bulk archive', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
     renderWithProviders(<RunsView />);
-    await user.click(await screen.findByTestId('row-checkbox-run-0'));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
 
     const button = screen.getByTestId('archive-runs-button');
     expect(button).toBeDisabled();
