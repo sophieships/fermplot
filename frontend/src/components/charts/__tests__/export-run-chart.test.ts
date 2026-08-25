@@ -1,8 +1,9 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
@@ -62,6 +63,18 @@ import {
 const X_AXIS_NAME_HALF_HEIGHT_PX = 6;
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
+
+/** `fourUnitRun` spans t = 0..3 h, so one event lands on each plotted hour. */
+const RUN_START = '2026-01-01T00:00:00Z';
+const runEvents: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
+  (event_type, index) => ({
+    id: `ev-${index}`,
+    event_type,
+    event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    time_source: 'synthetic',
+    created_at: '2026-01-01T00:00:00Z',
+  })
+);
 const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
 
 const assaySample: SampleRead = {
@@ -284,6 +297,32 @@ describe('exportRunChart SVG', () => {
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
 
     expect(await blob.text()).toContain('>OD600 (assay)</text>');
+  });
+
+  // The published figure has to match the screen, events included -- and they now
+  // ride a dedicated annotation series, which the export gets only because it
+  // shares the option builder. Rendered, not asserted off the option: the
+  // markLine component has to be registered here too or ECharts drops it.
+  it('draws the run events it is given on their own annotation series', async () => {
+    exportRunChart({
+      data: fourUnitRun,
+      layout,
+      format: 'svg',
+      runName: 'Fed-batch Run 42',
+      events: runEvents,
+      runStartTsUtc: RUN_START,
+    });
+    const blob = blobs.at(-1);
+    if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
+    const svg = await blob.text();
+
+    const series = (mocks.setOptions.at(-1)?.series as Array<Record<string, unknown>>) ?? [];
+    expect(series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID)).toHaveLength(1);
+    // Nothing in the legend gained an entry for it.
+    expect((mocks.setOptions.at(-1)?.legend as { data: string[] }).data).not.toContain(
+      RUN_EVENT_SERIES_ID
+    );
+    for (const event of runEvents) expect(svg).toContain(`>${event.event_type}</text>`);
   });
 
   // A click that throws must not strand the anchor in the body or the object URL

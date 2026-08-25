@@ -13,7 +13,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 import '../run-time-series-chart';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import {
@@ -690,38 +690,86 @@ describe('formatRunTooltip', () => {
   });
 });
 
+/** Every dashed path drawn in the event colour, i.e. rule 6's verticals. */
+function eventPaths(container: HTMLElement): SVGPathElement[] {
+  return [...container.querySelectorAll('path')].filter(
+    (path) =>
+      path.getAttribute('stroke') === TEST_CHART_THEME.event &&
+      path.getAttribute('stroke-dasharray') !== null
+  );
+}
+
+/**
+ * The numeric text in the SVG, which on this chart is exactly the axis tick
+ * labels -- axis names, legend entries and event labels are all words.
+ */
+function tickLabels(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('text')]
+    .map((text) => text.textContent ?? '')
+    .filter((text) => /^-?\d+(?:\.\d+)?$/.test(text));
+}
+
+const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
+  (event_type, index) => ({
+    id: `e${index}`,
+    event_type,
+    // fourUnitRun spans t = 0..3 h, so one event lands on each hour.
+    event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    time_source: 'synthetic' as const,
+    created_at: '2026-01-01T00:00:00Z',
+  })
+);
+
 // The markLine component has to be registered where the chart is mounted or
 // ECharts drops the markers with a console note and draws the rest.
 describe('buildRunTimeSeriesOption event markers render', () => {
-  it('draws a labelled marker for an event inside the plotted span', () => {
-    const option = buildRunTimeSeriesOption(
-      fourUnitRun,
-      defaultAxisAssignment(fourUnitRun.variables),
-      {
-        theme: TEST_CHART_THEME,
-        width: RENDER_WIDTH,
-        events: [
-          {
-            id: 'e1',
-            event_type: 'induction',
-            event_ts_utc: '2026-01-01T02:00:00Z',
-            time_source: 'synthetic',
-            created_at: '2026-01-01T00:00:00Z',
-          },
-        ],
-        runStartTsUtc: '2026-01-01T00:00:00Z',
-      }
-    );
+  function optionWithEvents(events: RunEventSummary[]): RunTimeSeriesOption {
+    return buildRunTimeSeriesOption(fourUnitRun, defaultAxisAssignment(fourUnitRun.variables), {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      events,
+      runStartTsUtc: '2026-01-01T00:00:00Z',
+    });
+  }
 
-    const container = renderExpectingNoMissingModules(option);
+  it('draws a labelled marker for an event inside the plotted span', () => {
+    const container = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
 
     expect(container.textContent).toContain('induction');
     // Rule 6's colour, drawn as a dash pattern rather than a solid rule.
-    const dashed = [...container.querySelectorAll('path')].filter(
-      (path) =>
-        path.getAttribute('stroke') === TEST_CHART_THEME.event &&
-        path.getAttribute('stroke-dasharray') !== null
-    );
-    expect(dashed.length).toBeGreaterThan(0);
+    expect(eventPaths(container).length).toBeGreaterThan(0);
+  });
+
+  it('draws one vertical per event, labelled with its type', () => {
+    const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
+
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+  });
+
+  // The defect this replaced: the markLine hung on `series[0]`, and the ECharts
+  // legend hides a series without rebuilding the option, so muting the first
+  // variable took every event marker with it. Its own series is unaffected --
+  // and the legend cannot switch it off, because it has no entry there.
+  it('keeps the markers when the first variable is hidden from the legend', () => {
+    const option = optionWithEvents(FOUR_EVENTS);
+    const firstName = (option.legend as { data: string[] }).data[0];
+    const container = renderExpectingNoMissingModules({
+      ...option,
+      legend: { ...(option.legend as object), selected: { [firstName]: false } },
+    } as RunTimeSeriesOption);
+
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+  });
+
+  // The annotation series is bound to y axis 0 so its markLine has a cartesian
+  // system to resolve against. It carries no data, and an empty series must not
+  // drag that axis' extent -- rule 2 is about what the axis contains.
+  it('leaves every axis extent exactly where it was without the events', () => {
+    const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
+    const without = renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }));
+
+    expect(tickLabels(withEvents)).toEqual(tickLabels(without));
   });
 });

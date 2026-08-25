@@ -100,3 +100,69 @@ export function runEventMarkLine(
     data: markers.map((marker) => ({ xAxis: marker.hours, name: marker.label })),
   };
 }
+
+/**
+ * Series name -- and id -- of the annotation series the events are drawn on.
+ *
+ * Internal, never rendered: the legend is built from the variable series alone
+ * (`run-time-series-option.ts`), and the series is `silent` with an empty
+ * dataset, so nothing puts this string in front of a reader. It is deliberately
+ * not a metric label, so a workspace cannot name a variable into a collision.
+ */
+export const RUN_EVENT_SERIES_ID = '__fermplot_run_events__';
+
+/**
+ * The dedicated series a run's events are annotated onto.
+ *
+ * Events belong to the *run*, not to any one variable, and hanging the markLine
+ * on `series[0]` made them a property of whichever curve happened to be drawn
+ * first: hiding that curve through the ECharts legend -- which only toggles
+ * visibility, it does not rebuild the option -- took all four event lines with
+ * it. Its own series is visible for as long as the chart is, whatever the reader
+ * has muted.
+ *
+ * The series carries no data of its own. A markLine still needs a cartesian
+ * system to resolve `xAxis` values against, so it is bound to the time axis and
+ * to y axis 0; an empty series contributes nothing to either axis' extent, which
+ * `run-time-series-option.test.tsx` pins by comparing the rendered tick labels
+ * with and without events.
+ */
+export interface RunEventAnnotationSeries {
+  id: string;
+  name: string;
+  type: 'line';
+  data: [];
+  silent: true;
+  showSymbol: false;
+  animation: false;
+  /** Nothing to hover, and no legend entry to hover it from. */
+  legendHoverLink: false;
+  tooltip: { show: false };
+  xAxisIndex: 0;
+  yAxisIndex: 0;
+  markLine: RunEventMarkLine;
+}
+
+/** The annotation series for an event set, or undefined when there is nothing to mark. */
+export function runEventAnnotationSeries(
+  markers: readonly RunEventMarker[],
+  theme: ChartTheme
+): RunEventAnnotationSeries | undefined {
+  const markLine = runEventMarkLine(markers, theme);
+  if (!markLine) return undefined;
+
+  return {
+    id: RUN_EVENT_SERIES_ID,
+    name: RUN_EVENT_SERIES_ID,
+    type: 'line',
+    data: [],
+    silent: true,
+    showSymbol: false,
+    animation: CHART_ANIMATION,
+    legendHoverLink: false,
+    tooltip: { show: false },
+    xAxisIndex: 0,
+    yAxisIndex: 0,
+    markLine,
+  };
+}

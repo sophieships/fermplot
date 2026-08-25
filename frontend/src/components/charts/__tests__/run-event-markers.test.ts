@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
-import { runEventMarkers, runEventMarkLine } from '../run-event-markers';
+import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
 import { defaultAxisAssignment } from '../run-time-series-layout';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
-import type { RunTimeSeriesSeries } from '../run-time-series-options';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -81,8 +80,15 @@ describe('runEventMarkLine', () => {
   });
 });
 
-function lineSeries(option: ReturnType<typeof buildRunTimeSeriesOption>): RunTimeSeriesSeries[] {
-  return option.series as RunTimeSeriesSeries[];
+/** Every series in the option, whatever kind, as a plain record. */
+function seriesOf(option: ReturnType<typeof buildRunTimeSeriesOption>): Array<
+  Record<string, unknown>
+> {
+  return option.series as Array<Record<string, unknown>>;
+}
+
+function legendData(option: ReturnType<typeof buildRunTimeSeriesOption>): string[] {
+  return (option.legend as { data: string[] }).data;
 }
 
 describe('buildRunTimeSeriesOption event markers', () => {
@@ -95,15 +101,48 @@ describe('buildRunTimeSeriesOption event markers', () => {
     });
   }
 
-  it('hangs the markers on exactly one series', () => {
-    const series = lineSeries(optionWith(EVENTS));
+  // Events annotate the run, not a variable: a markLine belongs to the series
+  // carrying it, so one hung on a curve is hidden with that curve.
+  it('draws the markers on a dedicated annotation series and on no variable', () => {
+    const series = seriesOf(optionWith(EVENTS));
+    const annotation = series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID);
 
-    expect(series[0].markLine?.data).toHaveLength(EVENTS.length);
-    expect(series.slice(1).every((entry) => entry.markLine === undefined)).toBe(true);
+    expect(annotation).toHaveLength(1);
+    expect((annotation[0].markLine as { data: unknown[] }).data).toHaveLength(EVENTS.length);
+    expect(annotation[0]).toMatchObject({
+      type: 'line',
+      data: [],
+      silent: true,
+      showSymbol: false,
+      animation: false,
+      tooltip: { show: false },
+      xAxisIndex: 0,
+      yAxisIndex: 0,
+    });
+    for (const entry of series) {
+      if (entry.id === RUN_EVENT_SERIES_ID) continue;
+      expect(entry.markLine).toBeUndefined();
+    }
   });
 
-  it('leaves the chart unmarked when the run has no events', () => {
-    for (const series of lineSeries(optionWith([]))) expect(series.markLine).toBeUndefined();
-    for (const series of lineSeries(optionWith(undefined))) expect(series.markLine).toBeUndefined();
+  // An "__fermplot_run_events__" legend entry would be meaningless and clickable.
+  it('keeps the annotation series out of the legend and every variable in it', () => {
+    const option = optionWith(EVENTS);
+    const names = seriesOf(option)
+      .filter((entry) => entry.id !== RUN_EVENT_SERIES_ID)
+      .map((entry) => entry.name as string);
+
+    expect(legendData(option)).toEqual(names);
+    expect(legendData(option)).not.toContain(RUN_EVENT_SERIES_ID);
+  });
+
+  it.each([
+    ['an empty event list', [] as RunEventSummary[]],
+    ['no events at all', undefined],
+  ])('adds no annotation series for %s', (_name, events) => {
+    const series = seriesOf(optionWith(events));
+
+    expect(series.some((entry) => entry.id === RUN_EVENT_SERIES_ID)).toBe(false);
+    for (const entry of series) expect(entry.markLine).toBeUndefined();
   });
 });

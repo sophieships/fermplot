@@ -14,7 +14,7 @@ import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement'
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import { runEventMarkers, runEventMarkLine } from './run-event-markers';
+import { runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
@@ -241,12 +241,18 @@ export function buildRunTimeSeriesOption(
     nameTextStyle: { color: axisColor },
   }));
 
-  const series = buildRunTimeSeriesSeries(data, theme, visible, overlay);
-  // One markLine, on whichever series is drawn first: it is an annotation of the
-  // time axis, not of a curve, and every series it is attached to draws its own
-  // copy.
-  const markLine = runEventMarkLine(runEventMarkers(data, events, runStartTsUtc), theme);
-  if (markLine && series.length > 0) series[0] = { ...series[0], markLine };
+  const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  // The events go on a series of their own rather than on whichever curve is
+  // drawn first. A markLine is a property of the series carrying it, so hanging
+  // it on `series[0]` made the run's process context disappear the moment a
+  // reader muted that one variable from the legend -- the legend hides a series
+  // without rebuilding the option, so nothing moved the markers on. Appended
+  // last, which also draws the verticals over the curves rather than under them.
+  const eventSeries = runEventAnnotationSeries(
+    runEventMarkers(data, events, runStartTsUtc),
+    theme
+  );
+  const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
 
   return {
     animation: CHART_ANIMATION,
@@ -264,6 +270,12 @@ export function buildRunTimeSeriesOption(
       type: 'scroll',
       top: 0,
       textStyle: { color: theme.foreground },
+      // Named explicitly rather than left to ECharts' "one entry per series":
+      // the event annotation series is a series so its markLine has a coordinate
+      // system, not a thing to switch on and off, and an "__fermplot_run_events__"
+      // entry in the legend would be both meaningless and clickable. `selected`
+      // is untouched, so the variable entries keep their own toggle state.
+      data: variableSeries.map((entry) => entry.name),
     },
     // No saveAsImage: it wrote a canvas PNG at the on-screen size and theme,
     // which is the export the data tab's Export menu replaces (#466). Two
