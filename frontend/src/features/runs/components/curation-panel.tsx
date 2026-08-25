@@ -2,7 +2,7 @@
 
 import { RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -33,8 +33,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
-import { processStatusMeta } from '@/lib/status';
-import { cn } from '@/lib/utils';
 import type { CurationAction } from '@/lib/validation/curation.schema';
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
@@ -59,16 +57,6 @@ function formatTimestamp(value: string | null | undefined): string {
 
 function actionLabel(actionType: string): string {
   return actionType.replaceAll('_', ' ');
-}
-
-/** Curation actions are not runs, but they wear the same status tokens (`lib/status.ts`). */
-function CurationStatusBadge({ status }: { status: CurationAction['status'] }) {
-  const meta = processStatusMeta(status);
-  return (
-    <Badge variant="outline" className={cn(meta.textClass, meta.bgClass, 'border-current/25')}>
-      {meta.label}
-    </Badge>
-  );
 }
 
 interface ReverseActionDialogProps {
@@ -431,7 +419,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   <TableRow key={action.id}>
                     <TableCell className="font-medium">{actionLabel(action.action_type)}</TableCell>
                     <TableCell>
-                      <CurationStatusBadge status={action.status} />
+                      <StatusBadge status={action.status} />
                     </TableCell>
                     <TableCell>{action.actor}</TableCell>
                     <TableCell>{action.affected_count}</TableCell>

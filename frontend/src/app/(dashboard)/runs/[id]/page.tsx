@@ -6,7 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -47,8 +47,6 @@ import { RunStatus } from '@/features/runs/types';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
-import { RUN_STATUS_META } from '@/lib/status';
-import { cn } from '@/lib/utils';
 import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -72,24 +70,6 @@ function parseRunTab(value: string | null): RunTab {
   // `find`, not `includes(value as RunTab)`: casting the argument would assert the very thing
   // this function exists to check.
   return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
-}
-
-/** The one status pill on this page; colour and label both come from the status module. */
-function RunStatusBadge({ status }: { status: RunStatus }) {
-  const meta = RUN_STATUS_META[status];
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'text-xs',
-        meta.textClass,
-        meta.bgClass,
-        meta.border === 'dashed' ? 'border-dashed border-current/45' : 'border-current/25'
-      )}
-    >
-      {meta.label}
-    </Badge>
-  );
 }
 
 function formatTimestamp(dateStr: string | null | undefined): string {
@@ -275,7 +255,7 @@ function OverviewTab({ run }: { run: RunDetail }) {
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Status</dt>
               <dd className="mt-0.5">
-                <RunStatusBadge status={run.status} />
+                <StatusBadge status={run.status} className="text-xs" />
               </dd>
             </div>
             <div className={detailItemClassName}>
@@ -577,7 +557,7 @@ function RunDetailContent() {
           >
             {run.name}
           </h1>
-          <RunStatusBadge status={run.status} />
+          <StatusBadge status={run.status} className="text-xs" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

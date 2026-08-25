@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { TablePagination } from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,8 +19,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { processStatusMeta } from '@/lib/status';
-import { cn } from '@/lib/utils';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -63,16 +61,6 @@ function RowCount({ job }: { job: IngestionJobListItem }): React.ReactElement {
     );
   }
   return <span className="tabular-nums">{NUMBER.format(job.row_count)}</span>;
-}
-
-function StatusBadge({ status }: { status: string }): React.ReactElement {
-  // Ingestion-job states share the run status tokens; `lib/status.ts` owns the mapping.
-  const meta = processStatusMeta(status);
-  return (
-    <Badge variant="outline" className={cn(meta.textClass, meta.bgClass, 'border-current/25')}>
-      {meta.label}
-    </Badge>
-  );
 }
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {

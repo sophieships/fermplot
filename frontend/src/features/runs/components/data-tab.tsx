@@ -6,6 +6,7 @@ import type { RunChartExportFormat } from '@/components/charts/export-run-chart'
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { hasRunTimeSeriesPoints } from '@/components/charts/run-time-series-options';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -204,15 +205,17 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           samplesTruncated ||
           assayResultsUnavailable ||
           samplesUnavailable) && (
-          <output className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-            The assay overlay is incomplete.
-            {assayResultsUnavailable && ' Assay results could not be loaded.'}
-            {samplesUnavailable && ' Samples could not be loaded.'}
-            {assayResultsTruncated &&
-              ` Loaded ${assayResults.length} of ${assayResultTotal} results.`}
-            {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
-            remaining records are not plotted.
-          </output>
+          <Alert variant="warning" className="px-3 py-2">
+            <AlertDescription className="block">
+              The assay overlay is incomplete.
+              {assayResultsUnavailable && ' Assay results could not be loaded.'}
+              {samplesUnavailable && ' Samples could not be loaded.'}
+              {assayResultsTruncated &&
+                ` Loaded ${assayResults.length} of ${assayResultTotal} results.`}
+              {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
+              remaining records are not plotted.
+            </AlertDescription>
+          </Alert>
         )}
         <PlotBuilder
           variables={data.variables}

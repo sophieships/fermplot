@@ -12,6 +12,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -237,15 +238,16 @@ function ComparisonWarningCard({ group }: { group: ComparisonWarningGroup }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <div
-      className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+    <Alert
+      variant="warning"
+      className="px-3 py-2"
       data-testid={`comparison-warning-${group.code}`}
       data-warning-count={group.count}
     >
-      <div className="font-medium">{group.label}</div>
-      <div>{group.summary}</div>
+      <AlertTitle>{group.label}</AlertTitle>
+      <AlertDescription className="block">{group.summary}</AlertDescription>
       {group.details.length > 0 && (
-        <Collapsible open={open} onOpenChange={setOpen}>
+        <Collapsible open={open} onOpenChange={setOpen} className="col-start-2">
           <CollapsibleTrigger className="mt-1 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2 hover:no-underline">
             {open ? 'Hide details' : 'Show details'}
           </CollapsibleTrigger>
@@ -262,7 +264,7 @@ function ComparisonWarningCard({ group }: { group: ComparisonWarningGroup }) {
           </CollapsibleContent>
         </Collapsible>
       )}
-    </div>
+    </Alert>
   );
 }
 
@@ -875,12 +877,15 @@ export default function ComparisonView() {
               ) : comparison ? (
                 <div className="space-y-4">
                   {alignmentFallbackNotice && (
-                    <div
-                      className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100"
+                    <Alert
+                      variant="info"
+                      className="px-3 py-2"
                       data-testid="alignment-fallback-notice"
                     >
-                      {alignmentFallbackNotice}
-                    </div>
+                      <AlertDescription className="block">
+                        {alignmentFallbackNotice}
+                      </AlertDescription>
+                    </Alert>
                   )}
                   <ComparisonWarnings comparison={comparison} runNames={runNames} />
                   {emptyState ? (

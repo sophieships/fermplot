@@ -104,13 +104,13 @@ export function MetricDetailPanel({
             <Badge variant="secondary">{CATEGORY_LABELS[metric.measurement_category]}</Badge>
           )}
           {!metric.is_reviewed && (
-            <Badge variant="outline" className="border-amber-500 text-amber-600">
+            <Badge variant="outline" className="border-warning/30 bg-warning-bg text-warning">
               <IconAlertCircle className="h-3 w-3 mr-1" />
               Needs Review
             </Badge>
           )}
           {metric.is_reviewed && (
-            <Badge variant="outline" className="border-green-500 text-green-600">
+            <Badge variant="outline" className="border-success/30 bg-success-bg text-success">
               <IconCheck className="h-3 w-3 mr-1" />
               Reviewed
             </Badge>

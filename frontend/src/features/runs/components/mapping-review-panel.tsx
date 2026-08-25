@@ -2,6 +2,7 @@
 
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -208,10 +209,12 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         {emptyCatalog && (
           // Without this the picker is an empty dropdown, which reads as a broken control
           // rather than as a workspace that has no vocabulary to map onto yet.
-          <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
-            The metric catalog is empty — an administrator must seed it before columns can be
-            mapped.
-          </p>
+          <Alert variant="warning" className="px-3 py-2">
+            <AlertDescription className="block">
+              The metric catalog is empty — an administrator must seed it before columns can be
+              mapped.
+            </AlertDescription>
+          </Alert>
         )}
         {loading ? (
           <Skeleton className="h-56 w-full" />

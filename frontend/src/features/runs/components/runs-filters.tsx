@@ -96,7 +96,7 @@ export function RunsFilters({
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 justify-between">
         <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 flex-1">
           <div className="relative flex-1 min-w-[200px] max-w-md lg:max-w-lg xl:max-w-xl">
-            <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
+            <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
             <Input
               placeholder="Search runs..."
               value={filters.searchQuery}
@@ -159,7 +159,7 @@ export function RunsFilters({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-          <p className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+          <p className="text-sm text-muted-foreground whitespace-nowrap">
             {filteredTotal === 0
               ? 'No matching runs'
               : `Showing ${rangeStart}–${rangeEnd} of ${filteredTotal}`}

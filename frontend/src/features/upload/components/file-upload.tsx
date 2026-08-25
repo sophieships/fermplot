@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { apiClient } from '@/lib/api';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import {
@@ -312,15 +313,20 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
                 : 'Select the timezone for datetime values in your data'}
             </p>
             {timezoneStatus === 'error' && (
-              <p
+              <Alert
                 id="timezone-status"
+                variant="warning"
+                // Kept assertive: this fires while the user is mid-form, and the select it
+                // describes cannot be used correctly until it is read.
                 role="alert"
-                className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200"
+                className="mt-2 px-3 py-2 text-xs"
               >
-                {selectedTimezone
-                  ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
-                  : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
-              </p>
+                <AlertDescription className="block text-xs">
+                  {selectedTimezone
+                    ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
+                    : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
+                </AlertDescription>
+              </Alert>
             )}
           </div>
           <div className="text-center">
@@ -355,83 +361,67 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
       )}
 
       {backendResponse && (
-        <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-md">
-          <h4 className="text-sm font-medium text-green-800 dark:text-green-300 mb-2">
+        <Alert variant="success" className="mt-4 p-4">
+          <AlertTitle className="mb-2">
             {backendResponse.is_duplicate
               ? 'Duplicate upload recognized'
               : 'Upload Analysis Complete'}
-          </h4>
-          {backendResponse.is_duplicate ? (
-            <p className="text-xs text-green-700 dark:text-green-400">
-              This file already exists in run{' '}
-              <span className="font-mono text-green-800 dark:text-green-300">
-                {backendResponse.run_id}
-              </span>
-              . No new rows were added.
-            </p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-green-700 dark:text-green-400">Rows Processed:</span>
-                <span className="font-mono text-green-800 dark:text-green-300">
-                  {backendResponse.rows_processed}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-green-700 dark:text-green-400">Columns Detected:</span>
-                <span className="font-mono text-green-800 dark:text-green-300">
-                  {backendResponse.columns_detected.length}
-                </span>
-              </div>
-              <div className="mt-3">
-                <span className="text-green-700 dark:text-green-400">Time Ranges:</span>
-                <div className="mt-1 max-h-24 overflow-y-auto">
-                  {Object.entries(backendResponse.time_ranges)
-                    .slice(0, 5)
-                    .map(([variable, range]) => (
-                      <div key={variable} className="flex justify-between text-xs">
-                        <span className="text-green-600 dark:text-green-400 truncate max-w-[120px]">
-                          {variable}:
-                        </span>
-                        <span className="font-mono text-green-700 dark:text-green-300">
-                          {formatTimeRange(range)}
-                        </span>
+          </AlertTitle>
+          <AlertDescription className="block text-xs">
+            {backendResponse.is_duplicate ? (
+              <p>
+                This file already exists in run{' '}
+                <span className="font-mono">{backendResponse.run_id}</span>. No new rows were added.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-current/80">Rows Processed:</span>
+                  <span className="font-mono">{backendResponse.rows_processed}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-current/80">Columns Detected:</span>
+                  <span className="font-mono">{backendResponse.columns_detected.length}</span>
+                </div>
+                <div className="mt-3">
+                  <span className="text-current/80">Time Ranges:</span>
+                  <div className="mt-1 max-h-24 overflow-y-auto">
+                    {Object.entries(backendResponse.time_ranges)
+                      .slice(0, 5)
+                      .map(([variable, range]) => (
+                        <div key={variable} className="flex justify-between text-xs">
+                          <span className="text-current/80 truncate max-w-[120px]">
+                            {variable}:
+                          </span>
+                          <span className="font-mono">{formatTimeRange(range)}</span>
+                        </div>
+                      ))}
+                    {Object.keys(backendResponse.time_ranges).length > 5 && (
+                      <div className="text-xs text-current/80 italic">
+                        ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
                       </div>
-                    ))}
-                  {Object.keys(backendResponse.time_ranges).length > 5 && (
-                    <div className="text-xs text-green-600 dark:text-green-400 italic">
-                      ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
+            )}
+            <div className="mt-3">
+              <Link href={`/runs/${backendResponse.run_id}`} className="font-medium underline">
+                View run
+              </Link>{' '}
+              &mdash; opening it automatically in a moment...
             </div>
-          )}
-          <div className="mt-3 text-xs text-green-600 dark:text-green-400">
-            <Link
-              href={`/runs/${backendResponse.run_id}`}
-              className="font-medium text-green-700 underline dark:text-green-300"
-            >
-              View run
-            </Link>{' '}
-            &mdash; opening it automatically in a moment...
-          </div>
-          {backendResponse.resolution_status && (
-            <ResolutionStatusDisplay status={backendResponse.resolution_status} />
-          )}
-        </div>
+            {backendResponse.resolution_status && (
+              <ResolutionStatusDisplay status={backendResponse.resolution_status} />
+            )}
+          </AlertDescription>
+        </Alert>
       )}
 
       {uploadMessage && (
-        <div
-          className={`mt-4 p-3 rounded-md text-sm text-center ${
-            isSuccess
-              ? 'bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-              : 'bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400'
-          }`}
-        >
-          {uploadMessage}
-        </div>
+        <Alert variant={isSuccess ? 'success' : 'error'} className="mt-4 p-3">
+          <AlertDescription className="block text-center">{uploadMessage}</AlertDescription>
+        </Alert>
       )}
     </div>
   );
@@ -455,7 +445,7 @@ function ResolutionStatusDisplay({
   }
 
   return (
-    <div className="mt-4 border-t border-green-200/60 pt-3 text-xs text-green-700 dark:text-green-300">
+    <div className="mt-4 border-t border-current/25 pt-3 text-xs">
       <div className="font-medium mb-2">Metric Resolution</div>
       {hasAutoCreated && (
         <div className="mb-2">
@@ -470,7 +460,7 @@ function ResolutionStatusDisplay({
               <li key={column}>
                 {column} &rarr; {data.selected}
                 {data.candidates.length > 1 && (
-                  <span className="text-green-600 dark:text-green-400">
+                  <span className="text-current/80">
                     {' '}
                     (candidates: {data.candidates.join(', ')})
                   </span>

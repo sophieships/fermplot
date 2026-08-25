@@ -28,9 +28,7 @@ import { AgGridReact } from 'ag-grid-react';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { runStatusMeta } from '@/lib/status';
-import { cn } from '@/lib/utils';
+import { StatusBadge } from '@/components/ui/badge';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import type { GroupingOption, RunView } from '../types';
 import { GroupHeaderRenderer } from './group-header-renderer';
@@ -101,20 +99,7 @@ export function formatDuration(hours: number | undefined): string {
 function StatusCellRenderer({ data }: ICellRendererParams) {
   const status = data?.data?.status;
   if (!status) return null;
-  const meta = runStatusMeta(status);
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'text-xs',
-        meta.textClass,
-        meta.bgClass,
-        meta.border === 'dashed' ? 'border-dashed border-current/45' : 'border-current/25'
-      )}
-    >
-      {meta.label}
-    </Badge>
-  );
+  return <StatusBadge status={status} className="text-xs" />;
 }
 
 export function mergeVisibleSelection(

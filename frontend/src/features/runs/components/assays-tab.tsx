@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -231,12 +232,14 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         </CardHeader>
         <CardContent>
           {!loading && !error && (samplesTruncated || resultsTruncated) && (
-            <output className="mb-3 block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-              Assay data is incomplete.
-              {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}
-              {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
-              remaining records are not shown.
-            </output>
+            <Alert variant="warning" className="mb-3 px-3 py-2">
+              <AlertDescription className="block">
+                Assay data is incomplete.
+                {resultsTruncated && ` Loaded ${results.length} of ${resultTotal} results.`}
+                {samplesTruncated && ` Loaded ${samples.length} of ${sampleTotal} samples.`} The
+                remaining records are not shown.
+              </AlertDescription>
+            </Alert>
           )}
           {loading ? (
             <Skeleton className="h-40 w-full" />

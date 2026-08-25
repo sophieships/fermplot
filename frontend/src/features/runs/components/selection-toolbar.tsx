@@ -32,14 +32,16 @@ export function SelectionToolbar({
   return (
     <div
       className={cn(
-        'sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 p-3 bg-blue-50/90 backdrop-blur supports-[backdrop-filter]:bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg',
+        // The selection bar is interactive chrome, so it wears --primary/--accent teal, not a
+        // status colour: nothing about having runs selected is good, bad or in progress.
+        'sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-accent/90 p-3 backdrop-blur supports-[backdrop-filter]:bg-accent/70',
         className
       )}
     >
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 bg-blue-500 rounded-full" />
-          <span className="text-sm font-medium text-blue-900 dark:text-blue-100">
+          <div className="w-2 h-2 bg-primary rounded-full" />
+          <span className="text-sm font-medium text-accent-foreground">
             {selectedCount} {selectedCount === 1 ? 'run' : 'runs'} selected
           </span>
         </div>
@@ -48,7 +50,7 @@ export function SelectionToolbar({
           variant="ghost"
           size="sm"
           onClick={onClearSelection}
-          className="text-blue-700 dark:text-blue-300 hover:text-blue-900 dark:hover:text-blue-100 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+          className="text-primary hover:text-accent-foreground hover:bg-accent"
         >
           <IconX className="h-4 w-4 mr-1" />
           Clear selection
@@ -64,7 +66,7 @@ export function SelectionToolbar({
             disabled={Boolean(compareDisabledReason)}
             title={compareDisabledReason}
             aria-describedby={compareReasonId}
-            className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+            className="border-primary/30 text-primary hover:bg-accent hover:text-accent-foreground"
             data-testid="compare-runs-button"
           >
             <IconChartLine className="h-4 w-4 mr-2" />
@@ -72,7 +74,7 @@ export function SelectionToolbar({
           </Button>
         )}
         {compareDisabledReason && (
-          <span id={compareReasonId} className="max-w-48 text-xs text-blue-700 dark:text-blue-300">
+          <span id={compareReasonId} className="max-w-48 text-xs text-muted-foreground">
             {compareDisabledReason}
           </span>
         )}
@@ -98,7 +100,7 @@ export function SelectionToolbar({
           size="sm"
           onClick={() => onExport('csv')}
           aria-label="Export CSV"
-          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+          className="border-primary/30 text-primary hover:bg-accent hover:text-accent-foreground"
         >
           <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
           <span className="hidden sm:inline">{'Export '}</span>CSV
@@ -109,7 +111,7 @@ export function SelectionToolbar({
           size="sm"
           onClick={() => onExport('json')}
           aria-label="Export JSON"
-          className="border-blue-200 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+          className="border-primary/30 text-primary hover:bg-accent hover:text-accent-foreground"
         >
           <IconDownload className="h-4 w-4 mr-1 sm:mr-2" />
           <span className="hidden sm:inline">{'Export '}</span>JSON
@@ -126,7 +128,7 @@ export function SelectionToolbar({
             title={archiveDisabledReason}
             aria-describedby={archiveReasonId}
             aria-label="Archive"
-            className="border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50"
+            className="border-error/30 text-error hover:bg-error-bg hover:text-error"
             data-testid="archive-runs-button"
           >
             <IconArchive className="h-4 w-4 sm:mr-2" />
@@ -134,7 +136,7 @@ export function SelectionToolbar({
           </Button>
         )}
         {archiveDisabledReason && (
-          <span id={archiveReasonId} className="max-w-48 text-xs text-blue-700 dark:text-blue-300">
+          <span id={archiveReasonId} className="max-w-48 text-xs text-muted-foreground">
             {archiveDisabledReason}
           </span>
         )}
