@@ -4,7 +4,6 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 
-import { SERIES_COLORS } from '@/components/charts/run-time-series-layout';
 import { PlotBuilder } from '@/features/runs/components/plot-builder';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
@@ -54,15 +53,22 @@ function renderBuilder(overrides: Partial<React.ComponentProps<typeof PlotBuilde
 
 describe('PlotBuilder', () => {
   it("lists each axis with its unit and a swatch in the chart's colour", () => {
-    renderBuilder();
+    // The swatch reads the same `--chart-*` token the curve does, so setting
+    // slot 1 here is what the chart would be drawn with.
+    document.documentElement.style.setProperty('--chart-1', 'rebeccapurple');
+    try {
+      renderBuilder();
 
-    expect(screen.getByTestId('plot-axis-1')).toHaveTextContent('Y1%');
-    expect(screen.getByTestId('plot-axis-2')).toHaveTextContent('Y2pH');
-    // The chart colours by position in `variables`, and the axis line takes the
-    // colour of the first variable on it.
-    expect(screen.getByTestId('plot-axis-swatch-1')).toHaveStyle({
-      backgroundColor: SERIES_COLORS[0],
-    });
+      expect(screen.getByTestId('plot-axis-1')).toHaveTextContent('Y1%');
+      expect(screen.getByTestId('plot-axis-2')).toHaveTextContent('Y2pH');
+      // The chart colours by position in `variables`, and the axis line takes
+      // the colour of the first variable on it.
+      expect(screen.getByTestId('plot-axis-swatch-1')).toHaveStyle({
+        backgroundColor: 'rebeccapurple',
+      });
+    } finally {
+      document.documentElement.style.removeProperty('--chart-1');
+    }
   });
 
   it('toggles a variable off the plot', async () => {

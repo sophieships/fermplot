@@ -11,8 +11,8 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useTheme } from 'next-themes';
 import { useEffect, useRef, useState } from 'react';
+import { useChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -57,7 +57,7 @@ export function RunTimeSeriesChart({
   assayResults,
   samples,
 }: RunTimeSeriesChartProps) {
-  const { resolvedTheme } = useTheme();
+  const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
@@ -101,7 +101,7 @@ export function RunTimeSeriesChart({
 
   const option = hasRunTimeSeriesPoints(data)
     ? buildRunTimeSeriesOption(data, layout, {
-        isDark: resolvedTheme === 'dark',
+        theme,
         width,
         overlay,
       })

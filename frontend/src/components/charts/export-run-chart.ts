@@ -8,6 +8,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+import { lightChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
@@ -133,7 +134,7 @@ export function exportRunChart({
   try {
     chart.setOption({
       ...buildRunTimeSeriesOption(data, layout, {
-        isDark: false,
+        theme: lightChartTheme(),
         width: EXPORT_WIDTH_PX,
         overlay,
         // No slider on a published figure, and so no band reserved to clear one:

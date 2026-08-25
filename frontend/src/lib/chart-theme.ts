@@ -112,6 +112,26 @@ export function lightChartTheme(): ChartTheme {
 }
 
 /**
+ * Whether two snapshots would draw the same chart.
+ *
+ * A fresh read is a fresh object, and handing one to a chart costs a rebuild:
+ * `echarts-for-react` is given `notMerge`, which resets the user's zoom. So the
+ * hook keeps the previous snapshot unless a value actually moved.
+ */
+export function chartThemeEquals(left: ChartTheme, right: ChartTheme): boolean {
+  return (
+    left.axis === right.axis &&
+    left.grid === right.grid &&
+    left.event === right.event &&
+    left.foreground === right.foreground &&
+    left.card === right.card &&
+    left.mutedForeground === right.mutedForeground &&
+    left.series.length === right.series.length &&
+    left.series.every((color, slot) => color === right.series[slot])
+  );
+}
+
+/**
  * The chart tokens for the theme currently on screen.
  *
  * Read during the first client render rather than in an effect, so a chart's
@@ -128,7 +148,8 @@ export function useChartTheme(): ChartTheme {
     // The theme is the trigger, not an input: it is the document's tokens that
     // change behind the same variable names, and only re-reading them shows it.
     void resolvedTheme;
-    setChartTheme(readChartTheme());
+    const next = readChartTheme();
+    setChartTheme((previous) => (chartThemeEquals(previous, next) ? previous : next));
   }, [resolvedTheme]);
 
   return chartTheme;

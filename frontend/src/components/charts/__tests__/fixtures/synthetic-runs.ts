@@ -132,4 +132,26 @@ export const sixUnitRun: RunDataResponse = {
   metadata: {},
 };
 
+/**
+ * One series in a narrow band well away from zero, for the extent rule: a value
+ * axis that anchors at zero drops the top of this curve into a flat line across
+ * the top of the plot, and the rendered tick labels are the only place that
+ * shows.
+ */
+export const narrowBandRun: RunDataResponse = {
+  run_id: 'run-narrow-band',
+  run_name: 'Narrow band run',
+  unified_time: [0, 1, 2, 3],
+  variables: [
+    {
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      unit: 'AU',
+      times: [0, 1, 2, 3],
+      values: [0.2, 0.5, 0.7, 0.9],
+    },
+  ],
+  metadata: {},
+};
+
 export const syntheticRuns = [fourUnitRun, singleUnitRun, sixUnitRun];

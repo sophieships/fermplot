@@ -11,17 +11,27 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../run-time-series-chart';
+import type { ChartTheme } from '@/lib/chart-theme';
+import { NO_VALUE } from '@/lib/format-measurement';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
 import {
   BOTTOM_BAND_PX,
   buildRunTimeSeriesOption,
+  formatRunTooltip,
   type RunTimeSeriesOption,
   X_AXIS_BAND_PX,
 } from '../run-time-series-option';
 import type { RunTimeSeriesSeries } from '../run-time-series-options';
-import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
+import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
+import {
+  fourUnitRun,
+  narrowBandRun,
+  singleUnitRun,
+  sixUnitRun,
+  syntheticRuns,
+} from './fixtures/synthetic-runs';
 
 // SVG rather than canvas because happy-dom cannot paint a 2d context. As in
 // src/components/dashboard/__tests__/usage-chart.test.tsx, this only proves
@@ -61,10 +71,10 @@ afterEach(() => {
 
 function optionFor(
   data: (typeof syntheticRuns)[number],
-  overrides: { isDark?: boolean; width?: number | null } = {}
+  overrides: { theme?: ChartTheme; width?: number | null } = {}
 ): RunTimeSeriesOption {
   return buildRunTimeSeriesOption(data, defaultAxisAssignment(data.variables), {
-    isDark: overrides.isDark ?? false,
+    theme: overrides.theme ?? TEST_CHART_THEME,
     width: overrides.width ?? null,
   });
 }
@@ -308,7 +318,7 @@ describe('buildRunTimeSeriesOption bottom band', () => {
     const grid = buildRunTimeSeriesOption(
       fourUnitRun,
       defaultAxisAssignment(fourUnitRun.variables),
-      { isDark: false, width: RENDER_WIDTH, drawsZoomSlider: false }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH, drawsZoomSlider: false }
     ).grid as { bottom: number };
 
     expect(grid.bottom).toBe(X_AXIS_BAND_PX);
@@ -426,15 +436,17 @@ describe('buildRunTimeSeriesOption rendering', () => {
     });
   });
 
-  it('keeps the dark theme axis colours', () => {
-    const dark = optionFor(fourUnitRun, { isDark: true });
+  // The builder is pure in the theme, which is what lets the toggle recolour a
+  // mounted chart: nothing here reads the document.
+  it('takes its axis colours from the theme it is handed', () => {
+    const dark = optionFor(fourUnitRun, { theme: TEST_DARK_CHART_THEME });
 
-    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject([
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-      { color: '#e5e7eb' },
-    ]);
+    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject(
+      Array.from({ length: 4 }, () => ({ color: TEST_DARK_CHART_THEME.axis }))
+    );
+    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.axisLabel)).toMatchObject(
+      Array.from({ length: 4 }, () => ({ color: TEST_CHART_THEME.axis }))
+    );
   });
 });
 
@@ -447,7 +459,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: ['pH'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option).map((axis) => axis.name)).toEqual([
@@ -477,12 +489,14 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       sharedAxis,
       { ...layout, hidden: ['DO'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     // Colours stay indexed off data.variables, so CO2 keeps the second colour
     // rather than inheriting the hidden DO's first one.
-    expect(yAxes(option)[0].axisLine).toMatchObject({ lineStyle: { color: '#22c55e' } });
+    expect(yAxes(option)[0].axisLine).toMatchObject({
+      lineStyle: { color: TEST_CHART_THEME.series[1] },
+    });
     expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
   });
 
@@ -493,7 +507,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: ['DO'] },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option).map((axis) => axis.position)).toEqual(['left', 'right', 'right']);
@@ -509,7 +523,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     const option = buildRunTimeSeriesOption(
       fourUnitRun,
       { ...layout, hidden: fourUnitRun.variables.map((variable) => variable.variable_name) },
-      { isDark: false, width: RENDER_WIDTH }
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
     expect(yAxes(option)).toHaveLength(4);
@@ -526,7 +540,7 @@ describe('buildRunTimeSeriesOption axis colours', () => {
     const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
     const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
 
-    expect(seriesColors).toEqual(['#2563eb', '#22c55e', '#f59e42', '#a855f7']);
+    expect(seriesColors).toEqual(TEST_CHART_THEME.series.slice(0, 4));
     expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
       seriesColors.map((color) => ({ lineStyle: { color } }))
     );
@@ -536,7 +550,7 @@ describe('buildRunTimeSeriesOption axis colours', () => {
   // theme colour it had before this branch.
   it('leaves a single axis the neutral theme colour', () => {
     expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
-      lineStyle: { color: '#333' },
+      lineStyle: { color: TEST_CHART_THEME.axis },
     });
   });
 });
@@ -558,5 +572,107 @@ describe('buildRunTimeSeriesOption single-unit runs', () => {
     expect(yAxes(option)[0].name).toBe('%');
     expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
     expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
+  });
+});
+
+/**
+ * The numbers on the left-hand value axis of a rendered chart.
+ *
+ * ECharts right-aligns a left-hand axis's tick labels and centres the x axis's,
+ * so `text-anchor` is what separates the two on a single-axis chart.
+ */
+function leftAxisTickLabels(container: HTMLElement): number[] {
+  return [...container.querySelectorAll('text')]
+    .filter((text) => text.getAttribute('text-anchor') === 'end')
+    .map((text) => Number(text.textContent))
+    .filter((value) => Number.isFinite(value));
+}
+
+// Rule 2. `type: 'value'` with no `scale` anchors the axis at zero, so a curve
+// living between 0.2 and 0.9 was drawn as a near-flat line across the top of the
+// plot -- every sample inside the extent, and none of them readable. Only the
+// rendered ticks show it; the option looks the same either way.
+describe('buildRunTimeSeriesOption value extents', () => {
+  it('scales the axis to the data rather than to zero', () => {
+    const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
+    const ticks = leftAxisTickLabels(container);
+
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.min(...ticks)).toBeLessThanOrEqual(0.2);
+    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(0.9);
+    // The zero anchor this replaces: it would have put a 0 tick on the axis.
+    expect(ticks).not.toContain(0);
+  });
+
+  it('marks every value axis as scaled', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+
+    for (const axis of yAxes(option)) expect(axis).toMatchObject({ scale: true });
+    expect(option.xAxis).toMatchObject({ scale: true });
+  });
+});
+
+// Rule 1. A monotone spline through decimated process data invents readings
+// between the samples, and an ease-in shows values the run never had.
+describe('buildRunTimeSeriesOption honesty', () => {
+  it('never smooths a series, never bridges a null and never animates', () => {
+    const option = optionFor(fourUnitRun, { width: 1200 });
+
+    expect(option.animation).toBe(false);
+    for (const series of lineSeries(option)) {
+      expect(series.smooth).toBe(false);
+      expect(series.connectNulls).toBe(false);
+    }
+  });
+});
+
+describe('formatRunTooltip', () => {
+  const units = new Map([['Dissolved Oxygen (%)', '%']]);
+
+  it('heads the tooltip with the elapsed time and gives every value its unit', () => {
+    const html = formatRunTooltip(
+      [
+        {
+          axisValue: 18.46,
+          marker: '<span></span>',
+          seriesName: 'Dissolved Oxygen (%)',
+          value: [18.46, 18.420000000000002],
+        },
+      ],
+      units
+    );
+
+    expect(html).toContain('t = 18.5 h');
+    expect(html).toContain('18.42 %');
+    expect(html).not.toContain('18.420000000000002');
+  });
+
+  it('prints a series it has no unit for without one', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 1, seriesName: 'Dissolved Oxygen (assay)', value: [1, 42] }],
+      units
+    );
+
+    expect(html).toContain('Dissolved Oxygen (assay): 42');
+  });
+
+  it('prints a gap in the record as the no-value dash', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 2, seriesName: 'Dissolved Oxygen (%)', value: [2, null] }],
+      units
+    );
+
+    expect(html).toContain(`Dissolved Oxygen (%): ${NO_VALUE}`);
+  });
+
+  // A series is named after a metric's display name, which is workspace data.
+  it('escapes a series name', () => {
+    const html = formatRunTooltip(
+      [{ axisValue: 0, seriesName: '<img src=x onerror=alert(1)>', value: [0, 1] }],
+      units
+    );
+
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img');
   });
 });

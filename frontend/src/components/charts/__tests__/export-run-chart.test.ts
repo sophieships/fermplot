@@ -1,5 +1,6 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIGHT_CHART_CLASS } from '@/lib/chart-theme';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
@@ -175,14 +176,33 @@ describe('exportRunChart SVG', () => {
     expect(svg).toMatch(/<rect[^>]*fill="#ffffff"/);
   });
 
-  // The white background alone would not catch this: a dark-theme figure keeps
-  // it and draws near-invisible #e5e7eb axes on top. #333 is the light axis
-  // colour and #60a5fa a dark-only series colour, so the pair separates them.
+  // The white background alone would not catch a dark-theme figure: it keeps
+  // the background and draws near-invisible axes on top. The light values live
+  // in the stylesheet, under the `.chart-light` block `lightChartTheme` reads
+  // through, and happy-dom applies no stylesheet -- so what is asserted here is
+  // that the export reads through that element and never off the document root,
+  // which is what the UI's own theme is on. The colours themselves are a Chrome
+  // check.
   it('draws in the light theme whatever the UI is set to', async () => {
-    const svg = await exportedSVG();
+    document.documentElement.style.setProperty('--chart-axis', 'rebeccapurple');
+    const original = window.getComputedStyle.bind(window);
+    const readClasses: string[] = [];
+    const spy = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((element: Element, pseudo?: string | null) => {
+        readClasses.push((element as HTMLElement).className);
+        return original(element, pseudo);
+      });
 
-    expect(svg).toContain('#333');
-    expect(svg).not.toContain('#60a5fa');
+    try {
+      const svg = await exportedSVG();
+
+      expect(readClasses).toContain(LIGHT_CHART_CLASS);
+      expect(svg).not.toContain('rebeccapurple');
+    } finally {
+      spy.mockRestore();
+      document.documentElement.style.removeProperty('--chart-axis');
+    }
   });
 
   // The instance is sized 1200px wide; an option budgeted for a different width
