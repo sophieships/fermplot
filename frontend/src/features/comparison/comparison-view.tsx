@@ -229,7 +229,9 @@ function ComparisonWarningCard({ group }: { group: ComparisonWarningGroup }) {
 
   return (
     <Alert
-      variant="warning"
+      // Decimation is information -- the server kept the extrema and said so --
+      // while every other code reports something the data itself is missing.
+      variant={group.code === 'series_downsampled' ? 'info' : 'warning'}
       className="px-3 py-2"
       data-testid={`comparison-warning-${group.code}`}
       data-warning-count={group.count}

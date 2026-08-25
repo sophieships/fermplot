@@ -148,9 +148,11 @@ describe('DataTab assay overlay', () => {
 
     render(<DataTab runId="run-1" refreshKey={0} />);
 
-    expect(
-      await screen.findByText('Showing 2 of 50,000 points per variable (min/max preserved).')
-    ).toBeInTheDocument();
+    const notice = await screen.findByTestId('downsampling-notice');
+
+    expect(notice).toHaveTextContent('Showing 2 of 50,000 points per variable — extrema preserved');
+    // The shared Alert, so the notice reads the way every other banner does.
+    expect(notice).toHaveAttribute('data-slot', 'alert');
   });
 
   it('stays quiet when the server returned every stored point', async () => {
@@ -167,7 +169,7 @@ describe('DataTab assay overlay', () => {
     render(<DataTab runId="run-1" refreshKey={0} />);
 
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
-    expect(screen.queryByText(/min\/max preserved/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('downsampling-notice')).not.toBeInTheDocument();
   });
 
   it('passes later-page samples and results to the chart', async () => {

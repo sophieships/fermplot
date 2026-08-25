@@ -251,9 +251,14 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
           </Alert>
         )}
         {downsampling && (
-          <output className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-            {`Showing ${downsampling.returned.toLocaleString()} of ${downsampling.original.toLocaleString()} points per variable (min/max preserved).`}
-          </output>
+          // Information, not a fault: the server decimated for the wire and kept
+          // the extrema, so nothing the reader can see is missing a peak. That is
+          // why it is `info` and why the sentence says what was preserved.
+          <Alert variant="info" className="px-3 py-2" data-testid="downsampling-notice">
+            <AlertDescription className="block">
+              {`Showing ${downsampling.returned.toLocaleString()} of ${downsampling.original.toLocaleString()} points per variable — extrema preserved`}
+            </AlertDescription>
+          </Alert>
         )}
         <PlotBuilder
           variables={data.variables}
