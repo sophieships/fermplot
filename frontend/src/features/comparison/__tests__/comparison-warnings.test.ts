@@ -51,6 +51,22 @@ describe('groupComparisonWarnings', () => {
     expect(group.details).toHaveLength(6);
   });
 
+  it('reports the points actually kept when the backend sends the counts', () => {
+    const warnings = [runAId, runBId].map((runId) => ({
+      ...downsampleWarning(runId, 'OD600'),
+      detail: {
+        run_id: runId,
+        variable_name: 'OD600',
+        point_count: 1000,
+        original_point_count: 24_500,
+      },
+    })) as RunComparisonWarning[];
+
+    const [group] = groupComparisonWarnings(buildComparison(warnings));
+
+    expect(group.summary).toBe('2 series downsampled, keeping 2,000 of 49,000 points');
+  });
+
   it('reports the point budget the backend actually applied', () => {
     const warnings = [downsampleWarning(runAId, 'OD600'), downsampleWarning(runBId, 'OD600')];
 

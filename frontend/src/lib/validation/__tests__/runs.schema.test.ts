@@ -205,6 +205,43 @@ describe('RunDataResponseSchema', () => {
     ).toThrow(/sorted in ascending order/);
   });
 
+  it('parses a response that predates the downsampling fields', () => {
+    const parsed = RunDataResponseSchema.parse(baseRunData);
+
+    expect(parsed.downsampled).toBeUndefined();
+    expect(parsed.variables[0].original_point_count).toBeUndefined();
+  });
+
+  it('carries the downsampling flags and counts when the server sends them', () => {
+    const parsed = RunDataResponseSchema.parse({
+      ...baseRunData,
+      downsampled: true,
+      downsample_method: 'minmax',
+      variables: [
+        {
+          ...baseRunData.variables[0],
+          original_point_count: 50_000,
+          downsampled: true,
+        },
+      ],
+    });
+
+    expect(parsed.downsampled).toBe(true);
+    expect(parsed.downsample_method).toBe('minmax');
+    expect(parsed.variables[0].original_point_count).toBe(50_000);
+    expect(parsed.variables[0].downsampled).toBe(true);
+  });
+
+  it('rejects a downsample_method the client cannot render', () => {
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        downsampled: true,
+        downsample_method: 'lttb',
+      })
+    ).toThrow();
+  });
+
   it('rejects unified_time when it is not a sorted union', () => {
     expect(() =>
       RunDataResponseSchema.parse({

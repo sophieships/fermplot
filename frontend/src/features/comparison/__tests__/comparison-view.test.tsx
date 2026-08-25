@@ -288,6 +288,30 @@ describe('ComparisonView', () => {
     ]);
   });
 
+  it('shows the pre-decimation count in the raw column', () => {
+    const rows = comparisonSeriesTableRows(
+      {
+        ...mockComparison,
+        series: [
+          {
+            ...mockComparison.series[0],
+            points: [
+              { time_hours: 0, value: 0.5, quality: 'good' },
+              { time_hours: 1, value: 0.7, quality: 'good' },
+            ],
+            point_count: 2,
+            original_point_count: 8400,
+            downsampled: true,
+          },
+        ],
+      } as never,
+      new Map([[runAId, 'Run A']])
+    );
+
+    expect(rows[0].plottedPoints).toBe(2);
+    expect(rows[0].rawPoints).toBe(8400);
+  });
+
   it('computes absolute-mode y-axis extents from plotted points only', () => {
     const extents = comparisonMetricExtents({
       ...mockComparison,

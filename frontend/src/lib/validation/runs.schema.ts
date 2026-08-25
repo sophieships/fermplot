@@ -226,6 +226,9 @@ export const RunComparisonSeriesSchema = z
     unit: z.string().min(1).nullable().optional(),
     points: z.array(RunComparisonPointSchema),
     point_count: z.number().int().nonnegative(),
+    // Optional: a server predating the per-variable downsampling work sends no
+    // original count, and its responses must keep parsing.
+    original_point_count: z.number().int().nonnegative().optional(),
     downsampled: z.boolean(),
   })
   .superRefine((series, ctx) => {
@@ -352,6 +355,9 @@ export const RunDataVariableSchema = z
     unit: z.string().min(1).nullable().optional(),
     times: z.array(z.number()),
     values: z.array(z.number().nullable()),
+    // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
+    original_point_count: z.number().int().nonnegative().optional(),
+    downsampled: z.boolean().optional(),
   })
   .superRefine((variable, ctx) => {
     if (variable.times.length !== variable.values.length) {
@@ -380,6 +386,8 @@ export const RunDataResponseSchema = z
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    downsampled: z.boolean().optional(),
+    downsample_method: z.literal('minmax').nullable().optional(),
   })
   .superRefine((data, ctx) => {
     data.unified_time.forEach((time, idx) => {

@@ -135,6 +135,41 @@ describe('DataTab assay overlay', () => {
     expect(screen.getByText(/none of them carried a numeric value/)).toBeInTheDocument();
   });
 
+  it('says how much of each variable the server dropped', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue({
+      run_id: 'run-1',
+      downsampled: true,
+      downsample_method: 'minmax',
+      variables: [
+        { ...variables[0], original_point_count: 50_000, downsampled: true },
+        { ...variables[1], original_point_count: 2, downsampled: false },
+      ],
+    } as never);
+
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    expect(
+      await screen.findByText('Showing 2 of 50,000 points per variable (min/max preserved).')
+    ).toBeInTheDocument();
+  });
+
+  it('stays quiet when the server returned every stored point', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue({
+      run_id: 'run-1',
+      downsampled: false,
+      variables: variables.map((entry) => ({
+        ...entry,
+        original_point_count: entry.times.length,
+        downsampled: false,
+      })),
+    } as never);
+
+    render(<DataTab runId="run-1" refreshKey={0} />);
+
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.queryByText(/min\/max preserved/)).not.toBeInTheDocument();
+  });
+
   it('passes later-page samples and results to the chart', async () => {
     render(<DataTab runId="run-1" refreshKey={0} />);
 

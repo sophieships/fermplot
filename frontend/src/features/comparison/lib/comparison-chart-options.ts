@@ -86,7 +86,10 @@ export function comparisonSeriesTableRows(
       metricName: series.variable_display_name,
       unit: series.unit ?? '--',
       plottedPoints: plotted.length,
-      rawPoints: series.point_count,
+      // Pre-decimation count when the server sends it: `point_count` is the
+      // number of points in the response, so a "raw" column reading it could
+      // never show how much decimation dropped (#563).
+      rawPoints: series.original_point_count ?? series.point_count,
       latestValue: latest?.value,
       qualitySummary: summarizeQuality(series),
     };
