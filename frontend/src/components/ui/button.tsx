@@ -10,6 +10,10 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90',
+        // The one orange action a screen is allowed. Hover darkens rather than fades so the
+        // contrast pair (--cta / --cta-foreground) survives the interaction in both themes;
+        // `bg-cta/90` would blend towards the page and lighten it in light mode.
+        cta: 'bg-cta text-cta-foreground shadow-xs hover:bg-[color-mix(in_oklab,var(--cta)_88%,black)] focus-visible:ring-ring/50',
         destructive:
           'bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
         outline:
