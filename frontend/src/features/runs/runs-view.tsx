@@ -112,6 +112,7 @@ function RunsViewContent() {
     page,
     setPage,
     correctPage,
+    sort,
     debouncedSearch,
     updateFilters,
     clearFilters,
@@ -140,6 +141,9 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
+      // Absent unless the reader chose an order, so the server's newest-first default is
+      // the one thing an unsorted list can be.
+      ...(sort ? { sort: sort.field, order: sort.order } : {}),
     }),
     [
       debouncedSearch,
@@ -155,6 +159,7 @@ function RunsViewContent() {
       filters.tag,
       offset,
       scaleL,
+      sort,
     ]
   );
 
@@ -168,6 +173,10 @@ function RunsViewContent() {
       const facetParams = { ...discoveryParams };
       delete facetParams.limit;
       delete facetParams.offset;
+      // Facets are counts; ordering them by a run column would be meaningless and the
+      // route does not take the params at all.
+      delete facetParams.sort;
+      delete facetParams.order;
       const [response, facetResponse] = await Promise.all([
         runsAPI.list(discoveryParams, { signal: controller.signal }),
         runsAPI.facets(facetParams, { signal: controller.signal }).catch((facetError) => {

@@ -20,6 +20,7 @@ from sqlalchemy import (
     func,
     literal,
     not_,
+    nullslast,
     or_,
     select,
     true,
@@ -80,6 +81,8 @@ from app.schemas.runs import (
     RunFacetsResponse,
     RunEventSummary,
     RunListResponse,
+    RunSortField,
+    RunSortOrder,
     RunSummary,
     RunUpdate,
     ProcessPhaseCreate,
@@ -315,6 +318,48 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
             raw_tags.contains([tag]),
         )
     return query
+
+
+# The SQL each allowlisted sort field orders by.
+#
+# Three of them are not columns: `program`, `site` and `scale_l` live in the `metadata`
+# JSONB (mapped as `Run.run_metadata`) and reuse the same typed extraction the discovery
+# filters and the summary columns use, so a row sorts by exactly the value the list prints.
+#
+# `duration_hours` is the span between the run's absolute timestamps. It deliberately does
+# not reproduce the measurement-extent fallback `_measured_durations` applies to a run that
+# carries no timestamps at all: that fallback is a grouped scan of the measurements table,
+# and a global ORDER BY would have to run it over the whole corpus for every page. Runs with
+# no absolute span sort together at the end instead.
+_RUN_SORT_EXPRESSIONS = {
+    "name": Run.name,
+    "status": Run.status,
+    "start_time": Run.run_start_ts_utc,
+    "end_time": Run.run_end_ts_utc,
+    "duration_hours": Run.run_end_ts_utc - Run.run_start_ts_utc,
+    "created_at": Run.created_at,
+    "program": _metadata_text("program"),
+    "site": _metadata_text("site"),
+    "scale_l": _metadata_number("scale_l", Float),
+}
+DEFAULT_RUN_SORT: RunSortField = "created_at"
+DEFAULT_RUN_SORT_ORDER: RunSortOrder = "desc"
+
+
+def _run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
+    """ORDER BY for the run list: the requested field, then `id` as the tiebreaker.
+
+    `id DESC` trails every sort, not only the default one. Paging is offset-based, so two
+    runs that tie on the sort field have to keep a stable relative order between requests
+    or one row can appear on two pages while another appears on none.
+
+    Nulls sink in both directions. Postgres floats them to the top of a DESC sort, which
+    would put every run with no end time above every run that has one -- the rows with
+    nothing to say about the ordering, first.
+    """
+    expression = _RUN_SORT_EXPRESSIONS[sort]
+    directed = expression.desc() if order == "desc" else expression.asc()
+    return [nullslast(directed), Run.id.desc()]
 
 
 def _run_summary_columns():
@@ -813,12 +858,20 @@ def _get_scoped_run_or_404(
 async def list_runs(
     request: Request,
     filters: RunDiscoveryFilters = Depends(_run_discovery_filters),
+    sort: RunSortField = DEFAULT_RUN_SORT,
+    order: RunSortOrder = DEFAULT_RUN_SORT_ORDER,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List workspace runs with server-side discovery filters and pagination."""
+    """List workspace runs with server-side discovery filters, ordering and pagination.
+
+    Ordering is the server's job because the list is paged: a client can only reorder the
+    50 rows it was sent, which is the wrong answer for "the oldest run in the workspace"
+    (#560). `sort` names one of the allowlisted fields and `order` its direction; the
+    defaults reproduce the newest-first order the list has always had.
+    """
     total_query = _apply_run_discovery_filters(
         scope_workspace_query(db.query(Run), Run.workspace_id, actor),
         filters,
@@ -833,7 +886,7 @@ async def list_runs(
         filters,
     )
     rows = (
-        summary_query.order_by(Run.created_at.desc(), Run.id.desc())
+        summary_query.order_by(*_run_sort_criteria(sort, order))
         .offset(offset)
         .limit(limit)
         .all()

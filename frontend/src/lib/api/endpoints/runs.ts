@@ -14,6 +14,8 @@ import {
   RunFacetsResponseSchema,
   type RunListResponse,
   RunListResponseSchema,
+  type RunSortField,
+  type RunSortOrder,
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
@@ -53,6 +55,13 @@ export interface RunsListParams {
   campaign?: string;
   seed?: number;
   tag?: readonly string[];
+  /**
+   * Server-side ordering. The list is paged, so the only ordering a reader can act on is
+   * the one the database applied -- sorting the 50 rows already on screen cannot answer
+   * "the oldest run in this workspace" (#560). Omitted, the server returns newest first.
+   */
+  sort?: RunSortField;
+  order?: RunSortOrder;
   limit?: number;
   offset?: number;
 }
@@ -70,7 +79,10 @@ export const runsAPI = {
       schema: RunListResponseSchema,
     }),
 
-  facets: (params?: Omit<RunsListParams, 'limit' | 'offset'>, config: RequestConfig = {}) =>
+  facets: (
+    params?: Omit<RunsListParams, 'limit' | 'offset' | 'sort' | 'order'>,
+    config: RequestConfig = {}
+  ) =>
     apiClient.get<RunFacetsResponse>('/runs/facets', {
       ...config,
       params: params ? { ...params } : undefined,

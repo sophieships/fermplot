@@ -85,6 +85,56 @@ beforeEach(() => {
   });
 });
 
+// A sorted list is a link worth sending, and the order has to reach the server: the client
+// only ever holds 50 of a thousand rows, so it cannot answer "the oldest run" itself (#560).
+describe('RunsView with a sort in the URL', () => {
+  it('forwards the sort field and order to the runs request', async () => {
+    mocks.searchParams = new URLSearchParams('sort=start_time&order=asc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: 'start_time', order: 'asc' }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('asks for no order at all when the URL names none', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    const [params] = vi.mocked(runsAPI.list).mock.calls[0];
+    expect(params).not.toHaveProperty('sort');
+    expect(params).not.toHaveProperty('order');
+  });
+
+  // The server 422s on a field outside its allowlist, and a 422 here replaces the whole
+  // list with an error card — the trap `experiment_id` fell into (#470).
+  it('drops a sort field the server would reject', async () => {
+    mocks.searchParams = new URLSearchParams('sort=workspace_id&order=asc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).not.toHaveProperty('sort');
+  });
+
+  it('never sends the order to the facets route', async () => {
+    mocks.searchParams = new URLSearchParams('sort=name&order=desc');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.facets).toHaveBeenCalled());
+    const [facetParams] = vi.mocked(runsAPI.facets).mock.calls[0];
+    expect(facetParams).not.toHaveProperty('sort');
+    expect(facetParams).not.toHaveProperty('order');
+  });
+});
+
 // The command palette's only lever on this view is the URL it lands on, so the params it
 // writes have to survive all the way into the request.
 describe('RunsView with palette filter params in the URL', () => {

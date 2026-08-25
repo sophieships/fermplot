@@ -4,6 +4,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce, useDebouncedCallback } from 'use-debounce';
 import { UuidSchema } from '@/lib/validation/common.schema';
+import {
+  type RunSortField,
+  RunSortFieldSchema,
+  type RunSortOrder,
+  RunSortOrderSchema,
+} from '@/lib/validation/runs.schema';
 import type { RunsFilterState } from '../types';
 import { RunStatus } from '../types';
 
@@ -13,8 +19,20 @@ const FIRST_PAGE = 1;
 /** Whether a URL write becomes a history entry of its own, or overwrites the current one. */
 type HistoryMode = 'push' | 'replace';
 
+/**
+ * The order the list is in, or `null` for the server's default (newest first).
+ *
+ * `null` rather than a `created_at desc` literal so the default stays the server's to
+ * define and never appears in the URL -- a shared link says only what was chosen.
+ */
+export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
+
 /** The query string `filters` would produce; the URL keeps only non-default values. */
-function filtersToQueryString(filters: RunsFilterState, page: number): string {
+function filtersToQueryString(
+  filters: RunsFilterState,
+  page: number,
+  sort: RunSortState
+): string {
   const params = new URLSearchParams();
 
   if (filters.status !== 'all') params.set('status', filters.status);
@@ -30,8 +48,27 @@ function filtersToQueryString(filters: RunsFilterState, page: number): string {
   if (filters.campaign) params.set('campaign', filters.campaign);
   if (filters.experimentId) params.set('experiment_id', filters.experimentId);
   if (page > FIRST_PAGE) params.set('page', String(page));
+  if (sort) {
+    params.set('sort', sort.field);
+    params.set('order', sort.order);
+  }
 
   return params.toString();
+}
+
+/**
+ * The ordering the URL asks for, or none when it does not name a valid one.
+ *
+ * Both halves have to be recognised: the server 422s on a field outside its allowlist
+ * (`backend/app/schemas/runs.py`, `RunSortField`), and a 422 here replaces the whole list
+ * with an error card -- the same trap `experiment_id` fell into. A hand-edited or stale
+ * value degrades to the default order, which is always readable.
+ */
+function initialSort(searchParams: URLSearchParams): RunSortState {
+  const field = RunSortFieldSchema.safeParse(searchParams.get('sort'));
+  if (!field.success) return null;
+  const order = RunSortOrderSchema.safeParse(searchParams.get('order'));
+  return { field: field.data, order: order.success ? order.data : 'asc' };
 }
 
 /**
@@ -104,6 +141,7 @@ export function useRunsFilters() {
 
   const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
   const [page, setPageState] = useState<number>(() => initialPage(searchParams));
+  const [sort, setSortState] = useState<RunSortState>(() => initialSort(searchParams));
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
   // The query string the filter state currently reflects: what this hook last wrote, or
   // what it was mounted with. Anything else arriving on the URL came from outside — a
@@ -132,8 +170,8 @@ export function useRunsFilters() {
   );
 
   const updateUrl = useDebouncedCallback(
-    (newFilters: RunsFilterState, newPage: number) =>
-      writeUrl(filtersToQueryString(newFilters, newPage), 'replace'),
+    (newFilters: RunsFilterState, newPage: number, newSort: RunSortState) =>
+      writeUrl(filtersToQueryString(newFilters, newPage, newSort), 'replace'),
     300
   );
 
@@ -151,6 +189,7 @@ export function useRunsFilters() {
     const params = new URLSearchParams(queryString);
     setFilters(initialFilters(params));
     setPageState(initialPage(params));
+    setSortState(initialSort(params));
   }, [queryString, updateUrl]);
 
   const updateFilters = useCallback(
@@ -160,18 +199,18 @@ export function useRunsFilters() {
       // Page 7 of the old filter is not page 7 of the new one -- usually it does not exist
       // at all -- so a filter change starts the result set over.
       setPageState(FIRST_PAGE);
-      updateUrl(newFilters, FIRST_PAGE);
+      updateUrl(newFilters, FIRST_PAGE, sort);
     },
-    [filters, updateUrl]
+    [filters, sort, updateUrl]
   );
 
   // What `setPage` needs to write a URL, kept in a ref so the callback itself never
   // changes identity. The runs view reloads its list from an effect that depends on
   // `setPage`; a `setPage` rebuilt whenever `filters` or the router object changed would
   // make that effect refetch on every render.
-  const latest = useRef({ filters, writeUrl });
+  const latest = useRef({ filters, sort, writeUrl });
   useEffect(() => {
-    latest.current = { filters, writeUrl };
+    latest.current = { filters, sort, writeUrl };
   });
 
   /**
@@ -186,7 +225,10 @@ export function useRunsFilters() {
     (nextPage: number, history: HistoryMode) => {
       setPageState(nextPage);
       updateUrl.cancel();
-      latest.current.writeUrl(filtersToQueryString(latest.current.filters, nextPage), history);
+      latest.current.writeUrl(
+        filtersToQueryString(latest.current.filters, nextPage, latest.current.sort),
+        history
+      );
     },
     [updateUrl]
   );
@@ -202,6 +244,26 @@ export function useRunsFilters() {
    * here on Back -- the correction re-runs, and Back is trapped.
    */
   const correctPage = useCallback((nextPage: number) => movePage(nextPage, 'replace'), [movePage]);
+
+  /**
+   * Order the whole result set by one column, or return to the server's default.
+   *
+   * Written immediately and pushed, unlike a filter edit: a header click is one deliberate
+   * act with nothing to coalesce, and Back should undo it. The page resets because page 7
+   * of one order is not page 7 of another.
+   */
+  const setSort = useCallback(
+    (nextSort: RunSortState) => {
+      setSortState(nextSort);
+      setPageState(FIRST_PAGE);
+      updateUrl.cancel();
+      latest.current.writeUrl(
+        filtersToQueryString(latest.current.filters, FIRST_PAGE, nextSort),
+        'push'
+      );
+    },
+    [updateUrl]
+  );
 
   const clearFilters = useCallback(() => {
     const clearedFilters: RunsFilterState = {
@@ -220,9 +282,11 @@ export function useRunsFilters() {
     };
     setFilters(clearedFilters);
     setPageState(FIRST_PAGE);
+    // The order survives: it is not a filter, and clearing the filters is a request to see
+    // everything, not a request to see it in a different order.
     updateUrl.cancel();
-    writeUrl('', 'replace');
-  }, [updateUrl, writeUrl]);
+    writeUrl(filtersToQueryString(clearedFilters, FIRST_PAGE, sort), 'replace');
+  }, [sort, updateUrl, writeUrl]);
 
   const hasActiveFilters = useMemo(
     () =>
@@ -246,6 +310,8 @@ export function useRunsFilters() {
     page,
     setPage,
     correctPage,
+    sort,
+    setSort,
     debouncedSearch,
     updateFilters,
     clearFilters,
