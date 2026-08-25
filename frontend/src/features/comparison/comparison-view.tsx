@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -110,11 +110,7 @@ function RunSelectorRow({
         className="shrink-0"
       />
       <span className="text-sm font-medium truncate">{run.name}</span>
-      {run.status && (
-        <Badge variant="outline" className="text-xs shrink-0">
-          {run.status}
-        </Badge>
-      )}
+      {run.status && <StatusBadge status={run.status} className="text-xs shrink-0" />}
     </label>
   );
 }

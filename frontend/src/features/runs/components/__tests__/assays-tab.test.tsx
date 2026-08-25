@@ -184,6 +184,43 @@ describe('AssaysTab', () => {
     expect(row).toContain('clear');
   });
 
+  // "good ✓ / suspect ! / bad ✕ -- always glyph + label": the cell used to print
+  // the wire enum, which is neither a word nor readable without colour.
+  it('renders each quality flag as a glyph and a label, never the raw enum', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: (['good', 'suspect', 'bad'] as const).map((quality, index) => ({
+        id: `q${index}`,
+        sample_id: 's1',
+        run_id: RUN_ID,
+        measurement_type_id: `m${index}`,
+        metric_code: `metric-${quality}`,
+        metric_display_name: `Metric ${index}`,
+        value_numeric: index,
+        unit_symbol: 'g/L',
+        quality,
+        created_at: '2026-06-01T00:00:00Z',
+        updated_at: '2026-06-01T00:00:00Z',
+      })),
+      total: 3,
+      truncated: false,
+    } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Metric 0')).toBeInTheDocument());
+
+    const qualityCells = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => Array.from(row.querySelectorAll('td'))[7]);
+    expect(qualityCells.map((cell) => cell.textContent)).toEqual(['✓Good', '!Suspect', '✕Bad']);
+    // The glyph is decoration; the label is what a screen reader reads out.
+    for (const cell of qualityCells) {
+      expect(cell.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(screen.queryByText('suspect')).not.toBeInTheDocument();
+  });
+
   // #478: nine columns need roughly 900px, so below `md` the three read last come
   // off. Head and cells have to go together -- hiding a head alone shifts every
   // row one column left.

@@ -3,6 +3,7 @@
 import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { QualityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -21,6 +22,7 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import type { Quality } from '@/lib/validation/common.schema';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -55,7 +57,8 @@ interface AssayRow {
   unit: string | null;
   method: string | null;
   dilution: number | null;
-  quality: string;
+  /** Narrowed, not `string`: the badge is the only renderer and it needs the three-value union. */
+  quality: Quality;
   createdAt: string;
 }
 
@@ -291,7 +294,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableCell>{row.unit ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
-                      <TableCell>{row.quality}</TableCell>
+                      <TableCell>
+                        <QualityBadge quality={row.quality} />
+                      </TableCell>
                       <TableCell className={SECONDARY_COLUMN}>
                         {formatTimestamp(row.createdAt)}
                       </TableCell>

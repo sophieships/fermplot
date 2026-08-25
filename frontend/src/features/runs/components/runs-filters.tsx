@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { runStatusMeta } from '@/lib/status';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { experimentIdLabel } from '../lib/run-utils';
 import { type GroupingOption, RunStatus, type RunsFilterState } from '../types';
@@ -248,7 +249,7 @@ export function RunsFilters({
           <div className="flex flex-wrap gap-2">
             {filters.status !== 'all' && (
               <Badge variant="outline" className="pl-2 pr-1">
-                <span>Status: {filters.status}</span>
+                <span>Status: {runStatusMeta(filters.status).label}</span>
                 <button
                   type="button"
                   aria-label="Clear status filter"

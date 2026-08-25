@@ -137,7 +137,16 @@ describe('RunsFilters at phone width', () => {
     expect(row).toHaveClass('flex-wrap');
     // And the badge list inside it, which is the part that grows: eight filters
     // can be active at once, and it is the only row on this bar that can.
-    const badge = screen.getByText('Status: running');
+    const badge = screen.getByText('Status: Running');
     expect(badge.closest('.flex-wrap')).not.toBe(row);
+  });
+
+  // The chip and the select above it name the same filter; before this they
+  // disagreed -- "Completed" in the select, "completed" on the chip.
+  it('names the active status filter the way the select does', () => {
+    renderFilters({ status: RunStatus.COMPLETED });
+
+    expect(screen.getByText('Status: Completed')).toBeInTheDocument();
+    expect(screen.queryByText('Status: completed')).not.toBeInTheDocument();
   });
 });

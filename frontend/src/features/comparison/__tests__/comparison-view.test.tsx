@@ -475,6 +475,21 @@ describe('ComparisonView', () => {
     });
   });
 
+  // The picker is a status render site like any other: it must read the label from
+  // lib/status.ts, not print the wire enum the API happens to send.
+  it('labels run statuses in the picker in words, not raw enums', async () => {
+    renderWithProviders(<ComparisonView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Run A')).toBeInTheDocument();
+    });
+    const rows = screen.getAllByTestId('run-selector-row');
+    expect(rows[0]).toHaveTextContent('Completed');
+    expect(rows[1]).toHaveTextContent('Running');
+    expect(rows[2]).toHaveTextContent('Failed');
+    expect(screen.queryByText('completed')).not.toBeInTheDocument();
+  });
+
   it('filters runs when searching', async () => {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
       runs: (params?.search ? [mockRuns[0]] : mockRuns) as never,
