@@ -35,7 +35,8 @@ import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunView } from './types';
 
-// ag-grid was 253 kB of the /runs first load until this went dynamic.
+// The table is the heaviest thing on this route; the boundary keeps it off every other
+// one, and the skeleton is what /runs shows until it arrives.
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   ssr: false,
   loading: () => <RunsTableSkeleton />,
@@ -113,6 +114,7 @@ function RunsViewContent() {
     setPage,
     correctPage,
     sort,
+    setSort,
     debouncedSearch,
     updateFilters,
     clearFilters,
@@ -414,6 +416,8 @@ function RunsViewContent() {
               groupBy={groupBy}
               density={density}
               experimentNames={experimentNames}
+              sort={sort}
+              onSortChange={setSort}
             />
           </div>
           <div className="shrink-0">
