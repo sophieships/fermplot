@@ -241,13 +241,21 @@ class RunComparisonRequest(BaseModel):
 
 
 class RunDataVariable(BaseModel):
-    """Sparse time series data for a single variable within a run."""
+    """Sparse time series data for a single variable within a run.
+
+    Attributes:
+        original_point_count: Stored samples before decimation, so a client can
+            say how much of the series it is not seeing.
+        downsampled: True when `times` holds fewer points than were stored.
+    """
 
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None
     times: list[float]
     values: list[Optional[float]]
+    original_point_count: int
+    downsampled: bool = False
 
     @model_validator(mode="after")
     def _validate_series_lengths(self) -> "RunDataVariable":
@@ -255,22 +263,39 @@ class RunDataVariable(BaseModel):
             raise ValueError("times and values must have the same length")
         if self.times != sorted(self.times):
             raise ValueError("times must be sorted in ascending order")
+        if self.original_point_count < len(self.times):
+            raise ValueError("original_point_count cannot be smaller than the returned points")
+        if self.downsampled != (self.original_point_count > len(self.times)):
+            raise ValueError("downsampled must reflect original_point_count against times")
         return self
 
 
 class RunDataResponse(BaseModel):
-    """Run time-series response with global and per-variable time grids."""
+    """Run time-series response with global and per-variable time grids.
+
+    Attributes:
+        downsampled: True when at least one variable was decimated.
+        downsample_method: Algorithm that produced the reduced series, set only
+            when `downsampled` is true.
+    """
 
     run_id: str
     run_name: str
     unified_time: list[float]
     variables: list[RunDataVariable]
     metadata: Optional[dict[str, Any]] = None
+    downsampled: bool = False
+    downsample_method: Optional[Literal["minmax"]] = None
 
     @model_validator(mode="after")
     def _validate_variable_times(self) -> "RunDataResponse":
         if self.unified_time != sorted(set(self.unified_time)):
             raise ValueError("unified_time must be sorted and unique")
+
+        if self.downsampled != any(variable.downsampled for variable in self.variables):
+            raise ValueError("downsampled must reflect the per-variable flags")
+        if self.downsampled != (self.downsample_method is not None):
+            raise ValueError("downsample_method is set when and only when downsampled is true")
 
         unified_times = set(self.unified_time)
         for variable in self.variables:
@@ -317,12 +342,17 @@ class RunComparisonSeries(BaseModel):
     unit: Optional[str] = None
     points: list[RunComparisonPoint]
     point_count: int
+    original_point_count: int
     downsampled: bool = False
 
     @model_validator(mode="after")
     def _validate_points(self) -> "RunComparisonSeries":
         if self.point_count != len(self.points):
             raise ValueError("point_count must match points length")
+        if self.original_point_count < self.point_count:
+            raise ValueError("original_point_count cannot be smaller than point_count")
+        if self.downsampled != (self.original_point_count > self.point_count):
+            raise ValueError("downsampled must reflect original_point_count against point_count")
 
         times = [point.time_hours for point in self.points]
         if times != sorted(times):
