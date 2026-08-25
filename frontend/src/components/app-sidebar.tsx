@@ -17,9 +17,9 @@ import {
   IconUserPlus,
   IconUsers,
 } from '@tabler/icons-react';
-import Image from 'next/image';
 import Link from 'next/link';
 import type * as React from 'react';
+import { FermplotMark } from '@/components/brand/fermplot-mark';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { NavData } from '@/components/nav-data';
 import { NavMain } from '@/components/nav-main';
@@ -189,13 +189,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
           <SidebarMenuItem>
             <SidebarMenuButton asChild className="data-[slot=sidebar-menu-button]:!p-1.5">
               <Link href="/">
-                <Image
-                  src="/fermplot_logo.png"
-                  width={20}
-                  height={20}
-                  alt="fermPlot logo"
-                  className="!size-5"
-                />
+                <FermplotMark className="!size-5" />
                 <span className="text-base font-semibold">fermPlot</span>
               </Link>
             </SidebarMenuButton>

@@ -1,5 +1,5 @@
-import Image from 'next/image';
 import Link from 'next/link';
+import { FermplotMark } from '@/components/brand/fermplot-mark';
 
 /**
  * Chrome for the unauthenticated surfaces: one centred column, the logo, and
@@ -18,7 +18,7 @@ export default function AuthLayout({
           href="/login"
           className="flex items-center justify-center gap-2 self-center font-semibold"
         >
-          <Image src="/fermplot_logo.png" width={28} height={28} alt="" className="size-7" />
+          <FermplotMark className="size-7" />
           <span className="text-lg">fermPlot</span>
         </Link>
         {children}

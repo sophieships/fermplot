@@ -8,6 +8,7 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-brand: var(--brand);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -48,6 +49,9 @@
 
 :root {
   --radius: 0.625rem;
+  /* Brand accent: the mark's impeller and data points. Placeholder iris until the
+     palette direction is chosen; every brand-coloured surface reads this one token. */
+  --brand: #5b50e6;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -82,6 +86,7 @@
 }
 
 .dark {
+  --brand: #7b72ec;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

@@ -15,10 +15,6 @@ vi.mock('@/components/workspace-app-shell', () => ({
   ),
 }));
 
-vi.mock('next/image', () => ({
-  default: (props: { alt: string }) => <span role="img" aria-label={props.alt || 'logo'} />,
-}));
-
 afterEach(() => {
   cleanup();
 });

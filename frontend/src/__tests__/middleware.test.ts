@@ -78,7 +78,8 @@ describe('middleware', () => {
       '/api/runs',
       '/_next/static/chunk.js',
       '/favicon.ico',
-      '/fermplot_logo.png',
+      '/apple-touch-icon.png',
+      '/brand/fermplot-mark.svg',
       '/some-asset.webmanifest',
     ]) {
       expect(redirectTarget(path), path).toBeNull();

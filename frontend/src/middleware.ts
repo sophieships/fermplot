@@ -15,7 +15,7 @@ const PUBLIC_PREFIXES = [
   '/api',
   '/_next',
 ] as const;
-const PUBLIC_FILES = ['/favicon.ico', '/fermplot_logo.png'] as const;
+const PUBLIC_FILES = ['/favicon.ico'] as const;
 
 function sessionAuthEnabled(): boolean {
   return process.env.NEXT_PUBLIC_AUTH_MODE === 'jwt';
