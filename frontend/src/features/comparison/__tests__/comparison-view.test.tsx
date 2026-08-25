@@ -24,6 +24,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="comparison-chart" />,
 }));
 
+import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import ComparisonView, { mostActionableComparisonError } from '../comparison-view';
@@ -155,7 +156,7 @@ describe('ComparisonView', () => {
           },
         ],
       } as never,
-      false
+      TEST_CHART_THEME
     );
     const series = option.series as Array<{
       lineStyle: { width: number };
@@ -170,7 +171,7 @@ describe('ComparisonView', () => {
   });
 
   it('enables crosshair tooltip behavior for overlay comparisons', () => {
-    const option = buildComparisonChartOption(mockComparison as never, false);
+    const option = buildComparisonChartOption(mockComparison as never, TEST_CHART_THEME);
     const tooltip = option.tooltip as { axisPointer?: { type?: string } };
 
     expect(tooltip.axisPointer?.type).toBe('cross');
@@ -186,7 +187,7 @@ describe('ComparisonView', () => {
           name: index === 0 ? longRunName : run.name,
         })),
       } as never,
-      false
+      TEST_CHART_THEME
     );
     const legend = option.legend as {
       tooltip?: { confine?: boolean; extraCssText?: string; show?: boolean };
@@ -209,7 +210,7 @@ describe('ComparisonView', () => {
     expect(narrowMedia.query.maxWidth).toBe(600);
     expect(narrowMedia.option.legend).toMatchObject({ left: 8, right: 8 });
     expect(narrowMedia.option.legend.textStyle).toEqual({
-      color: '#333333',
+      color: TEST_CHART_THEME.foreground,
       width: 120,
       overflow: 'truncate',
       ellipsis: '…',
@@ -244,7 +245,7 @@ describe('ComparisonView', () => {
           },
         ],
       } as never,
-      false
+      TEST_CHART_THEME
     );
     const [series] = option.series as Array<{ data: Array<[string | number, number]> }>;
 
@@ -277,12 +278,14 @@ describe('ComparisonView', () => {
     expect(rows).toEqual([
       {
         key: `${runAId}-OD600`,
+        runId: runAId,
         runName: 'Run A',
         metricName: 'OD600',
         unit: 'AU',
         plottedPoints: 2,
         rawPoints: 2,
         latestValue: 0.7,
+        latestLabel: '0.7 AU',
         qualitySummary: 'good 1, suspect 1',
       },
     ]);
@@ -394,7 +397,7 @@ describe('ComparisonView', () => {
   });
 
   it('builds compact small-multiple options for a run and metric', () => {
-    const option = buildSmallMultipleChartOption(mockComparison as never, false, {
+    const option = buildSmallMultipleChartOption(mockComparison as never, TEST_CHART_THEME, {
       runId: runAId,
       metricName: 'OD600',
       yExtent: [0.4, 0.8],
@@ -474,8 +477,9 @@ describe('ComparisonView', () => {
     await waitFor(() => {
       expect(screen.getByTestId('comparison-series-table')).toBeInTheDocument();
     });
-    expect(screen.getByText('0.5')).toBeInTheDocument();
-    expect(screen.queryByText('9.9')).not.toBeInTheDocument();
+    // The cell carries the unit now (rule 3), so the bare number is not the text.
+    expect(screen.getByText('0.5 AU')).toBeInTheDocument();
+    expect(screen.queryByText('9.9 AU')).not.toBeInTheDocument();
   });
 
   it('renders heading', async () => {

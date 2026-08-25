@@ -31,6 +31,7 @@ import {
 import { Toggle } from '@/components/ui/toggle';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
+import { type ChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { logError } from '@/lib/error-utils';
 import type {
   RunComparisonMetric,
@@ -40,6 +41,7 @@ import type {
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { useComparisonParams } from './hooks/use-comparison-params';
+import { useRunColorSlots } from './hooks/use-run-color-slots';
 import {
   comparisonSeriesTableRows,
   metricLabel,
@@ -51,6 +53,7 @@ import {
   groupComparisonWarnings,
   withRunNames,
 } from './lib/comparison-warnings';
+import { runColor } from './lib/run-color-slots';
 
 // ECharts and react-window were 211 kB of the /analytics/compare first load.
 // The run picker and the metric selector are usable long before a comparison
@@ -113,15 +116,6 @@ function RunSelectorRow({
       {run.status && <StatusBadge status={run.status} className="text-xs shrink-0" />}
     </label>
   );
-}
-
-function formatValue(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '--';
-  return Number.isInteger(value)
-    ? String(value)
-    : value.toLocaleString(undefined, {
-        maximumFractionDigits: 4,
-      });
 }
 
 function comparisonFallbackKey({
@@ -315,9 +309,13 @@ function MissingSeriesSummary({
 function ComparisonResultsTable({
   comparison,
   runNames,
+  runSlots,
+  theme,
 }: {
   comparison: RunComparisonResponse;
   runNames: Map<string, string>;
+  runSlots: ReadonlyMap<string, number>;
+  theme: ChartTheme;
 }) {
   const rows = comparisonSeriesTableRows(comparison, runNames);
 
@@ -338,12 +336,23 @@ function ComparisonResultsTable({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.key}>
-              <TableCell className="max-w-56 truncate font-medium">{row.runName}</TableCell>
+              <TableCell className="max-w-56 font-medium">
+                <span className="flex min-w-0 items-center gap-2">
+                  {/* The run's chart colour, so a row can be matched to a curve. */}
+                  <span
+                    aria-hidden="true"
+                    data-testid={`comparison-run-swatch-${row.runId}`}
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: runColor(theme, runSlots, row.runId) }}
+                  />
+                  <span className="truncate">{row.runName}</span>
+                </span>
+              </TableCell>
               <TableCell>{row.metricName}</TableCell>
-              <TableCell>{row.unit}</TableCell>
+              <TableCell>{row.unit ?? '--'}</TableCell>
               <TableCell className="text-right">{row.plottedPoints}</TableCell>
               <TableCell className="text-right">{row.rawPoints}</TableCell>
-              <TableCell className="text-right">{formatValue(row.latestValue)}</TableCell>
+              <TableCell className="text-right">{row.latestLabel}</TableCell>
               <TableCell className="whitespace-nowrap text-muted-foreground">
                 {row.qualitySummary}
               </TableCell>
@@ -652,6 +661,11 @@ export default function ComparisonView() {
     };
   }, [loadComparison]);
 
+  // One assignment for the whole surface: the overlay, the small multiples, the
+  // legend and the table all colour a run through this map.
+  const runSlots = useRunColorSlots(selectedRunIds);
+  const chartTheme = useChartTheme();
+
   const runLookup = useMemo(() => {
     const lookup = new Map<string, { id: string; name: string }>();
     for (const run of comparison?.runs ?? []) {
@@ -894,9 +908,9 @@ export default function ComparisonView() {
                       minHeightClassName="min-h-[420px]"
                     >
                       {viewMode === 'grid' ? (
-                        <SmallMultiplesGrid comparison={comparison} />
+                        <SmallMultiplesGrid comparison={comparison} runSlots={runSlots} />
                       ) : (
-                        <ComparisonChart comparison={comparison} />
+                        <ComparisonChart comparison={comparison} runSlots={runSlots} />
                       )}
                     </FeatureErrorBoundary>
                   )}
@@ -920,7 +934,12 @@ export default function ComparisonView() {
                 </div>
               </CardHeader>
               <CardContent className="p-0">
-                <ComparisonResultsTable comparison={comparison} runNames={runNames} />
+                <ComparisonResultsTable
+                  comparison={comparison}
+                  runNames={runNames}
+                  runSlots={runSlots}
+                  theme={chartTheme}
+                />
                 <MissingSeriesSummary comparison={comparison} runNames={runNames} />
               </CardContent>
             </Card>
