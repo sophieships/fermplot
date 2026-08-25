@@ -4,6 +4,7 @@ import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
@@ -25,18 +26,16 @@ import { MetricsSkeleton } from './metrics-skeleton';
  */
 function MetricsHeader(): React.ReactElement {
   return (
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Metrics</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          The vocabulary uploaded columns are mapped onto. Every metric here can be assigned to a
-          column on a run&rsquo;s Mappings tab.
-        </p>
-      </div>
-      <Button asChild variant="outline" size="sm">
-        <Link href="/data-library">Back to Data Library</Link>
-      </Button>
-    </div>
+    <PageHeader
+      className="mb-4"
+      title="Metrics"
+      description="The vocabulary uploaded columns are mapped onto. Every metric here can be assigned to a column on a run’s Mappings tab."
+      actions={
+        <Button asChild variant="outline" size="sm">
+          <Link href="/data-library">Back to Data Library</Link>
+        </Button>
+      }
+    />
   );
 }
 

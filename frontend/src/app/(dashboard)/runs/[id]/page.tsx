@@ -6,15 +6,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -474,19 +467,6 @@ function RunDetailContent() {
   if (notFound && failureRunId === runId) {
     return (
       <PageContainer>
-        <Breadcrumb className="mb-4">
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <Link href="/runs">Runs</Link>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Not Found</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <h2 className="text-xl font-semibold mb-2">Run not found</h2>
           <p className="text-muted-foreground mb-4">
@@ -530,58 +510,36 @@ function RunDetailContent() {
 
   return (
     <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
-      <Breadcrumb className="min-w-0">
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/runs">Runs</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem className="min-w-0">
-            <BreadcrumbPage
-              className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]"
-              data-testid="run-detail-breadcrumb-page"
+      {/* No cta: every action here operates on a run that already exists. */}
+      <PageHeader
+        title={run.name}
+        titleProps={{ 'data-testid': 'run-detail-title' }}
+        titleAside={<StatusBadge status={run.status} className="text-xs" />}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const params = new URLSearchParams();
+                params.set('runs', String(runId));
+                router.push(`/analytics/compare?${params.toString()}`);
+              }}
+              data-testid="compare-run-button"
             >
-              {run.name}
-            </BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1
-            className="min-w-0 max-w-full break-words text-2xl font-bold [overflow-wrap:anywhere]"
-            data-testid="run-detail-title"
-          >
-            {run.name}
-          </h1>
-          <StatusBadge status={run.status} className="text-xs" />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const params = new URLSearchParams();
-              params.set('runs', String(runId));
-              router.push(`/analytics/compare?${params.toString()}`);
-            }}
-            data-testid="compare-run-button"
-          >
-            <IconChartLine className="h-4 w-4 mr-2" />
-            Compare
-          </Button>
-          <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
-          <RunActionsMenu
-            run={run}
-            onRunUpdated={setRun}
-            onArchived={() => router.push('/runs')}
-            workspaceRole={workspaceRole}
-          />
-        </div>
-      </div>
+              <IconChartLine className="h-4 w-4 mr-2" />
+              Compare
+            </Button>
+            <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
+            <RunActionsMenu
+              run={run}
+              onRunUpdated={setRun}
+              onArchived={() => router.push('/runs')}
+              workspaceRole={workspaceRole}
+            />
+          </>
+        }
+      />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} onRestored={setRun} workspaceRole={workspaceRole} />

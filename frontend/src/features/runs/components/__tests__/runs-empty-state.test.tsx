@@ -6,21 +6,17 @@ import { RunsEmptyState } from '../runs-empty-state';
 
 describe('RunsEmptyState', () => {
   describe('without filters', () => {
-    it('lists the onboarding steps in order', () => {
-      render(<RunsEmptyState />);
-
-      const steps = screen.getAllByRole('listitem').map((item) => item.textContent);
-      expect(steps).toEqual(ONBOARDING_STEPS.map((step, index) => `${index + 1}${step}`));
-    });
-
-    it('links the primary action to the upload page and the secondary to compare', () => {
+    it('offers exactly one way out: the upload page', () => {
       render(<RunsEmptyState />);
 
       expect(screen.getByRole('link', { name: /Upload a CSV/ })).toHaveAttribute('href', '/upload');
-      expect(screen.getByRole('link', { name: 'See a sample layout' })).toHaveAttribute(
-        'href',
-        '/analytics/compare'
-      );
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('leaves the first-run walkthrough to Help rather than restating it here', () => {
+      render(<RunsEmptyState />);
+
+      expect(screen.queryByText(ONBOARDING_STEPS[0])).not.toBeInTheDocument();
     });
 
     it('labels the shortcut hint with the modifier the current platform uses', async () => {
@@ -38,12 +34,11 @@ describe('RunsEmptyState', () => {
   });
 
   describe('with filters', () => {
-    it('offers clear filters instead of the onboarding steps', async () => {
+    it('offers clear filters instead of the upload path', async () => {
       const onClearFilters = vi.fn();
       render(<RunsEmptyState hasFilters onClearFilters={onClearFilters} />);
 
       expect(screen.queryByRole('link', { name: /Upload a CSV/ })).not.toBeInTheDocument();
-      expect(screen.queryByText(ONBOARDING_STEPS[0])).not.toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
       expect(onClearFilters).toHaveBeenCalledTimes(1);

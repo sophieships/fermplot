@@ -2,7 +2,9 @@
 
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -121,18 +123,10 @@ export default function AccessRequestsView(): React.ReactElement {
 
   return (
     <PageContainer className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <IconUserPlus className="size-6" />
-            Access Requests
-          </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            People who asked for a fermPlot account. Approving one creates the account, a workspace
-            they administer, and an invite link to set their password.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Access Requests"
+        description="People who asked for a fermPlot account. Approving one creates the account, a workspace they administer, and an invite link to set their password."
+      />
 
       <Tabs value={status} onValueChange={(value) => setStatus(value as AccessRequestStatus)}>
         <TabsList>
@@ -154,7 +148,11 @@ export default function AccessRequestsView(): React.ReactElement {
       ) : query.isPending ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : requests.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No {status} requests.</p>
+        <EmptyState
+          icon={IconUserPlus}
+          title={`No ${status} requests`}
+          description="Requests land here when someone asks for a fermPlot account."
+        />
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <Table>

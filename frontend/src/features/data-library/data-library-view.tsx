@@ -1,10 +1,12 @@
 'use client';
 
-import { IconRulerMeasure, IconUpload } from '@tabler/icons-react';
+import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -197,28 +199,32 @@ function DataLibraryContent(): React.ReactElement {
     // A hand-edited or stale `?page=` past the end: the workspace has ingestions, this
     // page just holds none of them, and the empty state below would say the opposite.
     sources = (
-      <div className="space-y-3">
-        <p className="text-muted-foreground text-sm">
-          Page {page} is past the end of this listing.
-        </p>
-        <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
-          Back to the first page
-        </Button>
-      </div>
+      <EmptyState
+        icon={IconDatabase}
+        title={`Page ${page} is past the end of this listing`}
+        description="This workspace has ingested files; this page just holds none of them."
+        action={
+          <Button variant="outline" size="sm" onClick={recoverToFirstPage}>
+            Back to the first page
+          </Button>
+        }
+      />
     );
   } else if (jobs.length === 0) {
     sources = (
-      <div className="space-y-3">
-        <p className="text-muted-foreground text-sm">
-          Nothing ingested yet. Every CSV you upload appears here with the run it landed in.
-        </p>
-        <Button asChild size="sm">
-          <Link href="/upload">
-            <IconUpload className="h-4 w-4" />
-            Upload a file
-          </Link>
-        </Button>
-      </div>
+      <EmptyState
+        icon={IconDatabase}
+        title="Nothing ingested yet"
+        description="Every CSV you upload appears here with the run it landed in."
+        action={
+          <Button asChild size="sm">
+            <Link href="/upload">
+              <IconUpload className="h-4 w-4" />
+              Upload a file
+            </Link>
+          </Button>
+        }
+      />
     );
   } else {
     sources = (
@@ -237,28 +243,28 @@ function DataLibraryContent(): React.ReactElement {
 
   return (
     <PageContainer className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Data Library</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            The files this workspace has ingested, and the metric vocabulary they are mapped onto.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/data-library/metrics">
-              <IconRulerMeasure className="h-4 w-4" />
-              Metric library
-            </Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Data Library"
+        description="The files this workspace has ingested, and the metric vocabulary they are mapped onto."
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/data-library/metrics">
+                <IconRulerMeasure className="h-4 w-4" />
+                Metric library
+              </Link>
+            </Button>
+            {/* Teal, not the orange cta: the one primary action on the way in lives on the
+                Upload screen itself, and this is a second door to it. */}
+            <Button asChild size="sm">
+              <Link href="/upload">
+                <IconUpload className="h-4 w-4" />
+                Upload
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
       <Card>
         <CardHeader>

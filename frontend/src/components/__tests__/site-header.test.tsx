@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pageTitleFromPathname, SiteHeader } from '../site-header';
+import { SiteHeader } from '../site-header';
 
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const routeMock = vi.hoisted(() => ({ pathname: '/runs' }));
@@ -21,39 +21,33 @@ vi.mock('@/components/theme-toggle', () => ({ ThemeToggleButton: () => null }));
 
 vi.mock('@/components/ui/sidebar', () => ({ SidebarTrigger: () => <button type="button" /> }));
 
-describe('pageTitleFromPathname', () => {
-  it.each([
-    ['/', 'Dashboard'],
-    ['/runs', 'Runs'],
-    ['/analytics/compare', 'Analytics / Compare'],
-    ['/data-library/metrics', 'Data Library / Metrics'],
-    ['/admin/service-principals', 'Admin / Service Principals'],
-    ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
-  ])('renders %s as %s', (pathname, expected) => {
-    expect(pageTitleFromPathname(pathname)).toBe(expected);
-  });
+function trail(): HTMLElement {
+  return screen.getByRole('navigation', { name: 'breadcrumb' });
+}
 
-  it('names the record when its page has resolved one', () => {
-    expect(
-      pageTitleFromPathname('/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Fed-batch 12')
-    ).toBe('Runs / Fed-batch 12');
-  });
-
-  it('ignores a resolved label on a route with no id to replace', () => {
-    expect(pageTitleFromPathname('/runs', 'Fed-batch 12')).toBe('Runs');
-  });
-});
-
-describe('SiteHeader', () => {
+describe('SiteHeader breadcrumbs', () => {
   beforeEach(() => {
     routeMock.pathname = '/runs';
     breadcrumbMock.override = null;
   });
 
-  it('titles the page from the route', () => {
+  it('shows the route as a single crumb', () => {
     render(<SiteHeader />);
 
-    expect(screen.getByText('Runs')).toBeInTheDocument();
+    expect(within(trail()).getByText('Runs')).toHaveAttribute('aria-current', 'page');
+    // A single-crumb trail has nowhere to go: the only crumb is the page itself.
+    expect(trail().querySelectorAll('a')).toHaveLength(0);
+  });
+
+  it('links the parent of a nested route', () => {
+    routeMock.pathname = '/analytics/compare';
+    render(<SiteHeader />);
+
+    expect(within(trail()).getByRole('link', { name: 'Analytics' })).toHaveAttribute(
+      'href',
+      '/analytics'
+    );
+    expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
   });
 
   it('shows the run name once the run page publishes it', () => {
@@ -61,7 +55,22 @@ describe('SiteHeader', () => {
     breadcrumbMock.override = 'Fed-batch 12';
     render(<SiteHeader />);
 
-    expect(screen.getByText('Runs / Fed-batch 12')).toBeInTheDocument();
+    expect(within(trail()).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
+    expect(within(trail()).getByText('Fed-batch 12')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks exactly one crumb as the current page', () => {
+    routeMock.pathname = '/data-library/metrics';
+    render(<SiteHeader />);
+
+    expect(trail().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+  });
+});
+
+describe('SiteHeader search', () => {
+  beforeEach(() => {
+    routeMock.pathname = '/runs';
+    breadcrumbMock.override = null;
   });
 
   it('opens the command palette from the search trigger', () => {

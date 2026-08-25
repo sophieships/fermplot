@@ -6,10 +6,13 @@ import { AppSidebar } from '../app-sidebar';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
+const routeMock = vi.hoisted(() => ({ pathname: '/' }));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
   usePendingAccessRequestCount: vi.fn(),
 }));
+
+vi.mock('next/navigation', () => ({ usePathname: () => routeMock.pathname }));
 
 vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   useKeyboardShortcuts: () => ({ openModal: shortcutMocks.openModal }),
@@ -28,43 +31,6 @@ vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
   },
 }));
 
-interface NavMainItemStub {
-  title: string;
-  url: string;
-  badge?: number | null;
-  items?: { title: string; url: string }[];
-}
-
-vi.mock('@/components/nav-main', () => ({
-  NavMain: ({ items }: { items: NavMainItemStub[] }) => (
-    <nav aria-label="Main">
-      {items.map((item) => (
-        <span key={item.url}>
-          <a href={item.url}>
-            {item.title}
-            {item.badge ? <span data-testid="badge">{item.badge}</span> : null}
-          </a>
-          {item.items?.map((child) => (
-            <a key={child.url} data-testid="nav-child" href={child.url}>
-              {child.title}
-            </a>
-          ))}
-        </span>
-      ))}
-    </nav>
-  ),
-}));
-vi.mock('@/components/nav-data', () => ({
-  NavData: ({ items }: { items: { name: string; url: string }[] }) => (
-    <nav aria-label="Data">
-      {items.map((item) => (
-        <a key={item.url} href={item.url}>
-          {item.name}
-        </a>
-      ))}
-    </nav>
-  ),
-}));
 vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
 
@@ -76,22 +42,49 @@ function renderSidebar() {
   );
 }
 
-describe('AppSidebar secondary navigation', () => {
+describe('AppSidebar information architecture', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.platformRoles = [];
     accessRequestMocks.pendingCount = null;
+    routeMock.pathname = '/';
   });
 
-  it('shows the Access requests link only to platform admins', () => {
+  it('groups the analysis and data surfaces under their headings', () => {
     renderSidebar();
-    expect(screen.queryByRole('link', { name: 'Access Requests' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Runs' })).toBeInTheDocument();
+
+    for (const label of ['Analyze', 'Data']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    for (const [name, href] of [
+      ['Dashboard', '/'],
+      ['Runs', '/runs'],
+      ['Compare', '/analytics/compare'],
+      ['Analytics', '/analytics'],
+      ['Upload', '/upload'],
+      ['Data Library', '/data-library'],
+      ['Metrics', '/data-library/metrics'],
+    ] as const) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
   });
 
-  it('links platform admins to /admin/access-requests', () => {
+  it('keeps the planned surfaces behind the feature flag', () => {
+    renderSidebar();
+
+    for (const name of ['Projects', 'Equipment', 'Team', 'Reports']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows the Admin group only to platform admins', () => {
+    renderSidebar();
+    expect(screen.queryByText('Admin')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Access Requests' })).not.toBeInTheDocument();
+
     authMocks.platformRoles = ['admin'];
     renderSidebar();
+    expect(screen.getByText('Admin')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Access Requests' })).toHaveAttribute(
       'href',
       '/admin/access-requests'
@@ -111,16 +104,16 @@ describe('AppSidebar secondary navigation', () => {
     });
   });
 
-  it('shows the pending count beside Access requests, and nothing when it is unknown', () => {
+  it('shows the pending count beside Access Requests, and nothing when it is unknown', () => {
     authMocks.platformRoles = ['admin'];
     accessRequestMocks.pendingCount = 3;
     const { unmount } = renderSidebar();
-    expect(screen.getByTestId('badge')).toHaveTextContent('3');
+    expect(screen.getByRole('status', { name: '3 pending' })).toHaveTextContent('3');
     unmount();
 
     accessRequestMocks.pendingCount = null;
     renderSidebar();
-    expect(screen.queryByTestId('badge')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('opens the help dialog through the shared modal state', async () => {
@@ -131,26 +124,6 @@ describe('AppSidebar secondary navigation', () => {
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('help');
   });
 
-  it('routes Runs straight to the run list with no redundant child', () => {
-    renderSidebar();
-
-    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
-    // The group previously carried a single "Run Viewer" child pointing at /runs too.
-    expect(screen.queryByText('Run Viewer')).not.toBeInTheDocument();
-    for (const child of screen.queryAllByTestId('nav-child')) {
-      expect(child).not.toHaveAttribute('href', '/runs');
-    }
-  });
-
-  it('links to the metric library from the data navigation', () => {
-    renderSidebar();
-
-    expect(screen.getByRole('link', { name: 'Metrics' })).toHaveAttribute(
-      'href',
-      '/data-library/metrics'
-    );
-  });
-
   it('routes no secondary item to a link', () => {
     renderSidebar();
 
@@ -158,5 +131,46 @@ describe('AppSidebar secondary navigation', () => {
     for (const title of ['Settings', 'Get Help', 'Search']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
     }
+  });
+});
+
+describe('AppSidebar active item', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.platformRoles = ['admin'];
+    accessRequestMocks.pendingCount = null;
+  });
+
+  function activeLinkNames(): string[] {
+    return screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('data-active') === 'true')
+      .map((link) => link.textContent ?? '');
+  }
+
+  it.each([
+    ['/', 'Dashboard'],
+    ['/runs', 'Runs'],
+    ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
+    ['/analytics', 'Analytics'],
+    // The nested routes are the reason the active item is resolved by longest match: the
+    // parent destination must not light up alongside its child.
+    ['/analytics/compare', 'Compare'],
+    ['/data-library', 'Data Library'],
+    ['/data-library/metrics', 'Metrics'],
+    ['/upload', 'Upload'],
+    ['/admin/access-requests', 'Access Requests'],
+  ])('marks exactly one item active on %s', (pathname, expected) => {
+    routeMock.pathname = pathname;
+    renderSidebar();
+
+    expect(activeLinkNames()).toEqual([expected]);
+  });
+
+  it('marks nothing active on a route no nav item owns', () => {
+    routeMock.pathname = '/settings/profile';
+    renderSidebar();
+
+    expect(activeLinkNames()).toEqual([]);
   });
 });
