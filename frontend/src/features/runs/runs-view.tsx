@@ -1,10 +1,13 @@
 'use client';
 
+import { IconUpload } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import {
@@ -424,6 +427,21 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <PageContainer fill>
+      {/* Runs are created by upload -- there is no "new run" anywhere in the product --
+          so the one cta this screen is allowed is the way to bring data in. */}
+      <PageHeader
+        className="mb-4 shrink-0"
+        title="Runs"
+        description="Every bioprocess run this workspace holds."
+        actions={
+          <Button variant="cta" asChild>
+            <Link href="/upload">
+              <IconUpload className="h-4 w-4" />
+              Upload
+            </Link>
+          </Button>
+        }
+      />
       <RunsViewErrorBoundary>
         <Suspense fallback={<RunsSkeleton />}>
           <RunsViewContent />

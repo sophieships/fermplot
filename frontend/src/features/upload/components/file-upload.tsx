@@ -13,6 +13,15 @@ import {
   FileUploadResponseSchema,
 } from '@/lib/validation/file-upload.schema';
 
+/**
+ * The file picker's id.
+ *
+ * Exported because the page header's "Upload files" action is a `<label>` for this input:
+ * the button that actually starts an upload lives at the bottom of this form, behind a
+ * file selection, so the screen's one primary action is the thing that gets you there.
+ */
+export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
+
 const FILE_KINDS: { value: FileKind; label: string }[] = [
   { value: 'timeseries', label: 'Time-series (continuous)' },
   { value: 'assay', label: 'Offline assay' },
@@ -210,7 +219,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
           multiple
           onChange={handleFileChange}
           className="sr-only"
-          id="file-browse-input"
+          id={FILE_BROWSE_INPUT_ID}
         />
         <p className="text-muted-foreground">
           {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
@@ -218,7 +227,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
         {/* A real button, not a line of blue text: the only affordance on the page was
             styled as prose and read as a caption. */}
         <label
-          htmlFor="file-browse-input"
+          htmlFor={FILE_BROWSE_INPUT_ID}
           className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
         >
           Browse for files

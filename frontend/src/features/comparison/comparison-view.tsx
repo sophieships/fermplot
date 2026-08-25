@@ -12,6 +12,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
+import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -701,120 +702,132 @@ export default function ComparisonView() {
 
   return (
     <div className="px-4 py-4 lg:px-6 2xl:px-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold">Compare Runs</h1>
-          <div className="mt-2 flex flex-wrap gap-2" data-testid="selected-runs-chips">
-            {selectedRuns.length === 0 ? (
-              <span className="text-sm text-muted-foreground">No runs selected</span>
-            ) : (
-              selectedRuns.map((run) => (
-                <Badge
-                  key={run.id}
-                  variant="secondary"
-                  className="flex max-w-72 items-center gap-1 pr-1"
-                  data-testid={`selected-run-chip-${run.id}`}
-                >
-                  <span className="truncate">{run.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeRun(String(run.id))}
-                    aria-label={`Remove ${run.name}`}
-                    className="ml-1 rounded-sm hover:bg-muted"
-                  >
-                    <IconX className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))
-            )}
-          </div>
-          {selectedMetrics.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-2" data-testid="selected-metrics-chips">
-              {selectedMetrics.map((metric) => (
-                <Badge key={metric} variant="outline" className="text-xs">
-                  {metric}
-                </Badge>
-              ))}
+      <PageHeader
+        className="mb-4 border-b pb-4"
+        title="Compare Runs"
+        actions={
+          <>
+            <div
+              className="flex items-center gap-1 rounded-md border p-0.5"
+              data-testid="view-toggle"
+            >
+              <Toggle
+                pressed={viewMode === 'overlay'}
+                onPressedChange={() => setViewMode('overlay')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Overlay view"
+              >
+                <IconChartLine className="mr-1 h-4 w-4" />
+                Overlay
+              </Toggle>
+              <Toggle
+                pressed={viewMode === 'grid'}
+                onPressedChange={() => setViewMode('grid')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Grid view"
+              >
+                <IconLayoutGrid className="mr-1 h-4 w-4" />
+                Grid
+              </Toggle>
             </div>
+            <div
+              className="flex items-center gap-1 rounded-md border p-0.5"
+              data-testid="alignment-toggle"
+            >
+              <Toggle
+                pressed={alignmentMode === 'absolute'}
+                onPressedChange={() => setAlignmentMode('absolute')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Absolute time"
+              >
+                <IconClock className="mr-1 h-4 w-4" />
+                Absolute
+              </Toggle>
+              <Toggle
+                pressed={alignmentMode === 'relative'}
+                onPressedChange={() => setAlignmentMode('relative')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Relative time"
+              >
+                <IconArrowsJoin className="mr-1 h-4 w-4" />
+                Relative
+              </Toggle>
+            </div>
+            <div
+              className="flex items-center gap-1 rounded-md border p-0.5"
+              data-testid="compatibility-toggle"
+            >
+              <Toggle
+                pressed={compatibilityMode === 'warn'}
+                onPressedChange={() => setCompatibilityMode('warn')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Warn compatibility mode"
+              >
+                Warn
+              </Toggle>
+              <Toggle
+                pressed={compatibilityMode === 'strict'}
+                onPressedChange={() => setCompatibilityMode('strict')}
+                size="sm"
+                className={SEGMENTED_TOGGLE_CLASS}
+                aria-label="Strict compatibility mode"
+              >
+                Strict
+              </Toggle>
+            </div>
+            {/* The comparison already reloads when the selection settles; this is the
+                explicit submit for a reader who wants it now, and the one cta the
+                screen is allowed. */}
+            <Button
+              variant="cta"
+              onClick={loadComparison}
+              disabled={selectedRunIds.length === 0}
+              data-testid="run-comparison-button"
+            >
+              Compare
+            </Button>
+          </>
+        }
+      >
+        <div className="mt-2 flex flex-wrap gap-2" data-testid="selected-runs-chips">
+          {selectedRuns.length === 0 ? (
+            <span className="text-sm text-muted-foreground">No runs selected</span>
+          ) : (
+            selectedRuns.map((run) => (
+              <Badge
+                key={run.id}
+                variant="secondary"
+                className="flex max-w-72 items-center gap-1 pr-1"
+                data-testid={`selected-run-chip-${run.id}`}
+              >
+                <span className="truncate">{run.name}</span>
+                <button
+                  type="button"
+                  onClick={() => removeRun(String(run.id))}
+                  aria-label={`Remove ${run.name}`}
+                  className="ml-1 rounded-sm hover:bg-muted"
+                >
+                  <IconX className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))
           )}
         </div>
-
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-          <div
-            className="flex items-center gap-1 rounded-md border p-0.5"
-            data-testid="view-toggle"
-          >
-            <Toggle
-              pressed={viewMode === 'overlay'}
-              onPressedChange={() => setViewMode('overlay')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Overlay view"
-            >
-              <IconChartLine className="mr-1 h-4 w-4" />
-              Overlay
-            </Toggle>
-            <Toggle
-              pressed={viewMode === 'grid'}
-              onPressedChange={() => setViewMode('grid')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Grid view"
-            >
-              <IconLayoutGrid className="mr-1 h-4 w-4" />
-              Grid
-            </Toggle>
+        {selectedMetrics.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="selected-metrics-chips">
+            {selectedMetrics.map((metric) => (
+              <Badge key={metric} variant="outline" className="text-xs">
+                {metric}
+              </Badge>
+            ))}
           </div>
-          <div
-            className="flex items-center gap-1 rounded-md border p-0.5"
-            data-testid="alignment-toggle"
-          >
-            <Toggle
-              pressed={alignmentMode === 'absolute'}
-              onPressedChange={() => setAlignmentMode('absolute')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Absolute time"
-            >
-              <IconClock className="mr-1 h-4 w-4" />
-              Absolute
-            </Toggle>
-            <Toggle
-              pressed={alignmentMode === 'relative'}
-              onPressedChange={() => setAlignmentMode('relative')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Relative time"
-            >
-              <IconArrowsJoin className="mr-1 h-4 w-4" />
-              Relative
-            </Toggle>
-          </div>
-          <div
-            className="flex items-center gap-1 rounded-md border p-0.5"
-            data-testid="compatibility-toggle"
-          >
-            <Toggle
-              pressed={compatibilityMode === 'warn'}
-              onPressedChange={() => setCompatibilityMode('warn')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Warn compatibility mode"
-            >
-              Warn
-            </Toggle>
-            <Toggle
-              pressed={compatibilityMode === 'strict'}
-              onPressedChange={() => setCompatibilityMode('strict')}
-              size="sm"
-              className={SEGMENTED_TOGGLE_CLASS}
-              aria-label="Strict compatibility mode"
-            >
-              Strict
-            </Toggle>
-          </div>
-        </div>
-      </div>
+        )}
+      </PageHeader>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div

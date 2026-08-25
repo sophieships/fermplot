@@ -22,6 +22,7 @@ import { SortableWidget } from '@/components/dashboard/sortable-widget';
 import { WIDGET_REGISTRY, type WidgetId } from '@/components/dashboard/widget-registry';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { useDashboardLayout } from '@/hooks/use-dashboard-layout';
 
@@ -53,34 +54,38 @@ export default function DashboardPage() {
 
   return (
     <PageContainer className="space-y-4">
-      <div className="flex items-center justify-between space-y-2">
-        <h2 className="text-3xl font-bold tracking-tight">Dashboard</h2>
-        <div className="flex items-center gap-2">
-          {isEditing && (
-            <Button variant="outline" size="sm" onClick={resetLayout}>
-              <IconRotateClockwise className="mr-2 h-4 w-4" />
-              Reset Layout
-            </Button>
-          )}
-          <Button
-            variant={isEditing ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setIsEditing(!isEditing)}
-          >
-            {isEditing ? (
-              <>
-                <IconCheck className="mr-2 h-4 w-4" />
-                Done Editing
-              </>
-            ) : (
-              <>
-                <IconEdit className="mr-2 h-4 w-4" />
-                Customize
-              </>
+      {/* No cta: the dashboard is where you look, not where you do something. */}
+      <PageHeader
+        title="Dashboard"
+        description="This workspace at a glance — recent activity, usage and totals."
+        actions={
+          <>
+            {isEditing && (
+              <Button variant="outline" size="sm" onClick={resetLayout}>
+                <IconRotateClockwise className="mr-2 h-4 w-4" />
+                Reset Layout
+              </Button>
             )}
-          </Button>
-        </div>
-      </div>
+            <Button
+              variant={isEditing ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setIsEditing(!isEditing)}
+            >
+              {isEditing ? (
+                <>
+                  <IconCheck className="mr-2 h-4 w-4" />
+                  Done Editing
+                </>
+              ) : (
+                <>
+                  <IconEdit className="mr-2 h-4 w-4" />
+                  Customize
+                </>
+              )}
+            </Button>
+          </>
+        }
+      />
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={layout} strategy={rectSortingStrategy}>

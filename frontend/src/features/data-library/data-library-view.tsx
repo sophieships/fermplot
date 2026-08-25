@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -237,28 +238,28 @@ function DataLibraryContent(): React.ReactElement {
 
   return (
     <PageContainer className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Data Library</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            The files this workspace has ingested, and the metric vocabulary they are mapped onto.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/data-library/metrics">
-              <IconRulerMeasure className="h-4 w-4" />
-              Metric library
-            </Link>
-          </Button>
-          <Button asChild size="sm">
-            <Link href="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Data Library"
+        description="The files this workspace has ingested, and the metric vocabulary they are mapped onto."
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/data-library/metrics">
+                <IconRulerMeasure className="h-4 w-4" />
+                Metric library
+              </Link>
+            </Button>
+            {/* Teal, not the orange cta: the one primary action on the way in lives on the
+                Upload screen itself, and this is a second door to it. */}
+            <Button asChild size="sm">
+              <Link href="/upload">
+                <IconUpload className="h-4 w-4" />
+                Upload
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
       <Card>
         <CardHeader>

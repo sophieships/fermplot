@@ -11,7 +11,7 @@ interface PageHeaderProps extends Omit<React.ComponentProps<'div'>, 'title'> {
   /** Status beside the title — a run's status badge, a count. Never an action. */
   titleAside?: React.ReactNode;
   /** Props merged onto the `<h1>`, for a page that needs to address its own title. */
-  titleProps?: React.ComponentProps<'h1'>;
+  titleProps?: React.ComponentProps<'h1'> & { 'data-testid'?: string };
   /** The screen's actions. At most one of them may be `<Button variant="cta">`. */
   actions?: React.ReactNode;
   /** Anything that belongs under the title block — selection chips, filter summaries. */

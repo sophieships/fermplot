@@ -1,15 +1,17 @@
 'use client';
 
+import { IconUpload } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import FileUpload from '@/features/upload/components/file-upload';
+import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -102,15 +104,22 @@ export default function UploadView() {
 
   return (
     <PageContainer className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Upload</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Send a bioreactor export. Each file becomes a run you can plot, curate and compare.
-        </p>
+      <PageHeader
+        title="Upload"
+        description="Send a bioreactor export. Each file becomes a run you can plot, curate and compare."
+        actions={
+          <Button variant="cta" asChild>
+            <label htmlFor={FILE_BROWSE_INPUT_ID}>
+              <IconUpload className="h-4 w-4" />
+              Upload files
+            </label>
+          </Button>
+        }
+      >
         <div className="mt-2">
           <AcceptedFormats />
         </div>
-      </div>
+      </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
