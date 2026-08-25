@@ -94,6 +94,7 @@ from app.services.audit_snapshots import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
+from app.services.downsample import downsample_series
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
@@ -529,14 +530,19 @@ def _facet_value(field: str, value: str) -> str | float | int:
     return value
 
 
-def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool]:
-    """Keep evenly spaced rows when a single series exceeds the point cap."""
-    if len(rows) <= max_points:
-        return rows, False
+def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool, int]:
+    """Reduce a comparison series with the shared extrema-preserving downsampler.
 
-    step = len(rows) / max_points
-    keep_indices = sorted({int(i * step) for i in range(max_points)})
-    return [rows[index] for index in keep_indices], True
+    Returns:
+        Tuple of (rows, downsampled, original_point_count).
+    """
+    # The helper works on (time, value) pairs, so row positions stand in for
+    # times: comparison rows are already sorted and the mapping is exact.
+    positions = [float(index) for index in range(len(rows))]
+    values = [split_measurement_type_row(row)[0].value_numeric for row in rows]
+    kept_positions, _, original_count = downsample_series(positions, values, max_points)
+    kept = [rows[int(position)] for position in kept_positions]
+    return kept, len(kept) < original_count, original_count
 
 
 def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
@@ -1199,7 +1205,7 @@ async def compare_runs(
             variable_rows,
             key=lambda row: split_measurement_type_row(row)[0].time_hours,
         )
-        sampled_rows, downsampled = _downsample_rows(
+        sampled_rows, downsampled, original_point_count = _downsample_rows(
             variable_rows,
             comparison.max_points_per_series,
         )
@@ -1227,6 +1233,7 @@ async def compare_runs(
                 unit=unit,
                 points=points,
                 point_count=len(sampled_rows),
+                original_point_count=original_point_count,
                 downsampled=downsampled,
             )
         )
@@ -1236,9 +1243,12 @@ async def compare_runs(
                 _comparison_warning(
                     AnalysisWarningCode.SERIES_DOWNSAMPLED,
                     f"Series '{variable_name}' for run '{run_id}' was "
-                    f"downsampled to {comparison.max_points_per_series} points.",
+                    f"downsampled from {original_point_count} to "
+                    f"{len(sampled_rows)} points.",
                     run_id=run_id,
                     variable_name=variable_name,
+                    point_count=len(sampled_rows),
+                    original_point_count=original_point_count,
                 )
             )
 
@@ -1496,13 +1506,11 @@ async def get_run_data(
     )
 
     variables_dict: dict = {}
-    time_set: set[float] = set()
 
     for row in rows:
         measurement, _ = split_measurement_type_row(row)
         if measurement.time_hours is None or measurement.value_numeric is None:
             continue
-        time_set.add(measurement.time_hours)
 
         identity = measurement_metric_identity(row)
         if identity.used_metadata_fallback:
@@ -1531,33 +1539,33 @@ async def get_run_data(
         variables_dict[var_name]["times"].append(measurement.time_hours)
         variables_dict[var_name]["values"].append(measurement.value_numeric)
 
+    # Each variable is decimated on its own axis: a sparsely sampled variable
+    # must not lose points just because another variable on the run is dense.
+    variables: list[RunDataVariable] = []
+    time_set: set[float] = set()
+    for v in variables_dict.values():
+        kept_times, kept_values, original_count = downsample_series(
+            v["times"],
+            v["values"],
+            max_points,
+        )
+        time_set.update(kept_times)
+        variables.append(
+            RunDataVariable(
+                variable_name=v["variable_name"],
+                variable_display_name=v["variable_display_name"],
+                unit=v["unit"],
+                times=kept_times,
+                values=kept_values,
+                original_point_count=original_count,
+                downsampled=original_count > len(kept_times),
+            )
+        )
+
+    # The union of per-variable grids, so it can exceed max_points by design.
     unified_time = sorted(time_set)
 
-    # Downsample to max_points by selecting evenly-spaced indices
-    if len(unified_time) > max_points:
-        step = len(unified_time) / max_points
-        keep_indices = {int(i * step) for i in range(max_points)}
-        keep_times = {unified_time[i] for i in keep_indices}
-        unified_time = [unified_time[i] for i in sorted(keep_indices)]
-    else:
-        keep_times = None  # no filtering needed
-
-    variables = [
-        RunDataVariable(
-            variable_name=v["variable_name"],
-            variable_display_name=v["variable_display_name"],
-            unit=v["unit"],
-            times=(
-                [t for t in v["times"] if t in keep_times] if keep_times is not None else v["times"]
-            ),
-            values=(
-                [val for t, val in zip(v["times"], v["values"]) if t in keep_times]
-                if keep_times is not None
-                else v["values"]
-            ),
-        )
-        for v in variables_dict.values()
-    ]
+    downsampled = any(variable.downsampled for variable in variables)
 
     return RunDataResponse(
         run_id=str(run.id),
@@ -1565,6 +1573,8 @@ async def get_run_data(
         unified_time=unified_time,
         variables=variables,
         metadata=run.run_metadata,
+        downsampled=downsampled,
+        downsample_method="minmax" if downsampled else None,
     )
 
 

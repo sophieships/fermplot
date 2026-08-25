@@ -1,8 +1,7 @@
-"""Endpoints for retrieving raw and interpolated bioprocess data."""
+"""Endpoints for retrieving raw and normalized bioprocess data."""
 
 import logging
 
-import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
@@ -99,67 +98,6 @@ def _parse_requested_qualities(quality: str | None) -> tuple[str, ...] | None:
         return parse_quality_filter(quality)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-def _average_duplicate_time_points(
-    times: list[float],
-    values: list[float | None],
-) -> tuple[list[float], list[float]]:
-    """Sort a time series and average values that share the same timestamp."""
-    grouped_values: dict[float, list[float]] = {}
-
-    for time_point, value in zip(times, values, strict=False):
-        if value is None:
-            continue
-        grouped_values.setdefault(float(time_point), []).append(float(value))
-
-    if not grouped_values:
-        return [], []
-
-    normalized_times = sorted(grouped_values)
-    normalized_values = [
-        float(np.mean(grouped_values[time_point])) for time_point in normalized_times
-    ]
-    return normalized_times, normalized_values
-
-
-def _derive_time_tolerance(time_grid: list[float]) -> float:
-    """Derive a conservative snapping window from the output grid spacing."""
-    unique_times = sorted(set(time_grid))
-    if len(unique_times) < 2:
-        return 1e-9
-
-    steps = [
-        next_time - current_time
-        for current_time, next_time in zip(unique_times, unique_times[1:], strict=False)
-        if next_time > current_time
-    ]
-    if not steps:
-        return 1e-9
-
-    return min(steps) / 2
-
-
-def _interpolate_single_point(
-    time_grid: list[float],
-    time_point: float,
-    value: float,
-) -> list[float | None]:
-    """Snap a single measurement to the nearest compatible output point."""
-    if not time_grid:
-        return []
-
-    tolerance = _derive_time_tolerance(time_grid)
-    nearest_index = min(
-        range(len(time_grid)),
-        key=lambda index: abs(time_grid[index] - time_point),
-    )
-
-    interpolated_values: list[float | None] = [None] * len(time_grid)
-    if abs(time_grid[nearest_index] - time_point) <= tolerance:
-        interpolated_values[nearest_index] = value
-
-    return interpolated_values
 
 
 def _get_file_data_impl(
@@ -304,65 +242,3 @@ async def get_file_data(
         actor=actor,
         allowed_qualities=allowed_qualities,
     )
-
-
-@router.get(
-    "/data/{file_id}/interpolated",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-async def get_interpolated_data(
-    request: Request,
-    file_id: str,
-    max_points: int = Query(1000, ge=10, le=10000),
-    quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """Get data interpolated to a common time grid for visualization."""
-    allowed_qualities = _parse_requested_qualities(quality)
-    raw_data = _get_file_data_impl(
-        file_id=file_id,
-        db=db,
-        actor=actor,
-        allowed_qualities=allowed_qualities,
-    )
-
-    if not raw_data.unified_time:
-        return {"file_id": file_id, "time_grid": [], "data": {}, "metadata": {}}
-
-    time_min = min(raw_data.unified_time)
-    time_max = max(raw_data.unified_time)
-
-    if len(raw_data.unified_time) > max_points:
-        time_grid = np.linspace(time_min, time_max, max_points).tolist()
-    else:
-        time_grid = raw_data.unified_time
-
-    interpolated_data = {}
-    for var in raw_data.variables:
-        times, values = _average_duplicate_time_points(
-            list(var.times or []),
-            list(var.values or []),
-        )
-
-        if not times or not values:
-            continue
-
-        if len(times) > 1:
-            interpolated_values = np.interp(time_grid, times, values)
-            interpolated_data[var.variable_display_name] = interpolated_values.tolist()
-        else:
-            single_time, single_value = times[0], values[0]
-            interpolated_data[var.variable_display_name] = _interpolate_single_point(
-                time_grid,
-                single_time,
-                single_value,
-            )
-
-    return {
-        "file_id": file_id,
-        "time_grid": time_grid,
-        "data": interpolated_data,
-        "metadata": raw_data.metadata,
-    }

@@ -385,7 +385,6 @@ SETUPS = {
 
 RATE_LIMIT_CASES = [
     RateLimitCase("data file", "/api/data/file-1", "data"),
-    RateLimitCase("data interpolated", "/api/data/file-1/interpolated", "data"),
     RateLimitCase("runs list", "/api/runs", "runs"),
     RateLimitCase("runs detail", f"/api/runs/{RATE_LIMIT_RUN_ID}", "runs"),
     RateLimitCase("runs data", f"/api/runs/{RATE_LIMIT_RUN_ID}/data", "runs"),
@@ -411,7 +410,6 @@ RATE_LIMIT_CASES = [
 
 EXPECTED_GET_ROUTE_PATHS = {
     "/api/data/{file_id}",
-    "/api/data/{file_id}/interpolated",
     "/api/runs",
     "/api/runs/{run_id}",
     "/api/runs/{run_id}/data",
@@ -434,7 +432,6 @@ EXPECTED_GET_ROUTE_PATHS = {
 
 TARGET_GET_HANDLERS = [
     data.get_file_data,
-    data.get_interpolated_data,
     runs.list_runs,
     runs.get_run,
     runs.get_run_data,

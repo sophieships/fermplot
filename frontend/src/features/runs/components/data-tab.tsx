@@ -38,6 +38,25 @@ const RunTimeSeriesChart = dynamic(
 /** Stable identity, so the layout hook does not re-fold on every render before the data lands. */
 const NO_VARIABLES: RunDataVariable[] = [];
 
+/**
+ * The largest returned and stored point counts across the variables the server
+ * decimated, or null when it decimated nothing.
+ *
+ * Per variable rather than summed: `max_points` is a per-variable cap (see the
+ * 2026-08-25 amendment in `docs/contracts/run-data.md`), so "N of M points per
+ * variable" is the sentence the numbers actually support.
+ */
+function downsampleCounts(data: RunDataResponse): { returned: number; original: number } | null {
+  let returned = 0;
+  let original = 0;
+  for (const variable of data.variables) {
+    if (!variable.downsampled) continue;
+    returned = Math.max(returned, variable.times.length);
+    original = Math.max(original, variable.original_point_count ?? variable.times.length);
+  }
+  return original > returned ? { returned, original } : null;
+}
+
 interface DataTabProps {
   runId: string;
   refreshKey: number;
@@ -198,6 +217,8 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
     return <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />;
   }
 
+  const downsampling = downsampleCounts(data);
+
   return (
     <FeatureErrorBoundary featureName="Chart">
       <div className="min-w-0 space-y-3 overflow-hidden">
@@ -216,6 +237,11 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
               remaining records are not plotted.
             </AlertDescription>
           </Alert>
+        )}
+        {downsampling && (
+          <output className="block rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+            {`Showing ${downsampling.returned.toLocaleString()} of ${downsampling.original.toLocaleString()} points per variable (min/max preserved).`}
+          </output>
         )}
         <PlotBuilder
           variables={data.variables}

@@ -55,6 +55,22 @@ function detailString(warning: RunComparisonWarning, key: string): string | null
   return typeof value === 'string' && value ? value : null;
 }
 
+function detailNumber(warning: RunComparisonWarning, key: string): number | null {
+  const value = warning.detail?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Sum one numeric detail across a group, null unless every warning carries it. */
+function detailTotal(warnings: RunComparisonWarning[], key: string): number | null {
+  let total = 0;
+  for (const warning of warnings) {
+    const value = detailNumber(warning, key);
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
+}
+
 function distinctCount(warnings: RunComparisonWarning[], key: string): number {
   const seen = new Set<string>();
   for (const warning of warnings) {
@@ -78,7 +94,14 @@ function groupSummary(
 ): string {
   const count = warnings.length;
   if (code === 'series_downsampled') {
-    return `${count} series downsampled to ${maxPointsPerSeries} points`;
+    const kept = detailTotal(warnings, 'point_count');
+    const original = detailTotal(warnings, 'original_point_count');
+    // The points actually dropped, not the budget: the budget is per series, so
+    // "to 1000 points" understated a 69-series comparison by two orders of
+    // magnitude (#563). A server that sends no counts keeps the old phrasing.
+    return kept !== null && original !== null
+      ? `${count} series downsampled, keeping ${kept.toLocaleString()} of ${original.toLocaleString()} points`
+      : `${count} series downsampled to ${maxPointsPerSeries} points`;
   }
 
   const seriesCount = distinctCount(warnings, 'variable_name');

@@ -287,52 +287,6 @@ curl "http://localhost:8100/api/data/123e4567-e89b-12d3-a456-426614174000"
 }
 ```
 
-### `GET /api/data/{file_id}/interpolated`
-
-Get data interpolated to a common time grid for visualization.
-
-**Parameters:**
-
-- `file_id` (path, required): UUID of uploaded file
-- `max_points` (query, optional): Maximum number of points to return (default: 1000)
-
-**Response:**
-
-```json
-{
-  "file_id": "string",
-  "time_grid": [0.0],
-  "data": {
-    "variable_name": [0.0]
-  },
-  "metadata": {}
-}
-```
-
-**Example:**
-
-```bash
-curl "http://localhost:8100/api/data/123e4567-e89b-12d3-a456-426614174000/interpolated?max_points=500"
-```
-
-**Response:**
-```json
-{
-  "file_id": "123e4567-e89b-12d3-a456-426614174000",
-  "time_grid": [0.0, 0.19, 0.38, 0.57, 96.0],
-  "data": {
-    "DO (%)": [100.0, 98.8, 97.6, 96.4, 45.2],
-    "OD 600": [0.1, 0.3, 0.8, 1.5, 8.9],
-    "pH": [7.0, 7.1, 7.0, 6.9, 6.2]
-  },
-  "metadata": {
-    "interpolation_method": "linear",
-    "original_points": 2500,
-    "interpolated_points": 500
-  }
-}
-```
-
 ---
 
 ## Data Analysis
@@ -984,10 +938,6 @@ export FILE_ID="123e4567-e89b-12d3-a456-426614174000"
 # Get processed data
 curl -H "X-API-Key: <api-key>" \
   "http://localhost:8100/api/data/$FILE_ID"
-
-# Get interpolated data for visualization
-curl -H "X-API-Key: <api-key>" \
-  "http://localhost:8100/api/data/$FILE_ID/interpolated?max_points=100"
 
 # Perform analysis
 curl -X POST -H "X-API-Key: <api-key>" \

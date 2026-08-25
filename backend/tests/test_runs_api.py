@@ -269,6 +269,7 @@ class TestRunSchemas:
                     variable_display_name="OD600",
                     times=[0.0, 1.0, 2.0],
                     values=[0.1, 0.5, 1.2],
+                    original_point_count=3,
                 )
             ],
             metadata={"source_file": "test.csv"},
@@ -276,7 +277,78 @@ class TestRunSchemas:
         assert response.run_id == str(run_id)
         assert len(response.unified_time) == 3
         assert response.variables[0].variable_name == "OD600"
+        assert response.variables[0].original_point_count == 3
+        assert response.variables[0].downsampled is False
+        assert response.downsampled is False
+        assert response.downsample_method is None
         assert response.metadata["source_file"] == "test.csv"
+
+    def test_run_data_response_flags_downsampled_variables(self):
+        """A reduced variable is flagged on the variable and on the response."""
+        response = RunDataResponse(
+            run_id=str(uuid4()),
+            run_name="Test Run",
+            unified_time=[0.0, 2.0],
+            variables=[
+                RunDataVariable(
+                    variable_name="OD600",
+                    variable_display_name="OD600",
+                    times=[0.0, 2.0],
+                    values=[0.1, 1.2],
+                    original_point_count=5000,
+                    downsampled=True,
+                )
+            ],
+            downsampled=True,
+            downsample_method="minmax",
+        )
+
+        assert response.downsampled is True
+        assert response.downsample_method == "minmax"
+        assert response.variables[0].original_point_count == 5000
+
+    def test_run_data_variable_rejects_untruthful_downsample_flag(self):
+        """The flag cannot claim a reduction the counts do not show."""
+        with pytest.raises(ValidationError, match="downsampled must reflect"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1, 0.5],
+                original_point_count=2,
+                downsampled=True,
+            )
+
+    def test_run_data_variable_rejects_original_count_below_returned(self):
+        """A variable cannot return more points than were stored."""
+        with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1, 0.5],
+                original_point_count=1,
+            )
+
+    def test_run_data_response_requires_method_with_downsampled_flag(self):
+        """The downsample method travels with the response-level flag."""
+        with pytest.raises(ValidationError, match="downsample_method is set"):
+            RunDataResponse(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                unified_time=[0.0, 2.0],
+                variables=[
+                    RunDataVariable(
+                        variable_name="OD600",
+                        variable_display_name="OD600",
+                        times=[0.0, 2.0],
+                        values=[0.1, 1.2],
+                        original_point_count=5000,
+                        downsampled=True,
+                    )
+                ],
+                downsampled=True,
+            )
 
     def test_run_data_variable_rejects_mismatched_series_lengths(self):
         """Run data variables should pair one timestamp with one value."""
@@ -286,6 +358,7 @@ class TestRunSchemas:
                 variable_display_name="OD600",
                 times=[0.0, 1.0],
                 values=[0.1],
+                original_point_count=2,
             )
 
     def test_run_data_variable_rejects_unsorted_times(self):
@@ -296,6 +369,7 @@ class TestRunSchemas:
                 variable_display_name="OD600",
                 times=[1.0, 0.0],
                 values=[0.5, 0.1],
+                original_point_count=2,
             )
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
@@ -311,6 +385,7 @@ class TestRunSchemas:
                         variable_display_name="OD600",
                         times=[0.0, 2.0],
                         values=[0.1, 0.8],
+                        original_point_count=2,
                     )
                 ],
             )
@@ -439,6 +514,7 @@ class TestRunSchemas:
                     }
                 ],
                 point_count=2,
+                original_point_count=2,
             )
 
         with pytest.raises(ValidationError, match="sorted"):
@@ -459,6 +535,32 @@ class TestRunSchemas:
                     },
                 ],
                 point_count=2,
+                original_point_count=2,
+            )
+
+    def test_run_comparison_series_reports_pre_decimation_count(self):
+        """Comparison series carry the count before decimation."""
+        series = RunComparisonSeries(
+            run_id=RUN_A_ID,
+            variable_name="OD600",
+            variable_display_name="OD600",
+            points=[{"time_hours": 0.0, "value": 0.5, "quality": "good"}],
+            point_count=1,
+            original_point_count=900,
+            downsampled=True,
+        )
+
+        assert series.point_count == len(series.points)
+        assert series.original_point_count == 900
+
+        with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
+            RunComparisonSeries(
+                run_id=RUN_A_ID,
+                variable_name="OD600",
+                variable_display_name="OD600",
+                points=[{"time_hours": 0.0, "value": 0.5, "quality": "good"}],
+                point_count=1,
+                original_point_count=0,
             )
 
 
@@ -797,6 +899,9 @@ class TestRunEndpointsWithMocks:
         assert variables["OD600"].values == [0.8, 1.2]
         assert variables["temperature"].times == [0.0]
         assert variables["temperature"].values == [37.0]
+        assert variables["temperature"].original_point_count == 1
+        assert result.downsampled is False
+        assert result.downsample_method is None
 
     @pytest.mark.asyncio
     async def test_get_run_data_downsamples_variables_with_unified_time(self):
@@ -841,6 +946,69 @@ class TestRunEndpointsWithMocks:
         assert len(od_var.values) == len(od_var.times)
         # All returned times should be in the unified_time set
         assert set(od_var.times) == set(result.unified_time)
+
+    @pytest.mark.asyncio
+    async def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
+        """A sparse variable keeps every point even next to a 1 Hz probe."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run()
+
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+
+        def measurement_row(variable: str, time_hours: float, value: float):
+            metric = SimpleNamespace(code=variable, name=variable)
+            measurement = SimpleNamespace(
+                run_id=mock_run.id,
+                time_hours=time_hours,
+                ts_utc=None,
+                value_numeric=value,
+                quality="good",
+                measurement_metadata={"unit_symbol": "AU"},
+            )
+            return (measurement, metric)
+
+        dense_rows = [
+            measurement_row("DO", index / 3600.0, float(index % 97)) for index in range(50_000)
+        ]
+        sparse_rows = [
+            measurement_row("offline_glucose", float(index), 10.0 + index) for index in range(25)
+        ]
+
+        measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
+        mock_db.query.side_effect = [run_query, measurement_query]
+
+        result = await get_run_data(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            max_points=100,
+            quality=None,
+            actor="test",
+            db=mock_db,
+        )
+
+        variables = {variable.variable_name: variable for variable in result.variables}
+        sparse = variables["offline_glucose"]
+        assert len(sparse.times) == 25
+        assert sparse.times == [float(index) for index in range(25)]
+        assert sparse.original_point_count == 25
+        assert sparse.downsampled is False
+
+        dense = variables["DO"]
+        assert len(dense.times) <= 100
+        assert min(dense.values) == 0.0
+        assert max(dense.values) == 96.0
+        assert dense.original_point_count == 50_000
+        assert dense.downsampled is True
+
+        assert result.downsampled is True
+        assert result.downsample_method == "minmax"
+
+        # unified_time is the union of the kept per-variable grids, so it may
+        # exceed max_points.
+        assert set(result.unified_time) == set(dense.times) | set(sparse.times)
 
     @pytest.mark.asyncio
     async def test_get_run_data_filters_by_quality(self):
@@ -1111,18 +1279,21 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.series[0].point_count == 10
+        assert result.series[0].original_point_count == 25
         assert result.series[0].downsampled is True
+        # Min/max bucketing pins the first and last rows and keeps each bucket's
+        # extrema, so the endpoints of a rising series are never dropped.
         assert [point.time_hours for point in result.series[0].points] == [
             0.0,
-            2.0,
+            1.0,
             5.0,
-            7.0,
-            10.0,
+            6.0,
+            11.0,
             12.0,
-            15.0,
             17.0,
-            20.0,
-            22.0,
+            18.0,
+            23.0,
+            24.0,
         ]
         assert [(warning.code, warning.variable_name) for warning in result.warnings] == [
             ("series_downsampled", "OD600")
@@ -1143,7 +1314,8 @@ class TestRunEndpointsWithMocks:
             self._create_mock_measurement(
                 run_id=RUN_A_ID,
                 time_hours=float(index),
-                ts_utc=now if index != 24 else None,
+                # Index 3 falls inside a bucket the downsampler discards.
+                ts_utc=now if index != 3 else None,
                 value_numeric=float(index),
                 measurement_metadata={
                     "variable_name": "OD600",

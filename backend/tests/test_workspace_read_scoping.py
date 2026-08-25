@@ -380,7 +380,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/runs/{ids['sandbox_run']}/events": ("total", 1),
             f"/api/runs/{ids['sandbox_run']}/phases": ("total", 1),
             f"/api/data/{ids['sandbox_file']}": ("variables", 1),
-            f"/api/data/{ids['sandbox_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['sandbox_run']}": ("total", 1),
             f"/api/runs/{ids['sandbox_run']}/ingestions": ("jobs", 1),
             "/api/ingestions": ("jobs", 1),
@@ -457,7 +456,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 
         hidden_requests = {
             f"/api/data/{ids['company_file']}",
-            f"/api/data/{ids['company_file']}/interpolated",
             f"/api/data/normalized?run_id={ids['company_run']}",
             f"/api/runs/{ids['company_run']}/ingestions",
             f"/api/ingestions/{ids['company_job']}",
@@ -540,7 +538,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/runs/{ids['company_run']}/events": ("total", 1),
             f"/api/runs/{ids['company_run']}/phases": ("total", 1),
             f"/api/data/{ids['company_file']}": ("variables", 1),
-            f"/api/data/{ids['company_file']}/interpolated": ("data", 1),
             f"/api/data/normalized?run_id={ids['company_run']}": ("total", 1),
             f"/api/runs/{ids['company_run']}/ingestions": ("jobs", 1),
             "/api/ingestions": ("jobs", 1),
@@ -595,7 +592,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 
         quarantine_requests = {
             f"/api/data/{ids['quarantine_file']}",
-            f"/api/data/{ids['quarantine_file']}/interpolated",
             f"/api/data/normalized?run_id={ids['quarantine_run']}",
             f"/api/runs/{ids['quarantine_run']}/ingestions",
             f"/api/ingestions/{ids['quarantine_job']}",
