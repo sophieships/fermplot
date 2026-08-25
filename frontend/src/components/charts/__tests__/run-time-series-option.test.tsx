@@ -676,3 +676,39 @@ describe('formatRunTooltip', () => {
     expect(html).toContain('&lt;img');
   });
 });
+
+// The markLine component has to be registered where the chart is mounted or
+// ECharts drops the markers with a console note and draws the rest.
+describe('buildRunTimeSeriesOption event markers render', () => {
+  it('draws a labelled marker for an event inside the plotted span', () => {
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      defaultAxisAssignment(fourUnitRun.variables),
+      {
+        theme: TEST_CHART_THEME,
+        width: RENDER_WIDTH,
+        events: [
+          {
+            id: 'e1',
+            event_type: 'induction',
+            event_ts_utc: '2026-01-01T02:00:00Z',
+            time_source: 'synthetic',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        runStartTsUtc: '2026-01-01T00:00:00Z',
+      }
+    );
+
+    const container = renderExpectingNoMissingModules(option);
+
+    expect(container.textContent).toContain('induction');
+    // Rule 6's colour, drawn as a dash pattern rather than a solid rule.
+    const dashed = [...container.querySelectorAll('path')].filter(
+      (path) =>
+        path.getAttribute('stroke') === TEST_CHART_THEME.event &&
+        path.getAttribute('stroke-dasharray') !== null
+    );
+    expect(dashed.length).toBeGreaterThan(0);
+  });
+});

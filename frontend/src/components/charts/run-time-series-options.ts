@@ -4,6 +4,7 @@ import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { RunEventMarkLine } from './run-event-markers';
 import { markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
@@ -19,6 +20,12 @@ export interface RunTimeSeriesSeries {
   emphasis: { focus: 'series' };
   /** Rule 1: a null is a gap in the record, so it is drawn as one. */
   connectNulls: false;
+  /**
+   * The run's events, on the first series only: a markLine is drawn per series
+   * it is attached to, so hanging it on every one would stack four copies of
+   * each vertical and its label.
+   */
+  markLine?: RunEventMarkLine;
 }
 
 export interface RunAssayScatterSeries {
@@ -29,6 +36,8 @@ export interface RunAssayScatterSeries {
   yAxisIndex: number;
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
+  /** As on a line series: whichever series is drawn first carries the events. */
+  markLine?: RunEventMarkLine;
 }
 
 export type RunChartSeries = RunTimeSeriesSeries | RunAssayScatterSeries;

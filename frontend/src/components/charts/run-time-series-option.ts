@@ -3,6 +3,7 @@ import type {
   DataZoomComponentOption,
   GridComponentOption,
   LegendComponentOption,
+  MarkLineComponentOption,
   ToolboxComponentOption,
   TooltipComponentOption,
 } from 'echarts/components';
@@ -12,7 +13,8 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import { runEventMarkers, runEventMarkLine } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-series-layout';
 import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
 
@@ -22,6 +24,7 @@ export type RunTimeSeriesOption = ComposeOption<
   | GridComponentOption
   | LegendComponentOption
   | LineSeriesOption
+  | MarkLineComponentOption
   | ScatterSeriesOption
   | ToolboxComponentOption
   | TooltipComponentOption
@@ -157,6 +160,10 @@ export interface RunTimeSeriesOptionInput {
   /** Measured container width in px, or null before the ResizeObserver reports. */
   width: number | null;
   overlay?: RunAssayOverlay;
+  /** The run's events, drawn as markers on the time axis; absent, none are. */
+  events?: readonly RunEventSummary[];
+  /** The run's wall-clock start, which is what places an event on an elapsed-time axis. */
+  runStartTsUtc?: string | null;
   /**
    * Whether this figure gets the zoom slider. Off for the publication export,
    * which is a figure rather than a control: it costs the slider its `dataZoom`
@@ -176,7 +183,7 @@ export interface RunTimeSeriesOptionInput {
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { theme, width, overlay, drawsZoomSlider = true }: RunTimeSeriesOptionInput
+  { theme, width, overlay, events, runStartTsUtc, drawsZoomSlider = true }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const axisColor = theme.axis;
   const gridColor = theme.grid;
@@ -233,6 +240,13 @@ export function buildRunTimeSeriesOption(
     axisLabel: { color: axisColor },
     nameTextStyle: { color: axisColor },
   }));
+
+  const series = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  // One markLine, on whichever series is drawn first: it is an annotation of the
+  // time axis, not of a curve, and every series it is attached to draws its own
+  // copy.
+  const markLine = runEventMarkLine(runEventMarkers(data, events, runStartTsUtc), theme);
+  if (markLine && series.length > 0) series[0] = { ...series[0], markLine };
 
   return {
     animation: CHART_ANIMATION,
@@ -336,6 +350,6 @@ export function buildRunTimeSeriesOption(
       nameTextStyle: { color: axisColor },
     },
     yAxis,
-    series: buildRunTimeSeriesSeries(data, theme, visible, overlay),
+    series,
   };
 }

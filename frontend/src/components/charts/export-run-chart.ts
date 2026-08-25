@@ -3,6 +3,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   ToolboxComponent,
   TooltipComponent,
 } from 'echarts/components';
@@ -10,7 +11,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
@@ -30,6 +31,7 @@ echarts.use([
   GridComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkLineComponent,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -65,6 +67,9 @@ export interface ExportRunChartInput {
   runName: string;
   /** The assay scatter the mounted chart draws. Omitted, the export loses it. */
   overlay?: RunAssayOverlay;
+  /** The event markers the mounted chart draws, for the same reason. */
+  events?: readonly RunEventSummary[];
+  runStartTsUtc?: string | null;
 }
 
 /**
@@ -123,6 +128,8 @@ export function exportRunChart({
   format,
   runName,
   overlay,
+  events,
+  runStartTsUtc,
 }: ExportRunChartInput): void {
   const container = document.createElement('div');
   const chart = echarts.init(container, undefined, {
@@ -137,6 +144,8 @@ export function exportRunChart({
         theme: lightChartTheme(),
         width: EXPORT_WIDTH_PX,
         overlay,
+        events,
+        runStartTsUtc,
         // No slider on a published figure, and so no band reserved to clear one:
         // asking for it here is what keeps those two together.
         drawsZoomSlider: false,

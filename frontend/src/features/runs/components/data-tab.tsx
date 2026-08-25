@@ -21,7 +21,11 @@ import { usePlotLayout } from '@/features/runs/hooks/use-plot-layout';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type {
+  RunDataResponse,
+  RunDataVariable,
+  RunEventSummary,
+} from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 // ECharts was 219 kB of the /runs/[id] first load until this went dynamic. The
@@ -60,9 +64,13 @@ function downsampleCounts(data: RunDataResponse): { returned: number; original: 
 interface DataTabProps {
   runId: string;
   refreshKey: number;
+  /** The run's events; the chart draws them as markers on the time axis. */
+  events?: readonly RunEventSummary[];
+  /** The run's wall-clock start, which is what places an event on elapsed time. */
+  runStartTsUtc?: string | null;
 }
 
-export function DataTab({ runId, refreshKey }: DataTabProps) {
+export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabProps) {
   const [data, setData] = useState<RunDataResponse | null>(null);
   const [assayResults, setAssayResults] = useState<AssayResultRead[]>([]);
   const [samples, setSamples] = useState<SampleRead[]>([]);
@@ -172,6 +180,10 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           // Shaped as the chart shapes it: an export missing the assay points
           // the user is looking at is a different figure, not a smaller one.
           overlay: assayResults.length > 0 ? { results: assayResults, samples } : undefined,
+          // Same reason as the overlay: the markers are part of the figure on
+          // screen, so a figure without them is a different one.
+          events,
+          runStartTsUtc,
         });
       } catch (err) {
         logError(err, { runId, format, operation: 'exportChart' });
@@ -185,7 +197,7 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
         );
       }
     },
-    [runId, assayResults, samples, layout]
+    [runId, assayResults, samples, layout, events, runStartTsUtc]
   );
 
   useEffect(() => {
@@ -274,6 +286,8 @@ export function DataTab({ runId, refreshKey }: DataTabProps) {
           layout={layout}
           assayResults={assayResults}
           samples={samples}
+          events={events}
+          runStartTsUtc={runStartTsUtc}
         />
       </div>
     </FeatureErrorBoundary>

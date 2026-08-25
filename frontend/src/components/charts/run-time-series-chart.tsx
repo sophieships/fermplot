@@ -5,6 +5,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   ToolboxComponent,
   TooltipComponent,
 } from 'echarts/components';
@@ -14,7 +15,7 @@ import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useEffect, useRef, useState } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
@@ -27,6 +28,7 @@ echarts.use([
   GridComponent,
   LegendComponent,
   DataZoomComponent,
+  MarkLineComponent,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -49,6 +51,10 @@ interface RunTimeSeriesChartProps {
   layout: PlotLayout;
   assayResults?: AssayResultRead[];
   samples?: SampleRead[];
+  /** The run's events, drawn as markers on the time axis. */
+  events?: readonly RunEventSummary[];
+  /** The run's wall-clock start; without it an event cannot be placed on elapsed time. */
+  runStartTsUtc?: string | null;
 }
 
 export function RunTimeSeriesChart({
@@ -56,6 +62,8 @@ export function RunTimeSeriesChart({
   layout,
   assayResults,
   samples,
+  events,
+  runStartTsUtc,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -104,6 +112,8 @@ export function RunTimeSeriesChart({
         theme,
         width,
         overlay,
+        events,
+        runStartTsUtc,
       })
     : null;
 
