@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle } from 'lucide-react';
+import { IconAlertCircle } from '@tabler/icons-react';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -57,7 +57,7 @@ function DefaultErrorFallback({ error, reset }: { error: Error; reset: () => voi
       <Card className="w-full max-w-md">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive" />
+            <IconAlertCircle className="h-5 w-5 text-destructive" />
             <CardTitle>Something went wrong</CardTitle>
           </div>
           <CardDescription>

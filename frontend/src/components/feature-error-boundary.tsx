@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Home, RefreshCw } from 'lucide-react';
+import { IconAlertTriangle, IconHome, IconRefresh } from '@tabler/icons-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -60,7 +60,7 @@ function FeatureErrorFallback({
       <Card className="w-full max-w-lg">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-warning" />
+            <IconAlertTriangle className="h-5 w-5 text-warning" />
             <CardTitle>{featureName} is temporarily unavailable</CardTitle>
           </div>
           <CardDescription>
@@ -81,12 +81,12 @@ function FeatureErrorFallback({
               variant="default"
               className="flex-1"
             >
-              <RefreshCw className="mr-2 h-4 w-4" />
+              <IconRefresh className="mr-2 h-4 w-4" />
               {staleChunk ? 'Reload' : 'Retry'}
             </Button>
             {canLeave && (
               <Button onClick={() => router.push('/')} variant="outline" className="flex-1">
-                <Home className="mr-2 h-4 w-4" />
+                <IconHome className="mr-2 h-4 w-4" />
                 Dashboard
               </Button>
             )}

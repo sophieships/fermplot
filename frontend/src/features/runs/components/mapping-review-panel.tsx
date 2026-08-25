@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -199,7 +199,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle>Metric Mappings</CardTitle>
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          <RefreshCw className="mr-2 size-4" />
+          <IconRefresh className="mr-2 size-4" />
           Refresh
         </Button>
       </CardHeader>
@@ -265,7 +265,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                       <Badge variant="outline">Needs mapping</Badge>
                     ) : mapping.is_confirmed ? (
                       <Badge variant="secondary">
-                        <CheckCircle2 className="size-3" />
+                        <IconCircleCheck className="size-3" />
                         Confirmed
                       </Badge>
                     ) : (

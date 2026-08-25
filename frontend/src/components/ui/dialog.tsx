@@ -1,7 +1,7 @@
 'use client';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { XIcon } from 'lucide-react';
+import { IconX } from '@tabler/icons-react';
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
@@ -60,7 +60,7 @@ function DialogContent({
             `data-[state=open]` background rule that matched in some dialogs and not
             others, so the same control read as a boxed button here and a naked x there. */}
         <DialogPrimitive.Close className="ring-offset-background focus-visible:ring-ring text-muted-foreground hover:bg-accent hover:text-accent-foreground absolute top-3.5 right-3.5 inline-flex size-7 items-center justify-center rounded-md opacity-70 transition-colors hover:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
-          <XIcon />
+          <IconX />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>

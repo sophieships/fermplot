@@ -1,6 +1,6 @@
 'use client';
 
-import { RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,7 +93,7 @@ function ReverseActionDialog({ action, disabled, onReverse }: ReverseActionDialo
           disabled={disabled}
           aria-label={`Reverse ${actionLabel(action.action_type)}`}
         >
-          <RotateCcw className="size-4" />
+          <IconRotate className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -326,13 +326,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
             </div>
             <div className="flex items-end gap-2">
               <Button onClick={submitSelectionAction} disabled={submitting}>
-                <Save className="mr-2 size-4" />
+                <IconDeviceFloppy className="mr-2 size-4" />
                 Apply
               </Button>
               <Dialog open={editOpen} onOpenChange={setEditOpen}>
                 <DialogTrigger asChild>
                   <Button variant="outline" disabled={submitting}>
-                    <ShieldAlert className="mr-2 size-4" />
+                    <IconShieldExclamation className="mr-2 size-4" />
                     Edit value
                   </Button>
                 </DialogTrigger>

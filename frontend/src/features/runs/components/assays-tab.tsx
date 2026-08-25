@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -214,7 +214,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         >
           {label}
           {active &&
-            (sortDir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+            (sortDir === 'asc' ? (
+              <IconArrowUp className="size-3" />
+            ) : (
+              <IconArrowDown className="size-3" />
+            ))}
         </button>
       </TableHead>
     );
