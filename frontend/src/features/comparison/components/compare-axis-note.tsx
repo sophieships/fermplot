@@ -51,7 +51,12 @@ export function CompareAxisNote({
         </span>{' '}
         — every panel holds the same domain and each run stops at its own duration.
       </span>
-      {eventBands.length > 0 && <span>Event bands span the cohort’s earliest and latest.</span>}
+      {/* Only where a band actually has width. A cohort aligned to induction agrees on
+          that moment exactly, so every band collapses to the rule it is — and a sentence
+          about spans over six coincident rules describes something not on screen. */}
+      {eventBands.some((band) => band.to > band.from) && (
+        <span>Event bands span the cohort’s earliest and latest.</span>
+      )}
       {/* An unaligned run is drawn on a different clock from the rest, so the sentence
           names it rather than leaving the panels to imply it. */}
       {unaligned.length > 0 && eventAnchor && (
