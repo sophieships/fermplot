@@ -139,12 +139,18 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     return new Set(runIds.filter((runId) => !withSeries.has(runId)));
   }, [comparison, runIds]);
 
-  const cohort: CohortRun[] = runIds.map((runId) => ({
-    id: runId,
-    name: runNames.get(runId) ?? runId,
-    slot: runSlots.get(runId) ?? 0,
-    failed: failedRunIds.has(runId),
-  }));
+  // Memoised: the strip and the mobile sheet re-render on a new array, and this hook runs
+  // on every cursor move the grid reports. Nothing here follows the cursor.
+  const cohort: CohortRun[] = useMemo(
+    () =>
+      runIds.map((runId) => ({
+        id: runId,
+        name: runNames.get(runId) ?? runId,
+        slot: runSlots.get(runId) ?? 0,
+        failed: failedRunIds.has(runId),
+      })),
+    [runIds, runNames, runSlots, failedRunIds]
+  );
 
   const plottedMetrics = useMemo(
     () =>
