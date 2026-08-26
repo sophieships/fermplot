@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunEventsResponse } from '@/lib/validation/runs.schema';
@@ -81,7 +81,9 @@ export function EventsTab({ runId }: { runId: string }) {
         {events.events.map((event) => (
           <TableRow key={event.id}>
             <TableCell className="font-medium">{event.event_type}</TableCell>
-            <TableCell>{formatRunTimestamp(event.event_ts_utc)}</TableCell>
+            <TableCell title={runTimestampTitle(event.event_ts_utc)}>
+              {formatRunTimestamp(event.event_ts_utc)}
+            </TableCell>
             <TableCell>{event.description ?? '--'}</TableCell>
             <TableCell>{event.created_by ?? '--'}</TableCell>
           </TableRow>

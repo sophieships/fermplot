@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import { formatDate } from '../components/runs-table';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
 import { RunStatus } from '../types';
@@ -304,19 +303,6 @@ describe('RunsViewContent bulk archive', () => {
   });
 });
 
-describe('formatDate', () => {
-  it('returns -- for undefined', () => {
-    expect(formatDate(undefined)).toBe('--');
-  });
-
-  it('returns -- for invalid date', () => {
-    expect(formatDate(new Date('not-a-date'))).toBe('--');
-  });
-
-  it('formats a valid date as YYYY-MM-DD HH:MM', () => {
-    expect(formatDate(new Date('2024-03-15T10:30:00Z'))).toBe('2024-03-15 10:30');
-  });
-});
 
 describe('groupByExperiment with missing experimentId', () => {
   it('groups runs with undefined experimentId under no-experiment', () => {

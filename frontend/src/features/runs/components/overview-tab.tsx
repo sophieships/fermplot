@@ -13,7 +13,7 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
-import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
 /** The newest analysis run's state, and the way into the tab that details it. */
@@ -119,19 +119,27 @@ export function OverviewTab({ run }: { run: RunDetail }) {
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Start Time</dt>
-              <dd className={detailValueClassName}>{formatRunTimestamp(run.run_start_ts_utc)}</dd>
+              <dd className={detailValueClassName} title={runTimestampTitle(run.run_start_ts_utc)}>
+                {formatRunTimestamp(run.run_start_ts_utc)}
+              </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>End Time</dt>
-              <dd className={detailValueClassName}>{formatRunTimestamp(run.run_end_ts_utc)}</dd>
+              <dd className={detailValueClassName} title={runTimestampTitle(run.run_end_ts_utc)}>
+                {formatRunTimestamp(run.run_end_ts_utc)}
+              </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Created</dt>
-              <dd className={detailValueClassName}>{formatRunTimestamp(run.created_at)}</dd>
+              <dd className={detailValueClassName} title={runTimestampTitle(run.created_at)}>
+                {formatRunTimestamp(run.created_at)}
+              </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Updated</dt>
-              <dd className={detailValueClassName}>{formatRunTimestamp(run.updated_at)}</dd>
+              <dd className={detailValueClassName} title={runTimestampTitle(run.updated_at)}>
+                {formatRunTimestamp(run.updated_at)}
+              </dd>
             </div>
             {run.experiment_id && (
               <div className={detailItemClassName}>

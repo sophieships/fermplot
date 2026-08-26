@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, RunsTable } from '../components/runs-table';
-import { formatDuration } from '../lib/run-utils';
+import { RunsTable } from '../components/runs-table';
+import { formatDuration, formatRunDate } from '../lib/run-utils';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
@@ -143,10 +143,10 @@ describe('Paging the runs table', () => {
 
       const [row] = dataRows();
       const cells = within(row).getAllByRole('cell');
-      expect(cells[3]).toHaveTextContent(formatDate(run.startTime));
-      expect(cells[4]).toHaveTextContent(formatDate(run.endTime));
+      expect(cells[3]).toHaveTextContent(formatRunDate(run.startTime));
+      expect(cells[4]).toHaveTextContent(formatRunDate(run.endTime));
       expect(cells[5]).toHaveTextContent(formatDuration(36));
-      expect(cells[6]).toHaveTextContent(formatDate(run.createdAt));
+      expect(cells[6]).toHaveTextContent(formatRunDate(run.createdAt));
       expect(cells[7]).toHaveTextContent('mAb-1');
       expect(cells[8]).toHaveTextContent('Basel');
       expect(cells[9]).toHaveTextContent('250');

@@ -35,7 +35,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { RunSortField, RunSortOrder } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
-import { formatDuration } from '../lib/run-utils';
+import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunView } from '../types';
 import { GroupRow } from './group-row';
 
@@ -87,9 +87,14 @@ function groupRegionId(groupKey: string): string {
   return `runs-group-${groupKey}`;
 }
 
-export function formatDate(date: Date | undefined): string {
-  if (!date || Number.isNaN(date.getTime())) return '--';
-  return date.toISOString().slice(0, 16).replace('T', ' ');
+/**
+ * A date cell: the day in the reader's zone, with the exact instant on hover.
+ *
+ * Not `toISOString()`: the table printed UTC while run detail printed the reader's clock,
+ * so one run's Started read as two different times on two screens (#559).
+ */
+function dateCell(date: Date | undefined) {
+  return <span title={runTimestampTitle(date)}>{formatRunDate(date)}</span>;
 }
 
 
@@ -160,14 +165,14 @@ const columns = helper.columns([
     header: 'Start Time',
     size: 150,
     minSize: 130,
-    cell: ({ row }) => formatDate(row.original.data?.startTime),
+    cell: ({ row }) => dateCell(row.original.data?.startTime),
   }),
   helper.accessor((row) => row.data?.endTime, {
     id: 'end_time',
     header: 'End Time',
     size: 150,
     minSize: 130,
-    cell: ({ row }) => formatDate(row.original.data?.endTime),
+    cell: ({ row }) => dateCell(row.original.data?.endTime),
   }),
   helper.accessor((row) => row.data?.durationHours, {
     id: 'duration_hours',
@@ -182,7 +187,7 @@ const columns = helper.columns([
     header: 'Created At',
     size: 150,
     minSize: 130,
-    cell: ({ row }) => formatDate(row.original.data?.createdAt),
+    cell: ({ row }) => dateCell(row.original.data?.createdAt),
   }),
   helper.accessor((row) => row.data?.program, {
     id: 'program',
