@@ -291,3 +291,35 @@ describe('a metric value outside the decimal band', () => {
     expect(metricCell(dataRows()[0], 'Cells')).toHaveTextContent('1.2e7');
   });
 });
+
+// "At 375 seven columns and an 808 min-width scroll the same way." A column that is only
+// hidden still costs the container its width, so the droppable ones are not built.
+describe('the table below the mobile breakpoint', () => {
+  function atWidth(width: number, body: () => void) {
+    const original = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: width, writable: true });
+    try {
+      body();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: original, writable: true });
+    }
+  }
+
+  it('drops the trend column, and the table narrows by its width', () => {
+    let wide = 0;
+    atWidth(1440, () => {
+      const { unmount } = renderTable([run(1)], [entry(1)]);
+      wide = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
+      expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+      unmount();
+    });
+
+    atWidth(375, () => {
+      renderTable([run(1)], [entry(1)]);
+      expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+      // The trend column is 80 wide, and nothing else moves.
+      const narrow = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
+      expect(wide - narrow).toBe(80);
+    });
+  });
+});

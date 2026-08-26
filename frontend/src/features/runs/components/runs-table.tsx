@@ -23,6 +23,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
@@ -116,9 +117,11 @@ function buildColumns(options: {
   onCompareRun: (run: RunView) => void;
   runColumns: readonly ReturnType<typeof helper.display>[];
   metricColumns: readonly ReturnType<typeof helper.display>[];
+  /** Below the product's mobile breakpoint the droppable columns are not built at all. */
+  narrow: boolean;
 }) {
-  const { density, onCompareRun, runColumns, metricColumns } = options;
-  return helper.columns([
+  const { density, onCompareRun, runColumns, metricColumns, narrow } = options;
+  const columns = helper.columns([
     helper.display({
       id: 'select',
       size: 36,
@@ -231,6 +234,11 @@ function buildColumns(options: {
       },
     }),
   ]);
+  // Dropped rather than hidden: a column the table still counts is 80px of the min-width
+  // the container has to scroll, which is the difference between the spec's 884 and its
+  // 808 at 375. The trend is the one column marked droppable — the sparkline is the only
+  // cell on the row whose meaning survives being read from the run's other columns.
+  return narrow ? columns.filter((column) => column.meta?.droppable !== true) : columns;
 }
 
 /**
@@ -363,9 +371,12 @@ export function RunsTable({
     [onCompareRun]
   );
 
+  // The container is the page's content column at every width the spec names, so the
+  // viewport breakpoint and the container breakpoint are the same question here.
+  const narrow = useIsMobile();
   const columns = useMemo(
-    () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns }),
-    [compareRun, density, metricColumns, runColumns]
+    () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
+    [compareRun, density, metricColumns, narrow, runColumns]
   );
 
   // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in
