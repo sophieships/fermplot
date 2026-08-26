@@ -2,14 +2,18 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDockedSelectionBar } from '../use-docked-selection-bar';
 
-type Entry = { target: Element; contentRect: { width: number } };
+type Entry = {
+  target: Element;
+  contentRect: { width: number };
+  borderBoxSize: { inlineSize: number; blockSize: number }[];
+};
 type Callback = (entries: Entry[]) => void;
 
 const observers: { callback: Callback; targets: Element[]; disconnected: boolean }[] = [];
 
 function box(width = 0): HTMLElement {
   const element = document.createElement('div');
-  Object.defineProperty(element, 'clientWidth', { value: width });
+  Object.defineProperty(element, 'offsetWidth', { value: width });
   return element;
 }
 
@@ -17,7 +21,15 @@ function layout(sizes: Map<Element, number>) {
   act(() => {
     for (const { callback, targets } of observers) {
       callback(
-        targets.map((target) => ({ target, contentRect: { width: sizes.get(target) ?? 0 } }))
+        targets.map((target) => {
+          const width = sizes.get(target) ?? 0;
+          // The content box is deliberately narrower: the hook must read the border box.
+          return {
+            target,
+            contentRect: { width: Math.max(width - 24, 0) },
+            borderBoxSize: [{ inlineSize: width, blockSize: 0 }],
+          };
+        })
       );
     }
   });

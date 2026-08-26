@@ -341,7 +341,11 @@ describe('RunsViewContent bulk archive', () => {
   // controls, the bar docks under the table instead of sitting on the way to the next
   // page. The bar is measured, so a wider bar docks in a column a narrower one floats in.
   it('docks the selection bar under the table where the column cannot hold it', async () => {
-    type Entry = { target: Element; contentRect: { width: number } };
+    type Entry = {
+      target: Element;
+      contentRect: { width: number };
+      borderBoxSize: { inlineSize: number; blockSize: number }[];
+    };
     const observed: { callback: (entries: Entry[]) => void; targets: Element[] }[] = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -362,12 +366,15 @@ describe('RunsViewContent bulk archive', () => {
       act(() => {
         for (const { callback, targets } of observed) {
           callback(
-            targets.map((target) => ({
-              target,
-              contentRect: {
-                width: target.getAttribute('data-testid') === 'runs-selection-toolbar' ? bar : column,
-              },
-            }))
+            targets.map((target) => {
+              const width =
+                target.getAttribute('data-testid') === 'runs-selection-toolbar' ? bar : column;
+              return {
+                target,
+                contentRect: { width },
+                borderBoxSize: [{ inlineSize: width, blockSize: 0 }],
+              };
+            })
           );
         }
       });

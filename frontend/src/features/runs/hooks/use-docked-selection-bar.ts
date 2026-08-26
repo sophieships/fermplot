@@ -27,7 +27,10 @@ export function useDockedSelectionBar(
     const column = columnRef.current;
     const bar = barRef.current;
     if (!active || !column || !bar) return;
-    const widths = { column: column.clientWidth, bar: bar.clientWidth };
+    // Border-box widths throughout: the bar has padding and a border, and a seed that
+    // read its content box would disagree with the observer by 24px — enough to float a
+    // bar the observer then docks, or the reverse.
+    const widths = { column: column.offsetWidth, bar: bar.offsetWidth };
     const decide = () => {
       // 0 is a box that is not laid out yet, not one with no room.
       if (widths.column > 0 && widths.bar > 0) {
@@ -37,8 +40,9 @@ export function useDockedSelectionBar(
     decide();
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.target === column) widths.column = entry.contentRect.width;
-        else if (entry.target === bar) widths.bar = entry.contentRect.width;
+        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+        if (entry.target === column) widths.column = width;
+        else if (entry.target === bar) widths.bar = width;
       }
       decide();
     });
