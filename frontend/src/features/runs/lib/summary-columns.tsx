@@ -1,0 +1,102 @@
+import { createColumnHelper, type Row } from '@tanstack/react-table';
+import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatUnitSymbol } from '@/lib/units';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
+import { metricColumnKey } from './metric-columns';
+import type { GroupedRow } from './grouping';
+import type { runsTableFeatures } from '../components/runs-table';
+
+const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();
+
+type SummaryRow = Row<typeof runsTableFeatures, GroupedRow>;
+
+/** The em dash a summary cell shows when it has no number. Never a bare `--`. */
+const NO_SUMMARY = '—';
+
+export interface SummaryColumnOptions {
+  summary: RunSummaryResponse | undefined;
+  byRun: ReadonlyMap<string, RunSummaryEntry>;
+  loading: boolean;
+  metricColumns: readonly MetricColumn[];
+}
+
+/**
+ * The columns that come from `GET /runs/summary`.
+ *
+ * Built outside the table so that the table itself stays about geometry, selection and
+ * sort — and so a run list rendered without a summary (a test, a first paint) simply has
+ * fewer columns rather than columns of placeholders.
+ */
+export function buildSummaryColumns(options: SummaryColumnOptions) {
+  const { summary, byRun, loading, metricColumns } = options;
+
+  const metrics = metricColumns.map((column) => {
+    const resolved = summary?.columns.find(
+      (entry) => entry.code === column.code && entry.aggregation === column.aggregation
+    );
+    // Decimals come from the figures on this page, not from a table of two metrics.
+    const values = [...byRun.values()]
+      .map((entry) => valueFor(entry, column))
+      .filter((value): value is number => typeof value === 'number');
+    const decimals = decimalsForColumn(values);
+    return helper.display({
+      id: `metric:${metricColumnKey(column)}`,
+      size: 120,
+      meta: {
+        width: 120,
+        align: 'right' as const,
+        unit: formatUnitSymbol(resolved?.unit ?? null) ?? undefined,
+        aggregation: AGGREGATION_LABEL[column.aggregation],
+        fullLabel: `${resolved?.name ?? column.code} · ${AGGREGATION_LABEL[column.aggregation]}`,
+      },
+      header: () => shortMetricName(resolved?.name ?? column.code),
+      cell: ({ row }: { row: SummaryRow }) => {
+        const run = row.original.data;
+        if (!run) return null;
+        const entry = byRun.get(run.id);
+        if (loading && !entry) {
+          return <span className="bg-muted ml-auto block h-3 w-11 rounded" aria-hidden="true" />;
+        }
+        const value = entry ? valueFor(entry, column) : undefined;
+        if (typeof value !== 'number') {
+          return (
+            <span
+              className="text-muted-foreground"
+              title={
+                entry
+                  ? `No ${resolved?.name ?? column.code} recorded for this run.`
+                  : 'The run summary could not be read.'
+              }
+            >
+              {NO_SUMMARY}
+            </span>
+          );
+        }
+        // Fixed decimals inside the product's four-significant-figure policy, so a column
+        // of figures lines up rather than each cell choosing its own precision.
+        const text = formatMeasurementValue(value);
+        return text === NO_VALUE ? NO_SUMMARY : Number(text).toFixed(decimals);
+      },
+    });
+  });
+
+  return metrics;
+}
+
+function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {
+  return entry.metrics.find(
+    (metric) => metric.code === column.code && metric.aggregation === column.aggregation
+  )?.value;
+}
+
+/**
+ * A metric's name, short enough for a 120px header.
+ *
+ * The reference's display names run to `Product Concentration (g/L)`; the column already
+ * prints the unit on its own line, so the parenthesis is redundant and the header only has
+ * room for the noun.
+ */
+function shortMetricName(name: string): string {
+  return name.replace(/\s*\([^()]*\)\s*$/, '').trim() || name;
+}

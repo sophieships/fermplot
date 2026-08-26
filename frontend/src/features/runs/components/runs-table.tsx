@@ -43,7 +43,7 @@ export type RunsSort = { field: RunSortField; order: RunSortOrder } | null;
 export const DEFAULT_RUNS_SORT = { field: 'start_time', order: 'desc' } as const satisfies
   NonNullable<RunsSort>;
 
-interface RunsColumnMeta {
+export interface RunsColumnMeta {
   align?: 'right';
   /** The mono unit line under a metric column's name. */
   unit?: string;
@@ -53,6 +53,8 @@ interface RunsColumnMeta {
   pinned?: 'select' | 'name';
   /** Fixed width in px, straight from the spec's column table. */
   width: number;
+  /** The untruncated header, for `title`, where the label can outrun its column. */
+  fullLabel?: string;
   /** Dropped first when the container narrows. */
   droppable?: boolean;
 }
@@ -60,12 +62,16 @@ interface RunsColumnMeta {
 // Only what this table uses. No sorted, filtered, grouped or paginated row model is
 // registered: the server does all four, so the core row model renders the page it sent,
 // in the order it sent it.
-const features = tableFeatures({
+export const runsTableFeatures = tableFeatures({
   rowSelectionFeature,
   rowSortingFeature,
   columnSizingFeature,
   columnMeta: {} as RunsColumnMeta,
 });
+
+// The alias keeps every `typeof features` below readable while the exported name
+// is the one other modules build columns against.
+const features = runsTableFeatures;
 
 const helper = createColumnHelper<typeof features, GroupedRow>();
 
@@ -236,6 +242,8 @@ const DENSITY_ROW_CLASS = {
 
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
+
+
 interface RunsTableProps {
   runs: RunView[];
   loading?: boolean;
@@ -252,7 +260,7 @@ interface RunsTableProps {
   sort?: RunsSort;
   /** Absent, the headers are plain text: there is nowhere for a sort to be recorded. */
   onSortChange?: (sort: RunsSort) => void;
-  /** Columns the reader added, spliced in after Status. */
+  /** The summary columns — quality, trend and the reader's metric columns. */
   extraColumns?: readonly ReturnType<typeof helper.display>[];
   /** Rendered in the table card's footer, under the scrollport. */
   footer?: React.ReactNode;
@@ -503,14 +511,19 @@ export function RunsTable({
                           type="button"
                           onClick={column.getToggleSortingHandler()}
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-sm outline-none',
+                            'flex w-full min-w-0 items-center gap-1 rounded-sm outline-none',
                             'hover:text-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-                            meta?.align === 'right' && 'w-full flex-wrap justify-end'
+                            meta?.align === 'right' && 'flex-wrap justify-end'
                           )}
                         >
-                          <table.FlexRender header={header} />
+                          {/* Truncated rather than wrapped: a metric named "Product
+                              Concentration" in a 120px column would otherwise push the
+                              46px header row to four lines and shift every other one. */}
+                          <span className="min-w-0 truncate" title={meta?.fullLabel}>
+                            <table.FlexRender header={header} />
+                          </span>
                           {meta?.unit ? (
-                            <span className="text-muted-foreground font-mono text-xs font-normal">
+                            <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
                               {meta.unit}
                             </span>
                           ) : null}
@@ -530,13 +543,15 @@ export function RunsTable({
                       ) : (
                         <span
                           className={cn(
-                            'inline-flex items-center gap-1',
-                            meta?.align === 'right' && 'w-full flex-wrap justify-end'
+                            'flex w-full min-w-0 items-center gap-1',
+                            meta?.align === 'right' && 'flex-wrap justify-end'
                           )}
                         >
-                          <table.FlexRender header={header} />
+                          <span className="min-w-0 truncate">
+                            <table.FlexRender header={header} />
+                          </span>
                           {meta?.unit ? (
-                            <span className="text-muted-foreground font-mono text-xs font-normal">
+                            <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
                               {meta.unit}
                             </span>
                           ) : null}

@@ -25,10 +25,20 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     list: vi.fn(),
     facets: vi.fn(),
     archive: vi.fn(),
+    summary: vi.fn(),
   },
+  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }));
 
 vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+}));
+
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn(async () => []) },
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
@@ -48,6 +58,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
+const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EMPTY_FACETS_RESPONSE = {
   facets: {
@@ -70,6 +81,8 @@ describe('RunsViewContent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   it('shows loading skeleton initially', () => {
@@ -206,6 +219,8 @@ describe('RunsViewContent bulk archive', () => {
     vi.clearAllMocks();
     authMocks.role = 'admin';
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -384,6 +399,8 @@ describe('RunsView empty and failed states', () => {
     navigationMocks.searchParams = new URLSearchParams();
     authMocks.role = 'admin';
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   it('replaces the whole list with onboarding when the workspace has no runs', async () => {
@@ -460,6 +477,7 @@ describe('RunsView empty and failed states', () => {
     });
 
     const { unmount } = renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Dense Run' });
     expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Compact' }));

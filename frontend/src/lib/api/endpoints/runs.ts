@@ -18,6 +18,9 @@ import {
   RunListResponseSchema,
   type RunSortField,
   type RunSortOrder,
+  type RunSummaryAggregation,
+  type RunSummaryResponse,
+  RunSummaryResponseSchema,
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
@@ -75,6 +78,23 @@ export interface RunsListParams {
   offset?: number;
 }
 
+/** One metric column, in the wire form the summary route parses. */
+export function metricColumnParam(code: string, aggregation: RunSummaryAggregation): string {
+  return `metric:${code}:${aggregation}`;
+}
+
+export interface RunsSummaryParams {
+  /** The run ids on the current page. At most `MAX_SUMMARY_RUNS`. */
+  ids: readonly string[];
+  /** `metric:<code>:<aggregation>` specs, built with `metricColumnParam`. */
+  columns?: readonly string[];
+  /**
+   * Headline-metric candidates, best first, as one comma-separated value. The server
+   * resolves one for the whole page, so the sparkline column has a single honest header.
+   */
+  sparkline?: string;
+}
+
 export interface RunDataParams {
   max_points?: number;
   quality?: string;
@@ -96,6 +116,24 @@ export const runsAPI = {
       ...config,
       params: params ? { ...params } : undefined,
       schema: RunFacetsResponseSchema,
+    }),
+
+  /**
+   * Quality counts, a headline trend and metric aggregations for one page of runs.
+   *
+   * A sibling of `list` rather than a flag on it: all three are scans of the measurements
+   * table, and the list is also read by the facets call, the command palette and the
+   * dashboard -- none of which should pay for a measurement scan to get a run's name.
+   */
+  summary: (params: RunsSummaryParams, config: RequestConfig = {}) =>
+    apiClient.get<RunSummaryResponse>('/runs/summary', {
+      ...config,
+      params: {
+        ids: params.ids,
+        ...(params.columns?.length ? { columns: params.columns } : {}),
+        ...(params.sparkline ? { sparkline: params.sparkline } : {}),
+      },
+      schema: RunSummaryResponseSchema,
     }),
 
   compare: async (request: RunComparisonRequest, config: RequestConfig = {}) => {

@@ -13,11 +13,20 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), facets: vi.fn() },
+  runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
+  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }));
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+}));
+
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn(async () => []) },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -35,6 +44,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
+const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {
@@ -76,6 +86,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   // One run, not none: an empty workspace is the onboarding state, which replaces the
   // filter bar these cases are about.
   vi.mocked(runsAPI.list).mockResolvedValue({
@@ -527,5 +538,60 @@ describe('RunsView filter chips and the URL', () => {
 
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?status=aborted'));
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+  });
+});
+
+// A metric column is a reading choice worth sending, so it round-trips through the URL
+// and falls back to whatever this browser last chose.
+describe('RunsView metric columns and the URL', () => {
+  it('asks the summary route for the columns the URL names', async () => {
+    mocks.searchParams = new URLSearchParams('column=titer:last&column=vcd:max');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.summary).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ids: ['run-1'],
+          columns: ['metric:titer:last', 'metric:vcd:max'],
+        }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('drops a malformed column instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('column=titer:median&column=vcd:max');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+    expect(runsAPI.summary).toHaveBeenLastCalledWith(
+      expect.objectContaining({ columns: ['metric:vcd:max'] }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+
+  // One summary call for the whole page, not one per row.
+  it('asks for every run on the page in a single call', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: Array.from({ length: 12 }, (_, index) => ({
+        id: `run-${index}`,
+        name: `Run ${index}`,
+        status: 'completed',
+        created_at: '2026-01-01T00:00:00Z',
+      })) as never,
+      total: 12,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.summary).mock.calls).toHaveLength(1);
+    expect(vi.mocked(runsAPI.summary).mock.calls[0][0].ids).toHaveLength(12);
   });
 });

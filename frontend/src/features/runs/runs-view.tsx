@@ -22,10 +22,17 @@ import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
+import { AddColumnPicker } from './components/add-column-picker';
 import { useExperimentNames } from './hooks/use-experiment-names';
+import { useMetricsCatalog } from './hooks/use-metrics-catalog';
+import { useRunsSummary } from './hooks/use-runs-summary';
+import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
+import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
+import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
@@ -118,6 +125,8 @@ function RunsViewContent() {
   // button walks back through it (#538).
   const {
     filters,
+    metricColumns,
+    setMetricColumns,
     page,
     setPage,
     correctPage,
@@ -351,6 +360,47 @@ function RunsViewContent() {
     Boolean(filters.experimentId) || groupBy === 'experiment'
   );
 
+  // One summary call per page, behind the list rather than in front of it: the rows are
+  // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
+  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
+  const summary = useRunsSummary(runIds, metricColumns);
+  const summaryColumns = useMemo(
+    () =>
+      buildSummaryColumns({
+        summary: summary.response,
+        byRun: summary.byRun,
+        loading: summary.loading,
+        metricColumns,
+      }),
+    [metricColumns, summary.byRun, summary.loading, summary.response]
+  );
+
+  // The picker offers the whole metrics reference: a column can name a metric no run on
+  // *this page* carries, and those cells honestly read as an em dash.
+  const catalog = useMetricsCatalog();
+  const unitSymbols = useUnitSymbols();
+  const pickerMetrics = useMemo(
+    () =>
+      (catalog.data ?? [])
+        .filter((metric) => metric.is_active)
+        .map((metric) => ({
+          code: metric.code,
+          name: metric.display_name,
+          unit: metric.default_unit_id ? (unitSymbols.get(metric.default_unit_id) ?? null) : null,
+          category: metric.measurement_category ?? null,
+        })),
+    [catalog.data, unitSymbols]
+  );
+
+  const addMetricColumn = useCallback(
+    (column: MetricColumn) => {
+      const key = metricColumnKey(column);
+      if (metricColumns.some((existing) => metricColumnKey(existing) === key)) return;
+      setMetricColumns([...metricColumns, column].slice(0, MAX_SUMMARY_COLUMNS));
+    },
+    [metricColumns, setMetricColumns]
+  );
+
   if (loading && !hasLoaded) {
     return <RunsSkeleton />;
   }
@@ -456,6 +506,13 @@ function RunsViewContent() {
               onDensityChange={setDensity}
               onExport={() => handleExport('csv')}
               showExport={selectionCount === 0}
+              addColumn={
+                <AddColumnPicker
+                  metrics={pickerMetrics}
+                  columns={metricColumns}
+                  onAdd={addMetricColumn}
+                />
+              }
             />
           </div>
 
@@ -492,6 +549,7 @@ function RunsViewContent() {
               experimentNames={experimentNames}
               sort={sort}
               onSortChange={setSort}
+              extraColumns={summaryColumns}
               emptyBody={<RunsNoMatches onClearFilters={clearFilters} />}
               footer={
                 <RunsTableFooter
