@@ -4,10 +4,15 @@ import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Button } from '@/components/ui/button';
+import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPanelBoundaryProps {
   /** Named in the failure, because "a panel failed" does not say which reading is missing. */
   metricName: string;
+  /** This panel's colour slot, resolved. The failed header wears the same swatch. */
+  slotColor: string;
+  /** The metric's unit symbol, or null for a dimensionless one. */
+  unit: string | null;
   /** Called with what this panel is holding, so the grid counts the failures in one banner. */
   onErrorChange: (error: Error | null) => void;
   children: React.ReactNode;
@@ -25,6 +30,8 @@ interface MetricPanelBoundaryProps {
  */
 export function MetricPanelBoundary({
   metricName,
+  slotColor,
+  unit,
   onErrorChange,
   children,
 }: MetricPanelBoundaryProps) {
@@ -32,7 +39,13 @@ export function MetricPanelBoundary({
     <ErrorBoundary
       onError={onErrorChange}
       fallback={({ error, reset }) => (
-        <FailedPanel metricName={metricName} error={error} reset={reset} />
+        <FailedPanel
+          metricName={metricName}
+          slotColor={slotColor}
+          unit={unit}
+          error={error}
+          reset={reset}
+        />
       )}
     >
       {children}
@@ -50,13 +63,18 @@ export function MetricPanelBoundary({
  */
 function FailedPanel({
   metricName,
+  slotColor,
+  unit,
   error,
   reset,
 }: {
   metricName: string;
+  slotColor: string;
+  unit: string | null;
   error: Error;
   reset: () => void;
 }) {
+  const unitSymbol = formatUnitSymbol(unit);
   return (
     <section
       aria-label={`${metricName} — did not load`}
@@ -64,8 +82,19 @@ function FailedPanel({
       data-testid="metric-panel-failed"
       data-metric={metricName}
     >
+      {/* The same header row a loaded panel draws — swatch, title, unit. Only the body
+          changes when a panel fails: the chip that names this metric wears this colour,
+          and dropping the swatch made the reader hunt for which reading went missing. */}
       <header className="flex h-6 items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="h-[3px] w-3 shrink-0 rounded-[2px]"
+          style={{ backgroundColor: slotColor }}
+        />
         <span className="truncate text-sm font-medium">{metricName}</span>
+        {unitSymbol && (
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">{unitSymbol}</span>
+        )}
       </header>
       <div
         className="mt-1 flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-3 text-center"

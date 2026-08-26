@@ -197,6 +197,8 @@ export function MetricPanelGrid({
               // it is also what gives the panel a fresh chart instance.
               key={`${panel.code}-${retryToken}`}
               metricName={panel.name}
+              slotColor={slotColor(slot)}
+              unit={panel.unit}
               onErrorChange={(error) => markFailed(panel.code, error !== null)}
             >
               <MetricPanel
