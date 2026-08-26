@@ -1480,17 +1480,31 @@ async def update_run(
 async def archive_run(
     request: Request,
     run_id: str,
+    reason: str | None = Query(
+        None,
+        max_length=500,
+        description="Why the run is being archived. Recorded in the audit trail.",
+    ),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ):
-    """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
+    """Archive a run. Nothing is hard-deleted, so the run stays restorable.
+
+    ``reason`` is the archiver's own words for why, and it is audit trail only:
+    the run row is unchanged apart from its status, so a restore has nothing to
+    undo. Optional on the wire because the route is idempotent and a client that
+    predates the field still has to be able to archive; the UI asks for it and
+    refuses to submit without one.
+    """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     if run.status == ARCHIVED_RUN_STATUS:
         # Idempotent: with no state change there is nothing to audit, and a row
         # whose before equals its after would claim a mutation that never ran.
         return None
 
-    before = _run_audit_payload(run)
+    # Carried on both sides so the pair stays a diff of the same shape: the
+    # reason is part of what this event records, not a field of the run.
+    before = {**_run_audit_payload(run), "archive_reason": None}
     run.status = ARCHIVED_RUN_STATUS
     db.flush()
 
@@ -1502,7 +1516,7 @@ async def archive_run(
         target_type=TargetType.RUN,
         target_id=str(run.id),
         before=before,
-        after=_run_audit_payload(run),
+        after={**_run_audit_payload(run), "archive_reason": reason},
         workspace_id=run.workspace_id,
     )
     warn_if_audit_not_staged(

@@ -24,12 +24,13 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  // Three files hold the four chart components. Pinned rather than bounded so adding or
-  // deleting a chart trips this and the number gets re-examined.
+  // Four files hold the five chart components -- the fifth is `metric-panel.tsx`, one
+  // instance per panel of the run-detail grid (#568). Pinned rather than bounded so adding
+  // or deleting a chart trips this and the number gets re-examined.
   it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
-    expect(charts).toHaveLength(3);
+    expect(charts).toHaveLength(4);
   });
 
   // `[=:]` covers both spellings: the JSX prop and the object form that

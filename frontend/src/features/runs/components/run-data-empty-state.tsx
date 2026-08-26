@@ -1,15 +1,20 @@
 'use client';
 
-import { IconDatabaseOff } from '@tabler/icons-react';
+import { IconChartLine } from '@tabler/icons-react';
 import Link from 'next/link';
+import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 
 /**
  * Shown when a run's data endpoint returns no plottable point.
  *
- * "No data available for this run" gave no cause and no next step, and the
- * usual cause is an upload whose columns matched nothing in the metric catalog
- * — which is fixed on the mapping review, not by re-uploading.
+ * "No data available for this run" gave no cause and no next step, and the usual cause is
+ * an upload whose columns matched nothing in the metric catalog — which is fixed on the
+ * mapping review, not by re-uploading.
+ *
+ * One action, not three. The two cases have different next steps and each gets its own:
+ * a run with mapped columns and no values is a curation or ingest problem to be read on
+ * the mappings tab; a run with no mapped columns at all has nothing to review yet.
  */
 export function RunDataEmptyState({
   runId,
@@ -19,32 +24,26 @@ export function RunDataEmptyState({
   hasVariables: boolean;
 }) {
   return (
-    <div
-      className="flex flex-col items-center justify-center gap-4 py-16 text-center"
+    <EmptyState
+      className="rounded-lg border border-dashed bg-card"
+      icon={IconChartLine}
+      title="No measurements yet"
+      description={
+        hasVariables
+          ? 'This run has mapped metrics but no measurement rows carrying a numeric value at a ' +
+            'readable time — the reactor export has not been ingested, or every point was ' +
+            'curated out.'
+          : 'This run produced no mapped columns, so nothing was curated. Review the column ' +
+            'mapping for its upload, or upload the file again.'
+      }
+      action={
+        <Button asChild size="sm">
+          <Link href={hasVariables ? `/runs/${runId}?tab=mappings` : '/upload'}>
+            {hasVariables ? 'Review column mapping' : 'Upload run data'}
+          </Link>
+        </Button>
+      }
       data-testid="run-data-empty-state"
-    >
-      <IconDatabaseOff className="h-10 w-10 text-muted-foreground opacity-40" aria-hidden />
-      <div className="space-y-1.5">
-        <p className="font-medium">This run has no measurements to chart</p>
-        <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          {hasVariables
-            ? 'Its columns were mapped to metrics, but none of them carried a numeric value at a ' +
-              'readable time. Check the column mapping for this upload.'
-            : 'Its upload produced no mapped columns, so nothing was curated. Review the column ' +
-              'mapping for this upload, or upload the file again.'}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button asChild variant="outline" size="sm">
-          <Link href={`/runs/${runId}?tab=mappings`}>Review column mapping</Link>
-        </Button>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/data-library">Open Data Library</Link>
-        </Button>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/upload">Upload data</Link>
-        </Button>
-      </div>
-    </div>
+    />
   );
 }

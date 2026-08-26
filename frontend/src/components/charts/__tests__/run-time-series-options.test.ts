@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   buildRunAssayScatterSeries,
   buildRunTimeSeriesSeries,

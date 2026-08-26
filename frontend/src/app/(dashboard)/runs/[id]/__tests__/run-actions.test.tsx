@@ -84,6 +84,16 @@ async function openActionsMenu(): Promise<ReturnType<typeof userEvent.setup>> {
   return user;
 }
 
+/** Open the overflow menu, swap it for the archive form and fill in the required reason. */
+async function openArchiveForm(
+  reason = 'Superseded by the _1004 re-run'
+): Promise<ReturnType<typeof userEvent.setup>> {
+  const user = await openActionsMenu();
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive run…' }));
+  if (reason) await user.type(await screen.findByLabelText('Reason'), reason);
+  return user;
+}
+
 beforeEach(() => {
   // Enforcement on is the only configuration where the role gate is meant to bite, so it
   // is what these cases run under. The dormant direction is pinned by its own case below.
@@ -108,7 +118,7 @@ describe('rename from run detail', () => {
     renderPage();
     const user = await openActionsMenu();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     const nameField = await screen.findByLabelText('Name');
     await user.clear(nameField);
     await user.type(nameField, '  Run A renamed  ');
@@ -130,7 +140,7 @@ describe('rename from run detail', () => {
     renderPage();
     const user = await openActionsMenu();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.clear(await screen.findByLabelText('Description'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -143,7 +153,7 @@ describe('rename from run detail', () => {
     renderPage();
     const user = await openActionsMenu();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.clear(await screen.findByLabelText('Name'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -158,7 +168,7 @@ describe('rename from run detail', () => {
     renderPage();
     const user = await openActionsMenu();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(state.toastError).toHaveBeenCalled());
@@ -172,7 +182,7 @@ describe('rename from run detail', () => {
     renderPage();
     const user = await openActionsMenu();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename…' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
@@ -184,35 +194,61 @@ describe('rename from run detail', () => {
 });
 
 describe('archive from run detail', () => {
-  it('confirms first, then archives and leaves the run', async () => {
+  it('confirms first, then archives with the reason and leaves the run', async () => {
     state.archive.mockResolvedValue(null);
     renderPage();
-    const user = await openActionsMenu();
+    const user = await openArchiveForm();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Archive…' }));
     expect(state.archive).not.toHaveBeenCalled();
-
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    await waitFor(() => expect(state.archive).toHaveBeenCalledWith(runId));
+    await waitFor(() =>
+      expect(state.archive).toHaveBeenCalledWith(runId, 'Superseded by the _1004 re-run')
+    );
     expect(state.push).toHaveBeenCalledWith('/runs');
   });
 
-  it('says archiving is reversible', async () => {
+  it('refuses to archive without a reason', async () => {
     renderPage();
-    const user = await openActionsMenu();
+    const user = await openArchiveForm('');
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Archive…' }));
+    await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    expect(screen.getByText(/Nothing is deleted/)).toBeInTheDocument();
+    expect(await screen.findByText('A reason is required.')).toBeInTheDocument();
+    expect(state.archive).not.toHaveBeenCalled();
+  });
+
+  it('says the run stays reachable', async () => {
+    renderPage();
+    await openArchiveForm('');
+
+    expect(
+      screen.getByText(/It stays in Compare and exports until it is restored/)
+    ).toBeInTheDocument();
+  });
+
+  it('names the run it is about to archive', async () => {
+    renderPage();
+    await openArchiveForm('');
+
+    expect(screen.getByText('Archive run Run A?')).toBeInTheDocument();
+  });
+
+  it('keeps the form usable inside the menu', async () => {
+    // Radix menu content prevents Tab and feeds every character to its own typeahead. The
+    // form stops keydown before it reaches the menu root, so what is typed lands in the
+    // field rather than moving focus.
+    renderPage();
+    await openArchiveForm('Probe drift');
+
+    expect(await screen.findByLabelText('Reason')).toHaveValue('Probe drift');
   });
 
   it('stays on the run when the archive fails', async () => {
     state.archive.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
     renderPage();
-    const user = await openActionsMenu();
+    const user = await openArchiveForm();
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Archive…' }));
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() =>
@@ -281,40 +317,36 @@ describe('restore banner', () => {
 });
 
 describe('role gating', () => {
-  it('disables both items for a viewer and says why', async () => {
+  it('disables rename for a viewer and says why, and offers no archive at all', async () => {
     state.role = 'viewer';
     renderPage();
     await openActionsMenu();
 
-    expect(await screen.findByRole('menuitem', { name: 'Rename…' })).toHaveAttribute(
-      'aria-disabled',
-      'true'
-    );
-    expect(screen.getByRole('menuitem', { name: 'Archive…' })).toHaveAttribute(
+    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).toHaveAttribute(
       'aria-disabled',
       'true'
     );
     expect(
       screen.getByText('Renaming a run needs the scientist role in this workspace.')
     ).toBeInTheDocument();
+    // Absent, not disabled: a viewer has no route to the admin role from this menu, so a
+    // permanently greyed row would only ever report a fact about someone else's account.
+    expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
     expect(
-      screen.getByText('Archiving a run needs the admin role in this workspace.')
-    ).toBeInTheDocument();
+      screen.queryByText('Archiving a run needs the admin role in this workspace.')
+    ).not.toBeInTheDocument();
   });
 
-  it('leaves rename open to a scientist and archive shut', async () => {
+  it('leaves rename open to a scientist and archive out of the menu', async () => {
     state.role = 'scientist';
     renderPage();
     await openActionsMenu();
 
-    expect(await screen.findByRole('menuitem', { name: 'Rename…' })).not.toHaveAttribute(
+    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).not.toHaveAttribute(
       'aria-disabled',
       'true'
     );
-    expect(screen.getByRole('menuitem', { name: 'Archive…' })).toHaveAttribute(
-      'aria-disabled',
-      'true'
-    );
+    expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
   });
 
   it('permits both while enforcement is off, whatever the role says', async () => {
@@ -325,13 +357,10 @@ describe('role gating', () => {
     renderPage();
     await openActionsMenu();
 
-    expect(await screen.findByRole('menuitem', { name: 'Rename…' })).not.toHaveAttribute(
+    expect(await screen.findByRole('menuitem', { name: 'Rename run' })).not.toHaveAttribute(
       'aria-disabled',
       'true'
     );
-    expect(screen.getByRole('menuitem', { name: 'Archive…' })).not.toHaveAttribute(
-      'aria-disabled',
-      'true'
-    );
+    expect(screen.getByRole('menuitem', { name: 'Archive run…' })).toBeInTheDocument();
   });
 });

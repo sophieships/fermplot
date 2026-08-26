@@ -17,6 +17,10 @@ export const TEST_CHART_THEME: ChartTheme = {
   foreground: 'black',
   card: 'white',
   mutedForeground: 'dimgray',
+  border: 'lightgray',
+  primary: 'darkcyan',
+  primaryForeground: 'white',
+  mono: 'monospace',
 };
 
 /** A second theme, so "re-themed" can be asserted as "not the first one". */
@@ -37,4 +41,8 @@ export const TEST_DARK_CHART_THEME: ChartTheme = {
   foreground: 'white',
   card: 'black',
   mutedForeground: 'silver',
+  border: 'dimgray',
+  primary: 'mediumturquoise',
+  primaryForeground: 'black',
+  mono: 'monospace',
 };

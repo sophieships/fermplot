@@ -141,13 +141,25 @@ const PROCESS_STATUS_META: Record<string, StatusMeta> = {
   processing: { ...RUN_STATUS_META[RunStatus.RUNNING], label: 'Processing' },
 };
 
-/** Title-cases an unmapped status so a badge still reads as a word, never a raw enum. */
-function humanizeStatus(status: string): string {
-  const words = status.replaceAll('_', ' ').trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : UNKNOWN_STATUS_META.label;
+/**
+ * A snake_case wire code as a sentence-case word: `feed_start` reads `Feed start`.
+ *
+ * Shared rather than per-surface, because the same code shows up as a status badge, an
+ * event label on a chart and a row in the events table, and three copies of "underscores
+ * to spaces" is three chances for one of them to keep printing the raw enum. Sentence
+ * case, not Title Case: the design's labels are `Feed start`, and only the first word of
+ * a UI string is capitalised anywhere on this product.
+ *
+ * Returns the empty string for input that is only separators, so callers choose their own
+ * fallback — a badge says "Unknown", a chart marker has nothing useful to say.
+ */
+export function humanizeCode(code: string): string {
+  const words = code.replaceAll('_', ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
 }
 
 export function processStatusMeta(status: string): StatusMeta {
   const known = PROCESS_STATUS_META[status.toLowerCase()];
-  return known ?? { ...UNKNOWN_STATUS_META, label: humanizeStatus(status) };
+  if (known) return known;
+  return { ...UNKNOWN_STATUS_META, label: humanizeCode(status) || UNKNOWN_STATUS_META.label };
 }

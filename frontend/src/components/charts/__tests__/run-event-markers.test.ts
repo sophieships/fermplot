@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
-import { defaultAxisAssignment } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
@@ -24,11 +24,19 @@ const EVENTS: RunEventSummary[] = [
 ];
 
 describe('runEventMarkers', () => {
-  it('places each event at its elapsed hours from the run start', () => {
+  // The label is the reader's word, not the wire's code: every chart that draws this
+  // run's events -- panels, Compare, Overlay -- takes it from here, so they agree.
+  it('places each event at its elapsed hours, labelled as a word', () => {
     expect(runEventMarkers(fourUnitRun, EVENTS, RUN_START)).toEqual([
-      { hours: 0, label: 'inoculation' },
-      { hours: 2, label: 'feed_start' },
+      { hours: 0, label: 'Inoculation' },
+      { hours: 2, label: 'Feed start' },
     ]);
+  });
+
+  it('keeps the raw code for an event type that humanises to nothing', () => {
+    const odd = event({ id: 'e5', event_type: '__', event_ts_utc: '2026-01-01T01:00:00Z' });
+
+    expect(runEventMarkers(fourUnitRun, [odd], RUN_START)).toEqual([{ hours: 1, label: '__' }]);
   });
 
   it('orders the markers by time whatever order they arrive in', () => {
@@ -50,6 +58,18 @@ describe('runEventMarkers', () => {
     ).toEqual([]);
   });
 
+  // The span is read with a single pass, not `Math.min(...times)`: a spread past ~125k
+  // arguments throws RangeError, and this call sits above the per-panel boundary.
+  it('finds the plotted span of a run too long to spread onto the stack', () => {
+    const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
+    const longRun = { ...fourUnitRun, unified_time, variables: [] };
+
+    expect(runEventMarkers(longRun, EVENTS, RUN_START)).toEqual([
+      { hours: 0, label: 'Inoculation' },
+      { hours: 2, label: 'Feed start' },
+    ]);
+  });
+
   // A marker outside the plotted span would rescale the whole chart to reach it,
   // squeezing the run itself against one edge -- the events tab still lists it.
   it('drops an event outside the plotted time span', () => {
@@ -67,8 +87,8 @@ describe('runEventMarkLine', () => {
     );
 
     expect(markLine?.data).toEqual([
-      { xAxis: 0, name: 'inoculation' },
-      { xAxis: 2, name: 'feed_start' },
+      { xAxis: 0, name: 'Inoculation' },
+      { xAxis: 2, name: 'Feed start' },
     ]);
     expect(markLine?.lineStyle).toMatchObject({ color: TEST_CHART_THEME.event, type: 'dashed' });
     expect(markLine?.label).toMatchObject({ color: TEST_CHART_THEME.event });

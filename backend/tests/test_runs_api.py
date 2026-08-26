@@ -2146,11 +2146,15 @@ async def _read_run(db, actor, run_id):
     )
 
 
-async def _delete_run(db, actor, run_id):
+async def _delete_run(db, actor, run_id, reason=None):
     handler = inspect.unwrap(archive_run)
+    # ``reason`` is passed explicitly even when it is None: unwrapping the route
+    # skips FastAPI's parameter resolution, so relying on the signature default
+    # would hand the handler the ``Query(...)`` object itself and audit it.
     return await handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
+        reason=reason,
         actor=actor,
         db=db,
     )
@@ -2263,6 +2267,32 @@ class TestRunRenameAndArchive:
         assert audit["workspace_id"] == run.workspace_id
         assert audit["before_json"]["status"] == "completed"
         assert audit["after_json"]["status"] == "archived"
+        # No reason given: the field is still on both sides of the diff, empty,
+        # rather than absent -- "nobody said why" is a fact about the event.
+        assert audit["before_json"]["archive_reason"] is None
+        assert audit["after_json"]["archive_reason"] is None
+
+    async def test_archive_records_the_archivers_reason_on_the_audit_event(
+        self,
+        workspace_enforcement,
+    ):
+        """The reason should reach the audit trail, and only the audit trail."""
+        run = _stored_run()
+        db = FakeRunMutationDB(run)
+
+        await _delete_run(
+            db,
+            _workspace_actor(run.workspace_id, "admin"),
+            run.id,
+            reason="Superseded by re-run",
+        )
+
+        (audit,) = db.audit_rows
+        assert audit["after_json"]["archive_reason"] == "Superseded by re-run"
+        # Before, nobody had said why: the reason belongs to this event, not to
+        # the run, so there is nothing for a restore to put back.
+        assert audit["before_json"]["archive_reason"] is None
+        assert not hasattr(run, "archive_reason")
 
     async def test_archive_is_idempotent_without_a_second_audit_row(
         self,

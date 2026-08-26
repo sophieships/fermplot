@@ -8,6 +8,7 @@ import {
   lightChartTheme,
   readChartTheme,
   UNSTYLED_CHART_THEME,
+  withAlpha,
   useChartTheme,
 } from '../chart-theme';
 
@@ -133,5 +134,29 @@ describe('useChartTheme', () => {
     await waitFor(() => {
       expect(screen.getByTestId('axis')).toHaveTextContent('rgb(143, 160, 173)');
     });
+  });
+});
+
+describe('withAlpha', () => {
+  it('re-expresses a hex token as rgba the canvas renderer can paint', () => {
+    // `color-mix(in srgb, var(--event) 4%, transparent)` is CSS zrender does not parse; a
+    // dropped colour is a phase band that never appears.
+    expect(withAlpha('#db7028', 0.04)).toBe('rgba(219, 112, 40, 0.04)');
+  });
+
+  it('expands the short hex form', () => {
+    expect(withAlpha('#abc', 0.5)).toBe('rgba(170, 187, 204, 0.5)');
+  });
+
+  it('takes the channels out of an rgb() computed value', () => {
+    // `getComputedStyle` hands back `rgb(...)` in every browser, whatever the stylesheet
+    // wrote.
+    expect(withAlpha('rgb(42, 120, 214)', 0.04)).toBe('rgba(42, 120, 214, 0.04)');
+  });
+
+  it('drops a colour it cannot take apart rather than painting it solid', () => {
+    // A 4% band drawn at full strength is an orange block across the plot. Invisible is
+    // the safer failure, and it is what the unstyled fallback theme gets.
+    expect(withAlpha('darkorange', 0.04)).toBe('transparent');
   });
 });

@@ -452,6 +452,31 @@ export const RunEventsResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 
+/**
+ * One phase of a run, as `GET /runs/{id}/phases` returns it.
+ *
+ * A phase is an interval, and it may be anchored either way round: `start_time_hours` for
+ * a run curated as elapsed hours, `start_ts_utc` for one curated by wall clock. Both are
+ * optional on the wire, and the reader of this schema is expected to fall back
+ * (`backend/app/schemas/runs.py`, `ProcessPhaseRead`).
+ */
+export const ProcessPhaseSchema = z.object({
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  phase_type: z.string().min(1),
+  start_ts_utc: z.string().nullable().optional(),
+  end_ts_utc: z.string().nullable().optional(),
+  start_time_hours: z.number().finite().nullable().optional(),
+  end_time_hours: z.number().finite().nullable().optional(),
+  description: z.string().nullable().optional(),
+});
+
+export const ProcessPhaseListResponseSchema = z.object({
+  run_id: z.string().min(1),
+  phases: z.array(ProcessPhaseSchema),
+  total: z.number().int().nonnegative(),
+});
+
 // Type exports
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunDetail = z.infer<typeof RunDetailSchema>;
@@ -479,3 +504,5 @@ export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;
 export type RunDataResponse = z.infer<typeof RunDataResponseSchema>;
 export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
 export type RunEventsResponse = z.infer<typeof RunEventsResponseSchema>;
+export type ProcessPhase = z.infer<typeof ProcessPhaseSchema>;
+export type ProcessPhaseListResponse = z.infer<typeof ProcessPhaseListResponseSchema>;

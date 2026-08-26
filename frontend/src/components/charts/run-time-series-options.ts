@@ -48,11 +48,11 @@ interface SeriesPlacement {
 /**
  * A variable no axis mentions falls back to the first axis.
  *
- * Still unreachable with the stored layouts of #465: `reconcile`
- * (`features/runs/hooks/use-plot-layout.ts`) puts every variable the run
- * delivers on an axis, and hidden ones are filtered out before this is called.
- * It goes live only for a producer that can drop a visible variable from every
- * axis, where the alternative to a possibly-wrong scale is not plotting it.
+ * Unreachable through the one caller that builds a layout: Overlay
+ * (`features/runs/components/run-overlay-chart.tsx`) hands the chart only the
+ * variables its two axes mention, and names the rest in its footnote. It stays
+ * as the guard for a producer that can drop a visible variable from every axis,
+ * where the alternative to a possibly-wrong scale is not plotting it.
  */
 function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement {
   const axisIndex = layout.axes.findIndex((axis) => axis.variables.includes(variableName));

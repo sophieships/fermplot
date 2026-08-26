@@ -4,7 +4,8 @@ import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
-import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { axisLayout } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -75,6 +76,8 @@ const runEvents: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 
     created_at: '2026-01-01T00:00:00Z',
   })
 );
+/** What those types read as on the chart: the marker humanises the wire code. */
+const runEventLabels = ['Inoculation', 'Feed start', 'Induction', 'Harvest'];
 const emptyRun: RunDataResponse = { ...fourUnitRun, variables: [] };
 
 const assaySample: SampleRead = {
@@ -322,7 +325,7 @@ describe('exportRunChart SVG', () => {
     expect((mocks.setOptions.at(-1)?.legend as { data: string[] }).data).not.toContain(
       RUN_EVENT_SERIES_ID
     );
-    for (const event of runEvents) expect(svg).toContain(`>${event.event_type}</text>`);
+    for (const label of runEventLabels) expect(svg).toContain(`>${label}</text>`);
   });
 
   // A click that throws must not strand the anchor in the body or the object URL

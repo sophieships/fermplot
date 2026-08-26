@@ -1,5 +1,7 @@
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
+import { numericExtent } from '@/lib/numeric-extent';
+import { humanizeCode } from '@/lib/status';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 
 /**
@@ -15,7 +17,13 @@ const MS_PER_HOUR = 3_600_000;
 export interface RunEventMarker {
   /** Elapsed hours, the x unit the run chart plots. */
   hours: number;
-  /** The event type, which is what the marker is labelled with. */
+  /**
+   * The event type as a word: `feed_start` is drawn as `Feed start`.
+   *
+   * Humanised here rather than at each chart, so the run panels, Compare and Overlay all
+   * label the same event with the same words -- the marker is the shared unit, and a
+   * label that differed between two charts of the same run would read as two events.
+   */
   label: string;
 }
 
@@ -23,8 +31,7 @@ export interface RunEventMarker {
 function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =
     data.unified_time.length > 0 ? data.unified_time : data.variables.flatMap((v) => v.times);
-  if (times.length === 0) return null;
-  return [Math.min(...times), Math.max(...times)];
+  return numericExtent(times);
 }
 
 /**
@@ -57,7 +64,9 @@ export function runEventMarkers(
       if (!Number.isFinite(at)) return [];
       const hours = (at - start) / MS_PER_HOUR;
       if (hours < extent[0] || hours > extent[1]) return [];
-      return [{ hours, label: event.event_type }];
+      // An event type that humanises to nothing is still a real event at a real time:
+      // it keeps the raw code rather than an unlabelled rule.
+      return [{ hours, label: humanizeCode(event.event_type) || event.event_type }];
     })
     .sort((left, right) => left.hours - right.hours);
 }
