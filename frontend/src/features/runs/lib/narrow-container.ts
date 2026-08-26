@@ -18,7 +18,7 @@ export const NARROW_CONTAINER_WIDTH = 640;
 /**
  * What the pagination footer needs on the column's right for Previous and Next: the two
  * buttons (84 and 56), their gap (10), the card's padding (12) and its border (1) — 163
- * measured, on the 4px grid.
+ * measured, rounded onto the 4px grid.
  *
  * The selection bar floats centred over the footer with the footer's two halves either
  * side of it, so it fits only where the column holds the bar plus this on the right and,

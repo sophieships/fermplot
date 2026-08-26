@@ -115,26 +115,26 @@ describe('useDockedSelectionBar', () => {
   });
 
   it('decides from the boxes’ own widths before any observation', () => {
-    const { result } = renderHook(() =>
-      useDockedSelectionBar({ current: box(900) }, { current: box(638) }, 160, true)
-    );
+    const columnRef = { current: box(900) };
+    const barRef = { current: box(638) };
+    const { result } = renderHook(() => useDockedSelectionBar(columnRef, barRef, 160, true));
 
     expect(result.current).toBe(true);
   });
 
   it('watches nothing while the bar is not on screen', () => {
-    const { result } = renderHook(() =>
-      useDockedSelectionBar({ current: box(900) }, { current: null }, 160, false)
-    );
+    const columnRef = { current: box(900) };
+    const barRef = { current: null };
+    const { result } = renderHook(() => useDockedSelectionBar(columnRef, barRef, 160, false));
 
     expect(result.current).toBe(false);
     expect(observers).toHaveLength(0);
   });
 
   it('stops watching when the caller unmounts', () => {
-    const { unmount } = renderHook(() =>
-      useDockedSelectionBar({ current: box(1200) }, { current: box(638) }, 160, true)
-    );
+    const columnRef = { current: box(1200) };
+    const barRef = { current: box(638) };
+    const { unmount } = renderHook(() => useDockedSelectionBar(columnRef, barRef, 160, true));
     expect(observers.some((observer) => !observer.disconnected)).toBe(true);
 
     unmount();
