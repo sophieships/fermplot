@@ -192,6 +192,7 @@ export default function CompareView() {
       plottedMetricCount={plottedCodes.length}
       availableMetricCount={metrics.length}
       xDomain={xDomain}
+      alignment={alignment}
       onAddRuns={() => setAddRunsOpen(true)}
       onExportBundle={exportBundle}
       exportDisabled={panels.length === 0}

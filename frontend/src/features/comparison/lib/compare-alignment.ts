@@ -1,3 +1,4 @@
+import { clockLabel } from '@/components/charts/metric-panel-option';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
 
 /**
@@ -81,6 +82,24 @@ export function alignmentRequestFields(
 /** How the x axis is read: elapsed hours from the anchor, or wall-clock time. */
 export function alignmentAxisMode(alignment: CompareAlignment): 'relative' | 'clock' {
   return alignment === 'clock' ? 'clock' : 'relative';
+}
+
+/**
+ * The shared x span in the words the alignment makes true.
+ *
+ * Clock mode plots hours *since the Unix epoch*, so rounding the domain and appending "h"
+ * read "wall-clock time … 496395–496563 h" — a duration of fifty-six years where the
+ * reader asked for two days in August. The epoch origin is exactly what `clockLabel` needs
+ * as its zero, so clock mode prints two dates and no unit.
+ */
+export function alignmentWindowLabel(
+  alignment: CompareAlignment,
+  xDomain: readonly [number, number]
+): string {
+  if (alignmentAxisMode(alignment) === 'clock') {
+    return `${clockLabel(xDomain[0], 0)} – ${clockLabel(xDomain[1], 0)}`;
+  }
+  return `${Math.round(xDomain[0])}–${Math.round(xDomain[1])} h`;
 }
 
 /** What the axis footnote calls t = 0. */

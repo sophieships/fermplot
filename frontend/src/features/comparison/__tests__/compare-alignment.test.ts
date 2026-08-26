@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { clockLabel } from '@/components/charts/metric-panel-option';
 import {
   alignmentAxisMode,
   alignmentRequestFields,
+  alignmentWindowLabel,
   parseCompareAlignment,
 } from '../lib/compare-alignment';
 import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
@@ -135,5 +137,23 @@ describe('runsMissingAnchor', () => {
     ]);
 
     expect([...missing]).toEqual([RUN_A]);
+  });
+});
+
+describe('alignmentWindowLabel', () => {
+  it('reads an aligned window as the duration it is', () => {
+    expect(alignmentWindowLabel('inoculation', [0, 48.4])).toBe('0–48 h');
+    expect(alignmentWindowLabel('induction', [-12, 36])).toBe('-12–36 h');
+  });
+
+  // Clock mode plots hours since the Unix epoch, so rounding them and appending "h" read
+  // "496395–496563 h" — fifty-six years, where the reader asked for two days in August.
+  it('reads a clock window as two dates, never as epoch hours', () => {
+    const start = Date.UTC(2026, 7, 18, 0, 0, 0) / 3_600_000;
+    const label = alignmentWindowLabel('clock', [start, start + 48]);
+
+    expect(label).not.toMatch(/h$/);
+    expect(label).not.toMatch(/49\d{4}/);
+    expect(label).toBe(`${clockLabel(start, 0)} – ${clockLabel(start + 48, 0)}`);
   });
 });

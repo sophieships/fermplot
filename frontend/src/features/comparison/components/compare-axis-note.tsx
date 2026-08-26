@@ -3,7 +3,7 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import type { CompareAlignment } from '../lib/compare-alignment';
-import { alignmentAxisNote } from '../lib/compare-alignment';
+import { alignmentAxisNote, alignmentWindowLabel } from '../lib/compare-alignment';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
 
 interface CompareAxisNoteProps {
@@ -46,8 +46,8 @@ export function CompareAxisNote({
     <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-balance text-muted-foreground">
       <span>
         Shared x-axis: {alignmentAxisNote(alignment)}{' '}
-        <span className="font-mono tabular-nums">
-          {Math.round(xDomain[0])}–{Math.round(xDomain[1])} h
+        <span className="font-mono tabular-nums" data-testid="axis-window">
+          {alignmentWindowLabel(alignment, xDomain)}
         </span>{' '}
         — every panel holds the same domain and each run stops at its own duration.
       </span>

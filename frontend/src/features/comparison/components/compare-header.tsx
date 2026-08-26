@@ -4,6 +4,7 @@ import { IconDownload, IconPlus } from '@tabler/icons-react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { alignmentWindowLabel, type CompareAlignment } from '../lib/compare-alignment';
 
 interface CompareHeaderProps {
   runCount: number;
@@ -11,6 +12,8 @@ interface CompareHeaderProps {
   availableMetricCount: number;
   /** The shared x span, or null before anything has been plotted. */
   xDomain: readonly [number, number] | null;
+  /** Which decides whether the window is a duration or two dates. */
+  alignment: CompareAlignment;
   onAddRuns: () => void;
   onExportBundle: () => void;
   exportDisabled: boolean;
@@ -29,6 +32,7 @@ export function CompareHeader({
   plottedMetricCount,
   availableMetricCount,
   xDomain,
+  alignment,
   onAddRuns,
   onExportBundle,
   exportDisabled,
@@ -62,10 +66,7 @@ export function CompareHeader({
           // that request is still in flight — never a "of 0" the reader has to unlearn.
           value={`${plottedMetricCount} of ${availableMetricCount || plottedMetricCount}`}
         />
-        <Fact
-          label="Window"
-          value={xDomain ? `${Math.round(xDomain[0])}–${Math.round(xDomain[1])} h` : '—'}
-        />
+        <Fact label="Window" value={xDomain ? alignmentWindowLabel(alignment, xDomain) : '—'} />
       </dl>
     </PageHeader>
   );
