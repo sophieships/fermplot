@@ -84,9 +84,13 @@ const EVENT_LABEL_LEFT_OF_RULE = 'insideEndTop';
  * The design flips when the rule is within 72px of the plot's right edge (`fp-panel.jsx`,
  * `right = x < pw - 72`). This builder is pure in data and a theme -- it never sees a
  * pixel -- so the honest translation is a fraction of the x domain: 72 of the design's
- * 313px plot is 0.23, and a quarter is the round number nearest it. It is a proxy, and it
- * is wrong in the same direction at every width: a narrower panel needs a *larger*
- * fraction, so at 375 a label near the flip point can still be tighter than 72px.
+ * 313px plot is 0.23, and a quarter is the round number nearest it.
+ *
+ * Two things the proxy cannot see, both benign and both worth naming. A narrower panel
+ * needs a *larger* fraction, so at 375 a label just inside the threshold can still sit
+ * tighter than 72px to the edge. And the reader's zoom is a `dataZoom` window over this
+ * domain, not a new domain, so a rule dragged to the right edge by zooming keeps the side
+ * it was given — it is drawn where the *run* says it is, not where the viewport does.
  */
 const EVENT_LABEL_FLIP_FRACTION = 0.75;
 
