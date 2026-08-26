@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
+import type { CohortPanel, CohortRunSeries } from '../lib/compare-cohort';
+import {
+  buildCompareOverlayOption,
+  MAX_OVERLAY_METRICS,
+  overlayAxisGroup,
+} from '../lib/compare-overlay-option';
+
+/**
+ * Overlay's builder, which is the one place on Compare where two metrics share a chart.
+ *
+ * The rules it has to keep are the ones colour cannot express here: colour is the *run*,
+ * so the metric is line style, and there are exactly two line styles — which is why the
+ * axis group is capped at two metrics and the rest are named in a footnote instead.
+ */
+function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
+  const points: [number, number | null][] = overrides.points ?? [
+    [0, 1],
+    [12, 2],
+  ];
+  return {
+    runId: 'a',
+    runName: 'run_a',
+    slot: 0,
+    dashed: false,
+    unit: 'g/L',
+    pointCount: points.length,
+    originalPointCount: points.length,
+    downsampled: false,
+    samples: points.map(([hours, value]) => ({ hours, value, quality: 'good' as const })),
+    points,
+    assayPoints: [],
+    ...overrides,
+  };
+}
+
+function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
+  return {
+    code: 'titer',
+    name: 'Titer',
+    unit: 'g/L',
+    series: [runSeries()],
+    excluded: [],
+    converted: [],
+    yDomain: [0, 4],
+    offline: false,
+    ...overrides,
+  };
+}
+
+function optionFor(panels: CohortPanel[]) {
+  return buildCompareOverlayOption({
+    panels,
+    xDomain: [0, 48],
+    xMode: 'relative',
+    runStartMs: null,
+    eventBands: [],
+    theme: TEST_CHART_THEME,
+  });
+}
+
+/** The run series only — the event series is chrome and carries no cohort data. */
+function runSeriesOf(option: ReturnType<typeof optionFor>) {
+  const series = Array.isArray(option.series) ? option.series : [];
+  return series.filter((entry) => !String(entry.name ?? '').startsWith('__fermplot'));
+}
+
+describe('overlayAxisGroup', () => {
+  // The reading Overlay exists for — "did this rise while that fell" — is only a question
+  // against a common scale.
+  it('puts two metrics of one unit on one axis', () => {
+    const { axes, leftBehind } = overlayAxisGroup([
+      panel(),
+      panel({ code: 'dcw', name: 'Dry Cell Weight', unit: 'g/L' }),
+    ]);
+
+    expect(axes).toHaveLength(1);
+    expect(axes[0].map((entry) => entry.code)).toEqual(['titer', 'dcw']);
+    expect(leftBehind).toEqual([]);
+  });
+
+  it('gives two metrics of different units one side each', () => {
+    const { axes } = overlayAxisGroup([
+      panel(),
+      panel({ code: 'ph', name: 'Acidity', unit: null }),
+    ]);
+
+    expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer'], ['ph']]);
+  });
+
+  // A third metric would have to reuse a line style already spoken for, and the reader
+  // would be looking at two indistinguishable curves in the same colour.
+  it('takes the first two metrics and leaves the rest to the footnote', () => {
+    const { axes, leftBehind } = overlayAxisGroup([
+      panel(),
+      panel({ code: 'ph', unit: null }),
+      panel({ code: 'do', name: 'Dissolved Oxygen', unit: '%' }),
+    ]);
+
+    expect(axes.flat()).toHaveLength(MAX_OVERLAY_METRICS);
+    expect(leftBehind.map((entry) => entry.code)).toEqual(['do']);
+  });
+
+  it('has no axes at all for no panels', () => {
+    expect(overlayAxisGroup([])).toEqual({ axes: [], leftBehind: [] });
+  });
+});
+
+describe('buildCompareOverlayOption', () => {
+  it('colours by the run, never by the metric', () => {
+    const option = optionFor([
+      panel({
+        series: [runSeries(), runSeries({ runId: 'b', runName: 'run_b', slot: 1 })],
+      }),
+    ]);
+
+    expect(runSeriesOf(option).map((entry) => entry.itemStyle?.color)).toEqual([
+      TEST_CHART_THEME.series[0],
+      TEST_CHART_THEME.series[1],
+    ]);
+  });
+
+  // Line style separates the metric, because colour is spoken for.
+  it('dashes the second metric and leaves the first solid', () => {
+    const option = optionFor([panel(), panel({ code: 'dcw', name: 'Dry Cell Weight' })]);
+    const [first, second] = runSeriesOf(option);
+
+    expect(first.lineStyle?.type).toBeUndefined();
+    expect(second.lineStyle?.type).toEqual([3, 2.5]);
+  });
+
+  // A reused colour slot has its own longer dash, which the chip states; it must survive
+  // being on the first metric, where the metric dash is absent.
+  it('keeps a reused slot’s dash on the first metric', () => {
+    const option = optionFor([panel({ series: [runSeries({ slot: 8, dashed: true })] })]);
+
+    expect(runSeriesOf(option)[0].lineStyle?.type).toEqual([6, 3]);
+  });
+
+  // A line needs two points: a one-reading run drew a zero-length line, and with symbols
+  // off that is nothing at all — the run was in the strip and the table but not the chart.
+  it('shows a symbol for a series with a single plottable point', () => {
+    const option = optionFor([panel({ series: [runSeries({ points: [[6, 3]] })] })]);
+
+    expect(runSeriesOf(option)[0].showSymbol).toBe(true);
+  });
+
+  it('counts a gap as no point, so one reading among nulls still shows', () => {
+    const option = optionFor([
+      panel({
+        series: [
+          runSeries({
+            points: [
+              [0, null],
+              [6, 3],
+              [12, null],
+            ],
+          }),
+        ],
+      }),
+    ]);
+
+    expect(runSeriesOf(option)[0].showSymbol).toBe(true);
+  });
+
+  it('leaves symbols off a real curve, where they would be a band', () => {
+    const option = optionFor([panel()]);
+
+    expect(runSeriesOf(option)[0].showSymbol).toBe(false);
+  });
+
+  it('spans the union of both panels on a shared axis', () => {
+    const option = optionFor([
+      panel({ yDomain: [0, 4] }),
+      panel({ code: 'dcw', name: 'Dry Cell Weight', yDomain: [-2, 30] }),
+    ]);
+    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+
+    expect(axes).toHaveLength(1);
+    expect(axes[0]).toMatchObject({ min: -2, max: 30 });
+  });
+});

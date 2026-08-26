@@ -61,6 +61,20 @@ const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
 /** Runs 7–12 reuse the eight colours; theirs is the longer dash the chips state. */
 const REUSED_SLOT_DASH: [number, number] = [6, 3];
 
+/**
+ * How many of a series' points can actually be drawn.
+ *
+ * A null is a gap rather than a zero, so it is not a point the chart puts anywhere — and
+ * the count decides whether a series has a *line* or only a reading.
+ */
+function plottablePointCount(points: readonly [number, number | null][]): number {
+  let count = 0;
+  for (const [, value] of points) {
+    if (value !== null && Number.isFinite(value)) count += 1;
+  }
+  return count;
+}
+
 export interface CompareOverlayInput {
   /** Every plotted panel, in chip order. The first two units become the axis group. */
   panels: readonly CohortPanel[];
@@ -177,7 +191,11 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           type: 'line',
           yAxisIndex: axisIndex,
           data: entry.points.map(([hours, value]) => [hours, value]),
-          showSymbol: false,
+          // A line needs two points. A run with one reading — an assay sampled once, or a
+          // run whose other points are gaps — drew a zero-length line, and with symbols
+          // off that is nothing at all: the run sat in the cohort, in the strip and in the
+          // table, and was simply missing from the chart. Its one reading is a mark.
+          showSymbol: plottablePointCount(entry.points) === 1,
           symbol: 'circle',
           symbolSize: 6,
           lineStyle: dash ? { width: 1.5, type: dash } : { width: 1.5 },
