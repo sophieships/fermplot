@@ -20,13 +20,15 @@ import {
   useTable,
 } from '@tanstack/react-table';
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useContainerWidth } from '@/hooks/use-container-width';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
+import { isNarrowContainer } from '../lib/narrow-container';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
@@ -117,7 +119,7 @@ function buildColumns(options: {
   onCompareRun: (run: RunView) => void;
   runColumns: readonly ReturnType<typeof helper.display>[];
   metricColumns: readonly ReturnType<typeof helper.display>[];
-  /** Below the product's mobile breakpoint the droppable columns are not built at all. */
+  /** In a narrow container the droppable columns are not built at all. */
   narrow: boolean;
 }) {
   const { density, onCompareRun, runColumns, metricColumns, narrow } = options;
@@ -372,9 +374,13 @@ export function RunsTable({
     [onCompareRun]
   );
 
-  // The container is the page's content column at every width the spec names, so the
-  // viewport breakpoint and the container breakpoint are the same question here.
-  const narrow = useIsMobile();
+  // Asked of the scrollport, not the viewport: beside the expanded sidebar an 800px
+  // viewport leaves this box 500 wide, narrower than a 767px viewport leaves it once the
+  // sidebar has gone. The viewport only answers until the box has been measured.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const containerWidth = useContainerWidth(containerRef);
+  const viewportNarrow = useIsMobile();
+  const narrow = isNarrowContainer(containerWidth, viewportNarrow);
   const columns = useMemo(
     () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
     [compareRun, density, metricColumns, narrow, runColumns]
@@ -505,7 +511,11 @@ export function RunsTable({
     <div className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border">
       {/* The scrollport: the table overflows here rather than on the page, and the sticky
           header resolves against this box, so it has to be the thing that scrolls. */}
-      <div data-slot="table-container" className="h-full min-h-0 flex-1 overflow-auto">
+      <div
+        ref={containerRef}
+        data-slot="table-container"
+        className="h-full min-h-0 flex-1 overflow-auto"
+      >
         <table
           aria-label="Run library"
           aria-busy={loading}

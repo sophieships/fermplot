@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
 import { RunsTable } from '../components/runs-table';
+import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, renderWithProviders } from './test-utils';
@@ -361,5 +362,55 @@ describe('the table below the mobile breakpoint', () => {
       const narrow = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
       expect(wide - narrow).toBe(80);
     });
+  });
+});
+
+type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
+
+/** A ResizeObserver the test drives: the scrollport is as wide as the test says. */
+class FakeResizeObserver {
+  static latest: FakeResizeObserver | undefined;
+  constructor(private readonly callback: ResizeCallback) {
+    FakeResizeObserver.latest = this;
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  resize(width: number) {
+    this.callback([{ contentRect: { width } }]);
+  }
+}
+
+// The viewport is only a proxy. Beside the expanded sidebar a wide viewport can leave the
+// scrollport narrower than a phone's, and the trend goes by the scrollport.
+describe('the table in a narrow container', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    FakeResizeObserver.latest = undefined;
+  });
+
+  it('drops the trend when the scrollport is narrow, whatever the viewport says', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 800, writable: true });
+    renderTable([run(1)], [entry(1)]);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+
+    act(() => FakeResizeObserver.latest?.resize(NARROW_CONTAINER_WIDTH - 1));
+    expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+
+    act(() => FakeResizeObserver.latest?.resize(NARROW_CONTAINER_WIDTH));
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  it('keeps the trend in a wide scrollport even on a narrow viewport', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 375, writable: true });
+    renderTable([run(1)], [entry(1)]);
+    expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+
+    act(() => FakeResizeObserver.latest?.resize(733));
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 });
