@@ -389,14 +389,14 @@ describe('RunsViewContent bulk archive', () => {
     layout(1128, 638);
     expect(placement()).toBe('floating');
 
-    layout(957, 638);
+    layout(965, 638);
     expect(placement()).toBe('docked');
 
-    layout(958, 638);
+    layout(966, 638);
     expect(placement()).toBe('floating');
 
     // Two more digits in the count: the same column no longer holds the bar.
-    layout(958, 670);
+    layout(966, 670);
     expect(placement()).toBe('docked');
   });
 
