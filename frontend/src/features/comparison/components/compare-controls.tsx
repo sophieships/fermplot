@@ -65,7 +65,13 @@ export function CompareControls({
   onViewModeChange,
 }: CompareControlsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2.5" data-testid="compare-controls">
+    // At 375 the row scrolls in its own container rather than wrapping — the same
+    // treatment the metric chip row gets, and for the same reason: four wrapped controls
+    // push the first panel off the screen on the width where it is hardest to see.
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
+      data-testid="compare-controls"
+    >
       <ToggleGroup
         type="single"
         value={preset}
