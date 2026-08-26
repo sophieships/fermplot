@@ -21,10 +21,10 @@ beforeAll(() => {
 });
 
 describe('SelectionToolbar at phone width', () => {
-  function renderToolbar() {
+  function renderToolbar(selectedCount = 2) {
     render(
       <SelectionToolbar
-        selectedCount={2}
+        selectedCount={selectedCount}
         onClearSelection={vi.fn()}
         onExport={vi.fn()}
         onCompare={vi.fn()}
@@ -32,6 +32,28 @@ describe('SelectionToolbar at phone width', () => {
       />
     );
   }
+
+  // #478, and again in #570: laid out on one unbreakable line the bar is 601px wide with
+  // three runs selected, and at 375 that gave the *page* a horizontal scrollbar the moment
+  // a checkbox was ticked. `max-w-full` bounds it to the content column it is positioned
+  // in and `flex-wrap` gives the overflow somewhere to go; the height has to be a minimum
+  // rather than 46 exactly, or the second row is clipped instead of shown.
+  it('wraps its rows instead of overflowing them', () => {
+    renderToolbar(3);
+
+    const bar = screen.getByTestId('runs-selection-toolbar');
+    expect(bar).toHaveClass('flex-wrap', 'max-w-full', 'min-h-[46px]');
+    expect(bar.className).not.toMatch(/(?:^|\s)h-\[46px\]/);
+  });
+
+  // Two spans -- "3 runs selected" and "of 12 Compare allows" -- cost 110px a phone does
+  // not have, so the cap is stated inside the count instead of beside it.
+  it('states the compare cap inside the count', () => {
+    renderToolbar(3);
+
+    const bar = screen.getByTestId('runs-selection-toolbar');
+    expect(bar).toHaveTextContent('3 of 12 selected');
+  });
 
   // The `aria-label` is asserted directly, not through `getByRole`'s name: happy-dom
   // applies no CSS, so the `hidden sm:inline` half of a label is still visible to the

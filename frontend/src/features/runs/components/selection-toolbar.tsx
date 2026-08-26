@@ -38,6 +38,12 @@ interface SelectionToolbarProps {
  * a bar that appears under the reader's hands does not add five stops to every traversal
  * of the page. Non-modal and pinned to the content area, not the viewport, so it never
  * covers the sidebar or a dialog.
+ *
+ * The bar is bounded by the content column and wraps inside it. A bar that lays its seven
+ * controls out on one unbreakable line is 601px wide with three runs selected, which at
+ * 375 gave the *page* a horizontal scrollbar the moment a checkbox was ticked (#570) --
+ * so the width is capped rather than left to the contents, and the height is a minimum
+ * rather than a fixed 46 so the second row has somewhere to go.
  */
 export function SelectionToolbar({
   selectedCount,
@@ -51,8 +57,9 @@ export function SelectionToolbar({
   if (selectedCount === 0) return null;
 
   const overCap = selectedCount > compareLimit;
+  const capSentence = `Compare takes at most ${compareLimit} runs.`;
   const compareReason = overCap
-    ? `Compare takes at most ${compareLimit} runs; ${selectedCount} are selected.`
+    ? `${capSentence} ${selectedCount} are selected.`
     : undefined;
 
   return (
@@ -60,18 +67,16 @@ export function SelectionToolbar({
       aria-label="Selection actions"
       data-testid="runs-selection-toolbar"
       className={cn(
-        'bg-popover text-popover-foreground pointer-events-auto absolute bottom-[22px] left-1/2 z-25 flex h-[46px] -translate-x-1/2 items-center gap-2 rounded-lg border py-0 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
+        'bg-popover text-popover-foreground pointer-events-auto absolute bottom-[22px] left-1/2 z-25 flex max-w-full min-h-[46px] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
         className
       )}
     >
-      <span className="text-sm font-medium whitespace-nowrap">
-        <span className="font-mono text-[13px] tabular-nums">{selectedCount}</span>{' '}
-        {selectedCount === 1 ? 'run' : 'runs'} selected
-      </span>
       {/* The cap is stated before it is hit, not only when Compare refuses: a reader
-          selecting a thirteenth run should already know what it costs. */}
-      <span className="text-muted-foreground text-xs whitespace-nowrap">
-        of <span className="font-mono tabular-nums">{compareLimit}</span> Compare allows
+          selecting a thirteenth run should already know what it costs. One sentence
+          rather than two, because two cost 110px the phone does not have. */}
+      <span className="text-sm font-medium whitespace-nowrap" title={capSentence}>
+        <span className="font-mono text-[13px] tabular-nums">{selectedCount}</span> of{' '}
+        <span className="font-mono text-[13px] tabular-nums">{compareLimit}</span> selected
       </span>
 
       <ToolbarPrimitive.Separator className="bg-border mx-1 h-5 w-px" />
@@ -85,7 +90,12 @@ export function SelectionToolbar({
         className={cn(buttonVariants({ size: 'sm' }), 'shrink-0')}
       >
         <IconArrowsLeftRight aria-hidden="true" className="size-4" />
-        Compare {selectedCount} {selectedCount === 1 ? 'run' : 'runs'}
+        Compare
+        {/* The count is already in the sentence to the left; repeating it is 40px a
+            phone spends on a number it can read twice. */}
+        <span className="hidden sm:inline">
+          {` ${selectedCount} ${selectedCount === 1 ? 'run' : 'runs'}`}
+        </span>
       </ToolbarPrimitive.Button>
 
       <ToolbarPrimitive.Button
