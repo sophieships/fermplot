@@ -1,7 +1,9 @@
 'use client';
 
+import { IconChartLine } from '@tabler/icons-react';
 import { useCallback, useMemo, useState } from 'react';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
+import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -242,9 +244,17 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
         {panels.length === 0 ? (
-          <p className="rounded-lg border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
-            No metrics selected. Add one to plot it.
-          </p>
+          // The page's own empty-state vocabulary rather than a grey sentence: this is the
+          // same kind of event as "no measurements yet" two states over, and it read as a
+          // different one. No action -- the way out is the Add metric picker in the chip
+          // bar directly above, and a second button would be a second answer to that.
+          <EmptyState
+            className="rounded-lg border border-dashed bg-card"
+            icon={IconChartLine}
+            title="No metrics selected"
+            description="Add a metric from the chip bar above to plot it."
+            data-testid="no-metrics-empty-state"
+          />
         ) : plot.layoutMode === 'overlay' ? (
           <RunOverlayChart
             data={data}

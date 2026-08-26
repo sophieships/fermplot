@@ -375,6 +375,20 @@ describe('DataTab empty states', () => {
       `/runs/${RUN_ID}?tab=mappings`
     );
   });
+
+  // Same vocabulary as the two states above it: a bare grey sentence read as a different
+  // kind of event from "no measurements yet", which it is not.
+  it('uses the page’s empty state when every chip has been removed', async () => {
+    state.search = 'metrics=';
+    renderTab();
+
+    const empty = await screen.findByTestId('no-metrics-empty-state');
+    expect(empty).toHaveTextContent('No metrics selected');
+    expect(empty).toHaveTextContent('Add a metric from the chip bar above to plot it.');
+    // No action: the way out is the Add metric picker in the chip bar directly above.
+    expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
+  });
 });
 
 describe('DataTab assay overlay reads', () => {
