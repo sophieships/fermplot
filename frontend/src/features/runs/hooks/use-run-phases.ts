@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
-import type { ProcessPhase } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /**
@@ -30,5 +29,5 @@ export function useRunPhases(runId: string, { enabled = true }: { enabled?: bool
     enabled,
   });
 
-  return query.data as readonly ProcessPhase[] | undefined;
+  return query.data;
 }

@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, formatDuration, RunsTable } from '../components/runs-table';
+import { formatDate, RunsTable } from '../components/runs-table';
+import { formatDuration } from '../lib/run-utils';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 

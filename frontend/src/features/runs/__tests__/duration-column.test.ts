@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration } from '../components/runs-table';
+import { formatDuration } from '@/features/runs/lib/run-utils';
 
 describe('formatDuration', () => {
   it('says nothing when the server could not derive one', () => {

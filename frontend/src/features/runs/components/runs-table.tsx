@@ -519,7 +519,3 @@ function groupSections(rows: Row<typeof features, GroupedRow>[]): GroupSection[]
   }
   return sections;
 }
-
-// Re-exported where it used to live: the run header shows the same duration, and the
-// column's own test addresses it here.
-export { formatDuration };
