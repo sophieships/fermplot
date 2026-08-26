@@ -149,6 +149,49 @@ docker manifest inspect ghcr.io/sophieships/fermplot-backend:latest | grep archi
 docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep architecture
 ```
 
+### Two-node builder: amd64 on the runner host
+
+`fermplot-multiarch` has two nodes. The Mac node builds `linux/arm64` natively;
+`the runner host` (x86_64, reached over Tailscale SSH) builds `linux/amd64`
+natively. Before the second node existed, the amd64 leg ran under QEMU on the
+Mac: 72 minutes for one `next build` on 2026-08-26, long enough for the buildx
+client session to expire, after which the push loops on
+`no active session … context deadline exceeded` and never finishes. With both
+legs native a frontend publish is minutes, not an hour.
+
+One-time setup, on the Mac (the builder is created by `make publish-images` if
+missing; these two commands add and pin the nodes):
+
+```bash
+docker buildx create --append --name fermplot-multiarch \
+  --platform linux/amd64 ssh://sophie@<host>
+# Pin the Mac node to arm64. Without this buildx still hands amd64 to the Mac's
+# emulated leg, because that node advertises linux/amd64 too.
+docker buildx create --name fermplot-multiarch --node fermplot-multiarch0 \
+  --platform linux/arm64 desktop-linux
+docker buildx inspect --bootstrap fermplot-multiarch   # both nodes "running"
+```
+
+The box needs no GHCR login: registry credentials travel from the Mac's docker
+config through the build session. It does need the daemon reachable as
+`docker -H ssh://sophie@<host> info`, which is the first thing to check
+when the node shows `inactive`. Prove routing with a throwaway build — the
+amd64 line must print the box's CPU, not `VirtualApple`:
+
+```bash
+printf 'FROM alpine:3.20\nRUN grep -m1 "model name" /proc/cpuinfo || uname -m\n' > /tmp/Dockerfile.route
+docker buildx build --builder fermplot-multiarch --platform linux/amd64,linux/arm64 \
+  --no-cache --progress=plain /tmp
+```
+
+If the push ever stalls on `no active session` anyway, kill the client and
+re-run `make publish-images`: the built layers are still in the builder's
+cache, so the re-run hits `CACHED` on both `next build` legs and only pushes.
+
+Docker Desktop hands the Mac node as many CPUs as its VM has — check
+Settings → Resources; a 2-CPU VM is what made even the native arm64 leg take
+~10 minutes.
+
 `NEXT_PUBLIC_*` values are compiled into the frontend bundle here. Nothing in
 `.env.prod` on the box can change them; changing one means a new publish.
 
