@@ -129,7 +129,16 @@ export function RunsToolbar({
       {addColumn}
 
       {showExport ? (
-        <Button variant="secondary" size="sm" onClick={onExport}>
+        // The scope is stated because it is narrower than the spec's ("the toolbar's
+        // Export CSV exports the filter"): the file holds the rows on screen. Widening it
+        // is not one request -- `GET /runs` caps `limit` at 200 and a filter can match
+        // 1,010 -- so it would be a paging loop, which is a decision, not a nit.
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onExport}
+          title="Exports the runs on this page, not every run these filters match."
+        >
           <IconDownload aria-hidden="true" className="size-4" />
           Export CSV
         </Button>
