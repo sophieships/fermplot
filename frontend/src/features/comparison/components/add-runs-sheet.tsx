@@ -108,11 +108,13 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
       <SheetContent
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[400px]"
         data-testid="add-runs-sheet"
-        aria-describedby="add-runs-sheet-description"
       >
         <SheetHeader>
           <SheetTitle>Add runs to the cohort</SheetTitle>
-          <SheetDescription id="add-runs-sheet-description">
+          {/* No manual `id` / `aria-describedby`: Radix generates the pair itself and
+              looks the description up by its own id, so setting one broke the lookup and
+              warned "Missing `Description`" on every open. */}
+          <SheetDescription>
             A cohort holds up to <span className="font-mono tabular-nums">{cap}</span> runs. Each
             added run takes the next colour slot.
           </SheetDescription>

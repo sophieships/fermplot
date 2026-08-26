@@ -327,6 +327,26 @@ describe('CompareView', () => {
     expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
   });
 
+  // A manual `aria-describedby` on the content and a matching `id` on the description
+  // broke Radix's own lookup, which warned twice on every open.
+  it('opens Add runs without a Radix description warning', async () => {
+    const user = userEvent.setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-strip');
+
+    await user.click(screen.getByTestId('header-add-runs'));
+    const sheet = await screen.findByTestId('add-runs-sheet');
+
+    // Radix still describes the dialog — it is doing the wiring, rather than nobody.
+    expect(sheet).toHaveAttribute('aria-describedby');
+    const said = [...warn.mock.calls, ...error.mock.calls].flat().join(' ');
+    expect(said).not.toMatch(/Description|aria-describedby/);
+    warn.mockRestore();
+    error.mockRestore();
+  });
+
   it('shows the design’s panel footnote with the counts the server sent', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
