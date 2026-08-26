@@ -26,11 +26,13 @@ import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
-
-export type { RunsSort };
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
+
+// Re-exported so callers that already import the table keep their one import; the type
+// itself lives beside the default order it describes.
+export type { RunsSort };
 
 interface RunsColumnMeta {
   align?: 'right';
