@@ -517,7 +517,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert all(run.program == "Program 0" for run in program_zero.runs)
 
             scalar_filters = {
-                "status": "running",
+                "statuses": ("running",),
                 "site": "Durham GMP",
                 "organism": "CHO-K1",
                 "product": "Product 3",
@@ -539,11 +539,16 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 expected = [
                     run
                     for run in company_runs
-                    if (getattr(run, field) if field == "status" else run.run_metadata[field])
+                    if (
+                        (run.status,) if field == "statuses" else run.run_metadata[field]
+                    )
                     == value
                 ]
                 assert response.total == len(expected), field
-                assert all(getattr(run, field) == value for run in response.runs), field
+                assert all(
+                    ((run.status,) if field == "statuses" else getattr(run, field)) == value
+                    for run in response.runs
+                ), field
 
             bounded_scale = await list_runs(
                 request=request,

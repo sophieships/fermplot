@@ -51,6 +51,7 @@
   "GET /api/activity": "workspace_viewer",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",
+  "GET /api/runs/summary": "workspace_viewer",
   "GET /api/runs/{run_id}": "workspace_viewer",
   "PATCH /api/runs/{run_id}": "workspace_scientist",
   "DELETE /api/runs/{run_id}": "workspace_admin",

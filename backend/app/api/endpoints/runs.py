@@ -26,7 +26,7 @@ from sqlalchemy import (
     true,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -57,12 +57,16 @@ from app.models.domain import (
     Run,
     RunEvent,
     TargetType,
+    Unit,
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     ARCHIVED_RUN_STATUS,
     MAX_SEED,
+    MAX_SUMMARY_COLUMNS,
+    MAX_SUMMARY_RUNS,
     MIN_SEED,
+    SPARKLINE_MAX_POINTS,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -84,6 +88,14 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
     RunSummary,
+    RunSummaryAggregation,
+    RunSummaryColumn,
+    RunSummaryEntry,
+    RunSummaryMetric,
+    RunSummaryMetricValue,
+    RunSummaryQuality,
+    RunSummaryResponse,
+    RunSummarySparkline,
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
@@ -999,6 +1011,351 @@ async def list_run_facets(
                 for field in DISCOVERY_FACET_FIELDS
             }
         ),
+    )
+
+
+
+# --- Run summary -------------------------------------------------------------------
+#
+# The runs list needs three things the run row itself cannot say: how clean the run is,
+# what its headline metric did, and what a chosen metric aggregates to. All three are
+# scans of the measurements table, so they live on their own route rather than as a flag
+# on `GET /runs`: the list is also read by the facets call, the command palette and the
+# dashboard, and none of them should pay for a measurement scan to get a run's name.
+
+
+def _parse_summary_columns(
+    columns: list[str] | None,
+) -> list[tuple[str, RunSummaryAggregation]]:
+    """Parse `metric:<code>:<aggregation>` column specs into (code, aggregation) pairs."""
+    parsed: list[tuple[str, RunSummaryAggregation]] = []
+    allowed: tuple[RunSummaryAggregation, ...] = ("last", "mean", "min", "max")
+    for spec in columns or []:
+        parts = spec.split(":")
+        if len(parts) != 3 or parts[0] != "metric":
+            raise HTTPException(
+                status_code=422,
+                detail="columns entries must look like metric:<code>:<aggregation>",
+            )
+        _, code, aggregation = parts
+        if not code.strip():
+            raise HTTPException(status_code=422, detail="columns entries need a metric code")
+        if aggregation not in allowed:
+            raise HTTPException(
+                status_code=422,
+                detail=f"aggregation must be one of: {', '.join(allowed)}",
+            )
+        pair: tuple[str, RunSummaryAggregation] = (code.strip(), aggregation)
+        if pair not in parsed:
+            parsed.append(pair)
+    if len(parsed) > MAX_SUMMARY_COLUMNS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"at most {MAX_SUMMARY_COLUMNS} metric columns per request",
+        )
+    return parsed
+
+
+def _summary_measurement_query(db: Session, actor: Principal, run_ids: list, codes: list[str]):
+    """Base query over the curated measurements of some runs, for some metric codes."""
+    return (
+        scope_workspace_query(
+            db.query(Measurement.run_id.label("run_id")),
+            Measurement.workspace_id,
+            actor,
+        )
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .filter(Measurement.run_id.in_(run_ids), metric_filter(codes))
+    )
+
+
+def _summary_quality_counts(db: Session, actor: Principal, run_ids: list) -> dict:
+    """Curated measurement counts per run and quality flag, in one grouped scan."""
+    rows = (
+        scope_workspace_query(
+            db.query(
+                Measurement.run_id.label("run_id"),
+                Measurement.quality.label("quality"),
+                func.count().label("count"),
+            ),
+            Measurement.workspace_id,
+            actor,
+        )
+        .filter(Measurement.run_id.in_(run_ids))
+        .group_by(Measurement.run_id, Measurement.quality)
+        .all()
+    )
+    counts: dict[str, dict[str, int]] = {}
+    for row in rows:
+        counts.setdefault(str(row.run_id), {})[row.quality] = row.count
+    return counts
+
+
+def _summary_mappings_to_review(db: Session, actor: Principal, run_ids: list) -> dict:
+    """Unconfirmed metric mappings per run, across every data source the run has."""
+    rows = (
+        scope_workspace_query(
+            db.query(
+                DataSource.run_id.label("run_id"),
+                func.count(MetricMapping.id).label("count"),
+            ),
+            DataSource.workspace_id,
+            actor,
+        )
+        .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
+        .filter(
+            DataSource.run_id.in_(run_ids),
+            MetricMapping.is_confirmed.is_(False),
+        )
+        .group_by(DataSource.run_id)
+        .all()
+    )
+    return {str(row.run_id): row.count for row in rows}
+
+
+def _summary_metric_aggregates(
+    db: Session,
+    actor: Principal,
+    run_ids: list,
+    codes: list[str],
+) -> dict:
+    """Every requested aggregation of every requested metric, in one grouped scan.
+
+    `last` comes from `array_agg(... ORDER BY time_hours DESC)[1]` rather than a second
+    `DISTINCT ON` pass, so four aggregations cost one query instead of two.
+    """
+    if not codes:
+        return {}
+    code = metric_code_expression().label("code")
+    rows = (
+        _summary_measurement_query(db, actor, run_ids, codes)
+        .add_columns(
+            code,
+            func.min(Measurement.value_numeric).label("min"),
+            func.max(Measurement.value_numeric).label("max"),
+            func.avg(Measurement.value_numeric).label("mean"),
+            # `last` is the value at the largest curated time, taken from the same
+            # grouped scan: a second DISTINCT ON pass would double the cost of a column.
+            func.array_agg(
+                aggregate_order_by(
+                    Measurement.value_numeric,
+                    nullslast(Measurement.time_hours.desc()),
+                ),
+                type_=ARRAY(Float),
+            )[1].label("last"),
+            func.min(Unit.symbol).label("unit_low"),
+            func.max(Unit.symbol).label("unit_high"),
+        )
+        .outerjoin(Unit, Measurement.unit_id == Unit.id)
+        .filter(Measurement.value_numeric.isnot(None))
+        .group_by(Measurement.run_id, code)
+        .all()
+    )
+    aggregates: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        aggregates[(str(row.run_id), row.code)] = {
+            "min": row.min,
+            "max": row.max,
+            "mean": row.mean,
+            "last": row.last,
+            # Two different symbols under one metric on one run is a mapping problem;
+            # the column reports no unit rather than picking a side.
+            "unit": row.unit_low if row.unit_low == row.unit_high else None,
+        }
+    return aggregates
+
+
+def _summary_metric_reference(db: Session, codes: list[str]) -> dict:
+    """Display names for the requested metric codes, from the global metrics reference."""
+    if not codes:
+        return {}
+    rows = db.query(MeasurementType.code, MeasurementType.name).filter(
+        MeasurementType.code.in_(codes)
+    )
+    return {row.code: row.name for row in rows}
+
+
+def _resolve_sparkline_metric(
+    db: Session,
+    actor: Principal,
+    run_ids: list,
+    candidates: list[str],
+) -> str | None:
+    """Pick one headline metric for the whole page: the first candidate any run carries.
+
+    Page-level rather than per-run, because the column has one header. A column titled
+    "VCD trend" whose rows each drew a different metric would be a lie told 50 times.
+    """
+    if not candidates:
+        return None
+    code = metric_code_expression().label("code")
+    present = {
+        row.code
+        for row in _summary_measurement_query(db, actor, run_ids, candidates)
+        # `with_entities`, not `add_columns`: the shared base selects `run_id`, and this
+        # query groups by metric alone.
+        .with_entities(code)
+        .filter(Measurement.value_numeric.isnot(None))
+        .group_by(code)
+        .all()
+    }
+    return next((candidate for candidate in candidates if candidate in present), None)
+
+
+def _summary_sparklines(
+    db: Session,
+    actor: Principal,
+    run_ids: list,
+    code: str,
+) -> dict:
+    """One decimated series per run for the headline metric, from a single ordered scan."""
+    rows = (
+        _summary_measurement_query(db, actor, run_ids, [code])
+        .add_columns(
+            Measurement.time_hours.label("time_hours"),
+            Measurement.value_numeric.label("value"),
+        )
+        .filter(
+            Measurement.value_numeric.isnot(None),
+            Measurement.time_hours.isnot(None),
+        )
+        .order_by(Measurement.run_id, Measurement.time_hours)
+        .all()
+    )
+    series: dict[str, tuple[list[float], list[float]]] = {}
+    for row in rows:
+        times, values = series.setdefault(str(row.run_id), ([], []))
+        times.append(row.time_hours)
+        values.append(row.value)
+
+    sparklines: dict[str, RunSummarySparkline] = {}
+    for run_id, (times, values) in series.items():
+        kept_times, kept_values, original_count = downsample_series(
+            times, values, SPARKLINE_MAX_POINTS
+        )
+        if not kept_times:
+            continue
+        sparklines[run_id] = RunSummarySparkline(
+            times=kept_times,
+            values=kept_values,
+            original_point_count=original_count,
+        )
+    return sparklines
+
+
+@router.get(
+    "/runs/summary",
+    response_model=RunSummaryResponse,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+async def get_run_summaries(
+    request: Request,
+    ids: list[UUID] = Query(..., description="Run ids on the current page."),
+    columns: list[str] | None = Query(
+        None, description="Metric columns as metric:<code>:last|mean|min|max."
+    ),
+    sparkline: str | None = Query(
+        None,
+        description="Comma-separated headline-metric candidates, best first.",
+    ),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """Summarise one page of runs: quality counts, a headline trend and metric columns.
+
+    Cost-bounded by construction: at most fifty runs and six metric columns per call, and
+    one grouped scan per aggregation family rather than one query per run.
+
+    Runs the caller cannot see are omitted from the response rather than reported. A
+    hidden run and a run that does not exist have to be indistinguishable, and a per-run
+    404 inside a batch would distinguish them.
+    """
+    if len(ids) > MAX_SUMMARY_RUNS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"at most {MAX_SUMMARY_RUNS} run ids per request",
+        )
+    requested = _parse_summary_columns(columns)
+    candidates = [code.strip() for code in (sparkline or "").split(",") if code.strip()]
+
+    visible = [
+        row.id
+        for row in scope_workspace_query(db.query(Run.id), Run.workspace_id, actor)
+        .filter(Run.id.in_(ids))
+        .all()
+    ]
+    if not visible:
+        return RunSummaryResponse()
+
+    quality = _summary_quality_counts(db, actor, visible)
+    mappings = _summary_mappings_to_review(db, actor, visible)
+    codes = sorted({code for code, _ in requested})
+    aggregates = _summary_metric_aggregates(db, actor, visible, codes)
+    names = _summary_metric_reference(db, sorted(set(codes) | set(candidates)))
+
+    headline = _resolve_sparkline_metric(db, actor, visible, candidates)
+    sparklines = _summary_sparklines(db, actor, visible, headline) if headline else {}
+
+    entries: list[RunSummaryEntry] = []
+    for run_id in visible:
+        key = str(run_id)
+        counts = quality.get(key, {})
+        entries.append(
+            RunSummaryEntry(
+                run_id=key,
+                quality=RunSummaryQuality(
+                    good=counts.get("good", 0),
+                    suspect=counts.get("suspect", 0),
+                    bad=counts.get("bad", 0),
+                ),
+                mappings_to_review=mappings.get(key, 0),
+                sparkline=sparklines.get(key),
+                metrics=[
+                    RunSummaryMetricValue(
+                        code=code,
+                        aggregation=aggregation,
+                        value=aggregates.get((key, code), {}).get(aggregation),
+                        unit=aggregates.get((key, code), {}).get("unit"),
+                    )
+                    for code, aggregation in requested
+                ],
+            )
+        )
+
+    resolved_columns: list[RunSummaryColumn] = []
+    for code, aggregation in requested:
+        units = {
+            aggregates[(str(run_id), code)]["unit"]
+            for run_id in visible
+            if (str(run_id), code) in aggregates
+        }
+        resolved_columns.append(
+            RunSummaryColumn(
+                code=code,
+                name=names.get(code, code),
+                aggregation=aggregation,
+                unit=units.pop() if len(units) == 1 else None,
+            )
+        )
+
+    headline_unit = {
+        aggregates[(str(run_id), headline)]["unit"]
+        for run_id in visible
+        if headline and (str(run_id), headline) in aggregates
+    }
+    return RunSummaryResponse(
+        sparkline_metric=(
+            RunSummaryMetric(
+                code=headline,
+                name=names.get(headline, headline),
+                unit=headline_unit.pop() if len(headline_unit) == 1 else None,
+            )
+            if headline
+            else None
+        ),
+        columns=resolved_columns,
+        runs=entries,
     )
 
 
