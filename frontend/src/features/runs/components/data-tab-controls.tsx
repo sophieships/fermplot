@@ -6,7 +6,11 @@ import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import type { RunPlotLayoutMode } from '@/features/runs/hooks/use-run-plot-params';
-import { METRIC_PRESETS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
+import {
+  MAX_PLOTTED_METRICS,
+  METRIC_PRESETS,
+  type MetricPresetId,
+} from '@/features/runs/lib/metric-presets';
 
 /**
  * Segmented control geometry, from the design: 30 outer, 24 inner, 2 padding, r 6 / 4.
@@ -81,8 +85,20 @@ export function DataTabControls({
           checked={showAll}
           onCheckedChange={(checked) => onShowAllChange(checked === true)}
         />
+        {/* The label may not claim what the grid will not do: past the cap the box plots
+            the first twelve, so past the cap it says so. */}
         <Label htmlFor="show-all-metrics" className="text-xs font-normal">
-          Show all <span className="font-mono tabular-nums">{metricCount}</span> metrics
+          {metricCount > MAX_PLOTTED_METRICS ? (
+            <>
+              Show first{' '}
+              <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> of{' '}
+              <span className="font-mono tabular-nums">{metricCount}</span> metrics
+            </>
+          ) : (
+            <>
+              Show all <span className="font-mono tabular-nums">{metricCount}</span> metrics
+            </>
+          )}
         </Label>
       </div>
 

@@ -112,6 +112,38 @@ function runData(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * A run carrying more metrics than one grid may draw, for the cap.
+ *
+ * Seventeen, which is what the design's own screens show in "Show all 17 metrics" -- and
+ * five more than `MAX_PLOTTED_METRICS`.
+ */
+const WIDE_METRIC_COUNT = 17;
+const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
+  const code = `m${String(index + 1).padStart(2, '0')}`;
+  return {
+    variable_name: code,
+    variable_display_name: `Metric ${index + 1}`,
+    unit: 'g/L',
+    times: [0, 6, 12],
+    values: [1, 2, 3],
+  };
+});
+
+/** Point the mocks at a 17-metric run. Returns the codes, in the order the run lists them. */
+function useWideRun(): string[] {
+  vi.mocked(runsAPI.getData).mockResolvedValue(runData({ variables: wideVariables }) as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: wideVariables.map((variable) => ({
+      code: variable.variable_name,
+      display_name: variable.variable_display_name,
+      measurement_category: 'process_variable',
+    })),
+    total: WIDE_METRIC_COUNT,
+  } as never);
+  return wideVariables.map((variable) => variable.variable_name);
+}
+
 function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -305,6 +337,49 @@ describe('DataTab controls', () => {
 
     await screen.findAllByTestId('metric-panel');
     expect(panelMetrics()).toHaveLength(variables.length);
+  });
+
+  // "Show all 17 metrics" over a grid that draws twelve is a label making a promise the
+  // control cannot keep, and the reader has no way to tell which five are missing.
+  it('says how many it will plot when the run carries more than the cap', async () => {
+    useWideRun();
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    const showAll = screen.getByRole('checkbox', { name: /Show first/ });
+    expect(showAll.closest('div')).toHaveTextContent('Show first 12 of 17 metrics');
+    expect(screen.queryByText(/Show all/)).not.toBeInTheDocument();
+  });
+
+  it('plots the cap, and names the metrics it left out', async () => {
+    useWideRun();
+    state.search = 'all=1';
+    renderTab();
+
+    await screen.findAllByTestId('metric-panel');
+    expect(panelMetrics()).toHaveLength(12);
+    expect(screen.getByTestId('metric-cap-note')).toHaveTextContent(
+      'Plotting the first 12 metrics; 5 are not plotted — remove a chip and use Add metric to swap one in.'
+    );
+  });
+
+  // A shared link and the browser's back button both produce a URL like this; nobody
+  // chose seventeen panels, and before this the URL walked straight past the cap.
+  it('caps a hand-written ?metrics= list too, and says so', async () => {
+    const codes = useWideRun();
+    state.search = `metrics=${codes.join(',')}`;
+    renderTab();
+
+    await screen.findAllByTestId('metric-panel');
+    expect(panelMetrics()).toHaveLength(12);
+    expect(screen.getByTestId('metric-cap-note')).toHaveTextContent('5 are not plotted');
+  });
+
+  it('says nothing about a cap that did not bite', async () => {
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
   });
 
   it('offers Clock time only when the run has a start to convert against', async () => {

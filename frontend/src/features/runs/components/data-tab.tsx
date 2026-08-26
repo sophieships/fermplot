@@ -73,13 +73,24 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
 
   // Precedence: an explicit list beats "show all", which beats the preset. Each of the
   // three is a thing the reader last said, in the order they could have said it.
-  const selectedCodes = useMemo(() => {
+  const requestedCodes = useMemo(() => {
     if (plot.metrics !== null) {
       return plot.metrics.filter((code) => availableCodes.includes(code));
     }
-    if (plot.showAll) return availableCodes.slice(0, MAX_PLOTTED_METRICS);
+    if (plot.showAll) return availableCodes;
     return defaultSelection(plot.preset, availableCodes);
   }, [plot.metrics, plot.showAll, plot.preset, availableCodes]);
+
+  // The cap is applied in exactly one place, to whatever was asked for. `?metrics=` used
+  // to walk straight past it -- seventeen codes in the URL drew seventeen panels, which is
+  // the wall of charts the cap exists to prevent, and no reader chose it: a shared link
+  // and a browser back button both produce that URL.
+  const selectedCodes = useMemo(
+    () => requestedCodes.slice(0, MAX_PLOTTED_METRICS),
+    [requestedCodes]
+  );
+  /** How many metrics the cap dropped. Never silently: the grid footnote says so. */
+  const cappedOut = requestedCodes.length - selectedCodes.length;
 
   const selectedMetrics = useMemo(
     () =>
@@ -202,6 +213,8 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
   const flaggedAssays = panels.some((panel) =>
     panel.assayPoints.some((point) => point.quality !== 'good')
   );
+  /** Whether the sentences that describe the *grid* have a grid to describe. */
+  const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -280,23 +293,38 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
           />
         )}
 
-        {plot.layoutMode === 'panels' && panels.length > 0 && (
+        {(gridNotes || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-            <span>
-              Shared x-axis: elapsed hours from inoculation{' '}
-              <span className="font-mono tabular-nums">{formatHourRange(domain)}</span>.
-            </span>
-            {band && (
-              <span>
-                Band: production{' '}
-                <span className="font-mono tabular-nums">
-                  {formatHourRange([band.from, band.to])}
+            {gridNotes && (
+              <>
+                <span>
+                  Shared x-axis: elapsed hours from inoculation{' '}
+                  <span className="font-mono tabular-nums">{formatHourRange(domain)}</span>.
                 </span>
-                .
+                {band && (
+                  <span>
+                    Band: production{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatHourRange([band.from, band.to])}
+                    </span>
+                    .
+                  </span>
+                )}
+                {markers.length > 0 && <span>Orange rules mark run events.</span>}
+                {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
+              </>
+            )}
+            {/* The cap is stated wherever it bites, Panels or Overlay -- a control that
+                says "show all" and a grid that shows twelve cannot both be right. */}
+            {cappedOut > 0 && (
+              <span data-testid="metric-cap-note">
+                Plotting the first{' '}
+                <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> metrics;{' '}
+                <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
+                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric
+                to swap one in.
               </span>
             )}
-            {markers.length > 0 && <span>Orange rules mark run events.</span>}
-            {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
           </p>
         )}
         <MetricTableSheet
