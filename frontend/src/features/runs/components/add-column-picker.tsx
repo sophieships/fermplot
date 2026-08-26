@@ -76,7 +76,7 @@ export function AddColumnPicker({ metrics, columns, onToggle }: AddColumnPickerP
         <button
           type="button"
           title={full ? capReason : undefined}
-          className="text-primary hover:bg-accent hover:border-primary focus-visible:ring-ring flex h-8 items-center gap-1.5 rounded-md border border-dashed px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
+          className="text-primary hover:bg-accent hover:border-primary focus-visible:ring-ring flex h-8 items-center gap-1.5 rounded-md border border-dashed px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2"
         >
           <IconColumns aria-hidden="true" className="size-4" />
           Add column
