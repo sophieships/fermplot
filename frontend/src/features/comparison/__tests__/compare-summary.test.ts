@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { cohortPanelCsv } from '../lib/compare-export';
+import { cohortBundleCsv, cohortPanelCsv } from '../lib/compare-export';
 import {
   aggregateSamples,
   columnHeaderText,
@@ -113,50 +113,50 @@ describe('compare columns in the URL', () => {
   });
 });
 
-describe('cohortPanelCsv', () => {
-  const panel = {
-    code: 'titer',
-    name: 'Titer',
-    unit: 'g/L',
-    series: [
-      {
-        runId: 'a',
-        runName: 'run_a, first',
-        slot: 0,
-        dashed: false,
-        unit: 'g/L',
-        pointCount: 2,
-        originalPointCount: 2,
-        downsampled: false,
-        points: [],
-        assayPoints: [],
-        samples: [
-          { hours: 0, value: 1, quality: 'good' as const },
-          { hours: 12, value: 2, quality: 'good' as const },
-        ],
-      },
-      {
-        runId: 'b',
-        runName: 'run_b',
-        slot: 1,
-        dashed: false,
-        unit: 'g/L',
-        pointCount: 1,
-        originalPointCount: 1,
-        downsampled: false,
-        points: [],
-        assayPoints: [],
-        samples: [{ hours: 0, value: 3, quality: 'good' as const }],
-      },
-    ],
-    excluded: [],
-    converted: [],
-    yDomain: [0, 4] as [number, number],
-    offline: false,
-  } satisfies CohortPanel;
+const TITER_PANEL = {
+  code: 'titer',
+  name: 'Titer',
+  unit: 'g/L',
+  series: [
+    {
+      runId: 'a',
+      runName: 'run_a, first',
+      slot: 0,
+      dashed: false,
+      unit: 'g/L',
+      pointCount: 2,
+      originalPointCount: 2,
+      downsampled: false,
+      points: [],
+      assayPoints: [],
+      samples: [
+        { hours: 0, value: 1, quality: 'good' as const },
+        { hours: 12, value: 2, quality: 'good' as const },
+      ],
+    },
+    {
+      runId: 'b',
+      runName: 'run_b',
+      slot: 1,
+      dashed: false,
+      unit: 'g/L',
+      pointCount: 1,
+      originalPointCount: 1,
+      downsampled: false,
+      points: [],
+      assayPoints: [],
+      samples: [{ hours: 0, value: 3, quality: 'good' as const }],
+    },
+  ],
+  excluded: [],
+  converted: [],
+  yDomain: [0, 4] as [number, number],
+  offline: false,
+} satisfies CohortPanel;
 
+describe('cohortPanelCsv', () => {
   it('writes one column per run, with the unit in the header once', () => {
-    const rows = cohortPanelCsv(panel).split('\n');
+    const rows = cohortPanelCsv(TITER_PANEL).split('\n');
 
     expect(rows[0]).toBe('t_hours,"run_a, first (g/L)",run_b (g/L)');
     expect(rows[1]).toBe('0,1,3');
@@ -164,7 +164,60 @@ describe('cohortPanelCsv', () => {
 
   // A run that stopped before this t has no reading here, and a 0 would be read as one.
   it('leaves a cell empty where a run had stopped, never zero', () => {
-    expect(cohortPanelCsv(panel).split('\n')[2]).toBe('12,2,');
+    expect(cohortPanelCsv(TITER_PANEL).split('\n')[2]).toBe('12,2,');
+  });
+});
+
+// A second panel, dimensionless and sampled at an hour the first one has no reading at:
+// together the two prove the join is on time across panels, not per panel.
+const ACIDITY_PANEL = {
+  code: 'ph',
+  name: 'Acidity',
+  unit: null,
+  series: [
+    {
+      runId: 'a',
+      runName: 'run_a, first',
+      slot: 0,
+      dashed: false,
+      unit: null,
+      pointCount: 2,
+      originalPointCount: 2,
+      downsampled: false,
+      points: [],
+      assayPoints: [],
+      samples: [
+        { hours: 0, value: 7, quality: 'good' as const },
+        { hours: 6, value: 6.9, quality: 'good' as const },
+      ],
+    },
+  ],
+  excluded: [],
+  converted: [],
+  yDomain: [6, 8] as [number, number],
+  offline: false,
+} satisfies CohortPanel;
+
+describe('cohortBundleCsv', () => {
+  // The header is the whole contract of a bundle: a column names its metric, its unit and
+  // its run, because a cohort file mixes all three and a bare run name would not say
+  // which panel the numbers came off.
+  it('heads every column with the metric, its unit and the run', () => {
+    expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL]).split('\n')[0]).toBe(
+      // Quoted where the run name holds a comma; no `(unit)` on the metric that has none.
+      't_hours,"Titer (g/L) — run_a, first",Titer (g/L) — run_b,"Acidity — run_a, first"'
+    );
+  });
+
+  it('keys rows by time across every panel, leaving the gaps empty', () => {
+    const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL]).split('\n');
+
+    expect(rows.slice(1)).toEqual([
+      '0,1,3,7',
+      // An hour only the pH panel recorded: the titer columns are empty, not zero.
+      '6,,,6.9',
+      '12,2,,',
+    ]);
   });
 });
 

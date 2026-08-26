@@ -125,6 +125,14 @@ export default function CompareView() {
     [columns, plottedCodes]
   );
 
+  // What the cohort is called: the row in the empty state's recent list, and the name its
+  // export bundle is filed under. One derivation, so a reader who saves a cohort and then
+  // exports it gets the same words twice.
+  const cohortName = useMemo(
+    () => cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
+    [selectedRunIds, runNames]
+  );
+
   // The list is read once on the client: `localStorage` is not available during the
   // server render, and reading it in the body would make the first paint differ.
   useEffect(() => setRecent(readRecentCohorts()), []);
@@ -143,17 +151,18 @@ export default function CompareView() {
         preset,
         alignment,
         openedAt: Date.now(),
-        label: cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
+        label: cohortName,
       })
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comparison, selectedRunIds.join(','), selectedMetrics?.join(','), preset, alignment]);
 
-  const { exportPanel, exportCsv, exportError } = useCompareExports({
+  const { exportPanel, exportCsv, exportBundle, exportError } = useCompareExports({
     panels,
     xDomain,
     eventBands,
     axisMode,
+    cohortName,
   });
 
   const restore = useCallback(
@@ -176,11 +185,7 @@ export default function CompareView() {
       availableMetricCount={metrics.length}
       xDomain={xDomain}
       onAddRuns={() => setAddRunsOpen(true)}
-      onExportBundle={() => {
-        // One CSV per plotted panel: a "bundle" of a cohort is its figures, and the
-        // browser's own download queue is what serialises them.
-        for (const panel of panels) exportCsv(panel.code);
-      }}
+      onExportBundle={exportBundle}
       exportDisabled={panels.length === 0}
     />
   );

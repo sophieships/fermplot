@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { downloadCohortPanelCsv } from '../lib/compare-export';
+import { downloadCohortBundleCsv, downloadCohortPanelCsv } from '../lib/compare-export';
 
 /**
  * Taking a cohort panel off the screen: a publication PNG, or its numbers as CSV.
@@ -19,11 +19,15 @@ export interface CompareExportsInput {
   xDomain: [number, number] | null;
   eventBands: readonly MetricPanelEventBand[];
   axisMode: 'relative' | 'clock';
+  /** What the cohort is called, which is what its bundle is filed under. */
+  cohortName: string;
 }
 
 export interface CompareExports {
   exportPanel: (code: string) => void;
   exportCsv: (code: string) => void;
+  /** Every panel as one file — see `downloadCohortBundleCsv` for why it is not several. */
+  exportBundle: () => void;
   /** What went wrong last, or null. Cleared on the next attempt. */
   exportError: string | null;
 }
@@ -33,6 +37,7 @@ export function useCompareExports({
   xDomain,
   eventBands,
   axisMode,
+  cohortName,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -95,5 +100,16 @@ export function useCompareExports({
     [panels]
   );
 
-  return { exportPanel, exportCsv, exportError };
+  const exportBundle = useCallback(() => {
+    if (panels.length === 0) return;
+    try {
+      setExportError(null);
+      downloadCohortBundleCsv(panels, cohortName);
+    } catch (err) {
+      logError(err, { operation: 'exportCohortBundle' });
+      setExportError('The CSV could not be written. Try again.');
+    }
+  }, [panels, cohortName]);
+
+  return { exportPanel, exportCsv, exportBundle, exportError };
 }
