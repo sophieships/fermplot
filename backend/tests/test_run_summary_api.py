@@ -65,7 +65,11 @@ class TestSummaryColumnParsing:
 
 
 def _seed_summary_rows(database_url: str) -> dict[str, str]:
-    """One visible run with real measurements, and one hidden run that must not leak."""
+    """One visible run with real measurements, and one hidden run that must not leak.
+
+    Plus an empty run, for the "why is this blank" cell, and a run whose rows are only
+    half united, for the unit the column refuses to guess.
+    """
     engine = create_engine(database_url)
     try:
         with Session(engine) as db:
@@ -95,6 +99,12 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                 name="Summary VCD",
                 current_version=1,
             )
+            half = MeasurementType(
+                id=uuid4(),
+                code="summary_half",
+                name="Summary Half United",
+                current_version=1,
+            )
             visible = Run(
                 id=uuid4(),
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
@@ -113,6 +123,12 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                 name="Summary Empty Run",
                 status="draft",
             )
+            half_united = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Summary Half United Run",
+                status="completed",
+            )
             uploaded = UploadedFile(
                 id=uuid4(),
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
@@ -120,7 +136,7 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                 file_size=0,
                 status="completed",
             )
-            db.add_all([titer, vcd, visible, hidden, empty, uploaded])
+            db.add_all([titer, vcd, half, visible, hidden, empty, half_united, uploaded])
             db.flush()
 
             source = DataSource(
@@ -200,11 +216,29 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                         value_numeric=1.0,
                     )
                 )
+            # One row under a unit and one under none, on one metric of one run. SQL
+            # aggregates skip NULLs, so min == max would call this agreement.
+            for unit_id in (gram_per_litre.id, None):
+                db.add(
+                    Measurement(
+                        id=uuid4(),
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        file_id=uploaded.id,
+                        run_id=half_united.id,
+                        measurement_type_id=half.id,
+                        measurement_type_version=1,
+                        unit_id=unit_id,
+                        time_hours=0.0 if unit_id is None else 1.0,
+                        quality="good",
+                        value_numeric=2.5,
+                    )
+                )
             db.commit()
             return {
                 "visible": str(visible.id),
                 "hidden": str(hidden.id),
                 "empty": str(empty.id),
+                "half_united": str(half_united.id),
             }
     finally:
         engine.dispose()
@@ -288,6 +322,44 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert empty["mappings_to_review"] == 2
         assert empty["sparkline"] is None
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
+
+
+# Two symbols under one metric is a mapping problem, and so is half the rows carrying
+# none — the aggregate would otherwise report the one unit it found and the column would
+# print a unit half its figures were never measured in.
+@pytest.mark.integration
+def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", ids["half_united"]),
+                ("columns", "metric:summary_half:last"),
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["columns"] == [
+        {
+            "code": "summary_half",
+            "name": "Summary Half United",
+            "aggregation": "last",
+            "unit": None,
+        }
+    ]
+    # The figure is still reported: it is the unit that is unknown, not the value.
+    metric = payload["runs"][0]["metrics"][0]
+    assert metric["value"] == pytest.approx(2.5)
+    assert metric["unit"] is None
 
 
 # The trend column's header prints the headline metric's unit, so the headline has to
