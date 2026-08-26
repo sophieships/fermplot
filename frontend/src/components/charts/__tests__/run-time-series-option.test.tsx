@@ -720,6 +720,9 @@ const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction'
   })
 );
 
+/** What those types read as on the chart: the marker humanises the wire code. */
+const FOUR_EVENT_LABELS = ['Inoculation', 'Feed start', 'Induction', 'Harvest'];
+
 // The markLine component has to be registered where the chart is mounted or
 // ECharts drops the markers with a console note and draws the rest.
 describe('buildRunTimeSeriesOption event markers render', () => {
@@ -735,16 +738,16 @@ describe('buildRunTimeSeriesOption event markers render', () => {
   it('draws a labelled marker for an event inside the plotted span', () => {
     const container = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
 
-    expect(container.textContent).toContain('induction');
+    expect(container.textContent).toContain('Induction');
     // Rule 6's colour, drawn as a dash pattern rather than a solid rule.
     expect(eventPaths(container).length).toBeGreaterThan(0);
   });
 
-  it('draws one vertical per event, labelled with its type', () => {
+  it('draws one vertical per event, labelled with its type as a word', () => {
     const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
 
     expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
-    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+    for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 
   // The defect this replaced: the markLine hung on `series[0]`, and the ECharts
@@ -760,7 +763,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     } as RunTimeSeriesOption);
 
     expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
-    for (const event of FOUR_EVENTS) expect(container.textContent).toContain(event.event_type);
+    for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 
   // The annotation series is bound to y axis 0 so its markLine has a cartesian

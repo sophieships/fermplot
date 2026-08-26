@@ -24,11 +24,19 @@ const EVENTS: RunEventSummary[] = [
 ];
 
 describe('runEventMarkers', () => {
-  it('places each event at its elapsed hours from the run start', () => {
+  // The label is the reader's word, not the wire's code: every chart that draws this
+  // run's events -- panels, Compare, Overlay -- takes it from here, so they agree.
+  it('places each event at its elapsed hours, labelled as a word', () => {
     expect(runEventMarkers(fourUnitRun, EVENTS, RUN_START)).toEqual([
-      { hours: 0, label: 'inoculation' },
-      { hours: 2, label: 'feed_start' },
+      { hours: 0, label: 'Inoculation' },
+      { hours: 2, label: 'Feed start' },
     ]);
+  });
+
+  it('keeps the raw code for an event type that humanises to nothing', () => {
+    const odd = event({ id: 'e5', event_type: '__', event_ts_utc: '2026-01-01T01:00:00Z' });
+
+    expect(runEventMarkers(fourUnitRun, [odd], RUN_START)).toEqual([{ hours: 1, label: '__' }]);
   });
 
   it('orders the markers by time whatever order they arrive in', () => {
@@ -67,8 +75,8 @@ describe('runEventMarkLine', () => {
     );
 
     expect(markLine?.data).toEqual([
-      { xAxis: 0, name: 'inoculation' },
-      { xAxis: 2, name: 'feed_start' },
+      { xAxis: 0, name: 'Inoculation' },
+      { xAxis: 2, name: 'Feed start' },
     ]);
     expect(markLine?.lineStyle).toMatchObject({ color: TEST_CHART_THEME.event, type: 'dashed' });
     expect(markLine?.label).toMatchObject({ color: TEST_CHART_THEME.event });

@@ -67,6 +67,49 @@ const PANEL_LABEL_SIZE_PX = 12;
 /** Opacity of the production phase band: `--event` at 4%, and nothing else on the page. */
 const PHASE_BAND_ALPHA = 0.04;
 
+/**
+ * Which side of its rule an event label sits on, in ECharts' markLine vocabulary.
+ *
+ * A vertical markLine runs bottom-to-top, so ECharts rotates the label a quarter turn and
+ * the label's *vertical* alignment becomes its horizontal side: `insideEndBottom` lands it
+ * to the right of the rule, `insideEndTop` to the left. The names read backwards here,
+ * which is the whole reason they are given words.
+ */
+const EVENT_LABEL_RIGHT_OF_RULE = 'insideEndBottom';
+const EVENT_LABEL_LEFT_OF_RULE = 'insideEndTop';
+
+/**
+ * How far into the domain a rule has to be before its label flips to the left.
+ *
+ * The design flips when the rule is within 72px of the plot's right edge (`fp-panel.jsx`,
+ * `right = x < pw - 72`). This builder is pure in data and a theme -- it never sees a
+ * pixel -- so the honest translation is a fraction of the x domain: 72 of the design's
+ * 313px plot is 0.23, and a quarter is the round number nearest it. It is a proxy, and it
+ * is wrong in the same direction at every width: a narrower panel needs a *larger*
+ * fraction, so at 375 a label near the flip point can still be tighter than 72px.
+ */
+const EVENT_LABEL_FLIP_FRACTION = 0.75;
+
+/**
+ * Where one event's label goes, given the domain the whole grid shares.
+ *
+ * Right of the rule by default, which is where the design puts it and, more to the point,
+ * away from the y tick labels: the rule at t = 0 sits on the axis line, and a label to its
+ * left is drawn over the gutter on every panel of the grid at once.
+ */
+export function panelEventLabelPosition(
+  hours: number,
+  xDomain: readonly [number, number]
+): typeof EVENT_LABEL_LEFT_OF_RULE | typeof EVENT_LABEL_RIGHT_OF_RULE {
+  const [from, to] = xDomain;
+  const span = to - from;
+  // A degenerate domain is one rule on top of the axis; right is still the safe side.
+  if (!(span > 0)) return EVENT_LABEL_RIGHT_OF_RULE;
+  return (hours - from) / span > EVENT_LABEL_FLIP_FRACTION
+    ? EVENT_LABEL_LEFT_OF_RULE
+    : EVENT_LABEL_RIGHT_OF_RULE;
+}
+
 /** Assay marker radii, from the design: filled for good, hollow for anything flagged. */
 const ASSAY_GOOD_RADIUS_PX = 2.6;
 const ASSAY_FLAGGED_RADIUS_PX = 3.2;
@@ -188,6 +231,13 @@ function panelAnnotationSeries(
           markLine: {
             ...markLine,
             lineStyle: { ...markLine.lineStyle, type: 'solid', width: 1 },
+            label: { ...markLine.label, position: EVENT_LABEL_RIGHT_OF_RULE },
+            // Per rule, because the side depends on where the rule is: the shared
+            // markLine's one position cannot answer that.
+            data: markLine.data.map((datum) => ({
+              ...datum,
+              label: { position: panelEventLabelPosition(datum.xAxis, input.xDomain) },
+            })),
           },
         }
       : {}),

@@ -19,6 +19,7 @@ import {
   PANEL_PLOT_HEIGHT_PX,
   PANEL_X_AXIS_BAND_PX,
   PANEL_Y_GUTTER_PX,
+  panelEventLabelPosition,
   panelSlotColor,
   panelXAxisLabel,
 } from '../metric-panel-option';
@@ -44,8 +45,8 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
     ],
     assayPoints: [],
     events: [
-      { hours: 0, label: 'inoculation' },
-      { hours: 8, label: 'feed_start' },
+      { hours: 0, label: 'Inoculation' },
+      { hours: 8, label: 'Feed start' },
     ],
     productionBand: { from: 12, to: 48 },
     xDomain: [0, 48],
@@ -90,6 +91,29 @@ function renderSvg(option: ReturnType<typeof buildMetricPanelOption>): string {
   }
 }
 
+/**
+ * Screen x of every event rule and of every rotated event label in a rendered panel.
+ *
+ * The only way to prove which side of its rule a label lands on: ECharts resolves the
+ * markLine label position into a rotation matrix, and the side is a property of that
+ * matrix and the label's alignment together, not of the position string.
+ */
+function eventGeometry(svg: string) {
+  const rules = [
+    ...svg.matchAll(
+      new RegExp(
+        `<path d="M([\\d.]+) [\\d.]+L[\\d.]+ [\\d.]+"[^>]*stroke="${TEST_CHART_THEME.event}"`,
+        'g'
+      )
+    ),
+  ].map((match) => Number(match[1]));
+  // A rotated label is the only <text> ECharts writes as a matrix; ticks are translates.
+  const labels = [
+    ...svg.matchAll(/<text[^>]*transform="matrix\(0,-1,1,0,([\d.]+),[\d.]+\)"[^>]*>([^<]+)</g),
+  ].map((match) => ({ x: Number(match[1]), text: match[2] }));
+  return { rules, labels };
+}
+
 describe('buildMetricPanelOption', () => {
   it('never smooths, never animates and never joins across a gap', () => {
     const option = buildMetricPanelOption(input());
@@ -125,6 +149,34 @@ describe('buildMetricPanelOption', () => {
     // as a dotted series.
     expect(annotation?.markLine?.lineStyle).toMatchObject({ type: 'solid', width: 1 });
     expect(annotation?.markLine?.lineStyle?.color).toBe(TEST_CHART_THEME.event);
+  });
+
+  // `insideEndBottom` is "right of the rule": a vertical markLine is rotated a quarter
+  // turn, so the label's vertical alignment is what decides its horizontal side.
+  it('puts an event label to the right of its rule, clear of the y-axis gutter', () => {
+    const option = buildMetricPanelOption(input({ events: [{ hours: 0, label: 'Inoculation' }] }));
+    const data = option && annotationSeries(option)?.markLine?.data;
+
+    expect(data).toMatchObject([{ xAxis: 0, label: { position: 'insideEndBottom' } }]);
+  });
+
+  // Right of a rule in the last quarter of the domain would be drawn off the plot, or
+  // squeezed against its right edge -- the design flips the label at 72px from that edge.
+  it('flips a label near the end of the domain to the left of its rule', () => {
+    const option = buildMetricPanelOption(
+      input({
+        xDomain: [0, 100],
+        events: [
+          { hours: 74, label: 'Induction' },
+          { hours: 76, label: 'Harvest' },
+        ],
+      })
+    );
+
+    expect(annotationSeries(option)?.markLine?.data).toMatchObject([
+      { xAxis: 74, label: { position: 'insideEndBottom' } },
+      { xAxis: 76, label: { position: 'insideEndTop' } },
+    ]);
   });
 
   it('keeps the events off the metric series, so hiding data cannot hide them', () => {
@@ -248,6 +300,31 @@ describe('buildMetricPanelOption', () => {
     expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
   });
 
+  it('renders the t = 0 label right of its rule and the last one back inside the plot', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [0, 48],
+          productionBand: null,
+          events: [
+            { hours: 0, label: 'Inoculation' },
+            { hours: 46, label: 'Harvest' },
+          ],
+        })
+      )
+    );
+    const { rules, labels } = eventGeometry(svg);
+
+    expect(rules).toHaveLength(2);
+    expect(labels.map((label) => label.text)).toEqual(['Inoculation', 'Harvest']);
+    // The t = 0 rule sits on the axis line, so a label to its left is drawn over the y
+    // tick labels -- on every panel of the grid at once.
+    expect(labels[0].x).toBeGreaterThan(rules[0]);
+    expect(labels[0].x).toBeGreaterThanOrEqual(PANEL_Y_GUTTER_PX);
+    // The last rule is a few percent from the right edge; its label turns back inward.
+    expect(labels[1].x).toBeLessThan(rules[1]);
+  });
+
   it('keeps every tick inside the panel it is drawn in', () => {
     const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
     const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"/g)].map((match) => Number(match[1]));
@@ -257,6 +334,29 @@ describe('buildMetricPanelOption', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(PANEL_WIDTH);
     }
+  });
+});
+
+describe('panelEventLabelPosition', () => {
+  it.each([
+    [0, 'insideEndBottom'],
+    [60, 'insideEndBottom'],
+    [75, 'insideEndBottom'],
+    [76, 'insideEndTop'],
+    [100, 'insideEndTop'],
+  ])('places a rule at t=%i as %s', (hours, position) => {
+    expect(panelEventLabelPosition(hours, [0, 100])).toBe(position);
+  });
+
+  it('reads the fraction of the domain, not the absolute hour', () => {
+    // The same hour is early in a long run and late in a short one.
+    expect(panelEventLabelPosition(80, [0, 400])).toBe('insideEndBottom');
+    expect(panelEventLabelPosition(80, [0, 90])).toBe('insideEndTop');
+  });
+
+  it('keeps a label off the gutter when the domain has collapsed to a point', () => {
+    // One sample, so every rule is the axis line; left would be over the tick labels.
+    expect(panelEventLabelPosition(12, [12, 12])).toBe('insideEndBottom');
   });
 });
 
