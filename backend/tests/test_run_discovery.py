@@ -35,7 +35,7 @@ from tests.factories.run_discovery import create_run_discovery_fixture
 
 def _filters(**overrides) -> RunDiscoveryFilters:
     values = {
-        "status": None,
+        "statuses": (),
         "experiment_id": None,
         "search": None,
         "program": None,
@@ -93,19 +93,86 @@ def test_discovery_returns_archived_runs_when_asked_by_name():
 
     Run detail, run data, and run comparison still read them.
     """
-    sql = _compiled_discovery_sql(status="archived")
+    sql = _compiled_discovery_sql(statuses=("archived",))
 
-    assert "runs.status = 'archived'" in sql
+    assert "runs.status IN ('archived')" in sql
     assert "runs.status !=" not in sql
 
 
 def test_discovery_status_filters_stay_exclusive():
     """A concrete status filter should not gain a redundant archive predicate."""
-    sql = _compiled_discovery_sql(status="completed")
+    sql = _compiled_discovery_sql(statuses=("completed",))
 
-    assert "runs.status = 'completed'" in sql
+    assert "runs.status IN ('completed')" in sql
     assert "runs.status !=" not in sql
     assert "archived" not in sql
+
+
+def test_discovery_accepts_several_statuses_at_once():
+    """One chip reading "status is any of" must become one IN predicate."""
+    sql = _compiled_discovery_sql(statuses=("completed", "failed"))
+
+    assert "runs.status IN ('completed', 'failed')" in sql
+    assert "runs.status !=" not in sql
+
+
+def test_discovery_filters_by_started_window():
+    """The Started chip bounds run_start_ts_utc rather than created_at."""
+    sql = _compiled_discovery_sql(
+        started_after=datetime(2024, 7, 1, tzinfo=timezone.utc),
+        started_before=datetime(2025, 7, 1, tzinfo=timezone.utc),
+    )
+
+    assert "runs.run_start_ts_utc >=" in sql
+    assert "runs.run_start_ts_utc <=" in sql
+
+
+def test_discovery_rejects_an_inverted_started_window():
+    """An empty-by-construction window is a client bug, not an empty list."""
+    with pytest.raises(HTTPException, match="started_after must be less than"):
+        _run_discovery_filters(
+            status=None,
+            started_after=datetime(2025, 7, 1, tzinfo=timezone.utc),
+            started_before=datetime(2024, 7, 1, tzinfo=timezone.utc),
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=None,
+            scale_l_max=None,
+            tag=None,
+        )
+
+
+def test_discovery_rejects_a_blank_status():
+    """A blank `?status=` is a malformed request, not "every status"."""
+    with pytest.raises(HTTPException, match="status values cannot be empty"):
+        _run_discovery_filters(
+            status=[" "],
+            started_after=None,
+            started_before=None,
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=None,
+            scale_l_max=None,
+            tag=None,
+        )
 
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
@@ -114,6 +181,8 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
     with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
         _run_discovery_filters(
             status=None,
+            started_after=None,
+            started_before=None,
             experiment_id=None,
             search=None,
             program=None,

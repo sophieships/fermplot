@@ -770,7 +770,7 @@ class TestRunEndpointsWithMocks:
         result = await list_runs(
             request=make_mock_request(),
             filters=RunDiscoveryFilters(
-                status=None,
+                statuses=(),
                 experiment_id=None,
                 search=None,
                 program=None,
@@ -809,7 +809,7 @@ class TestRunEndpointsWithMocks:
         from app.api.endpoints.runs import RunDiscoveryFilters
 
         return RunDiscoveryFilters(
-            status=None,
+            statuses=(),
             experiment_id=None,
             search=None,
             program=None,

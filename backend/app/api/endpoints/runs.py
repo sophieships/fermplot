@@ -142,7 +142,7 @@ MAX_DOUBLE_PRECISION = "1.7976931348623157e308"
 class RunDiscoveryFilters:
     """Validated filters shared by run lists and facets."""
 
-    status: str | None
+    statuses: tuple[str, ...]
     experiment_id: UUID | None
     search: str | None
     program: str | None
@@ -157,10 +157,20 @@ class RunDiscoveryFilters:
     scale_l_min: float | None
     scale_l_max: float | None
     tags: tuple[str, ...]
+    # Inclusive bounds on Run.run_start_ts_utc. A run with no absolute start is outside
+    # every window rather than inside all of them: the filter chip says "started after
+    # 2024-07-01", and a run that never recorded when it started cannot answer that.
+    started_after: datetime | None = None
+    started_before: datetime | None = None
 
 
 def _run_discovery_filters(
-    status: str | None = Query(None, min_length=1),
+    # Repeatable, so the filter bar can express "status is any of completed, failed" in one
+    # chip. A single `?status=completed` still parses, which is what every existing link,
+    # bookmark and test sends.
+    status: list[str] | None = Query(None),
+    started_after: datetime | None = Query(None),
+    started_before: datetime | None = Query(None),
     experiment_id: UUID | None = Query(None),
     search: str | None = Query(None, min_length=1),
     program: str | None = Query(None, min_length=1),
@@ -176,6 +186,22 @@ def _run_discovery_filters(
     scale_l_max: float | None = Query(None),
     tag: list[str] | None = Query(None),
 ) -> RunDiscoveryFilters:
+    normalized_statuses: list[str] = []
+    for raw_status in status or []:
+        normalized_status = raw_status.strip()
+        if not normalized_status:
+            raise HTTPException(status_code=422, detail="status values cannot be empty")
+        if normalized_status not in normalized_statuses:
+            normalized_statuses.append(normalized_status)
+    if (
+        started_after is not None
+        and started_before is not None
+        and started_after > started_before
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="started_after must be less than or equal to started_before",
+        )
     normalized_tags: list[str] = []
     for raw_tag in tag or []:
         normalized = raw_tag.strip()
@@ -191,7 +217,7 @@ def _run_discovery_filters(
             detail="scale_l_min must be less than or equal to scale_l_max",
         )
     return RunDiscoveryFilters(
-        status=status,
+        statuses=tuple(normalized_statuses),
         experiment_id=experiment_id,
         search=search,
         program=program,
@@ -206,6 +232,8 @@ def _run_discovery_filters(
         scale_l_min=scale_l_min,
         scale_l_max=scale_l_max,
         tags=tuple(normalized_tags),
+        started_after=started_after,
+        started_before=started_before,
     )
 
 
@@ -284,8 +312,8 @@ def _metadata_tags():
 
 
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
-    if filters.status is not None:
-        query = query.filter(Run.status == filters.status)
+    if filters.statuses:
+        query = query.filter(Run.status.in_(filters.statuses))
     else:
         # An archive has to read like a delete in the list and the facets, so it is
         # excluded unless a caller asks for that status by name.
@@ -311,6 +339,10 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         query = query.filter(_metadata_number("scale_l", Float) >= filters.scale_l_min)
     if filters.scale_l_max is not None:
         query = query.filter(_metadata_number("scale_l", Float) <= filters.scale_l_max)
+    if filters.started_after is not None:
+        query = query.filter(Run.run_start_ts_utc >= filters.started_after)
+    if filters.started_before is not None:
+        query = query.filter(Run.run_start_ts_utc <= filters.started_before)
     raw_tags = Run.run_metadata["tags"]
     for tag in filters.tags:
         query = query.filter(
