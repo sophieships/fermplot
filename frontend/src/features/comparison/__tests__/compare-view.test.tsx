@@ -209,6 +209,46 @@ describe('CompareView', () => {
     ).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
   });
 
+  // The handler was passed by reference rather than called, so React invoked
+  // `getToggleSortingHandler` *with the click event*; TanStack read `columnDef` off it and
+  // threw. Every header click was a TypeError and no sort ever ran.
+  it('sorts on a numeric header, and says which way in aria-sort', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      comparison([
+        series(RUN_A),
+        series(RUN_B, {
+          points: [
+            { time_hours: 0, ts_utc: '2026-08-18T00:00:00Z', value: 1, quality: 'good' },
+            { time_hours: 24, ts_utc: '2026-08-19T00:00:00Z', value: 9, quality: 'good' },
+          ],
+        }),
+      ]) as never
+    );
+    renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+    const order = () =>
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[0].textContent);
+
+    expect(order()).toEqual(['run_a', 'run_b']);
+    const header = within(table).getByRole('columnheader', { name: /Product Concentration/ });
+    expect(header).not.toHaveAttribute('aria-sort');
+
+    await user.click(within(header).getByRole('button', { name: /Product Concentration/ }));
+
+    // Descending first: a numeric column answers "which run is highest".
+    expect(order()).toEqual(['run_b', 'run_a']);
+    expect(header).toHaveAttribute('aria-sort', 'descending');
+
+    await user.click(within(header).getByRole('button', { name: /Product Concentration/ }));
+
+    expect(order()).toEqual(['run_a', 'run_b']);
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
+  });
+
   it('reads the pre-decimation count in the raw points column', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([

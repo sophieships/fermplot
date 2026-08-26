@@ -296,7 +296,7 @@ export function CohortSummaryTable({
                       aria-sort={
                         sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined
                       }
-                      className={`h-[30px] border-b bg-card px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground ${
+                      className={`group/th h-[30px] border-b bg-card px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground ${
                         meta?.align === 'right' ? 'text-right' : 'text-left'
                       } ${pinned ? 'sticky left-0 z-20 shadow-[1px_0_0_var(--border)]' : ''}`}
                     >
@@ -309,7 +309,11 @@ export function CohortSummaryTable({
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                            onClick={header.column.getToggleSortingHandler}
+                            // Called, not passed: `getToggleSortingHandler` *returns* the
+                            // handler. Handed to React directly it was invoked with the
+                            // click event, and TanStack read `event.columnDef` off it —
+                            // a TypeError on every header click, and no sort ever ran.
+                            onClick={header.column.getToggleSortingHandler()}
                           >
                             <table.FlexRender header={header} />
                             {sorted === 'asc' && (
