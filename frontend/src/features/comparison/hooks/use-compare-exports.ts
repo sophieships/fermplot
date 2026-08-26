@@ -62,7 +62,9 @@ export function useCompareExports({
           // static value import would put it back in the page chunk.
           const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
           exportMetricPanelChart({
-            runName: `cohort-${panel.code}`,
+            // Just `cohort`: the builder appends the metric itself, and passing it here
+            // too filed the PNG as `cohort-product-concentration-product-concentration`.
+            runName: 'cohort',
             chart: {
               metricName: panel.name,
               unit: panel.unit,
