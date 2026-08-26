@@ -373,11 +373,12 @@ export function RunsTable({
     [onCompareRun]
   );
 
-  // Asked of the scrollport, not the viewport: beside the expanded sidebar an 800px
-  // viewport leaves this box 500 wide, narrower than a 767px viewport leaves it once the
-  // sidebar has gone.
-  const containerRef = useRef<HTMLDivElement>(null);
-  const narrow = useNarrowContainer(containerRef, NARROW_CONTAINER_WIDTH);
+  // Asked of the card, not the viewport: beside the expanded sidebar an 800px viewport
+  // leaves it 500 wide, narrower than a 767px viewport leaves it once the sidebar has
+  // gone. The card rather than the scrollport inside it, because the scrollport's width
+  // moves with its own vertical scrollbar, and the columns decide how tall the table is.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrowContainer(cardRef, NARROW_CONTAINER_WIDTH);
   const columns = useMemo(
     () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
     [compareRun, density, metricColumns, narrow, runColumns]
@@ -505,14 +506,13 @@ export function RunsTable({
   };
 
   return (
-    <div className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border">
+    <div
+      ref={cardRef}
+      className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border"
+    >
       {/* The scrollport: the table overflows here rather than on the page, and the sticky
           header resolves against this box, so it has to be the thing that scrolls. */}
-      <div
-        ref={containerRef}
-        data-slot="table-container"
-        className="h-full min-h-0 flex-1 overflow-auto"
-      >
+      <div data-slot="table-container" className="h-full min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Run library"
           aria-busy={loading}
