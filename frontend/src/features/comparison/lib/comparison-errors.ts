@@ -77,19 +77,3 @@ export function formatComparisonError(err: unknown): string {
     (err instanceof Error ? err.message : 'Failed to load comparison')
   );
 }
-
-/**
- * Choose the error to surface when both comparison requests fail.
- *
- * The selected-metrics request is what the user asked for, so its error wins by
- * default. But when only the available-metrics request carries a structured API
- * detail body, prefer it so those actionable diagnostics are not lost.
- */
-export function mostActionableComparisonError(
-  selectedReason: unknown,
-  availableReason: unknown
-): unknown {
-  if (formatStrictComparisonError(selectedReason) !== null) return selectedReason;
-  if (formatStrictComparisonError(availableReason) !== null) return availableReason;
-  return selectedReason;
-}

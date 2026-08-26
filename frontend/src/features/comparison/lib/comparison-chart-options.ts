@@ -1,4 +1,4 @@
-import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 
 /**
  * Whether a comparison response can be plotted on the axis it was asked for.
@@ -13,26 +13,24 @@ import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validatio
  * shapes `compare-cohort.ts` resolves rather than the raw response.
  */
 
-/** The `[x, value]` pairs a series contributes on the response's own x field. */
-export function plottedPoints(
-  series: RunComparisonSeries,
-  xField: RunComparisonResponse['alignment']['x_field']
-): Array<[string | number, number]> {
-  return series.points
-    .map((point) => {
-      if (xField === 'ts_utc') {
-        return point.ts_utc ? [point.ts_utc, point.value] : null;
-      }
-      return [point.time_hours, point.value];
-    })
-    .filter((point): point is [string | number, number] => point !== null);
-}
-
+/**
+ * How many of a response's points can actually be placed on the axis it was asked for.
+ *
+ * Counted rather than built: this only ever feeds a `=== 0` test, and materialising every
+ * `[x, value]` pair of a six-run cohort to take its length was allocating the whole
+ * comparison twice to answer a yes/no question.
+ */
 export function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
-  return comparison.series.reduce(
-    (total, series) => total + plottedPoints(series, comparison.alignment.x_field).length,
-    0
-  );
+  // On the absolute axis a point without a timestamp has nowhere to go; on the elapsed
+  // one every point carries its own `time_hours`.
+  const needsTimestamp = comparison.alignment.x_field === 'ts_utc';
+  let total = 0;
+  for (const series of comparison.series) {
+    for (const point of series.points) {
+      if (!needsTimestamp || point.ts_utc) total += 1;
+    }
+  }
+  return total;
 }
 
 /**
