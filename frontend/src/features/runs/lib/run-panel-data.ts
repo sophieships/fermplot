@@ -1,7 +1,14 @@
-import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
+import type {
+  MetricPanelAssayPoint,
+  MetricPanelPhaseBand,
+} from '@/components/charts/metric-panel-option';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type {
+  ProcessPhase,
+  RunDataResponse,
+  RunDataVariable,
+} from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import type { PlottableMetric } from './plottable-metrics';
 
@@ -161,4 +168,41 @@ export function overlayAxisGroup(variables: readonly RunDataVariable[]): Overlay
   const axes = units.map((unit) => byUnit.get(unit) ?? []);
   const taken = new Set(axes.flat());
   return { axes, leftBehind: variables.filter((variable) => !taken.has(variable)) };
+}
+
+const MS_PER_HOUR = 3_600_000;
+
+/** The phase the design bands. Batch is the run's ordinary state and stays `--card`. */
+export const BANDED_PHASE_TYPE = 'production';
+
+/** A phase boundary in elapsed hours, from whichever anchor the phase carries. */
+function phaseHours(
+  hours: number | null | undefined,
+  timestamp: string | null | undefined,
+  runStartMs: number | null
+): number | null {
+  if (hours != null && Number.isFinite(hours)) return hours;
+  if (!timestamp || runStartMs === null) return null;
+  const at = Date.parse(timestamp);
+  return Number.isFinite(at) ? (at - runStartMs) / MS_PER_HOUR : null;
+}
+
+/**
+ * The production window as a band, or null when the run does not declare one.
+ *
+ * Production only, and one band: the design spends the page's whole remaining orange
+ * budget here, and shading the batch phase as well would tint the entire plot. A phase
+ * anchored only by wall clock is converted against the run's own start, and dropped when
+ * there is no start to convert against — a band at a guessed origin is worse than none.
+ */
+export function productionBand(
+  phases: readonly ProcessPhase[] | undefined,
+  runStartMs: number | null
+): MetricPanelPhaseBand | null {
+  const phase = phases?.find((entry) => entry.phase_type === BANDED_PHASE_TYPE);
+  if (!phase) return null;
+  const from = phaseHours(phase.start_time_hours, phase.start_ts_utc, runStartMs);
+  const to = phaseHours(phase.end_time_hours, phase.end_ts_utc, runStartMs);
+  if (from === null || to === null || to <= from) return null;
+  return { from, to };
 }

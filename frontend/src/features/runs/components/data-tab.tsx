@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import type { MetricPanelPhaseBand } from '@/components/charts/metric-panel-option';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -17,6 +16,7 @@ import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-sta
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
+import { useRunPhases } from '@/features/runs/hooks/use-run-phases';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
   defaultSelection,
@@ -28,6 +28,7 @@ import {
   formatHourRange,
   panelFootnote,
   plottableMetrics,
+  productionBand,
   sharedXDomain,
   variablePoints,
 } from '@/features/runs/lib/run-panel-data';
@@ -56,6 +57,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
   const theme = useChartTheme();
   const { data, overlay, loading, error, reload } = useRunData(runId, refreshKey);
   const catalog = useMetricsCatalog();
+  const phases = useRunPhases(runId);
   const plot = useRunPlotParams(runId);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -105,6 +107,8 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
     [data, events, runStartTsUtc]
   );
 
+  const band = useMemo(() => productionBand(phases, runStartMs), [phases, runStartMs]);
+
   const panels: MetricPanelSpec[] = useMemo(() => {
     if (!data) return [];
     return selectedMetrics.map((metric) => {
@@ -140,7 +144,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
             points: panel.points,
             assayPoints: panel.assayPoints,
             events: markers,
-            productionBand: null satisfies MetricPanelPhaseBand | null,
+            productionBand: band,
             xDomain: domain,
             xMode: plot.xMode,
             runStartMs,
@@ -158,7 +162,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
         );
       }
     },
-    [panels, data, runId, markers, plot.xMode, runStartMs]
+    [panels, data, runId, markers, band, plot.xMode, runStartMs]
   );
 
   if (loading) return <Skeleton className="h-[400px] w-full" />;
@@ -255,7 +259,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
             xMode={plot.xMode}
             runStartMs={runStartMs}
             events={markers}
-            productionBand={null}
+            productionBand={band}
             slotColor={slotColor}
             onExportPanel={(slot) => void exportPanel(slot)}
           />
@@ -267,6 +271,15 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
               Shared x-axis: elapsed hours from inoculation{' '}
               <span className="font-mono tabular-nums">{formatHourRange(domain)}</span>.
             </span>
+            {band && (
+              <span>
+                Band: production{' '}
+                <span className="font-mono tabular-nums">
+                  {formatHourRange([band.from, band.to])}
+                </span>
+                .
+              </span>
+            )}
             {markers.length > 0 && <span>Orange rules mark run events.</span>}
             {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
           </p>

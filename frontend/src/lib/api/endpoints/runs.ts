@@ -1,4 +1,6 @@
 import {
+  type ProcessPhaseListResponse,
+  ProcessPhaseListResponseSchema,
   type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
@@ -114,6 +116,13 @@ export const runsAPI = {
     apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, {
       ...config,
       schema: RunEventsResponseSchema,
+    }),
+
+  /** The run's phases, which the chart draws as a band behind the curves. */
+  getPhases: (runId: string, config: RequestConfig = {}) =>
+    apiClient.get<ProcessPhaseListResponse>(`/runs/${encodeURIComponent(runId)}/phases`, {
+      ...config,
+      schema: ProcessPhaseListResponseSchema,
     }),
 
   /**

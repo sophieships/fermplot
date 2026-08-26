@@ -54,12 +54,17 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
   ),
 }));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getData: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: { getData: vi.fn(), getPhases: vi.fn() },
+}));
 vi.mock('@/lib/api/endpoints/samples', () => ({
   samplesAPI: { listAllRun: vi.fn() },
   assayResultsAPI: { listAllRun: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+}));
 
 import { DataTab } from '@/features/runs/components/data-tab';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -127,6 +132,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.search = '';
   vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
+  vi.mocked(runsAPI.getPhases).mockResolvedValue({
+    run_id: RUN_ID,
+    phases: [
+      { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 4 },
+      {
+        id: 'p2',
+        run_id: RUN_ID,
+        phase_type: 'production',
+        start_time_hours: 4,
+        end_time_hours: 12,
+      },
+    ],
+    total: 2,
+  } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: catalog, total: catalog.length } as never);
   vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
     items: [sample],
@@ -414,5 +433,52 @@ describe('DataTab grid footnote', () => {
     await screen.findAllByTestId('metric-panel');
     const footnote = screen.getByText(/Shared x-axis/);
     expect(within(footnote.parentElement as HTMLElement).getByText(/0–12 h/)).toBeInTheDocument();
+  });
+});
+
+describe('DataTab phase bands', () => {
+  it('bands the production phase on every panel, and nothing else', async () => {
+    // Batch is the run's ordinary state; shading it too would tint the whole plot, and the
+    // band is the last of the page's orange budget.
+    state.search = 'preset=process';
+    renderTab();
+
+    const panels = await screen.findAllByTestId('metric-panel');
+    for (const panel of panels) {
+      expect(panel).toHaveAttribute('data-band', '4-12');
+    }
+  });
+
+  it('names the band in the grid footnote', async () => {
+    state.search = 'preset=process';
+    renderTab();
+
+    await screen.findAllByTestId('metric-panel');
+    expect(screen.getByText(/Band: production/)).toBeInTheDocument();
+  });
+
+  it('draws no band for a run that declares no production phase', async () => {
+    vi.mocked(runsAPI.getPhases).mockResolvedValue({
+      run_id: RUN_ID,
+      phases: [
+        { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 12 },
+      ],
+      total: 1,
+    } as never);
+    state.search = 'preset=process';
+    renderTab();
+
+    const panels = await screen.findAllByTestId('metric-panel');
+    await waitFor(() => expect(panels[0]).toHaveAttribute('data-band', ''));
+    expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the panels when the phases cannot be read', async () => {
+    vi.mocked(runsAPI.getPhases).mockRejectedValue(new Error('nope'));
+    state.search = 'preset=process';
+    renderTab();
+
+    expect(await screen.findAllByTestId('metric-panel')).toHaveLength(5);
+    expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
   });
 });
