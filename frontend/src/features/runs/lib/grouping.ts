@@ -87,18 +87,32 @@ export function groupByExperiment(
   });
 }
 
-const STATUS_ORDER = ['running', 'completed', 'failed', 'aborted', 'pending'];
+/** The metadata fields the design's grouping menu offers beside Experiment. */
+const METADATA_GROUP_LABEL = {
+  program: 'No program',
+  site: 'No site',
+} as const;
 
-export function groupByStatus(runs: RunView[], expandedGroups: Set<string>): GroupedRow[] {
+/**
+ * Group by a run's program or site.
+ *
+ * Alphabetical, with the runs that carry no value last: an absent program is not a
+ * program named the empty string, and sorting it into the As would say it was.
+ */
+export function groupByMetadata(
+  runs: RunView[],
+  expandedGroups: Set<string>,
+  field: 'program' | 'site'
+): GroupedRow[] {
+  const missing = METADATA_GROUP_LABEL[field];
   return buildGroupedRows(runs, expandedGroups, {
-    keyPrefix: 'status',
-    getKey: (run) => run.status,
-    formatName: (key) => key.charAt(0).toUpperCase() + key.slice(1),
+    keyPrefix: field,
+    getKey: (run) => run[field] ?? missing,
     sortKeys: (keys) =>
       keys.sort((a, b) => {
-        const aIndex = STATUS_ORDER.indexOf(a);
-        const bIndex = STATUS_ORDER.indexOf(b);
-        return (aIndex === -1 ? 999 : aIndex) - (bIndex === -1 ? 999 : bIndex);
+        if (a === missing) return 1;
+        if (b === missing) return -1;
+        return a.localeCompare(b);
       }),
   });
 }
@@ -112,8 +126,9 @@ export function groupData(
   switch (groupBy) {
     case 'experiment':
       return groupByExperiment(runs, expandedGroups, experimentNames);
-    case 'status':
-      return groupByStatus(runs, expandedGroups);
+    case 'program':
+    case 'site':
+      return groupByMetadata(runs, expandedGroups, groupBy);
     default:
       return runs.map((run, index) => ({
         rowType: 'data' as const,

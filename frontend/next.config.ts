@@ -27,8 +27,14 @@ const nextConfig: NextConfig = {
   async rewrites() {
     // Use environment variable to determine backend target
     // DOCKER_ENV=true for containers, undefined for local development
+    //
+    // BACKEND_URL overrides the non-docker target so that two checkouts can run their own
+    // dev stack on one host at once: parallel worktrees each need a frontend and a backend
+    // on distinct ports, and a hard-coded 8100 sends both frontends at the same API.
     const target =
-      process.env.DOCKER_ENV === 'true' ? 'http://backend:8000' : 'http://localhost:8100';
+      process.env.DOCKER_ENV === 'true'
+        ? 'http://backend:8000'
+        : (process.env.BACKEND_URL ?? 'http://localhost:8100');
     return [
       {
         source: '/api/:path*',

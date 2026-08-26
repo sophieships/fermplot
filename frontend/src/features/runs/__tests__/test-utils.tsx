@@ -1,4 +1,5 @@
 import { type RenderOptions, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
@@ -46,12 +47,18 @@ interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
 
 export function renderWithProviders(ui: ReactElement, options: CustomRenderOptions = {}) {
   const { initialTheme = 'light', ...renderOptions } = options;
+  // A client per render, with retries off: the runs view reads the global metrics and
+  // unit references through react-query, and a shared client would carry one case's
+  // cached answers into the next.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ThemeProvider attribute="class" defaultTheme={initialTheme}>
-        {children}
-      </ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider attribute="class" defaultTheme={initialTheme}>
+          {children}
+        </ThemeProvider>
+      </QueryClientProvider>
     );
   }
 

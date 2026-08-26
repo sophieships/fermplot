@@ -8,32 +8,37 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { TablePagination } from '@/components/table-pagination';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { RunsEmptyState } from './components/runs-empty-state';
-import { RunsFilters } from './components/runs-filters';
+import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
+import { FilterChipBar } from './components/filter-chip-bar';
+import { RunsNoMatches } from './components/runs-empty-state';
+import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
+import { RunsTableFooter } from './components/runs-table-footer';
+import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
+import { AddColumnPicker } from './components/add-column-picker';
 import { useExperimentNames } from './hooks/use-experiment-names';
+import { useMetricsCatalog } from './hooks/use-metrics-catalog';
+import { useRunsSummary } from './hooks/use-runs-summary';
+import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { DEFAULT_RUNS_SORT } from './lib/run-sort';
+import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
+import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
+import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
-import type { GroupingOption, RunView } from './types';
+import type { GroupingOption, RunsDensity, RunView } from './types';
 
 // The table is the heaviest thing on this route; the boundary keeps it off every other
 // one, and the skeleton is what /runs shows until it arrives.
@@ -43,9 +48,6 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 });
 
 const RUNS_PAGE_SIZE = 50;
-
-/** How many run names the archive dialog and its summary toast spell out before counting. */
-const ARCHIVE_NAMES_SHOWN = 10;
 
 /** A capped, human-readable list of run names — a 50-run failure must not fill the screen. */
 function nameList(names: readonly string[]): string {
@@ -85,10 +87,13 @@ export function toRunView(summary: RunSummary): RunView {
   };
 }
 
-function getDensityFromStorage(): 'comfortable' | 'compact' {
+/** Where a reader's density choice lives between visits. Per browser, not per workspace. */
+const DENSITY_STORAGE_KEY = 'runs_density';
+
+function getDensityFromStorage(): RunsDensity {
   if (typeof window === 'undefined') return 'comfortable';
   try {
-    const value = localStorage.getItem('runs_density');
+    const value = localStorage.getItem(DENSITY_STORAGE_KEY);
     return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
   } catch (e) {
     logError(e);
@@ -96,10 +101,22 @@ function getDensityFromStorage(): 'comfortable' | 'compact' {
   }
 }
 
+function storeDensity(density: RunsDensity): void {
+  try {
+    localStorage.setItem(DENSITY_STORAGE_KEY, density);
+  } catch (e) {
+    // A blocked or full localStorage is not a reason to refuse the choice for this visit.
+    logError(e);
+  }
+}
+
 function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [facets, setFacets] = useState<RunFacets>();
   const [total, setTotal] = useState(0);
+  // The unfiltered count, for the fact row and the footer. Read once per mount rather than
+  // per keystroke: the number the workspace holds does not move while a filter is typed.
+  const [workspaceTotal, setWorkspaceTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +127,8 @@ function RunsViewContent() {
   // button walks back through it (#538).
   const {
     filters,
+    metricColumns,
+    setMetricColumns,
     page,
     setPage,
     correctPage,
@@ -128,7 +147,9 @@ function RunsViewContent() {
       limit: RUNS_PAGE_SIZE,
       offset,
       ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
-      ...(filters.status !== 'all' ? { status: filters.status } : {}),
+      ...(filters.status.length > 0 ? { status: filters.status } : {}),
+      ...(filters.startedAfter ? { started_after: filters.startedAfter } : {}),
+      ...(filters.startedBefore ? { started_before: filters.startedBefore } : {}),
       ...(filters.program ? { program: filters.program } : {}),
       ...(filters.site ? { site: filters.site } : {}),
       // The facet reports the discrete scales the corpus holds; the list endpoint filters
@@ -143,9 +164,12 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
-      // Absent unless the reader chose an order, so the server's newest-first default is
-      // the one thing an unsorted list can be.
-      ...(sort ? { sort: sort.field, order: sort.order } : {}),
+      // Always sent, even when the URL names no order. The header paints Started
+      // descending as the list's default (`DEFAULT_RUNS_SORT`), and the server's own
+      // default is `created_at` -- so leaving it off made the header state an order the
+      // rows were not in. The URL still says only what was chosen.
+      sort: (sort ?? DEFAULT_RUNS_SORT).field,
+      order: (sort ?? DEFAULT_RUNS_SORT).order,
     }),
     [
       debouncedSearch,
@@ -157,6 +181,8 @@ function RunsViewContent() {
       filters.product,
       filters.program,
       filters.site,
+      filters.startedAfter,
+      filters.startedBefore,
       filters.status,
       filters.tag,
       offset,
@@ -218,6 +244,19 @@ function RunsViewContent() {
     return () => requestControllerRef.current?.abort();
   }, [loadData]);
 
+  // One unfiltered head request, for the two places the list has to say how much of the
+  // workspace it is showing. `limit: 1` because only `total` is read.
+  useEffect(() => {
+    const controller = new AbortController();
+    runsAPI
+      .list({ limit: 1 }, { signal: controller.signal })
+      .then((response) => setWorkspaceTotal(response.total))
+      .catch((error) => {
+        if (!controller.signal.aborted) logError(error, { context: 'RunsView.workspaceTotal' });
+      });
+    return () => controller.abort();
+  }, []);
+
   const router = useRouter();
   const {
     selectedRunIds,
@@ -228,22 +267,34 @@ function RunsViewContent() {
     selectionCount,
   } = useRunsSelection(runs);
 
-  const handleCompare = useCallback(() => {
-    const params = new URLSearchParams();
-    params.set('runs', [...selectedRunIds].join(','));
-    router.push(`/analytics/compare?${params.toString()}`);
-  }, [selectedRunIds, router]);
+  const openCompare = useCallback(
+    (runIds: readonly string[]) => {
+      const params = new URLSearchParams();
+      params.set('runs', runIds.join(','));
+      router.push(`/analytics/compare?${params.toString()}`);
+    },
+    [router]
+  );
 
-  const handleExport = async (format: 'csv' | 'json') => {
+  const handleCompare = useCallback(
+    () => openCompare([...selectedRunIds]),
+    [openCompare, selectedRunIds]
+  );
+
+  // CSV only: the design's selection bar has four actions and JSON is not one of them, so
+  // nothing on this screen renders the other branch. `exportRuns` still takes a format --
+  // it is library code with its own tests, and deleting a capability nobody asked me to
+  // delete is not this PR's job.
+  const handleExport = async () => {
     const runsToExport = selectionCount > 0 ? selectedRuns : runs;
     try {
-      await exportRuns(runsToExport, { format });
+      await exportRuns(runsToExport, { format: 'csv' });
     } catch (err) {
       logError(err);
     }
   };
 
-  const { principal } = useCurrentUser();
+  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only — see `permitsWorkspaceWrite`. With enforcement off this permits
   // everyone, which is correct: the server checks nothing then, so a client block would
   // deny a write the API accepts. When enforcement is on, a 403 the gate misses still
@@ -252,57 +303,65 @@ function RunsViewContent() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
-  const archiveSelected = useCallback(async () => {
-    setArchiving(true);
-    // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
-    // `backend/app/core/rate_limit.py:41`), so a parallel burst over a large selection
-    // turns into 429s. The failures are collected instead of thrown so one rejection
-    // cannot hide the runs that did archive.
-    const failed: { id: string; name: string; reason: string }[] = [];
-    for (const run of selectedRuns) {
-      try {
-        await runsAPI.archive(run.id);
-      } catch (error) {
-        logError(error, { runId: run.id, operation: 'archiveRuns' });
-        failed.push({
-          id: run.id,
-          name: run.name,
-          reason: runWriteErrorMessage(error, ARCHIVE_DENIED),
-        });
+  const archiveSelected = useCallback(
+    async (reason: string) => {
+      setArchiving(true);
+      // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
+      // `backend/app/core/rate_limit.py:41`), so a parallel burst over a large selection
+      // turns into 429s. The failures are collected instead of thrown so one rejection
+      // cannot hide the runs that did archive.
+      const failed: { id: string; name: string; reason: string }[] = [];
+      for (const run of selectedRuns) {
+        try {
+          await runsAPI.archive(run.id, reason);
+        } catch (error) {
+          logError(error, { runId: run.id, operation: 'archiveRuns' });
+          failed.push({
+            id: run.id,
+            name: run.name,
+            reason: runWriteErrorMessage(error, ARCHIVE_DENIED),
+          });
+        }
       }
-    }
-    setArchiving(false);
-    setArchiveOpen(false);
-    const archived = selectedRuns.length - failed.length;
-    if (failed.length > 0) {
-      // Grouped by reason, not attributed to the first one: a sequential bulk loop mixes
-      // causes routinely — a 429 from the write limiter, then 403s — and naming one cause
-      // over ten runs would state confidently something true of only the first. A bare
-      // name list said nothing, which was less wrong than saying the wrong thing.
-      const byReason = new Map<string, string[]>();
-      for (const { name, reason } of failed) {
-        const names = byReason.get(reason);
-        if (names) names.push(name);
-        else byReason.set(reason, [name]);
+      setArchiving(false);
+      setArchiveOpen(false);
+      const archived = selectedRuns.length - failed.length;
+      if (failed.length > 0) {
+        // Grouped by reason, not attributed to the first one: a sequential bulk loop mixes
+        // causes routinely — a 429 from the write limiter, then 403s — and naming one cause
+        // over ten runs would state confidently something true of only the first.
+        const byReason = new Map<string, string[]>();
+        for (const failure of failed) {
+          const names = byReason.get(failure.reason);
+          if (names) names.push(failure.name);
+          else byReason.set(failure.reason, [failure.name]);
+        }
+        const clauses = [...byReason].map(
+          ([failureReason, names]) => `${failureReason} (${nameList(names)})`
+        );
+        toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
+      } else {
+        toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
       }
-      const clauses = [...byReason].map(([reason, names]) => `${reason} (${nameList(names)})`);
-      toast.error(`Archived ${archived} of ${selectedRuns.length} runs. ${clauses.join(' ')}`);
-    } else {
-      toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
-    }
-    // The runs that archived leave the selection; the ones that failed stay in it, so the
-    // user can retry them without hunting them down again. (Re-archiving is free anyway —
-    // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
-    // not a double write.)
-    //
-    // `retainSelection`, not `updateSelection`: the latter is told the selection for the
-    // *current page*, so on a cross-page selection it would keep archived rows that happen
-    // to be off-page and drop failed ones that are.
-    retainSelection(new Set(failed.map(({ id }) => id)));
-    await loadData();
-  }, [loadData, retainSelection, selectedRuns]);
+      // The runs that archived leave the selection; the ones that failed stay in it, so the
+      // user can retry them without hunting them down again. (Re-archiving is free anyway —
+      // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
+      // not a double write.)
+      //
+      // `retainSelection`, not `updateSelection`: the latter is told the selection for the
+      // *current page*, so on a cross-page selection it would keep archived rows that happen
+      // to be off-page and drop failed ones that are.
+      retainSelection(new Set(failed.map((failure) => failure.id)));
+      await loadData();
+    },
+    [loadData, retainSelection, selectedRuns]
+  );
 
-  const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
+  const [density, setDensityState] = useState<RunsDensity>(getDensityFromStorage);
+  const setDensity = useCallback((next: RunsDensity) => {
+    setDensityState(next);
+    storeDensity(next);
+  }, []);
 
   // Only fetched where a name would actually be shown, so the common case — an unfiltered,
   // ungrouped list — costs no extra request.
@@ -310,125 +369,260 @@ function RunsViewContent() {
     Boolean(filters.experimentId) || groupBy === 'experiment'
   );
 
-  if (loading && !hasLoaded) {
-    return <RunsSkeleton />;
-  }
+  const removeMetricColumn = useCallback(
+    (column: MetricColumn) => {
+      const key = metricColumnKey(column);
+      setMetricColumns(metricColumns.filter((existing) => metricColumnKey(existing) !== key));
+    },
+    [metricColumns, setMetricColumns]
+  );
 
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-destructive mb-4">Error loading runs: {error}</p>
-        <Button variant="outline" onClick={loadData}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
+  // One summary call per page, behind the list rather than in front of it: the rows are
+  // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
+  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
+  const summary = useRunsSummary(runIds, metricColumns);
+  const summaryColumns = useMemo(
+    () =>
+      buildSummaryColumns({
+        summary: summary.response,
+        byRun: summary.byRun,
+        loading: summary.loading,
+        metricColumns,
+        onRemoveColumn: removeMetricColumn,
+      }),
+    [metricColumns, removeMetricColumn, summary.byRun, summary.loading, summary.response]
+  );
+
+  // The picker offers the whole metrics reference: a column can name a metric no run on
+  // *this page* carries, and those cells honestly read as an em dash.
+  const catalog = useMetricsCatalog();
+  const unitSymbols = useUnitSymbols();
+  const pickerMetrics = useMemo(
+    () =>
+      (catalog.data ?? [])
+        .filter((metric) => metric.is_active)
+        .map((metric) => ({
+          code: metric.code,
+          name: metric.display_name,
+          unit: metric.default_unit_id ? (unitSymbols.get(metric.default_unit_id) ?? null) : null,
+          category: metric.measurement_category ?? null,
+        })),
+    [catalog.data, unitSymbols]
+  );
+
+  // Stable, because the table memoises its column model on it: a fresh closure each
+  // render would rebuild ten columns and hand `useTable` a new array every time.
+  const compareOneRun = useCallback((run: RunView) => openCompare([run.id]), [openCompare]);
+
+  /**
+   * On for a column the table does not have, off for one it does.
+   *
+   * A picker that could only add left a reader who added the wrong column with no way out
+   * of it: re-picking was a no-op and localStorage restored the set on the next bare
+   * `/runs` (#570).
+   */
+  const toggleMetricColumn = useCallback(
+    (column: MetricColumn) => {
+      const key = metricColumnKey(column);
+      if (metricColumns.some((existing) => metricColumnKey(existing) === key)) {
+        removeMetricColumn(column);
+        return;
+      }
+      setMetricColumns([...metricColumns, column].slice(0, MAX_SUMMARY_COLUMNS));
+    },
+    [metricColumns, removeMetricColumn, setMetricColumns]
+  );
+
+  // The first load, before there is anything to show. The header still renders: the route
+  // knows its own name, and a title that appears a beat after the page did is a page that
+  // looks broken.
+  const firstLoad = loading && !hasLoaded;
+
+  // No runs at all, and nothing filtering them out: an onboarding problem, not a search
+  // one. The table, the filters and the density control are all absent — there is nothing
+  // to filter — and the page's single `--cta` moves into the empty state.
+  const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
+
+  // The product's demo is the seeded Demo Lab workspace, which approval can admit someone
+  // to alongside their own (`grant_demo_workspace`, `backend/app/services/access_requests.py`).
+  // There is no demo *route*: a link that filtered this workspace was pointing at the same
+  // empty list the reader is already looking at.
+  const demoWorkspace = switchableDemoWorkspace(principal);
 
   return (
     // A column that owns the height the shell gives it: the table scrolls inside it and
-    // the pagination sits under the table, on screen. It used to be an ordinary stacked
-    // block over a table sized to `100vh - 220px`, a constant that knew nothing about the
-    // filter bar above it -- so expanding "More filters" pushed Page 1 of 1 / Previous /
-    // Next off the bottom of the window.
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="shrink-0">
-        <RunsFilters
-          filters={filters}
-          onFiltersChange={updateFilters}
-          groupBy={groupBy}
-          onGroupByChange={setGroupBy}
-          facets={facets}
-          rangeStart={total === 0 ? 0 : offset + 1}
-          rangeEnd={Math.min(offset + runs.length, total)}
-          filteredTotal={total}
-          onExport={() => handleExport('csv')}
-          showExport={selectionCount === 0}
-          experimentName={
-            filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
-          }
-        />
-      </div>
-
-      {selectionCount > 0 && (
-        <SelectionToolbar
-          selectedCount={selectionCount}
-          onClearSelection={clearSelection}
-          onExport={handleExport}
-          onCompare={handleCompare}
-          compareDisabledReason={
-            selectionCount > MAX_COMPARISON_RUNS
-              ? `Select no more than ${MAX_COMPARISON_RUNS} runs to compare`
-              : undefined
-          }
-          onArchive={() => setArchiveOpen(true)}
-          archiveDisabledReason={canArchive ? undefined : ARCHIVE_DENIED}
-        />
-      )}
-
-      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              Archive {selectionCount} {selectionCount === 1 ? 'run' : 'runs'}?
-            </DialogTitle>
-            <DialogDescription>
-              These runs leave the list. Nothing is deleted — filter by the archived status to find
-              them again and restore them.
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="max-h-48 list-disc overflow-y-auto pl-5 text-sm">
-            {selectedRuns.slice(0, ARCHIVE_NAMES_SHOWN).map((run) => (
-              <li key={run.id} className="[overflow-wrap:anywhere]">
-                {run.name}
-              </li>
-            ))}
-            {selectedRuns.length > ARCHIVE_NAMES_SHOWN && (
-              <li className="list-none text-muted-foreground">
-                and {selectedRuns.length - ARCHIVE_NAMES_SHOWN} more
-              </li>
-            )}
-          </ul>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setArchiveOpen(false)} disabled={archiving}>
-              Cancel
+    // the footer sits under the table, on screen.
+    //
+    // `relative`, because the selection bar pins to this content column rather than to
+    // the viewport -- a fixed overlay would sit over the sidebar and over any dialog.
+    <div className="relative flex min-h-0 flex-1 flex-col gap-4">
+      <PageHeader
+        className="shrink-0"
+        title="Runs"
+        titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
+        actions={
+          onboarding ? (
+            // The onboarding state's one orange action lives in the empty state, so the
+            // header must not offer a second — a screen gets one `--cta`. And nothing at
+            // all for a reader with no demo membership: an action that leads nowhere is
+            // worse than the space it fills.
+            demoWorkspace ? (
+              <Button
+                variant="secondary"
+                disabled={isSwitching}
+                onClick={() => {
+                  // The same switch the profile menu makes (`components/nav-user.tsx`),
+                  // which lands on /runs by itself: `activatePrincipal` navigates to the
+                  // workspace-safe href for the current route before it swaps the scope.
+                  void selectWorkspace(demoWorkspace.id).catch(() => {
+                    toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
+                  });
+                }}
+              >
+                See a demo run
+              </Button>
+            ) : null
+          ) : (
+            // Runs are created by upload -- there is no "new run" anywhere in the product
+            // -- so the one cta this screen is allowed is the way to bring data in.
+            <Button variant="cta" asChild>
+              <Link href="/upload">
+                <IconUpload aria-hidden="true" className="size-4" />
+                Upload
+              </Link>
             </Button>
-            <Button variant="destructive" onClick={archiveSelected} disabled={archiving}>
-              Archive runs
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          )
+        }
+      >
+        <p className="text-muted-foreground mt-[7px] flex flex-wrap items-baseline gap-x-2 text-xs">
+          {firstLoad && workspaceTotal === undefined ? (
+            // A count nobody has yet is worse than no count: "0 runs in this workspace"
+            // would be wrong for a beat on every load.
+            <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
+          ) : onboarding ? (
+            <span>No runs yet in this workspace</span>
+          ) : (
+            <>
+              <span>
+                <span className="font-mono tabular-nums">
+                  {(workspaceTotal ?? total).toLocaleString('en-GB')}
+                </span>{' '}
+                runs in this workspace
+              </span>
+              {hasActiveFilters ? (
+                <>
+                  <span aria-hidden="true" className="text-muted-foreground/55">
+                    ·
+                  </span>
+                  <span>
+                    <span className="font-mono tabular-nums">
+                      {total.toLocaleString('en-GB')}
+                    </span>{' '}
+                    match these filters
+                  </span>
+                </>
+              ) : null}
+            </>
+          )}
+        </p>
+      </PageHeader>
 
-      {runs.length === 0 ? (
-        <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
+      {/* A failed reload keeps the rows it already had: throwing away a readable list
+          because the *next* request failed loses the reader more than the banner tells
+          them. Only a first load with nothing to keep gets the bare error. */}
+      {error ? (
+        <Alert variant="error" className="flex shrink-0 items-center gap-3">
+          <AlertDescription className="flex-1">
+            {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
+          </AlertDescription>
+          <Button variant="outline" size="sm" onClick={loadData}>
+            Retry
+          </Button>
+        </Alert>
+      ) : null}
+
+      {firstLoad ? (
+        <RunsSkeleton />
+      ) : onboarding ? (
+        <RunsOnboarding />
       ) : (
         <>
+          <div className="shrink-0 space-y-3">
+            <FilterChipBar
+              filters={filters}
+              onFiltersChange={updateFilters}
+              onClearAll={clearFilters}
+              facets={facets}
+              experimentName={
+                filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
+              }
+            />
+            <RunsToolbar
+              searchQuery={filters.searchQuery}
+              onSearchChange={(value) => updateFilters({ searchQuery: value })}
+              groupBy={groupBy}
+              onGroupByChange={setGroupBy}
+              density={density}
+              onDensityChange={setDensity}
+              onExport={handleExport}
+              showExport={selectionCount === 0}
+              addColumn={
+                <AddColumnPicker
+                  metrics={pickerMetrics}
+                  columns={metricColumns}
+                  onToggle={toggleMetricColumn}
+                />
+              }
+            />
+          </div>
+
+          <SelectionToolbar
+            selectedCount={selectionCount}
+            compareLimit={MAX_COMPARISON_RUNS}
+            onClearSelection={clearSelection}
+            onExport={handleExport}
+            onCompare={handleCompare}
+            // Absent, not disabled, for everyone below admin: the reason a scientist
+            // cannot archive is not something they can act on from this bar.
+            onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
+          />
+
+          <ArchiveRunsDialog
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            runs={selectedRuns}
+            archiving={archiving}
+            onConfirm={archiveSelected}
+          />
+
           {/* min-h-0 is what lets the grid shrink: without it the flex item's automatic
               minimum is its content height and the column overflows instead of scrolling. */}
           <div className="min-h-0 flex-1">
             <RunsTable
               runs={runs}
               loading={loading}
-              onRowClick={() => {}}
               selectedRunIds={selectedRunIds}
               onSelectionChange={updateSelection}
+              onCompareRun={compareOneRun}
               groupBy={groupBy}
               density={density}
               experimentNames={experimentNames}
               sort={sort}
               onSortChange={setSort}
-            />
-          </div>
-          <div className="shrink-0">
-            {/* The shared control speaks offsets, because that is what the list
-                endpoints take; this view keeps its page in the URL and converts here. */}
-            <TablePagination
-              offset={offset}
-              limit={RUNS_PAGE_SIZE}
-              total={total}
-              onOffsetChange={(nextOffset) => setPage(Math.floor(nextOffset / RUNS_PAGE_SIZE) + 1)}
-              label="Run library pages"
+              runColumns={summaryColumns.runColumns}
+              metricColumns={summaryColumns.metricTableColumns}
+              emptyBody={<RunsNoMatches onClearFilters={clearFilters} />}
+              footer={
+                <RunsTableFooter
+                  rangeStart={total === 0 ? 0 : offset + 1}
+                  rangeEnd={Math.min(offset + runs.length, total)}
+                  filteredTotal={total}
+                  workspaceTotal={workspaceTotal}
+                  page={page}
+                  pageCount={Math.max(Math.ceil(total / RUNS_PAGE_SIZE), 1)}
+                  onPageChange={setPage}
+                />
+              }
             />
           </div>
         </>
@@ -440,21 +634,6 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <PageContainer fill>
-      {/* Runs are created by upload -- there is no "new run" anywhere in the product --
-          so the one cta this screen is allowed is the way to bring data in. */}
-      <PageHeader
-        className="mb-4 shrink-0"
-        title="Runs"
-        description="Every bioprocess run this workspace holds."
-        actions={
-          <Button variant="cta" asChild>
-            <Link href="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload
-            </Link>
-          </Button>
-        }
-      />
       <RunsViewErrorBoundary>
         <Suspense fallback={<RunsSkeleton />}>
           <RunsViewContent />

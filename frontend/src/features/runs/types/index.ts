@@ -42,7 +42,15 @@ export interface RunView {
 }
 
 export interface RunsFilterState {
-  status: RunStatus | 'all';
+  /**
+   * The statuses the list is restricted to; empty means "every status the list shows",
+   * which excludes archived runs unless `archived` is named here.
+   *
+   * A list rather than one value plus an `'all'` sentinel, because the filter chip reads
+   * "status is any of completed, failed" and the discovery endpoint takes a repeated
+   * `?status=` for exactly that.
+   */
+  status: RunStatus[];
   searchQuery: string;
   program: string;
   site: string;
@@ -75,9 +83,37 @@ export interface RunsFilterState {
    * `anomalyProfile`/`anomaly` already have.
    */
   experimentId?: string;
+  /**
+   * Inclusive bounds on the run's absolute start, as the `YYYY-MM-DD` the date input and
+   * the URL both round-trip. A run with no absolute start matches neither bound — it
+   * cannot answer "started after 1 July 2024" at all.
+   */
+  startedAfter?: string;
+  startedBefore?: string;
 }
 
-export type GroupingOption = 'experiment' | 'status' | 'none';
+/** No filter applied. One literal, so every clear path and every test starts from it. */
+export const EMPTY_RUN_FILTERS: RunsFilterState = {
+  status: [],
+  searchQuery: '',
+  program: '',
+  site: '',
+  scaleL: '',
+  modelKey: '',
+  anomalyProfile: '',
+  tag: '',
+  organism: '',
+  product: '',
+  campaign: '',
+  experimentId: '',
+  startedAfter: '',
+  startedBefore: '',
+};
+
+export type GroupingOption = 'experiment' | 'program' | 'site' | 'none';
+
+/** Row heights, per the runs-list spec: comfortable 38 (two lines), compact 28. */
+export type RunsDensity = 'comfortable' | 'compact';
 
 export interface ExportOptions {
   format: 'csv' | 'json';

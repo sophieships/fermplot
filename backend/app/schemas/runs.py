@@ -154,6 +154,98 @@ class RunListResponse(BaseModel):
     offset: int
 
 
+# What a metric column can report. `last` is the value at the largest curated
+# `time_hours` -- the run's endpoint, which is the figure a titer column is asked for.
+RunSummaryAggregation = Literal["last", "mean", "min", "max"]
+
+# The cost bound on one summary call. Fifty is the run list's page size, so a page
+# needs exactly one request and nothing on this route ever scans more than a page.
+MAX_SUMMARY_RUNS = 50
+# Metric columns per call. Each one is a grouped scan of the measurements table; six
+# columns is already more numbers than a 1144px table can show.
+MAX_SUMMARY_COLUMNS = 6
+# Points in one sparkline. A 40x16 mark cannot resolve more, and the decimation keeps
+# the extrema, so a longer series loses no shape.
+SPARKLINE_MAX_POINTS = 40
+
+
+class RunSummaryQuality(BaseModel):
+    """Curated measurement counts for one run, by quality flag."""
+
+    good: int = Field(ge=0)
+    suspect: int = Field(ge=0)
+    bad: int = Field(ge=0)
+
+    @property
+    def total(self) -> int:
+        """Every curated measurement the run holds."""
+        return self.good + self.suspect + self.bad
+
+
+class RunSummarySparkline(BaseModel):
+    """One run's headline-metric trend, decimated for a 40x16 mark."""
+
+    times: list[float]
+    values: list[float]
+    # What the series held before decimation, so the mark can say it is a summary.
+    original_point_count: int = Field(ge=0)
+
+
+class RunSummaryMetricValue(BaseModel):
+    """One requested aggregation of one metric, for one run."""
+
+    code: str
+    aggregation: RunSummaryAggregation
+    value: Optional[float] = Field(default=None, allow_inf_nan=False)
+    # The unit the run's own measurements carry, which is not always the metric's
+    # default: a column whose rows disagree has no single unit for its header.
+    unit: Optional[str] = None
+
+
+class RunSummaryEntry(BaseModel):
+    """Everything the runs list shows about a run beyond its own row."""
+
+    run_id: str
+    quality: RunSummaryQuality
+    # Unconfirmed metric mappings across the run's data sources. A run with no
+    # measurements says "23 mappings to review" rather than showing a zero it does
+    # not have.
+    mappings_to_review: int = Field(ge=0)
+    sparkline: Optional[RunSummarySparkline] = None
+    metrics: list[RunSummaryMetricValue] = Field(default_factory=list)
+
+
+class RunSummaryColumn(BaseModel):
+    """A requested metric column, resolved against the metrics reference."""
+
+    code: str
+    name: str
+    aggregation: RunSummaryAggregation
+    # Null when the runs on this page disagree, which is a data problem the header
+    # must not paper over by picking one.
+    unit: Optional[str] = None
+
+
+class RunSummaryMetric(BaseModel):
+    """The metric the sparkline column draws, resolved once for the whole page."""
+
+    code: str
+    name: str
+    unit: Optional[str] = None
+
+
+class RunSummaryResponse(BaseModel):
+    """Per-run quality, trend and metric aggregations for one page of the run list."""
+
+    # Absent when no requested run carries any candidate metric, in which case the
+    # sparkline column has nothing to name and is not shown.
+    sparkline_metric: Optional[RunSummaryMetric] = None
+    columns: list[RunSummaryColumn] = Field(default_factory=list)
+    # Runs the caller cannot see are omitted rather than reported as errors: a hidden
+    # run and a missing one have to be indistinguishable.
+    runs: list[RunSummaryEntry] = Field(default_factory=list)
+
+
 class RunFacetBucket(BaseModel):
     """One run-discovery facet value and its filtered run count."""
 

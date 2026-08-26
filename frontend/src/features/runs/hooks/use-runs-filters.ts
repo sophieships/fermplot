@@ -10,8 +10,17 @@ import {
   type RunSortOrder,
   RunSortOrderSchema,
 } from '@/lib/validation/runs.schema';
+import {
+  METRIC_COLUMNS_PARAM,
+  type MetricColumn,
+  parseMetricColumns,
+  readStoredMetricColumns,
+  serialiseMetricColumns,
+  storeMetricColumns,
+} from '../lib/metric-columns';
+import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters';
 import type { RunsFilterState } from '../types';
-import { RunStatus } from '../types';
+import { EMPTY_RUN_FILTERS, RunStatus } from '../types';
 
 /** The first page, which the URL leaves unsaid. */
 const FIRST_PAGE = 1;
@@ -31,12 +40,15 @@ export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 function filtersToQueryString(
   filters: RunsFilterState,
   page: number,
-  sort: RunSortState
+  sort: RunSortState,
+  metricColumns: readonly MetricColumn[] = []
 ): string {
   const params = new URLSearchParams();
 
-  if (filters.status !== 'all') params.set('status', filters.status);
+  for (const status of filters.status) params.append('status', status);
   if (filters.searchQuery) params.set('search', filters.searchQuery);
+  if (filters.startedAfter) params.set('started_after', filters.startedAfter);
+  if (filters.startedBefore) params.set('started_before', filters.startedBefore);
   if (filters.program) params.set('program', filters.program);
   if (filters.site) params.set('site', filters.site);
   if (filters.scaleL) params.set('scale_l', filters.scaleL);
@@ -51,6 +63,10 @@ function filtersToQueryString(
   if (sort) {
     params.set('sort', sort.field);
     params.set('order', sort.order);
+  }
+  // Repeated, so a link carries the reader's columns in the order they added them.
+  for (const column of serialiseMetricColumns(metricColumns)) {
+    params.append(METRIC_COLUMNS_PARAM, column);
   }
 
   return params.toString();
@@ -113,13 +129,29 @@ function experimentIdParam(searchParams: URLSearchParams): string {
   return UuidSchema.safeParse(value).success ? value : '';
 }
 
+/**
+ * An ISO calendar date the URL asks to bound the list by, or none.
+ *
+ * The backend parses these as datetimes and 422s on anything else, and a 422 replaces the
+ * whole list with an error card -- the same trap `experiment_id` fell into. A hand-edited
+ * `?started_after=last%20tuesday` degrades to an unbounded list, which is recoverable.
+ */
+function dateParam(searchParams: URLSearchParams, name: string): string {
+  const value = searchParams.get(name);
+  if (!value) return '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '';
+}
+
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
-  const statusParam = searchParams.get('status');
   const validStatuses = Object.values(RunStatus) as string[];
-  const status: RunStatus | 'all' =
-    statusParam && validStatuses.includes(statusParam) ? (statusParam as RunStatus) : 'all';
+  // Repeated `?status=` values, de-duplicated in the enum's own order so two URLs naming
+  // the same set produce the same chip and the same request.
+  const requested = new Set(searchParams.getAll('status').filter((v) => validStatuses.includes(v)));
+  const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
   return {
     status,
+    startedAfter: dateParam(searchParams, 'started_after'),
+    startedBefore: dateParam(searchParams, 'started_before'),
     searchQuery: searchParams.get('search') || '',
     program: searchParams.get('program') || '',
     site: searchParams.get('site') || '',
@@ -142,6 +174,12 @@ export function useRunsFilters() {
   const [filters, setFilters] = useState<RunsFilterState>(() => initialFilters(searchParams));
   const [page, setPageState] = useState<number>(() => initialPage(searchParams));
   const [sort, setSortState] = useState<RunSortState>(() => initialSort(searchParams));
+  // The URL wins over the stored set: a shared link that names columns is a request to
+  // see those columns, not to see whatever this browser last chose.
+  const [metricColumns, setMetricColumnsState] = useState<MetricColumn[]>(() => {
+    const fromUrl = parseMetricColumns(searchParams.getAll(METRIC_COLUMNS_PARAM));
+    return fromUrl.length > 0 ? fromUrl : readStoredMetricColumns();
+  });
   const [debouncedSearch] = useDebounce(filters.searchQuery, 300);
   // The query string the filter state currently reflects: what this hook last wrote, or
   // what it was mounted with. Anything else arriving on the URL came from outside — a
@@ -170,8 +208,12 @@ export function useRunsFilters() {
   );
 
   const updateUrl = useDebouncedCallback(
-    (newFilters: RunsFilterState, newPage: number, newSort: RunSortState) =>
-      writeUrl(filtersToQueryString(newFilters, newPage, newSort), 'replace'),
+    (
+      newFilters: RunsFilterState,
+      newPage: number,
+      newSort: RunSortState,
+      newColumns: readonly MetricColumn[]
+    ) => writeUrl(filtersToQueryString(newFilters, newPage, newSort, newColumns), 'replace'),
     300
   );
 
@@ -190,6 +232,11 @@ export function useRunsFilters() {
     setFilters(initialFilters(params));
     setPageState(initialPage(params));
     setSortState(initialSort(params));
+    // Same rule as at mount: a URL that names columns is a request to see those, and one
+    // that names none has no opinion -- a palette jump to `/runs?program=…` must not
+    // silently drop the columns this browser chose and still remembers.
+    const urlColumns = parseMetricColumns(params.getAll(METRIC_COLUMNS_PARAM));
+    setMetricColumnsState(urlColumns.length > 0 ? urlColumns : readStoredMetricColumns());
   }, [queryString, updateUrl]);
 
   const updateFilters = useCallback(
@@ -199,18 +246,18 @@ export function useRunsFilters() {
       // Page 7 of the old filter is not page 7 of the new one -- usually it does not exist
       // at all -- so a filter change starts the result set over.
       setPageState(FIRST_PAGE);
-      updateUrl(newFilters, FIRST_PAGE, sort);
+      updateUrl(newFilters, FIRST_PAGE, sort, metricColumns);
     },
-    [filters, sort, updateUrl]
+    [filters, metricColumns, sort, updateUrl]
   );
 
   // What `setPage` needs to write a URL, kept in a ref so the callback itself never
   // changes identity. The runs view reloads its list from an effect that depends on
   // `setPage`; a `setPage` rebuilt whenever `filters` or the router object changed would
   // make that effect refetch on every render.
-  const latest = useRef({ filters, sort, writeUrl });
+  const latest = useRef({ filters, sort, writeUrl, metricColumns });
   useEffect(() => {
-    latest.current = { filters, sort, writeUrl };
+    latest.current = { filters, sort, writeUrl, metricColumns };
   });
 
   /**
@@ -226,7 +273,12 @@ export function useRunsFilters() {
       setPageState(nextPage);
       updateUrl.cancel();
       latest.current.writeUrl(
-        filtersToQueryString(latest.current.filters, nextPage, latest.current.sort),
+        filtersToQueryString(
+          latest.current.filters,
+          nextPage,
+          latest.current.sort,
+          latest.current.metricColumns
+        ),
         history
       );
     },
@@ -258,55 +310,56 @@ export function useRunsFilters() {
       setPageState(FIRST_PAGE);
       updateUrl.cancel();
       latest.current.writeUrl(
-        filtersToQueryString(latest.current.filters, FIRST_PAGE, nextSort),
+        filtersToQueryString(
+          latest.current.filters,
+          FIRST_PAGE,
+          nextSort,
+          latest.current.metricColumns
+        ),
         'push'
       );
     },
     [updateUrl]
   );
 
+  /**
+   * Replace the metric column set, in the URL and in this browser's memory.
+   *
+   * Both, and in that order of precedence on read: the URL makes a column set shareable,
+   * and localStorage makes it the reader's default on a link that names none.
+   */
+  const setMetricColumns = useCallback(
+    (next: readonly MetricColumn[]) => {
+      const columns = [...next];
+      setMetricColumnsState(columns);
+      storeMetricColumns(columns);
+      updateUrl.cancel();
+      latest.current.writeUrl(
+        filtersToQueryString(latest.current.filters, page, latest.current.sort, columns),
+        'replace'
+      );
+    },
+    [page, updateUrl]
+  );
+
   const clearFilters = useCallback(() => {
-    const clearedFilters: RunsFilterState = {
-      status: 'all',
-      searchQuery: '',
-      program: '',
-      site: '',
-      scaleL: '',
-      modelKey: '',
-      anomalyProfile: '',
-      tag: '',
-      organism: '',
-      product: '',
-      campaign: '',
-      experimentId: '',
-    };
+    const clearedFilters = EMPTY_RUN_FILTERS;
     setFilters(clearedFilters);
     setPageState(FIRST_PAGE);
     // The order survives: it is not a filter, and clearing the filters is a request to see
     // everything, not a request to see it in a different order.
     updateUrl.cancel();
-    writeUrl(filtersToQueryString(clearedFilters, FIRST_PAGE, sort), 'replace');
-  }, [sort, updateUrl, writeUrl]);
+    // The columns survive: a metric column is not a filter, and clearing the filters is
+    // a request to see everything, not to see less about it.
+    writeUrl(filtersToQueryString(clearedFilters, FIRST_PAGE, sort, metricColumns), 'replace');
+  }, [metricColumns, sort, updateUrl, writeUrl]);
 
-  const hasActiveFilters = useMemo(
-    () =>
-      filters.status !== 'all' ||
-      filters.searchQuery.length > 0 ||
-      filters.program.length > 0 ||
-      filters.site.length > 0 ||
-      Boolean(filters.scaleL) ||
-      filters.modelKey.length > 0 ||
-      filters.anomalyProfile.length > 0 ||
-      filters.tag.length > 0 ||
-      Boolean(filters.organism) ||
-      Boolean(filters.product) ||
-      Boolean(filters.campaign) ||
-      Boolean(filters.experimentId),
-    [filters]
-  );
+  const hasActiveFilters = useMemo(() => computeHasActiveFilters(filters), [filters]);
 
   return {
     filters,
+    metricColumns,
+    setMetricColumns,
     page,
     setPage,
     correctPage,

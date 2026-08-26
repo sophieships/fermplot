@@ -222,7 +222,7 @@ describe('Hooks and Utilities Tests', () => {
     it('should initialize with default filters', () => {
       const { result } = renderHookWithProviders(() => useRunsFilters());
 
-      expect(result.current.filters.status).toBe('all');
+      expect(result.current.filters.status).toEqual([]);
       expect(result.current.filters.searchQuery).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);
       expect(result.current.debouncedSearch).toBe('');
@@ -232,10 +232,10 @@ describe('Hooks and Utilities Tests', () => {
       const { result } = renderHookWithProviders(() => useRunsFilters());
 
       act(() => {
-        result.current.updateFilters({ status: RunStatus.COMPLETED });
+        result.current.updateFilters({ status: [RunStatus.COMPLETED] });
       });
 
-      expect(result.current.filters.status).toBe(RunStatus.COMPLETED);
+      expect(result.current.filters.status).toEqual([RunStatus.COMPLETED]);
       expect(result.current.hasActiveFilters).toBe(true);
     });
 
@@ -256,7 +256,7 @@ describe('Hooks and Utilities Tests', () => {
       // First apply some filters
       act(() => {
         result.current.updateFilters({
-          status: RunStatus.COMPLETED,
+          status: [RunStatus.COMPLETED],
           searchQuery: 'test',
         });
       });
@@ -268,7 +268,7 @@ describe('Hooks and Utilities Tests', () => {
         result.current.clearFilters();
       });
 
-      expect(result.current.filters.status).toBe('all');
+      expect(result.current.filters.status).toEqual([]);
       expect(result.current.filters.searchQuery).toBe('');
       expect(result.current.filters.program).toBe('');
       expect(result.current.hasActiveFilters).toBe(false);

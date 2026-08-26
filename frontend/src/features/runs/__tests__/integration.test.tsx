@@ -9,7 +9,7 @@ import { RunStatus, type RunsFilterState, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 const EMPTY_FILTERS: RunsFilterState = {
-  status: 'all',
+  status: [],
   searchQuery: '',
   program: '',
   site: '',
@@ -49,7 +49,7 @@ describe('Integration Tests', () => {
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
-            if (filters.status !== 'all' && run.status !== filters.status) return false;
+            if (filters.status.length > 0 && !filters.status.includes(run.status)) return false;
             if (filters.searchQuery && !run.name.includes(filters.searchQuery)) return false;
             return true;
           });
@@ -62,17 +62,14 @@ describe('Integration Tests', () => {
         const { selectedRunIds, updateSelection, clearSelection, selectionCount, selectedRuns } =
           useRunsSelection(filteredRuns);
 
-        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'status'>('none');
+        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'program'>('none');
         const [exported, setExported] = React.useState<string[]>([]);
 
         const handleExport = () => setExported(selectedRuns.map((run) => run.name));
 
         return (
           <div>
-            <button
-              type="button"
-              onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
-            >
+            <button type="button" onClick={() => updateFilters({ status: [RunStatus.COMPLETED] })}>
               Filter Completed
             </button>
             <button type="button" onClick={() => setGroupBy('experiment')}>
@@ -88,6 +85,7 @@ describe('Integration Tests', () => {
               selectedCount={selectionCount}
               onClearSelection={clearSelection}
               onExport={handleExport}
+              onCompare={() => {}}
             />
 
             <RunsTable
@@ -111,16 +109,16 @@ describe('Integration Tests', () => {
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('25');
       expect(dataRows()).toHaveLength(25);
 
-      // 3. Group them: the rows fold away behind collapsed headers.
+      // 3. Group them: the same rows, now under headers that can be folded away.
       await user.click(screen.getByRole('button', { name: 'Group by Experiment' }));
-      expect(dataRows()).toHaveLength(0);
-      expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(3);
+      expect(dataRows()).toHaveLength(25);
+      expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
 
       // 4. Back to a flat list, and select two runs.
       await user.click(screen.getByRole('button', { name: 'No Grouping' }));
       await user.click(runCheckbox('BPR-2024-001'));
       await user.click(runCheckbox('BPR-2024-005'));
-      expect(screen.getByText('2 runs selected')).toBeInTheDocument();
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
 
       // 5. Export exports the selection, not the page.
       await user.click(screen.getByRole('button', { name: /export csv/i }));
@@ -145,35 +143,63 @@ describe('Integration Tests', () => {
       );
     }
 
+    // The default is Started descending and the header says so: "sort state is visible,
+    // never inferred". Clicking back onto it drops `?sort=` rather than writing the
+    // default out, so a shared link still says only what was chosen.
     it('cycles a column ascending, descending, then back to the default order', async () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
 
-      const header = () => screen.getByRole('columnheader', { name: /Start Time/ });
-      expect(header()).toHaveAttribute('aria-sort', 'none');
+      const started = () => screen.getByRole('columnheader', { name: /Started/ });
+      const duration = () => screen.getByRole('columnheader', { name: /Duration/ });
+      expect(started()).toHaveAttribute('aria-sort', 'descending');
 
-      await user.click(screen.getByRole('button', { name: 'Start Time' }));
-      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:asc');
-      expect(header()).toHaveAttribute('aria-sort', 'ascending');
+      await user.click(screen.getByRole('button', { name: 'Duration' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:asc');
+      expect(duration()).toHaveAttribute('aria-sort', 'ascending');
+      expect(started()).toHaveAttribute('aria-sort', 'none');
 
-      await user.click(screen.getByRole('button', { name: 'Start Time' }));
-      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:desc');
-      expect(header()).toHaveAttribute('aria-sort', 'descending');
+      await user.click(screen.getByRole('button', { name: 'Duration' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:desc');
+      expect(duration()).toHaveAttribute('aria-sort', 'descending');
 
-      await user.click(screen.getByRole('button', { name: 'Start Time' }));
+      // No third "unsorted" step: the list always has an order, so the cycle is asc/desc.
+      // Returning to the default is asking Started for descending again.
+      await user.click(screen.getByRole('button', { name: 'Duration' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:asc');
+
+      await user.click(screen.getByRole('button', { name: 'Started' }));
+      await user.click(screen.getByRole('button', { name: 'Started' }));
       expect(screen.getByTestId('sort')).toHaveTextContent('default');
-      expect(header()).toHaveAttribute('aria-sort', 'none');
+      expect(started()).toHaveAttribute('aria-sort', 'descending');
+    });
+
+    it('drops the sort param when the reader asks for the default order by hand', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(<SortableTable />);
+
+      // Started is already descending, so the first click is ascending and the second
+      // lands back on the default — which is "no order named" as far as the URL goes.
+      await user.click(screen.getByRole('button', { name: 'Started' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('start_time:asc');
+
+      await user.click(screen.getByRole('button', { name: 'Started' }));
+      expect(screen.getByTestId('sort')).toHaveTextContent('default');
+      expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
+        'aria-sort',
+        'descending'
+      );
     });
 
     it('sorts by one column at a time', async () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
 
-      await user.click(screen.getByRole('button', { name: 'Name' }));
+      await user.click(screen.getByRole('button', { name: 'Run' }));
       await user.click(screen.getByRole('button', { name: 'Duration' }));
 
       expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:asc');
-      expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute(
+      expect(screen.getByRole('columnheader', { name: /Run/ })).toHaveAttribute(
         'aria-sort',
         'none'
       );
@@ -188,8 +214,8 @@ describe('Integration Tests', () => {
         <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
-      expect(screen.queryByRole('button', { name: 'Start Time' })).toBeNull();
-      expect(screen.getByRole('columnheader', { name: /Start Time/ })).not.toHaveAttribute(
+      expect(screen.queryByRole('button', { name: 'Started' })).toBeNull();
+      expect(screen.getByRole('columnheader', { name: /Started/ })).not.toHaveAttribute(
         'aria-sort'
       );
     });
@@ -200,7 +226,7 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
 
-      await user.click(screen.getByRole('button', { name: 'Name' }));
+      await user.click(screen.getByRole('button', { name: 'Run' }));
 
       expect(dataRows().map((row) => row.id)).toEqual([
         'runs-row-test-run-1',
@@ -241,8 +267,19 @@ describe('Integration Tests', () => {
       );
 
       const [row] = dataRows();
-      expect(within(row).queryAllByRole('button')).toHaveLength(0);
-      expect(within(row).getByRole('link')).toBeInTheDocument();
+      // The run's name is a link, never a button: it navigates. The row's own actions are
+      // buttons only where they act rather than navigate — Compare routes, so it is a
+      // link too, and the only button left in a row is its checkbox.
+      const links = within(row).getAllByRole('link');
+      expect(links.map((link) => link.getAttribute('href'))).toEqual([
+        '/runs/test-run-1',
+        '/runs/test-run-1',
+      ]);
+      // Compare acts on the caller's behalf rather than navigating to a fixed href, so it
+      // is the one button in the row — and it is inside the row, not a menu beside it.
+      expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Compare',
+      ]);
     });
   });
 
@@ -279,13 +316,18 @@ describe('Integration Tests', () => {
     it('should render correctly in dark mode', () => {
       renderWithProviders(
         <div>
-          <SelectionToolbar selectedCount={1} onClearSelection={vi.fn()} onExport={vi.fn()} />
+          <SelectionToolbar
+            selectedCount={1}
+            onClearSelection={vi.fn()}
+            onExport={vi.fn()}
+            onCompare={vi.fn()}
+          />
           <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
         </div>,
         { initialTheme: 'dark' }
       );
 
-      expect(screen.getByText('1 run selected')).toBeInTheDocument();
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
       expect(dataRows()).toHaveLength(3);
     });
   });
@@ -294,8 +336,10 @@ describe('Integration Tests', () => {
     it('should handle empty data gracefully', () => {
       renderWithProviders(<RunsTable runs={[]} onSelectionChange={vi.fn()} groupBy="none" />);
 
+      // The table keeps its header and its geometry; what the empty body says is the
+      // caller's, because "no matches" and "no runs at all" are different questions.
       expect(dataRows()).toHaveLength(0);
-      expect(screen.getByText('No runs found')).toBeInTheDocument();
+      expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
     });
 
     it('should handle invalid run data gracefully', () => {

@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
 import { renderWithProviders } from './test-utils';
@@ -13,11 +14,20 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), facets: vi.fn() },
+  runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
+  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }));
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+}));
+
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn(async () => []) },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -31,10 +41,13 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'admin' } },
+    isSwitching: false,
+    selectWorkspace: vi.fn(),
+    principal: { active_workspace: { id: 'active-workspace', role: 'admin' }, workspaces: [] },
   }),
 }));
 
+const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {
@@ -76,7 +89,22 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0, limit: 50, offset: 0 });
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  // One run, not none: an empty workspace is the onboarding state, which replaces the
+  // filter bar these cases are about.
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [
+      {
+        id: 'run-1',
+        name: 'Filterable Run',
+        status: 'completed',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ] as never,
+    total: 1,
+    limit: 50,
+    offset: 0,
+  });
   vi.mocked(experimentsAPI.list).mockResolvedValue({
     experiments: [EXPERIMENT],
     total: 1,
@@ -101,26 +129,37 @@ describe('RunsView with a sort in the URL', () => {
     );
   });
 
-  it('asks for no order at all when the URL names none', async () => {
+  // The header paints Started descending as the list's default, so the request has to
+  // carry it: the server's own default is `created_at`, and a header claiming an order
+  // the rows are not in is the thing "sort state is visible, never inferred" forbids.
+  it('sends the list default when the URL names no order', async () => {
     mocks.searchParams = new URLSearchParams();
 
     renderWithProviders(<RunsView />);
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
-    const [params] = vi.mocked(runsAPI.list).mock.calls[0];
-    expect(params).not.toHaveProperty('sort');
-    expect(params).not.toHaveProperty('order');
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
+      sort: 'start_time',
+      order: 'desc',
+    });
+    // ...and the URL still says only what was chosen.
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalledWith(expect.stringContaining('sort='));
   });
 
   // The server 422s on a field outside its allowlist, and a 422 here replaces the whole
-  // list with an error card — the trap `experiment_id` fell into (#470).
+  // list with an error card — the trap `experiment_id` fell into (#470). It degrades to
+  // the list's own default, which is always a field the server accepts.
   it('drops a sort field the server would reject', async () => {
     mocks.searchParams = new URLSearchParams('sort=workspace_id&order=asc');
 
     renderWithProviders(<RunsView />);
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
-    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).not.toHaveProperty('sort');
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
+      sort: 'start_time',
+      order: 'desc',
+    });
   });
 
   // The header is the only sort control there is, so it has to reach the request. Closes
@@ -144,10 +183,11 @@ describe('RunsView with a sort in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    const header = await screen.findByRole('button', { name: 'Start Time' });
-    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+    const header = await screen.findByRole('button', { name: 'Started' });
+    // The default order is visible before anything is clicked: Started, descending.
+    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
       'aria-sort',
-      'none'
+      'descending'
     );
 
     await user.click(header);
@@ -159,7 +199,7 @@ describe('RunsView with a sort in the URL', () => {
         expect.anything()
       )
     );
-    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
       'aria-sort',
       'ascending'
     );
@@ -285,7 +325,7 @@ describe('RunsView scale filter', () => {
     );
   });
 
-  it('offers the populated scale buckets under More filters', async () => {
+  it('offers the populated scale buckets in the filter builder', async () => {
     mocks.searchParams = new URLSearchParams();
     vi.mocked(runsAPI.facets).mockResolvedValue({
       ...EMPTY_FACETS_RESPONSE,
@@ -305,11 +345,11 @@ describe('RunsView scale filter', () => {
 
     renderWithProviders(<RunsView />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /more filters/i }));
-    await userEvent.click(screen.getByLabelText('All scales'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Scale/ }));
 
-    expect(await screen.findByRole('option', { name: '250 L' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('option', { name: '2000 L' }));
+    expect(await screen.findByRole('option', { name: /250 L/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: /2000 L/ }));
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -317,7 +357,7 @@ describe('RunsView scale filter', () => {
         expect.anything()
       )
     );
-    expect(screen.getByText('Scale: 2000 L')).toBeInTheDocument();
+    expect(screen.getByTestId('filter-chip-scale')).toHaveTextContent('2000 L');
   });
 
   it('drops a non-numeric scale instead of turning the list into an error', async () => {
@@ -354,9 +394,13 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: Glucose feed screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
+      'ExperimentisGlucose feed screen'
+    );
 
-    await userEvent.click(screen.getByLabelText('Clear experiment filter'));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove filter: experiment is Glucose feed screen' })
+    );
 
     // Debounced, so the assertion waits the write out rather than asserting on the click.
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs'));
@@ -379,7 +423,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
   });
 
   it('drops a malformed experiment_id instead of turning the list into an error', async () => {
@@ -402,7 +446,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
     expect(screen.queryByText(/Error loading runs/)).toBeNull();
   });
 
@@ -410,11 +454,11 @@ describe('RunsView with an experiment_id in the URL', () => {
     mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}&status=completed`);
 
     renderWithProviders(<RunsView />);
-    await screen.findByText('Experiment: Glucose feed screen');
+    await screen.findByTestId('filter-chip-experiment');
 
     await userEvent.click(screen.getByRole('button', { name: /Clear all/ }));
 
-    await waitFor(() => expect(screen.queryByText(/^Experiment:/)).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('filter-chip-experiment')).toBeNull());
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ experiment_id: expect.anything() }),
@@ -430,5 +474,318 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(experimentsAPI.list).not.toHaveBeenCalled();
+  });
+});
+
+// Every applied filter is a chip, and every chip is in the URL: that round trip is what
+// replaced a "More filters" popover whose contents disappeared when it closed.
+describe('RunsView filter chips and the URL', () => {
+  it('turns three URL filters into three chips', async () => {
+    mocks.searchParams = new URLSearchParams(
+      'status=completed&status=failed&site=Basel+pilot&started_after=2024-07-01'
+    );
+
+    renderWithProviders(<RunsView />);
+
+    const chips = await screen.findByTestId('runs-filter-chips');
+    expect(chips.querySelectorAll('[data-testid^="filter-chip-"]')).toHaveLength(3);
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Completed, Failed');
+    expect(screen.getByTestId('filter-chip-site')).toHaveTextContent('Basel pilot');
+    expect(screen.getByTestId('filter-chip-started-after')).toHaveTextContent('2024-07-01');
+  });
+
+  it('forwards repeated statuses and the started window to the request', async () => {
+    mocks.searchParams = new URLSearchParams(
+      'status=completed&status=failed&started_after=2024-07-01&started_before=2025-07-01'
+    );
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: ['completed', 'failed'],
+          started_after: '2024-07-01',
+          started_before: '2025-07-01',
+        }),
+        expect.anything()
+      )
+    );
+  });
+
+  // The backend parses these as datetimes and 422s on anything else, which would replace
+  // the list with an error card and hide the chip that could undo it (#470's trap).
+  it('drops a malformed started bound instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('started_after=last-tuesday');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(runsAPI.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ started_after: expect.anything() }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+
+  it('writes a chip removal back to the URL', async () => {
+    mocks.searchParams = new URLSearchParams('status=completed&site=Basel+pilot');
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove filter: status is Completed' })
+    );
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));
+  });
+
+  it('adds a status filter from the builder and puts it in the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Status/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Status is…' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Aborted' }));
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?status=aborted'));
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+  });
+
+  // Nobody knows an experiment by its UUID. The reader picks a name; the id is what
+  // travels, so the URL and the request are unchanged by this step existing.
+  it('picks an experiment by name and puts its id in the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+
+    expect(screen.queryByLabelText('Experiment id')).toBeNull();
+    await userEvent.click(await screen.findByRole('option', { name: /Glucose feed screen/ }));
+
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(`/runs?experiment_id=${EXPERIMENT_ID}`)
+    );
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
+      'Glucose feed screen'
+    );
+  });
+
+  // The id is still a way in for anyone who arrived holding one, it is just never the
+  // thing on screen.
+  it('still finds an experiment by a pasted id', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+    await userEvent.type(
+      await screen.findByRole('combobox', { name: 'Choose an experiment' }),
+      EXPERIMENT_ID
+    );
+
+    expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
+  });
+
+  it('says the experiments are still being read rather than that there are none', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(experimentsAPI.list).mockReturnValue(new Promise(() => {}));
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+
+    expect(await screen.findByText('Reading experiments…')).toBeInTheDocument();
+    expect(screen.queryByText('No experiments in this workspace.')).toBeNull();
+  });
+});
+
+// A metric column is a reading choice worth sending, so it round-trips through the URL
+// and falls back to whatever this browser last chose.
+describe('RunsView metric columns and the URL', () => {
+  it('asks the summary route for the columns the URL names', async () => {
+    mocks.searchParams = new URLSearchParams('column=titer:last&column=vcd:max');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.summary).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ids: ['run-1'],
+          columns: ['metric:titer:last', 'metric:vcd:max'],
+        }),
+        expect.anything()
+      )
+    );
+  });
+
+  it('drops a malformed column instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('column=titer:median&column=vcd:max');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+    expect(runsAPI.summary).toHaveBeenLastCalledWith(
+      expect.objectContaining({ columns: ['metric:vcd:max'] }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+
+  // One summary call for the whole page, not one per row.
+  it('asks for every run on the page in a single call', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: Array.from({ length: 12 }, (_, index) => ({
+        id: `run-${index}`,
+        name: `Run ${index}`,
+        status: 'completed',
+        created_at: '2026-01-01T00:00:00Z',
+      })) as never,
+      total: 12,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.summary).mock.calls).toHaveLength(1);
+    expect(vi.mocked(runsAPI.summary).mock.calls[0][0].ids).toHaveLength(12);
+  });
+});
+
+// A URL from outside — a palette jump, a Back to a link written before the columns were
+// chosen — names no columns and therefore has no opinion about them. Dropping the stored
+// set there reads as a glitch, because a hard reload brings them straight back.
+describe('RunsView metric columns across an external navigation', () => {
+  it('keeps the stored columns when a URL that names none arrives', async () => {
+    const store = new Map<string, string>([
+      ['runs_metric_columns', JSON.stringify(['titer:last'])],
+    ]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    mocks.searchParams = new URLSearchParams();
+
+    const { rerender } = renderWithProviders(<RunsView />);
+    await waitFor(() =>
+      expect(runsAPI.summary).toHaveBeenCalledWith(
+        expect.objectContaining({ columns: ['metric:titer:last'] }),
+        expect.anything()
+      )
+    );
+
+    // The palette lands on /runs?program=… — the same mounted component, a new URL.
+    mocks.searchParams = new URLSearchParams('program=Upstream');
+    rerender(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ program: 'Upstream' }),
+        expect.anything()
+      )
+    );
+    expect(vi.mocked(runsAPI.summary).mock.calls.at(-1)?.[0].columns).toEqual([
+      'metric:titer:last',
+    ]);
+    vi.unstubAllGlobals();
+  });
+});
+
+// A column a reader added is a column they can take away. Until the picker was a toggle
+// there was no way out of one: re-picking did nothing and localStorage put it back on the
+// next bare `/runs` (#570).
+describe('RunsView taking a metric column away', () => {
+  const TITER = {
+    code: 'titer',
+    display_name: 'Titer',
+    is_active: true,
+    default_unit_id: null,
+    measurement_category: 'offline_assay',
+  };
+
+  /** A localStorage that answers, so the "last column clears the entry" case can read it. */
+  function stubStorage(initial: [string, string][] = []) {
+    const store = new Map<string, string>(initial);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    return store;
+  }
+
+  /** The last URL the view asked the router to write, whatever it wrote it through. */
+  function lastUrl(): string {
+    const calls = [...mocks.replace.mock.calls, ...mocks.push.mock.calls];
+    return String(calls.at(-1)?.[0] ?? '');
+  }
+
+  beforeEach(() => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [TITER],
+      total: 1,
+      limit: 200,
+      offset: 0,
+    } as never);
+  });
+
+  it('unticks a column in the picker and drops it from the URL', async () => {
+    stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
+
+    // The row is a checkbox now, and it is already ticked: this column is on the table.
+    const row = await screen.findByRole('option', { name: /Titer · last/ });
+    expect(row).toHaveAttribute('aria-selected', 'true');
+
+    await userEvent.click(row);
+
+    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    vi.unstubAllGlobals();
+  });
+
+  it('removes a column from its header in one click', async () => {
+    stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
+
+    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    vi.unstubAllGlobals();
+  });
+
+  // A reader who takes their last column away has asked for the plain list back. Storing
+  // `[]` would leave an entry behind that says nothing the absence of one does not.
+  it('clears the stored set when the last column goes', async () => {
+    const store = stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
+
+    await waitFor(() => expect(store.has('runs_metric_columns')).toBe(false));
+    vi.unstubAllGlobals();
   });
 });

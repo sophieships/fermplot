@@ -64,7 +64,10 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
 
   const filters = useMemo(
     () => ({
-      ...(status === ANY ? {} : { status }),
+      // One selected status, sent as the one-element list `GET /runs` takes: the
+      // parameter is repeatable so the runs list can say "status is any of", and this
+      // sheet simply never spends more than one of those slots.
+      ...(status === ANY ? {} : { status: [status] }),
       ...(site === ANY ? {} : { site }),
       ...(program === ANY ? {} : { program }),
     }),

@@ -10,7 +10,11 @@ import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
-import { formatDuration, formatRunTimestamp } from '@/features/runs/lib/run-utils';
+import {
+  formatDuration,
+  formatRunTimestamp,
+  runTimestampTitle,
+} from '@/features/runs/lib/run-utils';
 import { cn } from '@/lib/utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
@@ -84,11 +88,23 @@ function runFacts(run: RunDetail): RunFact[] {
 export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunHeaderProps) {
   const router = useRouter();
   const facts = runFacts(run);
+  // `title` carries the ISO 8601 instant with its offset; the visible value is the
+  // reader's own clock. A rendered date is a claim only an offset can settle.
   const meta = [
-    ['Started', run.run_start_ts_utc ? formatRunTimestamp(run.run_start_ts_utc) : null],
-    ['Ended', run.run_end_ts_utc ? formatRunTimestamp(run.run_end_ts_utc) : null],
-    ['Duration', runDuration(run)],
-  ].filter((entry): entry is [string, string] => entry[1] !== null);
+    {
+      label: 'Started',
+      value: run.run_start_ts_utc ? formatRunTimestamp(run.run_start_ts_utc) : null,
+      title: runTimestampTitle(run.run_start_ts_utc),
+    },
+    {
+      label: 'Ended',
+      value: run.run_end_ts_utc ? formatRunTimestamp(run.run_end_ts_utc) : null,
+      title: runTimestampTitle(run.run_end_ts_utc),
+    },
+    { label: 'Duration', value: runDuration(run), title: undefined },
+  ].filter((entry): entry is { label: string; value: string; title: string | undefined } =>
+    entry.value !== null
+  );
 
   return (
     <PageHeader
@@ -149,10 +165,12 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
           className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5"
           data-testid="run-detail-meta"
         >
-          {meta.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="mt-px font-mono text-[13px] tabular-nums">{value}</dd>
+          {meta.map((entry) => (
+            <div key={entry.label}>
+              <dt className="text-xs text-muted-foreground">{entry.label}</dt>
+              <dd className="mt-px font-mono text-[13px] tabular-nums" title={entry.title}>
+                {entry.value}
+              </dd>
             </div>
           ))}
         </dl>

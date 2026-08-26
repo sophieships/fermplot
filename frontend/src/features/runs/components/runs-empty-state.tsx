@@ -1,68 +1,40 @@
 'use client';
 
-import { IconDatabase, IconUpload } from '@tabler/icons-react';
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { EmptyState } from '@/components/empty-state';
+import { IconSearch, IconX } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
-import { formatShortcutKey, getIsMac } from '@/lib/keyboard-shortcuts';
 
-interface RunsEmptyStateProps {
-  hasFilters?: boolean;
-  onClearFilters?: () => void;
+interface RunsNoMatchesProps {
+  onClearFilters: () => void;
+  /**
+   * The nearest thing the workspace does hold, when the list can name one — "the closest
+   * is 9.87 g/L, in fp-pen-820_basel_0996". Absent when nothing useful can be said, which
+   * is better than a guess.
+   */
+  nearestMatch?: React.ReactNode;
 }
 
 /**
- * What the run list says when it has nothing to list.
+ * What the table's body says when the filters match nothing.
  *
- * The two cases are different questions: filtered-to-nothing is a search problem, and the
- * only useful action is to undo the filters. An empty workspace is an onboarding problem,
- * and the only useful action is to bring data in. Neither one spells out the whole
- * first-run walkthrough any more -- those steps live in Help, which the same shortcut
- * opens, and an empty screen that hands the reader a numbered list has buried the one
- * thing they can do.
+ * Inside the table, not instead of it: the filters, the header and the column geometry
+ * stay exactly where they were, so the reader can see which filter to loosen. Only the
+ * body changes.
  */
-export function RunsEmptyState({ hasFilters = false, onClearFilters }: RunsEmptyStateProps) {
-  // Detected after mount, not from the shortcuts context: this renders inside RunsView,
-  // which is also mounted outside the provider (its own tests do exactly that).
-  const [isMac, setIsMac] = useState(false);
-  useEffect(() => {
-    setIsMac(getIsMac());
-  }, []);
-
-  if (hasFilters) {
-    return (
-      <EmptyState
-        className="min-h-[50vh]"
-        icon={IconDatabase}
-        title="No runs match your filters"
-        description="Try adjusting your filters or search query to find the runs you’re looking for."
-        action={
-          <Button onClick={onClearFilters} variant="outline">
-            Clear filters
-          </Button>
-        }
-      />
-    );
-  }
-
+export function RunsNoMatches({ onClearFilters, nearestMatch }: RunsNoMatchesProps) {
   return (
-    <EmptyState
-      className="min-h-[50vh]"
-      icon={IconDatabase}
-      title="No bioprocess runs yet"
-      description="A run appears here as soon as you bring data in — every upload becomes one."
-      action={
-        <Button asChild>
-          <Link href="/upload">
-            <IconUpload className="h-4 w-4" />
-            Upload a CSV
-            <kbd className="pointer-events-none hidden select-none rounded border border-primary-foreground/30 px-1.5 font-mono text-[10px] font-medium sm:inline-flex">
-              {formatShortcutKey('u', isMac)}
-            </kbd>
-          </Link>
-        </Button>
-      }
-    />
+    <div
+      data-testid="runs-no-matches"
+      className="flex h-50 flex-col items-center justify-center gap-2.5 text-center"
+    >
+      <IconSearch aria-hidden="true" className="text-muted-foreground size-6" />
+      <p className="text-sm">
+        No runs match these filters.{' '}
+        {nearestMatch ? <span className="text-muted-foreground">{nearestMatch}</span> : null}
+      </p>
+      <Button variant="secondary" size="sm" onClick={onClearFilters}>
+        <IconX aria-hidden="true" className="size-4" />
+        Clear filters
+      </Button>
+    </div>
   );
 }

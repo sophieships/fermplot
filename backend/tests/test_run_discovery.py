@@ -35,7 +35,7 @@ from tests.factories.run_discovery import create_run_discovery_fixture
 
 def _filters(**overrides) -> RunDiscoveryFilters:
     values = {
-        "status": None,
+        "statuses": (),
         "experiment_id": None,
         "search": None,
         "program": None,
@@ -93,19 +93,163 @@ def test_discovery_returns_archived_runs_when_asked_by_name():
 
     Run detail, run data, and run comparison still read them.
     """
-    sql = _compiled_discovery_sql(status="archived")
+    sql = _compiled_discovery_sql(statuses=("archived",))
 
-    assert "runs.status = 'archived'" in sql
+    assert "runs.status IN ('archived')" in sql
     assert "runs.status !=" not in sql
 
 
 def test_discovery_status_filters_stay_exclusive():
     """A concrete status filter should not gain a redundant archive predicate."""
-    sql = _compiled_discovery_sql(status="completed")
+    sql = _compiled_discovery_sql(statuses=("completed",))
 
-    assert "runs.status = 'completed'" in sql
+    assert "runs.status IN ('completed')" in sql
     assert "runs.status !=" not in sql
     assert "archived" not in sql
+
+
+def test_discovery_accepts_several_statuses_at_once():
+    """One chip reading "status is any of" must become one IN predicate."""
+    sql = _compiled_discovery_sql(statuses=("completed", "failed"))
+
+    assert "runs.status IN ('completed', 'failed')" in sql
+    assert "runs.status !=" not in sql
+
+
+def test_discovery_filters_by_started_window():
+    """The Started chip bounds run_start_ts_utc rather than created_at."""
+    sql = _compiled_discovery_sql(
+        started_after=datetime(2024, 7, 1, tzinfo=timezone.utc),
+        started_before=datetime(2025, 7, 1, tzinfo=timezone.utc),
+    )
+
+    assert "runs.run_start_ts_utc >=" in sql
+    # Exclusive above, because a date-only bound has already advanced to the next
+    # midnight -- `< 2 July` is how "on or before 1 July" is spelled in SQL.
+    assert "runs.run_start_ts_utc <" in sql
+    assert "runs.run_start_ts_utc <=" not in sql
+
+
+def _bounds(after: str | None, before: str | None) -> RunDiscoveryFilters:
+    return _run_discovery_filters(
+        status=None,
+        started_after=after,
+        started_before=before,
+        experiment_id=None,
+        search=None,
+        program=None,
+        site=None,
+        organism=None,
+        product=None,
+        model_key=None,
+        operation_mode=None,
+        anomaly_profile=None,
+        campaign=None,
+        seed=None,
+        scale_l_min=None,
+        scale_l_max=None,
+        tag=None,
+    )
+
+
+# A date names a whole day. Without this, "started on or before 1 July" excluded every
+# run that started at 09:00 on 1 July, and asking for a single day returned only the
+# runs that began at exactly midnight.
+def test_a_date_only_upper_bound_covers_the_whole_day():
+    filters = _bounds("2024-07-01", "2024-07-01")
+
+    assert filters.started_after == datetime(2024, 7, 1, tzinfo=timezone.utc)
+    assert filters.started_before == datetime(2024, 7, 2, tzinfo=timezone.utc)
+
+
+def test_started_bounds_are_utc_even_when_the_caller_says_nothing():
+    """run_start_ts_utc is timestamptz; a naive bound would move with the session zone."""
+    filters = _bounds("2024-07-01T09:30:00", None)
+
+    assert filters.started_after == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
+
+
+def test_an_explicit_offset_is_honoured():
+    filters = _bounds("2024-07-01T09:30:00+08:00", None)
+
+    assert filters.started_after == datetime(2024, 7, 1, 1, 30, tzinfo=timezone.utc)
+
+
+def test_an_instant_upper_bound_is_taken_literally():
+    """Only a date-only value names a day; an instant is the instant it says."""
+    filters = _bounds(None, "2024-07-01T09:30:00Z")
+
+    assert filters.started_before == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("value", ["last tuesday", "2024-13-01", ""])
+def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
+    with pytest.raises(HTTPException, match="must be an ISO 8601 date or datetime"):
+        _bounds(value, None)
+
+
+# `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper
+# bound advances to 2026-08-24 before the comparison — so the old `>` check saw two equal
+# instants, let the window through, and the exclusive `<` returned nothing. A reader saw
+# "no runs match these filters" where the honest answer was that the dates are backwards.
+def test_discovery_rejects_a_window_inverted_by_a_single_day():
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+        _bounds("2026-08-24", "2026-08-23")
+
+
+# The same equality, reached by an instant rather than by the day's rounding: a window
+# with no width cannot hold a run either.
+def test_discovery_rejects_identical_instant_bounds():
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+        _bounds("2026-08-24T10:00:00Z", "2026-08-24T10:00:00Z")
+
+
+def test_discovery_rejects_an_inverted_started_window():
+    """An empty-by-construction window is a client bug, not an empty list."""
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+        _run_discovery_filters(
+            status=None,
+            started_after="2025-07-01",
+            started_before="2024-07-01",
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=None,
+            scale_l_max=None,
+            tag=None,
+        )
+
+
+def test_discovery_rejects_a_blank_status():
+    """A blank `?status=` is a malformed request, not "every status"."""
+    with pytest.raises(HTTPException, match="status values cannot be empty"):
+        _run_discovery_filters(
+            status=[" "],
+            started_after=None,
+            started_before=None,
+            experiment_id=None,
+            search=None,
+            program=None,
+            site=None,
+            organism=None,
+            product=None,
+            model_key=None,
+            operation_mode=None,
+            anomaly_profile=None,
+            campaign=None,
+            seed=None,
+            scale_l_min=None,
+            scale_l_max=None,
+            tag=None,
+        )
 
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
@@ -114,6 +258,8 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
     with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
         _run_discovery_filters(
             status=None,
+            started_after=None,
+            started_before=None,
             experiment_id=None,
             search=None,
             program=None,
@@ -448,7 +594,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert all(run.program == "Program 0" for run in program_zero.runs)
 
             scalar_filters = {
-                "status": "running",
+                "statuses": ("running",),
                 "site": "Durham GMP",
                 "organism": "CHO-K1",
                 "product": "Product 3",
@@ -470,11 +616,16 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 expected = [
                     run
                     for run in company_runs
-                    if (getattr(run, field) if field == "status" else run.run_metadata[field])
+                    if (
+                        (run.status,) if field == "statuses" else run.run_metadata[field]
+                    )
                     == value
                 ]
                 assert response.total == len(expected), field
-                assert all(getattr(run, field) == value for run in response.runs), field
+                assert all(
+                    ((run.status,) if field == "statuses" else getattr(run, field)) == value
+                    for run in response.runs
+                ), field
 
             bounded_scale = await list_runs(
                 request=request,

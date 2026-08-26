@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import { formatDate } from '../components/runs-table';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
 import { RunStatus } from '../types';
@@ -11,6 +10,7 @@ import { generateTestRuns, renderWithProviders } from './test-utils';
 
 const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
+  searchParams: new URLSearchParams(),
 }));
 
 const toastMocks = vi.hoisted(() => ({
@@ -18,22 +18,36 @@ const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 
-const authMocks = vi.hoisted(() => ({ role: 'admin' as string | undefined }));
+const authMocks = vi.hoisted(() => ({
+  role: 'admin' as string | undefined,
+  workspaces: [] as { id: string; slug: string; name: string; role: string }[],
+  selectWorkspace: vi.fn(async () => {}),
+}));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
     facets: vi.fn(),
     archive: vi.fn(),
+    summary: vi.fn(),
   },
+  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
 }));
 
 vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMocks.error } }));
 
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+}));
+
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn(async () => []) },
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
   usePathname: () => '/runs',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => navigationMocks.searchParams,
 }));
 
 // RunsView gates its bulk archive on the workspace role. The gate is dormant here because
@@ -43,11 +57,17 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: authMocks.role } },
+    isSwitching: false,
+    selectWorkspace: authMocks.selectWorkspace,
+    principal: {
+      active_workspace: { id: 'active-workspace', role: authMocks.role },
+      workspaces: authMocks.workspaces,
+    },
   }),
 }));
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
+const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EMPTY_FACETS_RESPONSE = {
   facets: {
@@ -70,6 +90,8 @@ describe('RunsViewContent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   it('shows loading skeleton initially', () => {
@@ -90,7 +112,7 @@ describe('RunsViewContent', () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
     renderWithProviders(<RunsView />);
     await waitFor(() => {
-      expect(screen.getByText(/Error loading runs/)).toBeInTheDocument();
+      expect(screen.getByText(/Could not load runs/)).toBeInTheDocument();
     });
     expect(screen.getByText(/Network error/)).toBeInTheDocument();
   });
@@ -115,9 +137,12 @@ describe('RunsViewContent', () => {
       expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     });
 
+    const before = vi.mocked(runsAPI.list).mock.calls.length;
     await user.click(screen.getByRole('button', { name: /retry/i }));
 
-    expect(vi.mocked(runsAPI.list)).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before)
+    );
   });
 
   it('requests the next server page and keeps cross-page selections', async () => {
@@ -155,8 +180,10 @@ describe('RunsViewContent', () => {
       expect.objectContaining({ limit: 50, offset: 50 }),
       expect.anything()
     );
-    expect(screen.getByText('2 runs selected')).toBeInTheDocument();
-    expect(screen.getByText('Showing 51–51 of 51')).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
+    expect(screen.getByRole('table').parentElement?.parentElement).toHaveTextContent(
+      'Showing 51–51 of 51 runs'
+    );
     expect(screen.getByRole('link', { name: 'Page Two Run' })).toHaveAttribute(
       'href',
       '/runs/page-two'
@@ -192,13 +219,18 @@ describe('RunsViewContent bulk archive', () => {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
     }
     await user.click(screen.getByTestId('archive-runs-button'));
+    // Every archive records why; the confirm button stays disabled until it has one.
+    await user.type(await screen.findByLabelText('Reason'), 'Superseded');
     return user;
   }
 
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.role = 'admin';
+    authMocks.workspaces = [];
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -207,7 +239,7 @@ describe('RunsViewContent bulk archive', () => {
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
 
     // Scoped to the dialog: the same names are on the grid rows behind it.
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run One')).toBeInTheDocument();
     expect(within(dialog).getByText('Run Two')).toBeInTheDocument();
@@ -220,7 +252,7 @@ describe('RunsViewContent bulk archive', () => {
   it('counts the overflow instead of listing every selected run', async () => {
     await selectAllAndOpenDialog(Array.from({ length: 12 }, (_, i) => `Run ${i}`));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
     expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
@@ -236,8 +268,8 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0');
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0', 'Superseded');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1', 'Superseded');
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
@@ -267,7 +299,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
     // The failures stay selected so they can be retried without being hunted down again.
-    expect(screen.getByText('1 run selected')).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
   });
 
   it('names every distinct failure cause instead of blaming the first', async () => {
@@ -288,7 +320,9 @@ describe('RunsViewContent bulk archive', () => {
     );
   });
 
-  it('disables archiving for a viewer once enforcement is on', async () => {
+  // Absent, not disabled: a greyed-out Archive is a standing invitation to work out why,
+  // and "you are not an admin" is not something a viewer can act on from this bar.
+  it('offers a viewer no archive control at all once enforcement is on', async () => {
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     authMocks.role = 'viewer';
     const user = userEvent.setup();
@@ -296,27 +330,24 @@ describe('RunsViewContent bulk archive', () => {
     renderWithProviders(<RunsView />);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
 
-    const button = screen.getByTestId('archive-runs-button');
-    expect(button).toBeDisabled();
-    expect(
-      screen.getByText('Archiving a run needs the admin role in this workspace.')
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
+  });
+
+  it('keeps the confirm disabled until a reason is given', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await user.click(screen.getByTestId('archive-runs-button'));
+
+    expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
+
+    await user.type(screen.getByLabelText('Reason'), 'Superseded');
+    expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });
 
-describe('formatDate', () => {
-  it('returns -- for undefined', () => {
-    expect(formatDate(undefined)).toBe('--');
-  });
-
-  it('returns -- for invalid date', () => {
-    expect(formatDate(new Date('not-a-date'))).toBe('--');
-  });
-
-  it('formats a valid date as YYYY-MM-DD HH:MM', () => {
-    expect(formatDate(new Date('2024-03-15T10:30:00Z'))).toBe('2024-03-15 10:30');
-  });
-});
 
 describe('groupByExperiment with missing experimentId', () => {
   it('groups runs with undefined experimentId under no-experiment', () => {
@@ -356,5 +387,160 @@ describe('groupByExperiment with missing experimentId', () => {
     const noExpGroup = groups.find((r) => r.groupKey === 'experiment-no-experiment');
 
     expect(noExpGroup?.groupCount).toBe(2);
+  });
+});
+
+// The three states the list can be in when it has nothing to show, which are three
+// different problems: an empty workspace, a filter that matches nothing, and a load
+// that failed after the reader already had rows.
+describe('RunsView empty and failed states', () => {
+  // happy-dom's localStorage does not round-trip, so the density test drives a real one.
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    navigationMocks.searchParams = new URLSearchParams();
+    authMocks.role = 'admin';
+    authMocks.workspaces = [];
+    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  });
+
+  it('replaces the whole list with onboarding when the workspace has no runs', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    // Nothing to filter, so no filter bar and no density control — and the page's one
+    // orange action has moved into the empty state, so the header's cta goes with it.
+    expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
+  });
+
+  // The demo is a workspace, not a route: the only honest "See a demo run" is the one that
+  // switches to a demo membership the reader actually holds.
+  it('offers the demo workspace in the header when the reader is a member of it', async () => {
+    const user = userEvent.setup();
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
+      { id: 'demo-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    await user.click(await screen.findByRole('button', { name: 'See a demo run' }));
+
+    expect(authMocks.selectWorkspace).toHaveBeenCalledWith('demo-workspace');
+  });
+
+  it('omits the demo action when the reader holds no demo membership', async () => {
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
+  });
+
+  // The demo workspace is where the reader already is: switching would land them on the
+  // same empty list.
+  it('omits the demo action when the empty workspace is itself the demo one', async () => {
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the filters and the table header when the filters match nothing', async () => {
+    navigationMocks.searchParams = new URLSearchParams('status=aborted');
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
+  });
+
+  // Throwing away a readable list because the *next* request failed loses the reader
+  // more than a banner does.
+  it('keeps the last good rows when a reload fails, with a banner and Retry', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValueOnce({
+      runs: [
+        {
+          id: 'kept',
+          name: 'Kept Run',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ] as never,
+      total: 120,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Kept Run' });
+
+    vi.mocked(runsAPI.list).mockRejectedValue(new Error('gateway timeout'));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByText(/Could not refresh the list/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Kept Run' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('remembers the density the reader picked', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'dense',
+          name: 'Dense Run',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+          program: 'FP-MAB-411',
+          site: 'Basel pilot',
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    const { unmount } = renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Dense Run' });
+    expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Compact' }));
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+    expect(localStorage.getItem('runs_density')).toBe('compact');
+
+    unmount();
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Dense Run' });
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
   });
 });

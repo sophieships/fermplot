@@ -1,7 +1,6 @@
 'use client';
 
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { TableCell, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
 interface GroupRowProps {
@@ -39,26 +38,30 @@ export function GroupRow({
 }: GroupRowProps) {
   const Chevron = isExpanded ? IconChevronDown : IconChevronRight;
   return (
-    <TableRow className="bg-muted/60 hover:bg-muted">
-      <TableCell colSpan={columnCount} className="p-0">
+    <tr className="h-[30px]">
+      <td colSpan={columnCount} className="bg-muted text-muted-foreground border-b p-0">
         <button
           type="button"
           aria-expanded={isExpanded}
           aria-controls={controls}
           onClick={() => onToggle(groupKey)}
           className={cn(
-            'flex w-full items-center gap-1.5 border-l-2 border-primary px-2 py-1.5 text-left',
-            'transition-colors hover:bg-accent focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-            'outline-none'
+            // 29 and not 30: the cell draws the row's 1px rule under it, and the spec's
+            // 30 is the whole row. A data row gets the same total from its `tr` height,
+            // which its cells' content never has to fight.
+            'flex h-[29px] w-full items-center px-2.5 text-left text-xs',
+            'focus-visible:ring-ring/50 transition-colors outline-none hover:bg-[color-mix(in_srgb,var(--accent)_55%,var(--muted))] focus-visible:ring-[3px]'
           )}
         >
-          <Chevron aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="font-semibold text-foreground">{groupName}</span>
-          <span className="ml-1 rounded-full bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground">
-            {groupCount} {groupCount === 1 ? 'run' : 'runs'}
+          <Chevron aria-hidden="true" className="text-muted-foreground mr-[7px] size-3.5 shrink-0" />
+          <span className="text-foreground font-medium">{groupName}</span>
+          {/* The count is the group's size *on this page*, said in words rather than left
+              for the reader to assume it is the experiment's total. */}
+          <span className="ml-2 font-mono tabular-nums">
+            {groupCount} {groupCount === 1 ? 'run' : 'runs'} here
           </span>
         </button>
-      </TableCell>
-    </TableRow>
+      </td>
+    </tr>
   );
 }
