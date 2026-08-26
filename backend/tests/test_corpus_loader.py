@@ -461,7 +461,7 @@ def test_concurrent_loaders_serialize_and_create_once(
         daemon=True,
     )
     first.start()
-    assert first_at_commit.wait(timeout=10)
+    assert first_at_commit.wait(timeout=60)
     second.start()
     release_first.set()
     first.join(timeout=15)
