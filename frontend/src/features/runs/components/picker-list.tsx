@@ -150,11 +150,16 @@ export function PickerList({
                     type="button"
                     role="option"
                     aria-selected={multiple ? Boolean(item.selected) : index === activeIndex}
-                    disabled={Boolean(item.disabledReason)}
+                    // `aria-disabled`, not `disabled`: a disabled button leaves the
+                    // accessibility tree, and an option that vanishes from its listbox is
+                    // a row the reader can see and a screen reader cannot count.
+                    aria-disabled={item.disabledReason ? true : undefined}
                     title={item.disabledReason}
                     data-active={index === activeIndex}
                     onMouseMove={() => setActiveIndex(index)}
-                    onClick={() => onSelect(item.id)}
+                    onClick={() => {
+                      if (!item.disabledReason) onSelect(item.id);
+                    }}
                     className={cn(
                       'flex h-7 w-full items-center gap-2 px-3 text-left text-sm transition-colors',
                       index === activeIndex && 'bg-accent text-accent-foreground',
