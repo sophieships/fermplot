@@ -102,7 +102,14 @@ function FailedPanel({
       >
         <IconAlertTriangle aria-hidden="true" className="size-5 text-error" />
         <p className="text-sm font-medium">{metricName} did not load</p>
-        <p className="text-xs text-muted-foreground">{error.message}</p>
+        {/* The exception's own words are a message to whoever wrote the chart, not to the
+            scientist reading the run: "Cannot read properties of undefined (reading
+            'clearRect')" tells them nothing they can act on, and reads as data loss when
+            it is a rendering fault. The raw text stays on the element's title and in the
+            console -- `ErrorBoundary` logs every error it catches. */}
+        <p className="text-xs text-muted-foreground" title={error.message}>
+          The chart could not be drawn. Retry, or reload the page.
+        </p>
         <Button variant="secondary" size="sm" className="mt-0.5" onClick={reset}>
           <IconRefresh aria-hidden="true" />
           Retry panel

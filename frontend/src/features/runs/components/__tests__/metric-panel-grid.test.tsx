@@ -71,11 +71,17 @@ describe('MetricPanelGrid partial failure', () => {
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(2);
   });
 
-  it('states the cause rather than a generic apology', async () => {
+  // The verifier's browser produced "Cannot read properties of undefined (reading
+  // 'clearRect')", which reads as data loss to a scientist and is not something they can
+  // act on. The exception's own words stay reachable -- title attribute, and the console,
+  // which `ErrorBoundary` writes to for every error it catches.
+  it('states what the reader can do, and keeps the exception on the title', async () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
 
-    expect(await screen.findByText('Chart engine failed')).toBeInTheDocument();
+    const cause = await screen.findByText('The chart could not be drawn. Retry, or reload the page.');
+    expect(cause).toHaveAttribute('title', 'Chart engine failed');
+    expect(screen.queryByText('Chart engine failed')).not.toBeInTheDocument();
   });
 
   it('counts the failures in one banner above the grid', async () => {
@@ -104,6 +110,26 @@ describe('MetricPanelGrid partial failure', () => {
     renderGrid([panel('Glucose'), panel('Titer')]);
 
     expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
+  });
+
+  // A single grid-wide token put every panel's key up, so retrying one broken panel
+  // remounted all twelve -- new ECharts instances, and the reader's zoom and cursor gone.
+  it('leaves the healthy panels mounted while the failed ones are retried', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')]);
+    const user = userEvent.setup();
+
+    await screen.findByTestId('metric-panel-failed');
+    const survivor = screen.getByTestId('metric-panel');
+    state.throwFor = new Set();
+    await user.click(screen.getByRole('button', { name: /Retry failed panel/ }));
+
+    await screen.findAllByTestId('metric-panel');
+    const drawn = screen.getAllByTestId('metric-panel');
+    expect(drawn).toHaveLength(2);
+    // The *same DOM node*, which is what "its chart instance was not thrown away" looks
+    // like from outside: a remount would have replaced it with a new one.
+    expect(drawn).toContain(survivor);
   });
 
   it('redraws the failed panels on retry', async () => {
