@@ -538,7 +538,7 @@ export function RunsTable({
                             meta?.align === 'right' && 'flex-wrap justify-end'
                           )}
                         >
-                          <span className="min-w-0 truncate">
+                          <span className="min-w-0 truncate" title={meta?.fullLabel}>
                             <table.FlexRender header={header} />
                           </span>
                           {meta?.unit ? (
