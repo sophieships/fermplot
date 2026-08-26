@@ -136,6 +136,27 @@ beforeEach(() => {
 });
 
 describe('CompareView', () => {
+  // A fixed four meant one block vanished the instant the real grid arrived, on a corpus
+  // where the preset resolves to fewer.
+  it('reserves the panels the catalog resolved to, not a fixed four', async () => {
+    // The catalog read answers (it is the same endpoint, asked for ten points a series);
+    // the plotted request never does, which is the state the skeleton is drawn in.
+    vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
+      body.max_points_per_series === 10
+        ? Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))
+        : new Promise(() => undefined)) as never);
+    renderView(<CompareView />);
+
+    await screen.findByTestId('compare-skeleton');
+    // Re-queried each time: the skeleton is remounted when the resolved count arrives,
+    // so a node captured before that is a stale one still holding four.
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('compare-skeleton')).getAllByTestId('metric-panel-skeleton')
+      ).toHaveLength(1)
+    );
+  });
+
   it('opens on the grid, with one panel holding the whole cohort', async () => {
     renderView(<CompareView />);
 
@@ -267,7 +288,7 @@ describe('CompareView', () => {
     renderView(<CompareView />);
 
     const banner = await screen.findByTestId('failed-run-banner');
-    expect(banner).toHaveTextContent('run_b did not load');
+    expect(banner).toHaveTextContent('run_b did not load.');
     expect(banner).toHaveTextContent('1 of 2 runs are plotted');
     // Its chip goes dashed with an error glyph, and the others keep rendering.
     const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
