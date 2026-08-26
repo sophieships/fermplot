@@ -77,3 +77,15 @@ export function runColor(
   const slot = slots.get(runId) ?? 0;
   return theme.series[slot % theme.series.length];
 }
+
+/**
+ * Whether a run's line is drawn dashed.
+ *
+ * A cohort holds twelve runs and the palette holds eight slots, so runs 7–12 reuse the
+ * eight colours. A repeated colour has to be told apart by something, and line style is
+ * the one channel a chart has left once colour means the run: 1.5px dashed 6 3, with the
+ * dash stated on the run's own chip because it is not readable from a 12×3 swatch.
+ */
+export function runSlotIsDashed(slot: number): boolean {
+  return slot >= RUN_COLOR_SLOT_COUNT;
+}

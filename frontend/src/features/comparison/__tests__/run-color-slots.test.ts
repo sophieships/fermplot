@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
+import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { cohortPanels } from '../lib/compare-cohort';
 import {
-  buildComparisonChartOption,
-  buildSmallMultipleChartOption,
-} from '../lib/comparison-chart-options';
-import { assignRunColorSlots, runColor, sameRunColorSlots } from '../lib/run-color-slots';
+  assignRunColorSlots,
+  runColor,
+  runSlotIsDashed,
+  sameRunColorSlots,
+} from '../lib/run-color-slots';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -78,6 +81,7 @@ function series(runId: string, variableName: string) {
     variable_display_name: variableName,
     unit: 'AU',
     point_count: 2,
+    downsampled: false,
     points: [
       { time_hours: 0, value: 0.5, quality: 'good' },
       { time_hours: 1, value: 0.7, quality: 'good' },
@@ -97,42 +101,78 @@ const COMPARISON = {
   warnings: [],
 } as unknown as RunComparisonResponse;
 
-function seriesColors(option: ReturnType<typeof buildComparisonChartOption>): string[] {
-  return (option.series as Array<{ itemStyle: { color: string } }>).map(
-    (entry) => entry.itemStyle.color
-  );
+function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
+  return cohortPanels({
+    comparison: COMPARISON,
+    metricCodes: ['OD600'],
+    runIds,
+    runSlots: slots,
+    runNames: new Map([
+      [RUN_A, 'Run A'],
+      [RUN_B, 'Run B'],
+    ]),
+    units: 'strict',
+    mode: 'relative',
+    offlineCodes: new Set(),
+  });
+}
+
+/** The colour of every line ECharts was told to draw, in series order. */
+function seriesColors(option: ReturnType<typeof buildMetricPanelOption>): string[] {
+  return (option.series as Array<{ itemStyle?: { color?: string } }>)
+    .map((entry) => entry.itemStyle?.color)
+    .filter((color): color is string => typeof color === 'string');
 }
 
 describe('comparison colours follow the run, not the panel', () => {
   const slots = assignRunColorSlots(new Map(), [RUN_A, RUN_B]);
 
-  it('colours the overlay by the run slot', () => {
-    expect(
-      seriesColors(buildComparisonChartOption(COMPARISON, TEST_CHART_THEME, { runSlots: slots }))
-    ).toEqual([TEST_CHART_THEME.series[0], TEST_CHART_THEME.series[1]]);
-  });
-
-  // The bug this replaces: a filtered single-series panel was always slot zero,
-  // so every run's small multiple came out the same colour.
-  it('gives a single-series small multiple its own run colour', () => {
-    const panel = buildSmallMultipleChartOption(
-      COMPARISON,
-      TEST_CHART_THEME,
-      { runId: RUN_B, metricName: 'OD600', yExtent: undefined },
-      slots
-    );
-
-    expect(seriesColors(panel)).toEqual([TEST_CHART_THEME.series[1]]);
-  });
-
-  it('assigns colour once, not twice, so a filter cannot repaint a run', () => {
-    const option = buildComparisonChartOption(COMPARISON, TEST_CHART_THEME, {
-      runSlots: slots,
-      seriesFilter: (entry) => entry.run_id === RUN_B,
+  it('colours every cohort series by its run slot', () => {
+    const [panel] = panelsFor([RUN_A, RUN_B], slots);
+    const option = buildMetricPanelOption({
+      metricName: panel.name,
+      unit: panel.unit,
+      series: panel.series.map((entry) => ({
+        key: entry.runId,
+        name: entry.runName,
+        slot: entry.slot,
+        dashed: entry.dashed,
+        points: entry.points,
+      })),
+      events: [],
+      productionBand: null,
+      xDomain: [0, 1],
+      xMode: 'relative',
+      runStartMs: null,
+      theme: TEST_CHART_THEME,
     });
 
-    // No chart-level `color` list for a series index to fall back into.
-    expect(option.color).toBeUndefined();
-    expect(seriesColors(option)).toEqual([TEST_CHART_THEME.series[1]]);
+    expect(seriesColors(option)).toEqual([TEST_CHART_THEME.series[0], TEST_CHART_THEME.series[1]]);
+  });
+
+  // The bug this replaces: colour came from the position of a series in the *filtered*
+  // array, so removing one run repainted the rest and a single-series panel was always
+  // slot zero.
+  it('keeps a run its colour when the cohort in front of it shrinks', () => {
+    const [both] = panelsFor([RUN_A, RUN_B], slots);
+    const survivors = assignRunColorSlots(slots, [RUN_B]);
+    const [alone] = panelsFor([RUN_B], survivors);
+
+    const before = both.series.find((entry) => entry.runId === RUN_B);
+    const after = alone.series.find((entry) => entry.runId === RUN_B);
+    expect(after?.slot).toBe(before?.slot);
+    expect(after?.slot).toBe(1);
+  });
+});
+
+describe('runSlotIsDashed', () => {
+  it('leaves the eight palette slots solid', () => {
+    expect([0, 7].map(runSlotIsDashed)).toEqual([false, false]);
+  });
+
+  // Twelve runs share eight colours, so the ninth reuses the first — and a repeated
+  // colour has to be told apart by something the chip can also state.
+  it('dashes the runs that are reusing a colour', () => {
+    expect([8, 11].map(runSlotIsDashed)).toEqual([true, true]);
   });
 });

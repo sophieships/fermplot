@@ -1,0 +1,206 @@
+'use client';
+
+import { LineChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import type { ECharts } from 'echarts/core';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import { type CohortPanel, sampleAtHours } from '@/features/comparison/lib/compare-cohort';
+import {
+  buildCompareOverlayOption,
+  OVERLAY_CHART_HEIGHT_PX,
+  overlayAxisGroup,
+} from '@/features/comparison/lib/compare-overlay-option';
+import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import { useChartTheme } from '@/lib/chart-theme';
+import { formatUnitSymbol } from '@/lib/units';
+
+echarts.use([
+  TooltipComponent,
+  GridComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
+  LineChart,
+  CanvasRenderer,
+]);
+
+/** The axis-pointer event ECharts emits; only the x value is of interest here. */
+interface UpdateAxisPointerEvent {
+  axesInfo?: { axisDim: string; value: number }[];
+}
+
+const AXIS_SIDES = ['left', 'right'] as const;
+const HOVER_CARD_WIDTH_PX = 304;
+const HOVER_CARD_MARGIN_PX = 8;
+const HOVER_CARD_OFFSET_PX = 12;
+
+interface CompareOverlayProps {
+  panels: readonly CohortPanel[];
+  xDomain: [number, number];
+  xMode: 'relative' | 'clock';
+  runStartMs: number | null;
+  eventBands: readonly MetricPanelEventBand[];
+  slotColor: (slot: number) => string;
+}
+
+/**
+ * The cohort on one axis group.
+ *
+ * Colour stays the run and line style separates the metric, so the cohort strip is still
+ * the legend here — which is why this chart has none of its own. The footnote names what
+ * the two-axis limit left in Grid view rather than squeezing a third scale in beside them.
+ */
+export function CompareOverlay({
+  panels,
+  xDomain,
+  xMode,
+  runStartMs,
+  eventBands,
+  slotColor,
+}: CompareOverlayProps) {
+  const theme = useChartTheme();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [cursorHours, setCursorHours] = useState<number | null>(null);
+  const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+
+  const { axes, leftBehind } = useMemo(() => overlayAxisGroup(panels), [panels]);
+  const option = useMemo(
+    () => buildCompareOverlayOption({ panels, xDomain, xMode, runStartMs, eventBands, theme }),
+    [panels, xDomain, xMode, runStartMs, eventBands, theme]
+  );
+
+  const cursorRef = useRef(setCursorHours);
+  cursorRef.current = setCursorHours;
+  const events = useMemo(
+    () => ({
+      updateAxisPointer: (event: UpdateAxisPointerEvent) => {
+        const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
+        cursorRef.current(x ? Number(x.value) : null);
+      },
+      globalout: () => cursorRef.current(null),
+    }),
+    []
+  );
+
+  const onChartReady = useCallback((instance: ECharts) => instance.resize(), []);
+
+  const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const box = containerRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const left = Math.min(
+      Math.max(event.clientX - box.left + HOVER_CARD_OFFSET_PX, HOVER_CARD_MARGIN_PX),
+      Math.max(box.width - HOVER_CARD_WIDTH_PX - HOVER_CARD_MARGIN_PX, HOVER_CARD_MARGIN_PX)
+    );
+    setPointer({ left, top: event.clientY - box.top + HOVER_CARD_OFFSET_PX });
+  }, []);
+
+  const plotted = axes.flat();
+  const rows: MetricHoverRow[] =
+    cursorHours === null
+      ? []
+      : plotted.flatMap((panel) =>
+          panel.series.map((entry): MetricHoverRow => {
+            const sample = sampleAtHours(entry.samples, cursorHours);
+            return {
+              code: `${panel.code}:${entry.runId}`,
+              name: `${entry.runName} · ${panel.name}`,
+              unit: panel.unit,
+              value: sample?.value ?? null,
+              slot: entry.slot,
+              quality: sample?.quality,
+            };
+          })
+        );
+
+  return (
+    <section
+      className="relative rounded-lg border bg-card px-3 py-2.5"
+      aria-label="Overlay — one axis group"
+      data-testid="compare-overlay"
+      onMouseMove={trackPointer}
+      onMouseLeave={() => {
+        setCursorHours(null);
+        setPointer(null);
+      }}
+      ref={containerRef}
+    >
+      <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+        <span className="text-sm font-medium">Overlay</span>
+        <span className="text-xs text-muted-foreground">
+          · <span className="font-mono tabular-nums">{plotted[0]?.series.length ?? 0}</span> runs ·{' '}
+          <span className="font-mono tabular-nums">{plotted.length}</span> metrics
+        </span>
+        <span className="flex-1" />
+        {axes.map((group, index) => (
+          <span key={AXIS_SIDES[index]} className="flex items-center gap-1.5 text-xs">
+            <svg width="14" height="4" aria-hidden="true">
+              <line
+                x1="0"
+                y1="2"
+                x2="14"
+                y2="2"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                className="text-muted-foreground"
+                strokeDasharray={index > 0 ? '3 2.5' : undefined}
+              />
+            </svg>
+            {group.map((panel) => panel.name).join(', ')}
+            {formatUnitSymbol(group[0]?.unit ?? null) && (
+              <span className="font-mono text-muted-foreground">
+                {formatUnitSymbol(group[0].unit)}
+              </span>
+            )}
+            <span className="text-muted-foreground">{AXIS_SIDES[index]}</span>
+          </span>
+        ))}
+      </header>
+      <div
+        className="mt-1"
+        role="img"
+        aria-label={`${plotted.length} metrics for ${plotted[0]?.series.length ?? 0} runs on one axis group`}
+        style={{ height: OVERLAY_CHART_HEIGHT_PX }}
+      >
+        <ReactEChartsCore
+          echarts={echarts}
+          option={option}
+          notMerge={true}
+          onChartReady={onChartReady}
+          onEvents={events}
+          style={{ height: '100%', width: '100%' }}
+        />
+      </div>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        Overlay plots one axis group — two y-axes maximum. Line style separates the metric; colour
+        stays the run.
+        {leftBehind.length > 0 && (
+          <>
+            {' '}
+            {leftBehind.map((panel) => panel.name).join(', ')}{' '}
+            {leftBehind.length === 1 ? 'stays' : 'stay'} in Grid view.
+          </>
+        )}
+      </p>
+      {cursorHours !== null && pointer && rows.length > 0 && (
+        <MetricHoverCard
+          hours={cursorHours}
+          runStartMs={runStartMs}
+          xMode={xMode}
+          rows={rows}
+          slotColor={slotColor}
+          position={pointer}
+        />
+      )}
+    </section>
+  );
+}

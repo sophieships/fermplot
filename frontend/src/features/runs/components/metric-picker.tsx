@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import {
   filterMetrics,
   groupMetricsByCategory,
   type PlottableMetric,
 } from '@/features/runs/lib/plottable-metrics';
-import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPickerProps {
@@ -20,6 +20,8 @@ interface MetricPickerProps {
   /** The codes currently plotted. */
   selected: readonly string[];
   onApply: (codes: string[]) => void;
+  /** What the search box is searching. Defaults to "Search N metrics". */
+  searchLabel?: string;
 }
 
 /**
@@ -30,7 +32,7 @@ interface MetricPickerProps {
  * box — Radix menu content prevents Tab and feeds every character to its own typeahead.
  * Nothing changes until "Plot selected".
  */
-export function MetricPicker({ metrics, selected, onApply }: MetricPickerProps) {
+export function MetricPicker({ metrics, selected, onApply, searchLabel }: MetricPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<readonly string[]>(selected);
@@ -82,7 +84,7 @@ export function MetricPicker({ metrics, selected, onApply }: MetricPickerProps) 
               className="pl-7"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={`Search ${metrics.length} metrics`}
+              placeholder={searchLabel ?? `Search ${metrics.length} metrics`}
               aria-label="Search metrics"
             />
           </div>

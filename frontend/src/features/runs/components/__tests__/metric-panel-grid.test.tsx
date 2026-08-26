@@ -79,7 +79,9 @@ describe('MetricPanelGrid partial failure', () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
 
-    const cause = await screen.findByText('The chart could not be drawn. Retry, or reload the page.');
+    const cause = await screen.findByText(
+      'The chart could not be drawn. Retry, or reload the page.'
+    );
     expect(cause).toHaveAttribute('title', 'Chart engine failed');
     expect(screen.queryByText('Chart engine failed')).not.toBeInTheDocument();
   });
@@ -147,7 +149,10 @@ describe('MetricPanelGrid partial failure', () => {
 });
 
 describe('MetricHoverCard', () => {
-  function renderCard(rows: React.ComponentProps<typeof MetricHoverCard>['rows']) {
+  function renderCard(
+    rows: React.ComponentProps<typeof MetricHoverCard>['rows'],
+    props: Partial<React.ComponentProps<typeof MetricHoverCard>> = {}
+  ) {
     return render(
       <MetricHoverCard
         hours={6}
@@ -155,6 +160,7 @@ describe('MetricHoverCard', () => {
         rows={rows}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
         position={{ left: 0, top: 0 }}
+        {...props}
       />
     );
   }
@@ -178,14 +184,36 @@ describe('MetricHoverCard', () => {
 
     expect(screen.queryByText(/flagged by a quality rule/)).not.toBeInTheDocument();
   });
+
+  // Run detail's rows are metrics, so each one keeps the unit that belongs to its number.
+  it('prints the unit beside every value by default', () => {
+    renderCard([{ code: 'titer', name: 'Titer', unit: 'g/L', value: 1.427, slot: 0 }]);
+
+    expect(screen.getByTestId('metric-hover-card')).toHaveTextContent('g/L');
+  });
+
+  // Compare's rows are runs of one metric, and the subtitle already names its unit —
+  // six rows reading "1.427 g/L" would print one fact six more times.
+  it('drops the row units when the card carries the unit in its subtitle', () => {
+    renderCard(
+      [
+        { code: 'a', name: 'run_a', unit: 'g/L', value: 1.427, slot: 0 },
+        { code: 'b', name: 'run_b', unit: 'g/L', value: 2.1, slot: 1 },
+      ],
+      { showRowUnits: false, subtitle: 'Product Concentration g/L' }
+    );
+
+    expect(screen.getByTestId('hover-card-subtitle')).toHaveTextContent('g/L');
+    for (const row of ['1.427', '2.1']) {
+      expect(screen.getByText(row).textContent).toBe(row);
+    }
+  });
 });
 
 describe('MetricTableSheet', () => {
   it('puts the unit in the header and never in a cell', () => {
     // A column of "7.05 pH" three hundred times is three hundred copies of one fact.
-    render(
-      <MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />
-    );
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.getByRole('columnheader', { name: 'Titer g/L' })).toBeInTheDocument();
     for (const cell of screen.getAllByRole('cell')) {
@@ -193,10 +221,18 @@ describe('MetricTableSheet', () => {
     }
   });
 
+  // Same tailwind-merge trap as the Compare sheets: a bare `sm:max-w-lg` did not replace
+  // the variant-prefixed base, so this sheet rendered at 384 rather than 512.
+  it('keeps its own width against the sheet default', () => {
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
+
+    const sheet = screen.getByTestId('metric-table-sheet');
+    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-lg');
+    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
+  });
+
   it('omits the clock column for a run with no absolute start', () => {
-    render(
-      <MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />
-    );
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.queryByRole('columnheader', { name: 'Clock time' })).not.toBeInTheDocument();
   });
