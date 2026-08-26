@@ -17,6 +17,7 @@ import type {
 import {
   COMPARE_ALIGNMENTS,
   type CompareAlignment,
+  compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
 import { METRIC_PRESETS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
 
@@ -107,7 +108,10 @@ export function CompareControls({
           data-testid="alignment-select"
         >
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <SelectValue />
+          {/* Explicit, because Radix renders the selected *item's* children into the
+              trigger — and each item carries its one-line explanation, which belongs in
+              the list and not in a 30px control. */}
+          <SelectValue>{compareAlignmentOption(alignment).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {COMPARE_ALIGNMENTS.map((option) => (

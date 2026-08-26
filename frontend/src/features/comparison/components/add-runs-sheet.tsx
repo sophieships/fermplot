@@ -71,7 +71,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     [status, site, program]
   );
   const library = useRunLibrary(filters);
-  const facets = useRunFacetOptions();
+  const facets = useRunFacetOptions({ enabled: open });
 
   // The draft starts from what is on screen every time it opens, so a cancelled edit
   // leaves nothing behind.
@@ -309,9 +309,15 @@ function ResultRow({
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-px overflow-hidden">
         <span className="truncate text-sm font-medium">{run.name}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {[run.program, run.site].filter(Boolean).join(' · ') || 'No experiment'}
-          {duration !== '--' && <span className="font-mono tabular-nums"> · {duration}</span>}
+        <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+          <span className="truncate">
+            {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
+          </span>
+          {/* Its own span, and unshrinkable: how long a run lasted is the fact a reader
+              picks a cohort on, and appending it to a truncating site was where it went. */}
+          {duration !== '--' && (
+            <span className="shrink-0 font-mono tabular-nums">· {duration}</span>
+          )}
         </span>
       </span>
       <StatusBadge status={run.status} className="shrink-0 text-xs" />

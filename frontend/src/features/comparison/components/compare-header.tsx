@@ -39,7 +39,10 @@ export function CompareHeader({
       title="Compare"
       titleProps={{ className: 'text-[30px] leading-none font-semibold tracking-[-0.015em]' }}
       actions={
-        <>
+        // Hidden at 375, where the cohort row already carries Add beside the sheet
+        // trigger: two primary buttons saying the same thing, one above the other, is the
+        // reader deciding between them before they have seen a panel.
+        <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
           <Button onClick={onAddRuns} data-testid="header-add-runs">
             <IconPlus aria-hidden="true" />
             Add runs
@@ -48,7 +51,7 @@ export function CompareHeader({
             <IconDownload aria-hidden="true" />
             Export bundle
           </Button>
-        </>
+        </div>
       }
     >
       <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">

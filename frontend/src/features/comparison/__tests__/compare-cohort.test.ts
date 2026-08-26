@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest';
+import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import {
+  type CohortPanel,
+  cohortPanelFootnote,
+  cohortPanels,
+  cohortUnitNote,
+  cohortXDomain,
+  niceExtent,
+  panelUnit,
+  sampleAtHours,
+} from '../lib/compare-cohort';
+
+const RUN_A = 'run-a';
+const RUN_B = 'run-b';
+const RUN_C = 'run-c';
+
+function series(
+  runId: string,
+  overrides: {
+    unit?: string | null;
+    points?: { time_hours: number; value: number; ts_utc?: string | null }[];
+    original?: number;
+    downsampled?: boolean;
+    variable?: string;
+  } = {}
+) {
+  const points = overrides.points ?? [
+    { time_hours: 0, value: 1 },
+    { time_hours: 12, value: 5 },
+  ];
+  return {
+    run_id: runId,
+    variable_name: overrides.variable ?? 'titer',
+    variable_display_name: 'Titer (g/L)',
+    unit: overrides.unit === undefined ? 'g/L' : overrides.unit,
+    points: points.map((point) => ({
+      time_hours: point.time_hours,
+      ts_utc: point.ts_utc ?? null,
+      value: point.value,
+      quality: 'good' as const,
+    })),
+    point_count: points.length,
+    original_point_count: overrides.original ?? points.length,
+    downsampled: overrides.downsampled ?? false,
+  };
+}
+
+function comparisonOf(entries: ReturnType<typeof series>[]): RunComparisonResponse {
+  return {
+    runs: [...new Set(entries.map((entry) => entry.run_id))].map((id) => ({ id, name: id })),
+    metrics: [
+      { variable_name: 'titer', variable_display_name: 'Titer (g/L)', units: ['g/L'], run_ids: [] },
+    ],
+    series: entries,
+    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    missing_series: [],
+    warnings: [],
+  } as unknown as RunComparisonResponse;
+}
+
+const NAMES = new Map([
+  [RUN_A, 'run_a'],
+  [RUN_B, 'run_b'],
+  [RUN_C, 'run_c'],
+]);
+
+function panelsOf(
+  entries: ReturnType<typeof series>[],
+  units: 'strict' | 'warn' = 'strict',
+  mode: 'relative' | 'clock' = 'relative'
+): CohortPanel[] {
+  const runIds = [...new Set(entries.map((entry) => entry.run_id))];
+  return cohortPanels({
+    comparison: comparisonOf(entries),
+    metricCodes: ['titer'],
+    runIds,
+    runSlots: new Map(runIds.map((runId, index) => [runId, index])),
+    runNames: NAMES,
+    units,
+    mode,
+    offlineCodes: new Set(),
+  });
+}
+
+describe('panelUnit', () => {
+  it('draws the panel in the unit most of the cohort stores the metric in', () => {
+    // One mis-mapped run must not redraw the panel in its unit and exclude the other two.
+    expect(panelUnit(['g/L', 'g/L', 'mg/L'])).toBe('g/L');
+  });
+
+  it('breaks a tie on cohort order, which is the order the reader added them', () => {
+    expect(panelUnit(['g/L', 'mg/L'])).toBe('g/L');
+  });
+});
+
+describe('cohortPanels — unit reconciliation', () => {
+  it('keeps a run with a different stored unit off the panel under strict', () => {
+    const [panel] = panelsOf([series(RUN_A), series(RUN_B), series(RUN_C, { unit: 'cells/mL' })]);
+
+    expect(panel.series.map((entry) => entry.runId)).toEqual([RUN_A, RUN_B]);
+    expect(panel.excluded).toEqual([{ runId: RUN_C, runName: 'run_c', unit: 'cells/mL' }]);
+    // Named, not counted: "1 run excluded" leaves the reader checking every chip.
+    expect(cohortUnitNote(panel, 'strict')).toContain('run_c reports cells/mL');
+  });
+
+  it('plots it under warn, and says the value was not converted', () => {
+    const [panel] = panelsOf(
+      [series(RUN_A), series(RUN_B), series(RUN_C, { unit: 'cells/mL' })],
+      'warn'
+    );
+
+    expect(panel.series).toHaveLength(3);
+    expect(panel.excluded).toEqual([]);
+    // Nothing in fermPlot converts a unit, so warn may not claim it did.
+    expect(cohortUnitNote(panel, 'warn')).toMatch(/plotted as stored, not converted/);
+  });
+
+  it('says nothing when the cohort agrees', () => {
+    const [panel] = panelsOf([series(RUN_A), series(RUN_B)]);
+
+    expect(cohortUnitNote(panel, 'strict')).toBeNull();
+    expect(cohortUnitNote(panel, 'warn')).toBeNull();
+  });
+});
+
+describe('cohortPanels — the shared extent', () => {
+  it('is the union of the plotted runs, rounded out to a tick step', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 0.4 },
+          { time_hours: 12, value: 3.1 },
+        ],
+      }),
+      series(RUN_B, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 12, value: 8.7 },
+        ],
+      }),
+    ]);
+
+    // 0.4–8.7 over three ticks is a rough step of 2.77, which rounds up to 5.
+    expect(panel.yDomain).toEqual([0, 10]);
+  });
+
+  // A strict exclusion is not on the panel, and an extent that included it would leave
+  // every visible run squeezed into a sliver of the plot.
+  it('ignores a run strict units kept off the panel', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 12, value: 5 },
+        ],
+      }),
+      series(RUN_B, {
+        unit: 'cells/mL',
+        points: [
+          { time_hours: 0, value: 1e6 },
+          { time_hours: 12, value: 5e6 },
+        ],
+      }),
+    ]);
+
+    expect(panel.yDomain?.[1]).toBeLessThan(10);
+  });
+});
+
+describe('niceExtent', () => {
+  it('expands to whole tick steps so the shared axis has round labels', () => {
+    expect(niceExtent([0.273, 24.881])).toEqual([0, 30]);
+  });
+
+  it('gives a flat series a band it is visible in', () => {
+    expect(niceExtent([37, 37])).toEqual([33.3, 40.7]);
+  });
+
+  it('has no extent for nothing', () => {
+    expect(niceExtent(null)).toBeNull();
+  });
+});
+
+describe('cohortXDomain', () => {
+  it('is the cohort’s longest run, so every panel holds one domain', () => {
+    const panels = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 48, value: 2 },
+        ],
+      }),
+      series(RUN_B, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 312, value: 2 },
+        ],
+      }),
+    ]);
+
+    expect(cohortXDomain(panels)).toEqual([0, 312]);
+  });
+});
+
+describe('cohortPanels — clock time', () => {
+  it('plots hours since the epoch, so one value axis carries wall-clock labels', () => {
+    const at = '2026-08-18T02:00:00Z';
+    const [panel] = panelsOf(
+      [series(RUN_A, { points: [{ time_hours: 0, value: 1, ts_utc: at }] })],
+      'strict',
+      'clock'
+    );
+
+    expect(panel.series[0].samples[0].hours).toBe(Date.parse(at) / 3_600_000);
+  });
+
+  it('drops a point that carries no timestamp rather than placing it at hour zero', () => {
+    const [panel] = panelsOf(
+      [
+        series(RUN_A, {
+          points: [
+            { time_hours: 0, value: 1, ts_utc: '2026-08-18T02:00:00Z' },
+            { time_hours: 12, value: 2 },
+          ],
+        }),
+      ],
+      'strict',
+      'clock'
+    );
+
+    expect(panel.series[0].samples).toHaveLength(1);
+  });
+});
+
+describe('cohortPanelFootnote', () => {
+  it('uses the design’s per-run sentence when the cohort agrees on the counts', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, { original: 5214, downsampled: true }),
+      series(RUN_B, { original: 5214, downsampled: true }),
+    ]);
+
+    expect(cohortPanelFootnote(panel)).toBe(
+      'showing 2 of 5,214 points per run · extrema preserved'
+    );
+  });
+
+  // "per run" is a claim, and a cohort of runs of different lengths makes it false for
+  // every run but one.
+  it('states a cohort total when the runs disagree', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, { original: 5214, downsampled: true }),
+      series(RUN_B, {
+        original: 900,
+        downsampled: true,
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 6, value: 2 },
+          { time_hours: 12, value: 3 },
+        ],
+      }),
+    ]);
+
+    expect(cohortPanelFootnote(panel)).toBe(
+      'showing 5 of 6,114 points across 2 runs · extrema preserved'
+    );
+  });
+});
+
+describe('sampleAtHours', () => {
+  // Rule 1: a hover card is exactly where an invented number would be believed.
+  it('takes the nearest recorded sample rather than interpolating', () => {
+    const samples = [
+      { hours: 0, value: 1, quality: 'good' as const },
+      { hours: 10, value: 9, quality: 'suspect' as const },
+    ];
+
+    expect(sampleAtHours(samples, 7)).toEqual(samples[1]);
+    expect(sampleAtHours(samples, 4)).toEqual(samples[0]);
+  });
+
+  it('has no reading for a series with no samples', () => {
+    expect(sampleAtHours([], 7)).toBeNull();
+  });
+});

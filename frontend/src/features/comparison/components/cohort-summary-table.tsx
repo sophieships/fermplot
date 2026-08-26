@@ -171,8 +171,11 @@ export function CohortSummaryTable({
           ),
         }),
         helper.accessor((row) => row.summary?.program ?? null, {
-          id: 'experiment',
-          header: 'Experiment',
+          id: 'program',
+          // `program`, and named for it: the corpus's experiment link is `experiment_id`,
+          // which the list response leaves null for every corpus run. A column headed
+          // Experiment over a column of programs is a wrong label, not a loose one.
+          header: 'Program',
           enableSorting: false,
           cell: ({ getValue }) => (
             <span className="text-muted-foreground">{getValue() ?? '—'}</span>

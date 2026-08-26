@@ -1,0 +1,297 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ThemeProvider } from 'next-themes';
+import type { ReactElement, ReactNode } from 'react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockReplace = vi.fn();
+let mockSearchParams = new URLSearchParams();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
+  usePathname: () => '/analytics/compare',
+  useSearchParams: () => mockSearchParams,
+}));
+
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: { list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn() },
+}));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
+}));
+
+// happy-dom cannot paint a canvas, and none of these assertions are about pixels.
+vi.mock('echarts-for-react/lib/core', () => ({
+  default: () => <div data-testid="echarts" />,
+}));
+
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import CompareView from '../compare-view';
+
+const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+function runSummary(id: string, name: string) {
+  return {
+    id,
+    name,
+    status: 'completed',
+    created_at: '2026-08-18T00:00:00Z',
+    run_start_ts_utc: '2026-08-18T00:00:00Z',
+    duration_hours: 48,
+    program: 'FP-MAB-411',
+    site: 'Singapore MSAT',
+  };
+}
+
+function series(runId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    run_id: runId,
+    variable_name: 'product_concentration',
+    variable_display_name: 'Product Concentration (g/L)',
+    unit: 'g/L',
+    points: [
+      { time_hours: 0, ts_utc: '2026-08-18T00:00:00Z', value: 1, quality: 'good' },
+      { time_hours: 24, ts_utc: '2026-08-19T00:00:00Z', value: 4, quality: 'good' },
+    ],
+    point_count: 2,
+    original_point_count: 2,
+    downsampled: false,
+    ...overrides,
+  };
+}
+
+function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RUN_A, RUN_B]) {
+  return {
+    request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 2000 },
+    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    runs: runIds.map((id) => runSummary(id, id === RUN_A ? 'run_a' : 'run_b')),
+    metrics: [
+      {
+        variable_name: 'product_concentration',
+        variable_display_name: 'Product Concentration (g/L)',
+        units: ['g/L'],
+        run_ids: runIds,
+      },
+    ],
+    series: entries,
+    missing_series: [],
+    warnings: [],
+  };
+}
+
+function renderView(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>
+        <ThemeProvider attribute="class" defaultTheme="light">
+          {children}
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+  }
+  return render(ui, { wrapper: Wrapper, ...options });
+}
+
+// Radix Select drives itself from pointer capture and scrolls its item into view; happy-dom
+// implements neither, and without them the listbox never opens.
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => undefined;
+  Element.prototype.releasePointerCapture = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}`);
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [runSummary(RUN_A, 'run_a'), runSummary(RUN_B, 'run_b')],
+    total: 2,
+    limit: 50,
+    offset: 0,
+  } as never);
+  vi.mocked(runsAPI.facets).mockResolvedValue({
+    total: 2,
+    facets: {
+      program: { buckets: [{ value: 'FP-MAB-411', count: 2 }], missing_count: 0 },
+      site: { buckets: [{ value: 'Singapore MSAT', count: 2 }], missing_count: 0 },
+    },
+  } as never);
+  vi.mocked(runsAPI.getEvents).mockResolvedValue({ run_id: RUN_A, events: [], total: 0 } as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [{ code: 'product_concentration', measurement_category: 'process_variable' }],
+    total: 1,
+  } as never);
+  vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A), series(RUN_B)]) as never);
+});
+
+describe('CompareView', () => {
+  it('opens on the grid, with one panel holding the whole cohort', async () => {
+    renderView(<CompareView />);
+
+    await screen.findByTestId('cohort-panel-grid');
+    // One panel, two runs — not one panel per run, which is what the small multiples did.
+    expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('2 runs');
+  });
+
+  it('makes the cohort strip the legend, one chip per run', async () => {
+    renderView(<CompareView />);
+
+    await screen.findByTestId('cohort-strip');
+    expect(screen.getAllByTestId('cohort-chip')).toHaveLength(2);
+    expect(screen.getByTestId('cohort-strip')).toHaveTextContent(
+      '2 of 12 runs · colour is the run'
+    );
+  });
+
+  it('removes a run from the URL when its chip is dismissed', async () => {
+    const user = userEvent.setup();
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-strip');
+
+    await user.click(screen.getByRole('button', { name: 'Remove run_a from the cohort' }));
+
+    expect(mockReplace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
+  });
+
+  // The mapping is the point of the control, and it is not visible in what it draws.
+  it('asks for relative time anchored on inoculation by default', async () => {
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    expect(runsAPI.compare).toHaveBeenCalledWith(
+      expect.objectContaining({ alignment: 'relative', event_anchor: 'inoculation' }),
+      expect.anything()
+    );
+  });
+
+  it('re-requests on the named event when the alignment changes, and writes the URL', async () => {
+    const user = userEvent.setup();
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    await user.click(screen.getByTestId('alignment-select'));
+    await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
+
+    expect(mockReplace).toHaveBeenCalledWith(expect.stringContaining('align=induction'));
+  });
+
+  it('leaves the default alignment out of the URL', async () => {
+    const user = userEvent.setup();
+    mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}&align=induction`);
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+
+    await user.click(screen.getByTestId('alignment-select'));
+    await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
+
+    expect(mockReplace).toHaveBeenCalledWith(expect.not.stringContaining('align='));
+  });
+
+  it('names the aggregation after the unit in a summary header', async () => {
+    renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    // `Titer g/L · last`, never `Titer [g/L] (Last)`.
+    expect(
+      within(table).getByRole('columnheader', { name: /Product Concentration/ })
+    ).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
+  });
+
+  it('reads the pre-decimation count in the raw points column', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      comparison([
+        series(RUN_A, { original_point_count: 5214, downsampled: true }),
+        series(RUN_B, { original_point_count: 5214, downsampled: true }),
+      ]) as never
+    );
+    renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    expect(within(table).getAllByText('5,214')).toHaveLength(2);
+  });
+
+  it('names a run that did not load and counts what rendered', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
+    renderView(<CompareView />);
+
+    const banner = await screen.findByTestId('failed-run-banner');
+    expect(banner).toHaveTextContent('run_b did not load');
+    expect(banner).toHaveTextContent('1 of 2 runs are plotted');
+    // Its chip goes dashed with an error glyph, and the others keep rendering.
+    const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
+    expect(chips.find((chip) => chip.dataset.runId === RUN_B)).toHaveAttribute(
+      'data-failed',
+      'true'
+    );
+  });
+
+  it('reads "not loaded" in a failed run’s cells, never a dash', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
+    renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    expect(within(table).getByText('not loaded')).toBeInTheDocument();
+  });
+
+  it('offers one action and one sentence when nothing is picked', async () => {
+    mockSearchParams = new URLSearchParams();
+    renderView(<CompareView />);
+
+    const empty = await screen.findByTestId('compare-empty-state');
+    expect(empty).toHaveTextContent('Pick 2–12 runs to compare');
+    expect(within(empty).getAllByRole('button', { name: /Add runs/ })).toHaveLength(1);
+  });
+
+  it('applies a cohort from the sheet in one write, not one per checkbox', async () => {
+    const user = userEvent.setup();
+    mockSearchParams = new URLSearchParams(`runs=${RUN_A}`);
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-strip');
+
+    await user.click(screen.getByTestId('header-add-runs'));
+    const sheet = await screen.findByTestId('add-runs-sheet');
+    // The row is the control: its label wraps the checkbox, so clicking either is the same
+    // gesture the reader makes.
+    const rows = within(sheet).getAllByTestId('run-result-row');
+    await user.click(rows[1]);
+    await user.click(within(sheet).getByTestId('apply-cohort'));
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the design’s panel footnote with the counts the server sent', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      comparison([
+        series(RUN_A, { original_point_count: 5214, downsampled: true }),
+        series(RUN_B, { original_point_count: 5214, downsampled: true }),
+      ]) as never
+    );
+    renderView(<CompareView />);
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveTextContent('showing 2 of 5,214 points per run · extrema preserved');
+  });
+
+  it('excludes a run whose stored unit is not the panel’s, and names it', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue(
+      comparison([series(RUN_A), series(RUN_B, { unit: 'mg/L' })]) as never
+    );
+    renderView(<CompareView />);
+
+    const panel = await screen.findByTestId('metric-panel');
+    await waitFor(() => expect(panel).toHaveTextContent('1 run'));
+    expect(panel).toHaveTextContent('1 run excluded: run_b reports mg/L');
+  });
+});

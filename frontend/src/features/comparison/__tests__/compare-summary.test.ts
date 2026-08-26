@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import type { CohortPanel } from '../lib/compare-cohort';
+import { cohortPanelCsv } from '../lib/compare-export';
+import {
+  aggregateSamples,
+  columnHeaderText,
+  columnKey,
+  defaultSummaryColumns,
+  parseCompareColumns,
+  serializeCompareColumns,
+} from '../lib/compare-summary';
+import { cohortLabel, openedAgo } from '../lib/recent-cohorts';
+
+const SAMPLES = [
+  { hours: 0, value: 1 },
+  { hours: 12, value: 9 },
+  { hours: 24, value: null },
+  { hours: 36, value: 5 },
+];
+
+describe('aggregateSamples', () => {
+  it('reduces the series the way the column says', () => {
+    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'last' })).toBe(5);
+    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'max' })).toBe(9);
+    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'min' })).toBe(1);
+    expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'mean' })).toBe(5);
+  });
+
+  // A gap is an hour nobody measured, not a zero — counting it would pull every mean on
+  // the table toward a number the instrument never recorded.
+  it('skips gaps rather than counting them as zero', () => {
+    expect(
+      aggregateSamples(
+        [
+          { hours: 0, value: 4 },
+          { hours: 1, value: null },
+        ],
+        {
+          metricCode: 'titer',
+          aggregation: 'mean',
+        }
+      )
+    ).toBe(4);
+  });
+
+  // Rule 1: no reading is invented between two the instrument took.
+  it('reads `at t` off the nearest recorded sample', () => {
+    expect(
+      aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'at_t', atHours: 14 })
+    ).toBe(9);
+  });
+
+  it('has no answer for a series with nothing in it', () => {
+    expect(aggregateSamples([], { metricCode: 'titer', aggregation: 'last' })).toBeNull();
+  });
+});
+
+describe('columnHeaderText', () => {
+  // metric · mono unit · aggregation — never `Titer [g/L] (Last)`.
+  it('names the aggregation after the unit', () => {
+    expect(columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'last' })).toBe(
+      'Titer g/L · last'
+    );
+  });
+
+  it('shows no unit for a metric that has none by nature', () => {
+    expect(columnHeaderText('pH', null, { metricCode: 'ph', aggregation: 'max' })).toBe('pH · max');
+  });
+
+  it('states the hour an `at t` column is read at', () => {
+    expect(
+      columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'at_t', atHours: 186 })
+    ).toBe('Titer g/L · at t 186 h');
+  });
+});
+
+describe('compare columns in the URL', () => {
+  it('round-trips through `?cols=`', () => {
+    const columns = [
+      { metricCode: 'titer', aggregation: 'last' as const },
+      { metricCode: 'ph', aggregation: 'at_t' as const, atHours: 186 },
+    ];
+
+    expect(parseCompareColumns(serializeCompareColumns(columns))).toEqual(columns);
+  });
+
+  // A hand-edited or stale URL loses a column, never the table.
+  it('drops an entry it cannot read rather than failing the page', () => {
+    expect(parseCompareColumns('titer:last,ph:nonsense,,od_600:max')).toEqual([
+      { metricCode: 'titer', aggregation: 'last' },
+      { metricCode: 'od_600', aggregation: 'max' },
+    ]);
+  });
+
+  it('de-duplicates, so a link naming a column twice adds it once', () => {
+    expect(parseCompareColumns('titer:last,titer:last')).toHaveLength(1);
+  });
+
+  it('keys an `at t` column by its hour, so two of them are two columns', () => {
+    expect(columnKey({ metricCode: 'ph', aggregation: 'at_t', atHours: 24 })).not.toBe(
+      columnKey({ metricCode: 'ph', aggregation: 'at_t', atHours: 48 })
+    );
+  });
+
+  it('opens on the first few plotted metrics at their last value', () => {
+    expect(defaultSummaryColumns(['a', 'b', 'c', 'd'])).toEqual([
+      { metricCode: 'a', aggregation: 'last' },
+      { metricCode: 'b', aggregation: 'last' },
+      { metricCode: 'c', aggregation: 'last' },
+    ]);
+  });
+});
+
+describe('cohortPanelCsv', () => {
+  const panel = {
+    code: 'titer',
+    name: 'Titer',
+    unit: 'g/L',
+    series: [
+      {
+        runId: 'a',
+        runName: 'run_a, first',
+        slot: 0,
+        dashed: false,
+        unit: 'g/L',
+        pointCount: 2,
+        originalPointCount: 2,
+        downsampled: false,
+        points: [],
+        assayPoints: [],
+        samples: [
+          { hours: 0, value: 1, quality: 'good' as const },
+          { hours: 12, value: 2, quality: 'good' as const },
+        ],
+      },
+      {
+        runId: 'b',
+        runName: 'run_b',
+        slot: 1,
+        dashed: false,
+        unit: 'g/L',
+        pointCount: 1,
+        originalPointCount: 1,
+        downsampled: false,
+        points: [],
+        assayPoints: [],
+        samples: [{ hours: 0, value: 3, quality: 'good' as const }],
+      },
+    ],
+    excluded: [],
+    converted: [],
+    yDomain: [0, 4] as [number, number],
+    offline: false,
+  } satisfies CohortPanel;
+
+  it('writes one column per run, with the unit in the header once', () => {
+    const rows = cohortPanelCsv(panel).split('\n');
+
+    expect(rows[0]).toBe('t_hours,"run_a, first (g/L)",run_b (g/L)');
+    expect(rows[1]).toBe('0,1,3');
+  });
+
+  // A run that stopped before this t has no reading here, and a 0 would be read as one.
+  it('leaves a cell empty where a run had stopped, never zero', () => {
+    expect(cohortPanelCsv(panel).split('\n')[2]).toBe('12,2,');
+  });
+});
+
+describe('recent cohorts', () => {
+  it('names a cohort after the experiment its runs share', () => {
+    expect(cohortLabel(['fp-mab-411_singapore_1000', 'fp-mab-411_singapore_1001'])).toBe(
+      'fp-mab-411_singapore_100 · 2 runs'
+    );
+  });
+
+  it('falls back to a count when the runs share nothing worth printing', () => {
+    expect(cohortLabel(['alpha', 'beta'])).toBe('2 runs');
+  });
+
+  it('says how long ago in the words the rows use', () => {
+    const now = Date.UTC(2026, 7, 26, 12, 0, 0);
+    expect(openedAgo(now - 2 * 86_400_000, now)).toBe('opened 2 days ago');
+    expect(openedAgo(now - 3 * 3_600_000, now)).toBe('opened 3 hours ago');
+    expect(openedAgo(now - 30 * 86_400_000, now)).toBe('opened 4 weeks ago');
+  });
+});

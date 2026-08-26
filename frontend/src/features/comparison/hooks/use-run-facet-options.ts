@@ -25,8 +25,14 @@ export interface RunFacetOptions {
  * Scoped by `scopeKey` like every other workspace-owned read: facets are counts over
  * workspace data, and a workspace switch must not serve the previous one's sites. A
  * failure leaves the two selects with only "any", which is what they open on anyway.
+ *
+ * @param enabled whether the read should run at all — the sheet passes its own open state.
  */
-export function useRunFacetOptions(): RunFacetOptions {
+export function useRunFacetOptions({
+  enabled = true,
+}: {
+  enabled?: boolean;
+} = {}): RunFacetOptions {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['run-facets', scopeKey],
@@ -39,6 +45,10 @@ export function useRunFacetOptions(): RunFacetOptions {
       }
     },
     staleTime: 5 * 60 * 1000,
+    // Only while the control that offers them is on screen: the Add-runs sheet spends
+    // most of a session closed, and a facets read per page load pays for a list nobody
+    // has opened.
+    enabled,
   });
 
   const facets = query.data?.facets;

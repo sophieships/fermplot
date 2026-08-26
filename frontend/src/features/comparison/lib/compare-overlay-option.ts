@@ -53,6 +53,9 @@ const EVENT_BAND_ALPHA = 0.06;
 export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;
 
+/** Two metrics, because line style is the only channel left and it has two values. */
+export const MAX_OVERLAY_METRICS = 2;
+
 /** The dash that separates the second metric from the first. Never a second colour. */
 const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
 /** Runs 7–12 reuse the eight colours; theirs is the longer dash the chips state. */
@@ -76,21 +79,28 @@ export interface CompareOverlayAxes {
 }
 
 /**
- * Overlay's axis group: at most two units, at most two axes.
+ * Overlay's axis group: the first two metrics, and at most two axes.
  *
- * Grouped by unit rather than one axis per metric, so two metrics measured the same way
- * share a scale and can be read against each other — which is the whole point of the mode.
+ * Two *metrics*, not two units — because line style is the only channel left once colour
+ * means the run, and there are exactly two of them. A third metric would have to reuse a
+ * style already spoken for, and the reader would be looking at two indistinguishable
+ * curves in the same colour; naming it in the footnote is the honest trade.
+ *
+ * The two share one axis when they share a unit, which is the reading Overlay exists for
+ * ("did this rise while that fell" is only a question against a common scale); otherwise
+ * they take one side each.
  */
 export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlayAxes {
-  const byUnit = new Map<string, CohortPanel[]>();
-  for (const panel of panels) {
-    const key = formatUnitSymbol(panel.unit) ?? '';
-    byUnit.set(key, [...(byUnit.get(key) ?? []), panel]);
+  const plotted = panels.slice(0, MAX_OVERLAY_METRICS);
+  const leftBehind = panels.slice(MAX_OVERLAY_METRICS);
+  if (plotted.length === 0) return { axes: [], leftBehind };
+  if (
+    plotted.length === 2 &&
+    (formatUnitSymbol(plotted[0].unit) ?? '') === (formatUnitSymbol(plotted[1].unit) ?? '')
+  ) {
+    return { axes: [plotted], leftBehind };
   }
-  const units = [...byUnit.keys()].slice(0, 2);
-  const axes = units.map((unit) => byUnit.get(unit) ?? []);
-  const taken = new Set(axes.flat());
-  return { axes, leftBehind: panels.filter((panel) => !taken.has(panel)) };
+  return { axes: plotted.map((panel) => [panel]), leftBehind };
 }
 
 function overlayEventSeries(
@@ -145,17 +155,20 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     fontSize: LABEL_SIZE_PX,
   } as const;
 
+  // Position among the *plotted metrics*, which is what the dash means — not position on
+  // an axis, which is an accident of whether the two metrics happen to share a unit.
+  const metricOrder = new Map(axes.flat().map((panel, index) => [panel.code, index]));
+
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
-    group.flatMap((panel, metricIndexOnAxis) =>
+    group.flatMap((panel) =>
       panel.series.map((entry): LineSeriesOption => {
         const color = panelSlotColor(entry.slot, theme);
         // Two dashes have to coexist: the metric's, and the one a reused colour slot
-        // wears. A run past the eighth slot on the second metric keeps its own longer
-        // dash — it is the more important distinction, because a repeated colour is
-        // otherwise indistinguishable while a second metric is named in the header.
+        // wears. A run past the eighth slot keeps its own longer dash — a repeated colour
+        // is otherwise indistinguishable, while a second metric is named in the header.
         const dash = entry.dashed
           ? REUSED_SLOT_DASH
-          : metricIndexOnAxis > 0 || axisIndex > 0
+          : (metricOrder.get(panel.code) ?? 0) > 0
             ? SECOND_METRIC_DASH
             : null;
         return {

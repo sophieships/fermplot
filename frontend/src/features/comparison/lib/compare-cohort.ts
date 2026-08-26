@@ -1,3 +1,4 @@
+import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
@@ -33,6 +34,16 @@ export interface CohortRunSeries {
   samples: CohortSample[];
   /** `[x, value]` for the chart, in the same order. */
   points: [number, number | null][];
+  /**
+   * The same readings as discrete marks, for a metric the reference calls an offline
+   * assay.
+   *
+   * An assay is a handful of results a technician entered, not a curve an instrument
+   * logged, and the difference is worth drawing: the line joins them so the trend is
+   * readable, and the marks say how few of them there are. Empty for a process variable,
+   * where hundreds of markers would be a band rather than points.
+   */
+  assayPoints: MetricPanelAssayPoint[];
   /** The unit this run stores the metric in, which is not always the panel's. */
   unit: string | null;
   pointCount: number;
@@ -198,6 +209,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       if (!matches) converted.push({ runId: entry.run_id, runName, unit: entry.unit ?? null });
       const slot = runSlots.get(entry.run_id) ?? 0;
       const samples = seriesSamples(entry, mode);
+      const offline = input.offlineCodes.has(code);
       series.push({
         runId: entry.run_id,
         runName,
@@ -205,6 +217,13 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         dashed: runSlotIsDashed(slot),
         samples,
         points: samples.map((sample) => [sample.hours, sample.value]),
+        assayPoints: offline
+          ? samples.flatMap((sample) =>
+              sample.value === null || !Number.isFinite(sample.value)
+                ? []
+                : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
+            )
+          : [],
         unit: entry.unit ?? null,
         pointCount: samples.length,
         originalPointCount: entry.original_point_count ?? entry.point_count,

@@ -120,6 +120,7 @@ export function CohortPanelGrid({
           slot: entry.slot,
           dashed: entry.dashed,
           points: entry.points,
+          assayPoints: entry.assayPoints,
         })),
         events: [],
         eventBands,
