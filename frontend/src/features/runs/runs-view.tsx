@@ -27,6 +27,7 @@ import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { AddColumnPicker } from './components/add-column-picker';
 import { useExperimentNames } from './hooks/use-experiment-names';
+import { useMeasuredColumnWidths } from './hooks/use-measured-column-widths';
 import { useMetricsCatalog } from './hooks/use-metrics-catalog';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { useUnitSymbols } from './hooks/use-unit-symbols';
@@ -384,6 +385,9 @@ function RunsViewContent() {
   // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const summary = useRunsSummary(runIds, metricColumns);
+  // Widths are measured only once the fonts are in, and again whenever they change; the
+  // generation is what makes the column model rebuild when they do.
+  const fontGeneration = useMeasuredColumnWidths();
   const summaryColumns = useMemo(
     () =>
       buildSummaryColumns({
@@ -392,8 +396,16 @@ function RunsViewContent() {
         loading: summary.loading,
         metricColumns,
         onRemoveColumn: removeMetricColumn,
+        measureWidths: fontGeneration > 0,
       }),
-    [metricColumns, removeMetricColumn, summary.byRun, summary.loading, summary.response]
+    [
+      fontGeneration,
+      metricColumns,
+      removeMetricColumn,
+      summary.byRun,
+      summary.loading,
+      summary.response,
+    ]
   );
 
   // The selection bar floats over the content column where the column has room for it

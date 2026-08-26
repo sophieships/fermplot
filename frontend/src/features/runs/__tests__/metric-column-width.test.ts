@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_METRIC_COLUMN_WIDTH,
   MIN_METRIC_COLUMN_WIDTH,
@@ -52,5 +52,60 @@ describe('metricColumnWidth', () => {
     for (const unit of ['g/L', '10⁶ cells/mL', '%', 'mmol/L kg⁻¹']) {
       expect(metricColumnWidth({ name: 'Metric', unit, aggregation: 'mean' }) % 4).toBe(0);
     }
+  });
+});
+
+// The canvas is opt-in. Until the page's fonts are loaded a measurement reads the fallback
+// face, and the server has no canvas at all; both size a column by character advance, so
+// the `<col>` the page was served with is the one it hydrates with.
+describe('metricColumnWidth measuring', () => {
+  const parts = { name: 'Titer', unit: 'g/L', aggregation: 'last' };
+  let measured = 0;
+  const getContext = vi.fn(() => ({
+    set font(_font: string) {},
+    measureText: () => ({ width: measured }),
+  }));
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('HTMLCanvasElement', class {});
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      value: getContext,
+      configurable: true,
+    });
+    vi.spyOn(document, 'createElement').mockImplementation(
+      () => Object.create(HTMLCanvasElement.prototype) as HTMLCanvasElement
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('leaves the canvas alone unless asked to measure', async () => {
+    const { metricColumnWidth, MIN_METRIC_COLUMN_WIDTH } = await import(
+      '../lib/metric-column-width'
+    );
+    measured = 1000;
+
+    expect(metricColumnWidth(parts)).toBe(MIN_METRIC_COLUMN_WIDTH);
+    expect(getContext).not.toHaveBeenCalled();
+  });
+
+  it('measures when asked, and remembers until the cache is cleared', async () => {
+    const { metricColumnWidth, clearMetricColumnWidthCache, MAX_METRIC_COLUMN_WIDTH } =
+      await import('../lib/metric-column-width');
+
+    measured = 20;
+    const narrow = metricColumnWidth(parts, { measure: true });
+    expect(narrow).toBeLessThan(MAX_METRIC_COLUMN_WIDTH);
+
+    // A wider face now — say the web font just arrived — but the cache still answers.
+    measured = 1000;
+    expect(metricColumnWidth(parts, { measure: true })).toBe(narrow);
+
+    clearMetricColumnWidthCache();
+    expect(metricColumnWidth(parts, { measure: true })).toBe(MAX_METRIC_COLUMN_WIDTH);
   });
 });
