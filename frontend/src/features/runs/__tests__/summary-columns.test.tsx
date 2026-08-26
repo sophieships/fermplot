@@ -368,7 +368,7 @@ describe('the table below the mobile breakpoint', () => {
 type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
 
 // The viewport is only a proxy. Beside the expanded sidebar a wide viewport can leave the
-// scrollport narrower than a phone's, and the trend goes by the scrollport.
+// card narrower than a phone's, and the trend goes by the card.
 describe('the table in a narrow container', () => {
   const callbacks: ResizeCallback[] = [];
   const originalWidth = window.innerWidth;
@@ -397,7 +397,7 @@ describe('the table in a narrow container', () => {
     Object.defineProperty(window, 'innerWidth', { value: originalWidth, writable: true });
   });
 
-  it('drops the trend when the scrollport is narrow, whatever the viewport says', () => {
+  it('drops the trend when the card is narrow, whatever the viewport says', () => {
     Object.defineProperty(window, 'innerWidth', { value: 800, writable: true });
     renderTable([run(1)], [entry(1)]);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
@@ -409,7 +409,7 @@ describe('the table in a narrow container', () => {
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 
-  it('keeps the trend in a wide scrollport even on a narrow viewport', () => {
+  it('keeps the trend in a wide card even on a narrow viewport', () => {
     Object.defineProperty(window, 'innerWidth', { value: 375, writable: true });
     renderTable([run(1)], [entry(1)]);
     expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
@@ -419,7 +419,7 @@ describe('the table in a narrow container', () => {
   });
 
   // A collapsed or not-yet-laid-out box reports 0; that is "not measured", not "no room".
-  it('leaves the viewport answering while the scrollport reports no width', () => {
+  it('leaves the viewport answering while the card reports no width', () => {
     Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true });
     renderTable([run(1)], [entry(1)]);
 
