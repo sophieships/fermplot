@@ -23,6 +23,14 @@ describe('metricNameWithoutUnit', () => {
     expect(metricNameWithoutUnit('Temperature (C)', 'C')).toBe('Temperature');
   });
 
+  // An ingest that headed the column with the unit and nothing else. Stripping it leaves
+  // no name at all, and an unnamed chip beside an unnamed panel is worse than one fact
+  // printed twice -- the raw name at least says which curve this is.
+  it('keeps the raw name when the name is nothing but its unit', () => {
+    expect(metricNameWithoutUnit('(g/L)', 'g/L')).toBe('(g/L)');
+    expect(metricNameWithoutUnit('  (C)  ', 'C')).toBe('  (C)  ');
+  });
+
   it('keeps a parenthesis that is not the unit', () => {
     // 600nm is not what an optical density is measured in; it is part of what it is.
     expect(metricNameWithoutUnit('Optical Density (600nm)', null)).toBe('Optical Density (600nm)');

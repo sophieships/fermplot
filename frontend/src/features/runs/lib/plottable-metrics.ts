@@ -93,5 +93,9 @@ export function metricNameWithoutUnit(name: string, unit: string | null): string
   if (!symbol) return name;
   const trailing = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(name);
   if (!trailing) return name;
-  return formatUnitSymbol(trailing[2]) === symbol ? trailing[1] : name;
+  if (formatUnitSymbol(trailing[2]) !== symbol) return name;
+  // A name that is *only* its unit -- an ingest that headed the column `(g/L)` and nothing
+  // else -- strips to the empty string, and an unnamed chip beside an unnamed panel is
+  // worse than one fact printed twice. The raw name at least identifies the curve.
+  return trailing[1] || name;
 }
