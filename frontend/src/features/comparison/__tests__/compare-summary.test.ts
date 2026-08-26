@@ -156,15 +156,15 @@ const TITER_PANEL = {
 
 describe('cohortPanelCsv', () => {
   it('writes one column per run, with the unit in the header once', () => {
-    const rows = cohortPanelCsv(TITER_PANEL).split('\n');
+    const rows = cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n');
 
-    expect(rows[0]).toBe('t_hours,"run_a, first (g/L)",run_b (g/L)');
+    expect(rows[0]).toBe('t_hours_from_inoculation,"run_a, first (g/L)",run_b (g/L)');
     expect(rows[1]).toBe('0,1,3');
   });
 
   // A run that stopped before this t has no reading here, and a 0 would be read as one.
   it('leaves a cell empty where a run had stopped, never zero', () => {
-    expect(cohortPanelCsv(TITER_PANEL).split('\n')[2]).toBe('12,2,');
+    expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,');
   });
 });
 
@@ -198,19 +198,61 @@ const ACIDITY_PANEL = {
   offline: false,
 } satisfies CohortPanel;
 
+// Hours since the Unix epoch, which is what a Clock-time sample carries — the shape that
+// used to print `496012.5` under a column headed `t_hours`.
+const CLOCK_PANEL = {
+  ...TITER_PANEL,
+  series: [
+    {
+      ...TITER_PANEL.series[0],
+      samples: [
+        {
+          hours: Date.parse('2026-08-24T00:00:00Z') / 3_600_000,
+          value: 1,
+          quality: 'good' as const,
+        },
+      ],
+    },
+  ],
+} satisfies CohortPanel;
+
+describe('the CSV time column', () => {
+  // A column of hours means nothing without its origin, and the origin is the alignment.
+  it('names the anchor the hours are measured from', () => {
+    expect(cohortPanelCsv(TITER_PANEL, 'induction').split('\n')[0]).toMatch(
+      /^t_hours_from_induction,/
+    );
+    expect(cohortBundleCsv([TITER_PANEL], 'induction').split('\n')[0]).toMatch(
+      /^t_hours_from_induction,/
+    );
+  });
+
+  // Epoch hours are a true number under a name no reader can use. Clock time is a
+  // timestamp, so the column is one.
+  it('writes clock time as an ISO timestamp, not as hours since the epoch', () => {
+    const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
+
+    expect(rows[0]).toMatch(/^timestamp_utc,/);
+    expect(rows[1]).toBe('2026-08-24T00:00:00.000Z,1');
+    expect(cohortBundleCsv([CLOCK_PANEL], 'clock').split('\n')[1]).toMatch(
+      /^2026-08-24T00:00:00\.000Z,/
+    );
+  });
+});
+
 describe('cohortBundleCsv', () => {
   // The header is the whole contract of a bundle: a column names its metric, its unit and
   // its run, because a cohort file mixes all three and a bare run name would not say
   // which panel the numbers came off.
   it('heads every column with the metric, its unit and the run', () => {
-    expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL]).split('\n')[0]).toBe(
+    expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n')[0]).toBe(
       // Quoted where the run name holds a comma; no `(unit)` on the metric that has none.
-      't_hours,"Titer (g/L) — run_a, first",Titer (g/L) — run_b,"Acidity — run_a, first"'
+      't_hours_from_inoculation,"Titer (g/L) — run_a, first",Titer (g/L) — run_b,"Acidity — run_a, first"'
     );
   });
 
   it('keys rows by time across every panel, leaving the gaps empty', () => {
-    const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL]).split('\n');
+    const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n');
 
     expect(rows.slice(1)).toEqual([
       '0,1,3,7',

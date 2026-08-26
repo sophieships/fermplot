@@ -161,7 +161,7 @@ export default function CompareView() {
     panels,
     xDomain,
     eventBands,
-    axisMode,
+    alignment,
     cohortName,
   });
 

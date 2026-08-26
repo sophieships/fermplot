@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
+import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { downloadCohortBundleCsv, downloadCohortPanelCsv } from '../lib/compare-export';
 
@@ -18,7 +19,15 @@ export interface CompareExportsInput {
   panels: readonly CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: readonly MetricPanelEventBand[];
-  axisMode: 'relative' | 'clock';
+  /**
+   * How the cohort is lined up, which is what a sample's `hours` *means*.
+   *
+   * The PNG needs it as an axis mode and the CSV needs it as the name of an origin, so
+   * the alignment itself is what crosses the boundary rather than either derivative: two
+   * arguments could disagree, and the CSV's column heading would then lie about its own
+   * numbers.
+   */
+  alignment: CompareAlignment;
   /** What the cohort is called, which is what its bundle is filed under. */
   cohortName: string;
 }
@@ -36,10 +45,11 @@ export function useCompareExports({
   panels,
   xDomain,
   eventBands,
-  axisMode,
+  alignment,
   cohortName,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
+  const axisMode = alignmentAxisMode(alignment);
 
   const exportPanel = useCallback(
     (code: string) => {
@@ -91,25 +101,25 @@ export function useCompareExports({
       if (!panel) return;
       try {
         setExportError(null);
-        downloadCohortPanelCsv(panel);
+        downloadCohortPanelCsv(panel, alignment);
       } catch (err) {
         logError(err, { metric: code, operation: 'exportCohortCsv' });
         setExportError('The CSV could not be written. Try again.');
       }
     },
-    [panels]
+    [panels, alignment]
   );
 
   const exportBundle = useCallback(() => {
     if (panels.length === 0) return;
     try {
       setExportError(null);
-      downloadCohortBundleCsv(panels, cohortName);
+      downloadCohortBundleCsv(panels, alignment, cohortName);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
       setExportError('The CSV could not be written. Try again.');
     }
-  }, [panels, cohortName]);
+  }, [panels, alignment, cohortName]);
 
   return { exportPanel, exportCsv, exportBundle, exportError };
 }
