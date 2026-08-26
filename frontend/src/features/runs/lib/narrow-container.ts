@@ -15,21 +15,18 @@
  */
 export const NARROW_CONTAINER_WIDTH = 640;
 
-/** The bar at its widest: count, Compare, Export CSV, Archive and Clear, measured at 1440. */
-const MAX_SELECTION_BAR_WIDTH = 638;
-
-/** Previous and Next with their gap and the card's padding, measured at 1440. */
-const FOOTER_CONTROLS_WIDTH = 160;
-
 /**
- * Below this the selection bar docks under the table instead of floating over it.
+ * What the pagination footer needs on the column's right for Previous and Next — the two
+ * buttons, their gap and the card's padding, measured at 1440.
  *
- * Floating, the bar is centred over the pagination footer with the footer's two halves
- * either side of it, so the column has to hold the widest bar plus the paging controls on
- * its right — any less and the bar lands on Previous, which is then unreachable until the
- * selection is cleared (#570). The footer's *text* ("Showing…", "Page N of M") may still
- * sit under the bar above this width; that is the design's own floating bar at the spec's
- * 1024 frame, whose 920 column already does so. Today's 1024 (710 beside the expanded
- * sidebar) docks until the icon rail (#577) gives it the spec's column.
+ * The selection bar floats centred over the footer with the footer's two halves either
+ * side of it, so it fits only where the column holds the bar plus this on the right and,
+ * being centred, the same again on the left; any less and the bar lands on Previous,
+ * which is then unreachable until the selection is cleared (#570). The bar's own width is
+ * measured, not assumed: it grows with Archive and with every digit in the count. The
+ * footer's *text* ("Showing…", "Page N of M") may still sit under a floating bar; that
+ * is the design's own bar at the spec's 1024 frame, whose 920 column already does so.
+ * Today's 1024 (710 beside the expanded sidebar) docks until the icon rail (#577) gives
+ * it the spec's column.
  */
-export const FLOATING_BAR_MIN_COLUMN_WIDTH = MAX_SELECTION_BAR_WIDTH + 2 * FOOTER_CONTROLS_WIDTH;
+export const FOOTER_CONTROLS_WIDTH = 160;

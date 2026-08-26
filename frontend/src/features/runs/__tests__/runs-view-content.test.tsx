@@ -337,45 +337,60 @@ describe('RunsViewContent bulk archive', () => {
     expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
   });
 
-  // Where the content column is too narrow for the bar to float beside the footer's two
-  // halves, the bar docks under the table instead of sitting on the way to the next page.
-  it('docks the selection bar under the table in a narrow column', async () => {
-    const callbacks: ((entries: { contentRect: { width: number } }[]) => void)[] = [];
+  // Where the content column cannot hold the bar centred beside the footer's paging
+  // controls, the bar docks under the table instead of sitting on the way to the next
+  // page. The bar is measured, so a wider bar docks in a column a narrower one floats in.
+  it('docks the selection bar under the table where the column cannot hold it', async () => {
+    type Entry = { target: Element; contentRect: { width: number } };
+    const observed: { callback: (entries: Entry[]) => void; targets: Element[] }[] = [];
     vi.stubGlobal(
       'ResizeObserver',
       class {
-        constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
-          callbacks.push(callback);
+        private readonly record: { callback: (entries: Entry[]) => void; targets: Element[] };
+        constructor(callback: (entries: Entry[]) => void) {
+          this.record = { callback, targets: [] };
+          observed.push(this.record);
         }
-        observe() {}
+        observe(target: Element) {
+          this.record.targets.push(target);
+        }
         unobserve() {}
         disconnect() {}
       }
     );
+    const layout = (column: number, bar: number) =>
+      act(() => {
+        for (const { callback, targets } of observed) {
+          callback(
+            targets.map((target) => ({
+              target,
+              contentRect: {
+                width: target.getAttribute('data-testid') === 'runs-selection-toolbar' ? bar : column,
+              },
+            }))
+          );
+        }
+      });
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
     renderWithProviders(<RunsView />);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
-      'data-placement',
-      'floating'
-    );
+    const placement = () =>
+      screen.getByTestId('runs-selection-toolbar').getAttribute('data-placement');
+    expect(placement()).toBe('floating');
 
-    act(() => {
-      for (const callback of callbacks) callback([{ contentRect: { width: 471 } }]);
-    });
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
-      'data-placement',
-      'docked'
-    );
+    layout(1128, 638);
+    expect(placement()).toBe('floating');
 
-    act(() => {
-      for (const callback of callbacks) callback([{ contentRect: { width: 1128 } }]);
-    });
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
-      'data-placement',
-      'floating'
-    );
+    layout(957, 638);
+    expect(placement()).toBe('docked');
+
+    layout(958, 638);
+    expect(placement()).toBe('floating');
+
+    // Two more digits in the count: the same column no longer holds the bar.
+    layout(958, 670);
+    expect(placement()).toBe('docked');
   });
 
   it('keeps the confirm disabled until a reason is given', async () => {

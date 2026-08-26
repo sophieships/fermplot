@@ -24,16 +24,16 @@ import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { AddColumnPicker } from './components/add-column-picker';
+import { useDockedSelectionBar } from './hooks/use-docked-selection-bar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useFontGeneration } from './hooks/use-font-generation';
 import { useMetricsCatalog } from './hooks/use-metrics-catalog';
-import { useNarrowContainer } from './hooks/use-narrow-container';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
-import { FLOATING_BAR_MIN_COLUMN_WIDTH } from './lib/narrow-container';
+import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
@@ -408,10 +408,16 @@ function RunsViewContent() {
   );
 
   // The selection bar floats over the content column where the column has room for it
-  // beside the footer's two halves, and docks under the table where it does not. Asked of
-  // the column itself, for the same reason the table asks its scrollport.
+  // beside the footer's paging controls, and docks under the table where it does not.
+  // Both the column and the bar are measured — the bar's width is not a constant.
   const columnRef = useRef<HTMLDivElement>(null);
-  const narrowColumn = useNarrowContainer(columnRef, FLOATING_BAR_MIN_COLUMN_WIDTH);
+  const barRef = useRef<HTMLDivElement>(null);
+  const dockedBar = useDockedSelectionBar(
+    columnRef,
+    barRef,
+    FOOTER_CONTROLS_WIDTH,
+    selectionCount > 0
+  );
 
   // The picker offers the whole metrics reference: a column can name a metric no run on
   // *this page* carries, and those cells honestly read as an em dash.
@@ -638,9 +644,10 @@ function RunsViewContent() {
           {/* After the table in the flow, so that docked it lands under the table and in
               the tab order after the rows it acts on. Floating, the order is only that. */}
           <SelectionToolbar
+            ref={barRef}
             selectedCount={selectionCount}
             compareLimit={MAX_COMPARISON_RUNS}
-            docked={narrowColumn}
+            docked={dockedBar}
             onClearSelection={clearSelection}
             onExport={handleExport}
             onCompare={handleCompare}

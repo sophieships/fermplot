@@ -38,6 +38,8 @@ interface SelectionToolbarProps {
    * covers nothing.
    */
   docked?: boolean;
+  /** The bar's root, for whoever has to measure it — see `useDockedSelectionBar`. */
+  ref?: React.Ref<HTMLDivElement>;
   className?: string;
 }
 
@@ -70,6 +72,7 @@ export function SelectionToolbar({
   onCompare,
   onArchive,
   docked = false,
+  ref,
   className,
 }: SelectionToolbarProps) {
   if (selectedCount === 0) return null;
@@ -83,6 +86,7 @@ export function SelectionToolbar({
 
   return (
     <ToolbarPrimitive.Root
+      ref={ref}
       aria-label="Selection actions"
       data-testid="runs-selection-toolbar"
       data-placement={docked ? 'docked' : 'floating'}
