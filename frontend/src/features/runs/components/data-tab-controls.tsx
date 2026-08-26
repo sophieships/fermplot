@@ -68,15 +68,36 @@ export function DataTabControls({
         type="single"
         value={preset}
         // Radix reports "" when the pressed item is toggled off; a preset is always on.
-        onValueChange={(value) => value && onPresetChange(value as MetricPresetId)}
+        // Custom is dropped here as well as disabled below: it is a reading of the chips,
+        // and "select Custom" has no meaning that could be honoured. It used to fall
+        // through `defaultSelection` to the fallback and replace the reader's chips with
+        // the run's first four metrics.
+        onValueChange={(value) =>
+          value && value !== 'custom' && onPresetChange(value as MetricPresetId)
+        }
         className={SEGMENTED_CLASS}
         aria-label="Metric preset"
       >
-        {METRIC_PRESETS.map((entry) => (
-          <ToggleGroupItem key={entry.id} value={entry.id} className={SEGMENTED_ITEM_CLASS}>
-            {entry.label}
-          </ToggleGroupItem>
-        ))}
+        {METRIC_PRESETS.map((entry) => {
+          // Shown always, so a hand-picked selection still reads as selected; reachable
+          // only by hand-picking, which is the only thing that produces it.
+          const reportsOnly = entry.id === 'custom' && preset !== 'custom';
+          return (
+            <ToggleGroupItem
+              key={entry.id}
+              value={entry.id}
+              className={SEGMENTED_ITEM_CLASS}
+              disabled={reportsOnly}
+              title={
+                reportsOnly
+                  ? 'Custom is what the chips read as once they no longer match a preset.'
+                  : undefined
+              }
+            >
+              {entry.label}
+            </ToggleGroupItem>
+          );
+        })}
       </ToggleGroup>
 
       <div className="flex items-center gap-2">

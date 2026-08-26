@@ -382,6 +382,31 @@ describe('DataTab controls', () => {
     expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
   });
 
+  // Custom is what the control *reports* when the chips match no preset. Selecting it used
+  // to fall through to the fallback and replace the reader's chips with the run's first
+  // four metrics -- the one thing a reader who hand-picked chips cannot have wanted.
+  it('offers Custom as a reading, never as a destination', async () => {
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeDisabled();
+  });
+
+  it('leaves Custom selectable-looking, and inert, once the chips are hand-picked', async () => {
+    state.search = 'metrics=ph,do';
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const custom = screen.getByRole('radio', { name: 'Custom' });
+    expect(custom).toHaveAttribute('aria-checked', 'true');
+    expect(custom).not.toBeDisabled();
+
+    state.replace.mockClear();
+    await userEvent.setup().click(custom);
+
+    expect(state.replace).not.toHaveBeenCalled();
+    expect(panelMetrics()).toEqual(['Acidity (pH)', 'Dissolved Oxygen']);
+  });
+
   it('offers Clock time only when the run has a start to convert against', async () => {
     // Most runs arrive as a CSV of elapsed hours; without an origin a wall-clock label
     // would be invented.
