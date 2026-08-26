@@ -103,6 +103,12 @@ export function cohortLabel(runNames: readonly string[]): string {
       index += 1;
     shared = shared.slice(0, index);
   }
-  const trimmed = shared.replace(/[^a-z0-9]+$/i, '');
-  return trimmed.length >= 4 ? trimmed : `${runNames.length} runs`;
+  // Cut back to a separator, never mid-token. `run_1001`…`run_1006` share the characters
+  // "run_100", and a cohort labelled that is named after a number no run in it has.
+  const label = /[^a-z0-9]$/i.test(shared)
+    ? // The prefix already ends at a boundary, so every name shares the whole token
+      // before it: only the separator itself has to go.
+      shared.replace(/[^a-z0-9]+$/i, '')
+    : shared.replace(/[a-z0-9]+$/i, '').replace(/[^a-z0-9]+$/i, '');
+  return label.length >= 4 ? label : `${runNames.length} runs`;
 }

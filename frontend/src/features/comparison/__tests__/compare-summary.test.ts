@@ -273,8 +273,17 @@ describe('recent cohorts', () => {
   it('names a cohort after the experiment its runs share', () => {
     // The count is the row's, not the label's, or a row reads "… · 2 runs   2 runs".
     expect(cohortLabel(['fp-mab-411_singapore_1000', 'fp-mab-411_singapore_1001'])).toBe(
-      'fp-mab-411_singapore_100'
+      'fp-mab-411_singapore'
     );
+    // A prefix that already ends at a separator keeps the whole token before it.
+    expect(cohortLabel(['run_1001_clean', 'run_1001_dropout'])).toBe('run_1001');
+    expect(cohortLabel(['EXP-4411-A', 'EXP-4411-B'])).toBe('EXP-4411');
+  });
+
+  // The corpus cohort: the shared characters are "run_100", which is a run number that
+  // does not exist. A count is the honest answer.
+  it('never names a cohort after half a token', () => {
+    expect(cohortLabel(['run_1001', 'run_1002', 'run_1006'])).toBe('3 runs');
   });
 
   it('falls back to a count when the runs share nothing worth printing', () => {
