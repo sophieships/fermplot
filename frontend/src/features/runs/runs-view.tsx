@@ -369,9 +369,6 @@ function RunsViewContent() {
     Boolean(filters.experimentId) || groupBy === 'experiment'
   );
 
-  // One summary call per page, behind the list rather than in front of it: the rows are
-  // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
-  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const removeMetricColumn = useCallback(
     (column: MetricColumn) => {
       const key = metricColumnKey(column);
@@ -380,6 +377,9 @@ function RunsViewContent() {
     [metricColumns, setMetricColumns]
   );
 
+  // One summary call per page, behind the list rather than in front of it: the rows are
+  // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
+  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const summary = useRunsSummary(runIds, metricColumns);
   const summaryColumns = useMemo(
     () =>
