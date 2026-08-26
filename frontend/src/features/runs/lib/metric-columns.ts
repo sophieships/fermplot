@@ -4,6 +4,7 @@ import {
   RunSummaryAggregationSchema,
 } from '@/lib/validation/runs.schema';
 import { logError } from '@/lib/error-utils';
+import { numericExtent } from '@/lib/numeric-extent';
 
 /**
  * The metric columns a reader has added, and how they survive a reload.
@@ -113,9 +114,14 @@ function decimalsIn(value: number): number {
  */
 export function decimalsForColumn(values: readonly number[]): number {
   const finite = values.filter((value) => Number.isFinite(value));
-  if (finite.length === 0) return 2;
-  const carried = Math.max(...finite.map(decimalsIn));
-  const largest = Math.max(...finite.map((value) => Math.abs(value)));
+  // `numericExtent`, not `Math.max(...)`: the spread passes every element as an argument,
+  // and this codebase takes an extent one way (`lib/numeric-extent.ts`). Null from both
+  // means there was no finite value, which is the two-decimal default.
+  const decimals = numericExtent(finite.map(decimalsIn));
+  const magnitudes = numericExtent(finite.map((value) => Math.abs(value)));
+  if (!decimals || !magnitudes) return 2;
+  const carried = decimals[1];
+  const largest = magnitudes[1];
   // Significant figures are spent on the integer part first: 24.6 has room for three
   // decimals, 1104.2 for none.
   const integerDigits = largest === 0 ? 1 : Math.max(Math.floor(Math.log10(largest)) + 1, 1);

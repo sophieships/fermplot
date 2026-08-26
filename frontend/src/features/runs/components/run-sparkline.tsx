@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
+import { numericExtent } from '@/lib/numeric-extent';
 import type { RunSummarySparkline } from '@/lib/validation/runs.schema';
 
 /** The mark's box, from the runs-list spec: 40 x 16, stroke 1.5. */
@@ -38,8 +39,11 @@ export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparkl
     const timeMin = times[0];
     const timeMax = times[times.length - 1];
     const timeSpan = timeMax - timeMin || 1;
-    const valueMin = Math.min(...values);
-    const valueMax = Math.max(...values);
+    // `numericExtent`, not `Math.min(...values)`: the spread passes every element as an
+    // argument, and this codebase takes an extent one way (`lib/numeric-extent.ts`).
+    const extent = numericExtent(values);
+    if (!extent) return null;
+    const [valueMin, valueMax] = extent;
     // A flat series is drawn on the middle line rather than on the floor: a run whose
     // metric never moved has not bottomed out.
     const valueSpan = valueMax - valueMin || 1;
