@@ -285,7 +285,7 @@ describe('RunsView scale filter', () => {
     );
   });
 
-  it('offers the populated scale buckets under More filters', async () => {
+  it('offers the populated scale buckets in the filter builder', async () => {
     mocks.searchParams = new URLSearchParams();
     vi.mocked(runsAPI.facets).mockResolvedValue({
       ...EMPTY_FACETS_RESPONSE,
@@ -305,11 +305,11 @@ describe('RunsView scale filter', () => {
 
     renderWithProviders(<RunsView />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /more filters/i }));
-    await userEvent.click(screen.getByLabelText('All scales'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Scale/ }));
 
-    expect(await screen.findByRole('option', { name: '250 L' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('option', { name: '2000 L' }));
+    expect(await screen.findByRole('option', { name: /250 L/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: /2000 L/ }));
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
@@ -317,7 +317,7 @@ describe('RunsView scale filter', () => {
         expect.anything()
       )
     );
-    expect(screen.getByText('Scale: 2000 L')).toBeInTheDocument();
+    expect(screen.getByTestId('filter-chip-scale')).toHaveTextContent('2000 L');
   });
 
   it('drops a non-numeric scale instead of turning the list into an error', async () => {
@@ -354,9 +354,13 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: Glucose feed screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
+      'ExperimentisGlucose feed screen'
+    );
 
-    await userEvent.click(screen.getByLabelText('Clear experiment filter'));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove filter: experiment is Glucose feed screen' })
+    );
 
     // Debounced, so the assertion waits the write out rather than asserting on the click.
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs'));
@@ -379,7 +383,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
   });
 
   it('drops a malformed experiment_id instead of turning the list into an error', async () => {
@@ -402,7 +406,7 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByText('Experiment: ffffffff')).toBeInTheDocument();
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
     expect(screen.queryByText(/Error loading runs/)).toBeNull();
   });
 
@@ -410,11 +414,11 @@ describe('RunsView with an experiment_id in the URL', () => {
     mocks.searchParams = new URLSearchParams(`experiment_id=${EXPERIMENT_ID}&status=completed`);
 
     renderWithProviders(<RunsView />);
-    await screen.findByText('Experiment: Glucose feed screen');
+    await screen.findByTestId('filter-chip-experiment');
 
     await userEvent.click(screen.getByRole('button', { name: /Clear all/ }));
 
-    await waitFor(() => expect(screen.queryByText(/^Experiment:/)).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('filter-chip-experiment')).toBeNull());
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ experiment_id: expect.anything() }),
@@ -430,5 +434,83 @@ describe('RunsView with an experiment_id in the URL', () => {
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
     expect(experimentsAPI.list).not.toHaveBeenCalled();
+  });
+});
+
+// Every applied filter is a chip, and every chip is in the URL: that round trip is what
+// replaced a "More filters" popover whose contents disappeared when it closed.
+describe('RunsView filter chips and the URL', () => {
+  it('turns three URL filters into three chips', async () => {
+    mocks.searchParams = new URLSearchParams(
+      'status=completed&status=failed&site=Basel+pilot&started_after=2024-07-01'
+    );
+
+    renderWithProviders(<RunsView />);
+
+    const chips = await screen.findByTestId('runs-filter-chips');
+    expect(chips.querySelectorAll('[data-testid^="filter-chip-"]')).toHaveLength(3);
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Completed, Failed');
+    expect(screen.getByTestId('filter-chip-site')).toHaveTextContent('Basel pilot');
+    expect(screen.getByTestId('filter-chip-started-after')).toHaveTextContent('2024-07-01');
+  });
+
+  it('forwards repeated statuses and the started window to the request', async () => {
+    mocks.searchParams = new URLSearchParams(
+      'status=completed&status=failed&started_after=2024-07-01&started_before=2025-07-01'
+    );
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: ['completed', 'failed'],
+          started_after: '2024-07-01',
+          started_before: '2025-07-01',
+        }),
+        expect.anything()
+      )
+    );
+  });
+
+  // The backend parses these as datetimes and 422s on anything else, which would replace
+  // the list with an error card and hide the chip that could undo it (#470's trap).
+  it('drops a malformed started bound instead of turning the list into an error', async () => {
+    mocks.searchParams = new URLSearchParams('started_after=last-tuesday');
+
+    renderWithProviders(<RunsView />);
+
+    await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
+    expect(runsAPI.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ started_after: expect.anything() }),
+      expect.anything()
+    );
+    expect(screen.queryByText(/Error loading runs/)).toBeNull();
+  });
+
+  it('writes a chip removal back to the URL', async () => {
+    mocks.searchParams = new URLSearchParams('status=completed&site=Basel+pilot');
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove filter: status is Completed' })
+    );
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));
+  });
+
+  it('adds a status filter from the builder and puts it in the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Status/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Status is…' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Aborted' }));
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?status=aborted'));
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
   });
 });

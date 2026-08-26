@@ -1,7 +1,7 @@
 import {
+  type ParsedRunComparisonRequest,
   type ProcessPhaseListResponse,
   ProcessPhaseListResponseSchema,
-  type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
   type RunComparisonResponse,
@@ -43,7 +43,14 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 
 export interface RunsListParams {
   experiment_id?: string;
-  status?: string;
+  /**
+   * Repeatable: the filter chip reads "status is any of completed, failed", and the client
+   * serialises an array as one `?status=` per value.
+   */
+  status?: readonly string[];
+  /** Inclusive `YYYY-MM-DD` bounds on the run's absolute start. */
+  started_after?: string;
+  started_before?: string;
   search?: string;
   program?: string;
   site?: string;

@@ -115,7 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getFacets.mockImplementation((params) =>
     Promise.resolve(
-      params?.status === 'completed'
+      params?.status?.[0] === 'completed'
         ? facetsResponse({}, 17)
         : facetsResponse(
             {

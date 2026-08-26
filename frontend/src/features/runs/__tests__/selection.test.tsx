@@ -257,7 +257,7 @@ describe('Selection Functionality', () => {
         <RunsTable
           runs={mockRuns.slice(0, 6)}
           onSelectionChange={mockOnSelectionChange}
-          groupBy="status"
+          groupBy="program"
         />
       );
 
@@ -565,7 +565,7 @@ describe('Selection Functionality', () => {
   });
 
   describe('Selection with Grouping', () => {
-    it('hides a group\'s rows until the group is expanded', async () => {
+    it("hides a group's rows until the group is expanded", async () => {
       const user = userEvent.setup();
       renderWithProviders(
         <RunsTable

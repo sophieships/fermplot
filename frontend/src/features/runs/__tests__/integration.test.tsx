@@ -9,7 +9,7 @@ import { RunStatus, type RunsFilterState, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 const EMPTY_FILTERS: RunsFilterState = {
-  status: 'all',
+  status: [],
   searchQuery: '',
   program: '',
   site: '',
@@ -49,7 +49,7 @@ describe('Integration Tests', () => {
 
         const filteredRuns = React.useMemo(() => {
           return mockRuns.filter((run) => {
-            if (filters.status !== 'all' && run.status !== filters.status) return false;
+            if (filters.status.length > 0 && !filters.status.includes(run.status)) return false;
             if (filters.searchQuery && !run.name.includes(filters.searchQuery)) return false;
             return true;
           });
@@ -62,17 +62,14 @@ describe('Integration Tests', () => {
         const { selectedRunIds, updateSelection, clearSelection, selectionCount, selectedRuns } =
           useRunsSelection(filteredRuns);
 
-        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'status'>('none');
+        const [groupBy, setGroupBy] = React.useState<'none' | 'experiment' | 'program'>('none');
         const [exported, setExported] = React.useState<string[]>([]);
 
         const handleExport = () => setExported(selectedRuns.map((run) => run.name));
 
         return (
           <div>
-            <button
-              type="button"
-              onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
-            >
+            <button type="button" onClick={() => updateFilters({ status: [RunStatus.COMPLETED] })}>
               Filter Completed
             </button>
             <button type="button" onClick={() => setGroupBy('experiment')}>

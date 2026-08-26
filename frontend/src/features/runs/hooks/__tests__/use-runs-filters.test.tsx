@@ -46,7 +46,7 @@ describe('useRunsFilters facet passthrough', () => {
       organism: 'E. coli',
       product: 'mAb-1',
       campaign: 'C-7',
-      status: 'completed',
+      status: ['completed'],
     });
   });
 

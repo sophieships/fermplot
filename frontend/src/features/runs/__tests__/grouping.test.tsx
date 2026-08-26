@@ -7,7 +7,7 @@ import {
   collapseAllGroups,
   expandAllGroups,
   groupByExperiment,
-  groupByStatus,
+  groupByMetadata,
   groupData,
   toggleGroupExpansion,
 } from '../lib/grouping';
@@ -136,45 +136,28 @@ describe('Grouping Functionality', () => {
     });
   });
 
-  describe('Group by Status', () => {
-    it('should group runs by status with correct ordering', () => {
-      const expandedGroups = new Set<string>();
-      const groupedData = groupByStatus(mockRuns, expandedGroups);
+  describe('Group by metadata', () => {
+    it('should group runs by program, alphabetically', () => {
+      const groupedData = groupByMetadata(mockRuns, new Set<string>(), 'program');
 
-      // Should have group headers
-      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
-      expect(groupHeaders.length).toBeGreaterThan(0);
+      const groupNames = groupedData
+        .filter((row) => row.rowType === 'group')
+        .map((group) => group.groupName ?? '');
 
-      // Status groups should be in priority order: running, completed, failed, aborted, pending
-      const groupNames = groupHeaders.map((group) => group.groupName?.toLowerCase());
-      const expectedOrder = ['running', 'completed', 'failed', 'aborted', 'pending'];
-
-      // Check that the order follows the expected priority (at least for present statuses)
-      let lastIndex = -1;
-      groupNames.forEach((name) => {
-        if (name) {
-          const currentIndex = expectedOrder.indexOf(name);
-          if (currentIndex !== -1) {
-            expect(currentIndex).toBeGreaterThanOrEqual(lastIndex);
-            lastIndex = currentIndex;
-          }
-        }
-      });
+      expect(groupNames.length).toBeGreaterThan(0);
+      expect([...groupNames].sort((a, b) => a.localeCompare(b))).toEqual(groupNames);
     });
 
-    it('should handle status capitalization correctly', () => {
-      const expandedGroups = new Set<string>();
-      const groupedData = groupByStatus(mockRuns, expandedGroups);
+    it('should file runs with no site under a named group, last', () => {
+      const runs = [
+        { ...mockRuns[0], site: 'Basel pilot' },
+        { ...mockRuns[1], site: undefined },
+      ];
+      const groupNames = groupByMetadata(runs, new Set<string>(), 'site')
+        .filter((row) => row.rowType === 'group')
+        .map((group) => group.groupName);
 
-      const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
-
-      // Status names should be capitalized
-      groupHeaders.forEach((group) => {
-        expect(group.groupName).toBeDefined();
-        if (group.groupName) {
-          expect(group.groupName[0]).toBe(group.groupName[0].toUpperCase());
-        }
-      });
+      expect(groupNames).toEqual(['Basel pilot', 'No site']);
     });
   });
 
@@ -192,8 +175,8 @@ describe('Grouping Functionality', () => {
       result = groupData(testRuns, 'experiment', expandedGroups);
       expect(result.some((row) => row.rowType === 'group')).toBe(true);
 
-      // Test status grouping
-      result = groupData(testRuns, 'status', expandedGroups);
+      // Test program grouping
+      result = groupData(testRuns, 'program', expandedGroups);
       expect(result.some((row) => row.rowType === 'group')).toBe(true);
     });
 
@@ -363,7 +346,7 @@ describe('Grouping Functionality', () => {
         <RunsTable
           runs={mockRuns.slice(0, 6)}
           onSelectionChange={mockOnSelectionChange}
-          groupBy="status"
+          groupBy="program"
         />
       );
 

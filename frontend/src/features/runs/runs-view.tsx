@@ -22,9 +22,10 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { FilterChipBar } from './components/filter-chip-bar';
 import { RunsEmptyState } from './components/runs-empty-state';
-import { RunsFilters } from './components/runs-filters';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
+import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useRunsFilters } from './hooks/use-runs-filters';
@@ -128,7 +129,9 @@ function RunsViewContent() {
       limit: RUNS_PAGE_SIZE,
       offset,
       ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
-      ...(filters.status !== 'all' ? { status: filters.status } : {}),
+      ...(filters.status.length > 0 ? { status: filters.status } : {}),
+      ...(filters.startedAfter ? { started_after: filters.startedAfter } : {}),
+      ...(filters.startedBefore ? { started_before: filters.startedBefore } : {}),
       ...(filters.program ? { program: filters.program } : {}),
       ...(filters.site ? { site: filters.site } : {}),
       // The facet reports the discrete scales the corpus holds; the list endpoint filters
@@ -157,6 +160,8 @@ function RunsViewContent() {
       filters.product,
       filters.program,
       filters.site,
+      filters.startedAfter,
+      filters.startedBefore,
       filters.status,
       filters.tag,
       offset,
@@ -332,21 +337,26 @@ function RunsViewContent() {
     // filter bar above it -- so expanding "More filters" pushed Page 1 of 1 / Previous /
     // Next off the bottom of the window.
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="shrink-0">
-        <RunsFilters
+      <div className="shrink-0 space-y-3">
+        <FilterChipBar
           filters={filters}
           onFiltersChange={updateFilters}
-          groupBy={groupBy}
-          onGroupByChange={setGroupBy}
+          onClearAll={clearFilters}
           facets={facets}
-          rangeStart={total === 0 ? 0 : offset + 1}
-          rangeEnd={Math.min(offset + runs.length, total)}
-          filteredTotal={total}
-          onExport={() => handleExport('csv')}
-          showExport={selectionCount === 0}
           experimentName={
             filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
           }
+        />
+        <RunsToolbar
+          searchQuery={filters.searchQuery}
+          onSearchChange={(value) => updateFilters({ searchQuery: value })}
+          groupBy={groupBy}
+          onGroupByChange={setGroupBy}
+          onExport={() => handleExport('csv')}
+          showExport={selectionCount === 0}
+          rangeStart={total === 0 ? 0 : offset + 1}
+          rangeEnd={Math.min(offset + runs.length, total)}
+          filteredTotal={total}
         />
       </div>
 

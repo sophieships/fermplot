@@ -10,8 +10,9 @@ import {
   type RunSortOrder,
   RunSortOrderSchema,
 } from '@/lib/validation/runs.schema';
+import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters';
 import type { RunsFilterState } from '../types';
-import { RunStatus } from '../types';
+import { EMPTY_RUN_FILTERS, RunStatus } from '../types';
 
 /** The first page, which the URL leaves unsaid. */
 const FIRST_PAGE = 1;
@@ -28,15 +29,13 @@ type HistoryMode = 'push' | 'replace';
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 
 /** The query string `filters` would produce; the URL keeps only non-default values. */
-function filtersToQueryString(
-  filters: RunsFilterState,
-  page: number,
-  sort: RunSortState
-): string {
+function filtersToQueryString(filters: RunsFilterState, page: number, sort: RunSortState): string {
   const params = new URLSearchParams();
 
-  if (filters.status !== 'all') params.set('status', filters.status);
+  for (const status of filters.status) params.append('status', status);
   if (filters.searchQuery) params.set('search', filters.searchQuery);
+  if (filters.startedAfter) params.set('started_after', filters.startedAfter);
+  if (filters.startedBefore) params.set('started_before', filters.startedBefore);
   if (filters.program) params.set('program', filters.program);
   if (filters.site) params.set('site', filters.site);
   if (filters.scaleL) params.set('scale_l', filters.scaleL);
@@ -113,13 +112,29 @@ function experimentIdParam(searchParams: URLSearchParams): string {
   return UuidSchema.safeParse(value).success ? value : '';
 }
 
+/**
+ * An ISO calendar date the URL asks to bound the list by, or none.
+ *
+ * The backend parses these as datetimes and 422s on anything else, and a 422 replaces the
+ * whole list with an error card -- the same trap `experiment_id` fell into. A hand-edited
+ * `?started_after=last%20tuesday` degrades to an unbounded list, which is recoverable.
+ */
+function dateParam(searchParams: URLSearchParams, name: string): string {
+  const value = searchParams.get(name);
+  if (!value) return '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : '';
+}
+
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
-  const statusParam = searchParams.get('status');
   const validStatuses = Object.values(RunStatus) as string[];
-  const status: RunStatus | 'all' =
-    statusParam && validStatuses.includes(statusParam) ? (statusParam as RunStatus) : 'all';
+  // Repeated `?status=` values, de-duplicated in the enum's own order so two URLs naming
+  // the same set produce the same chip and the same request.
+  const requested = new Set(searchParams.getAll('status').filter((v) => validStatuses.includes(v)));
+  const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
   return {
     status,
+    startedAfter: dateParam(searchParams, 'started_after'),
+    startedBefore: dateParam(searchParams, 'started_before'),
     searchQuery: searchParams.get('search') || '',
     program: searchParams.get('program') || '',
     site: searchParams.get('site') || '',
@@ -266,20 +281,7 @@ export function useRunsFilters() {
   );
 
   const clearFilters = useCallback(() => {
-    const clearedFilters: RunsFilterState = {
-      status: 'all',
-      searchQuery: '',
-      program: '',
-      site: '',
-      scaleL: '',
-      modelKey: '',
-      anomalyProfile: '',
-      tag: '',
-      organism: '',
-      product: '',
-      campaign: '',
-      experimentId: '',
-    };
+    const clearedFilters = EMPTY_RUN_FILTERS;
     setFilters(clearedFilters);
     setPageState(FIRST_PAGE);
     // The order survives: it is not a filter, and clearing the filters is a request to see
@@ -288,22 +290,7 @@ export function useRunsFilters() {
     writeUrl(filtersToQueryString(clearedFilters, FIRST_PAGE, sort), 'replace');
   }, [sort, updateUrl, writeUrl]);
 
-  const hasActiveFilters = useMemo(
-    () =>
-      filters.status !== 'all' ||
-      filters.searchQuery.length > 0 ||
-      filters.program.length > 0 ||
-      filters.site.length > 0 ||
-      Boolean(filters.scaleL) ||
-      filters.modelKey.length > 0 ||
-      filters.anomalyProfile.length > 0 ||
-      filters.tag.length > 0 ||
-      Boolean(filters.organism) ||
-      Boolean(filters.product) ||
-      Boolean(filters.campaign) ||
-      Boolean(filters.experimentId),
-    [filters]
-  );
+  const hasActiveFilters = useMemo(() => computeHasActiveFilters(filters), [filters]);
 
   return {
     filters,

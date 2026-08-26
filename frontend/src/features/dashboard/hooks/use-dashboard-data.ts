@@ -60,7 +60,7 @@ export function useDashboardStats() {
   const runs = useWorkspaceRunFacets();
   const completedRuns = useQuery({
     queryKey: ['dashboard', scopeKey, 'facets', 'completed'],
-    queryFn: () => runsAPI.facets({ status: 'completed' }),
+    queryFn: () => runsAPI.facets({ status: ['completed'] }),
   });
   // limit=1 because only `total` is read; the job itself is never rendered.
   const ingestions = useQuery({

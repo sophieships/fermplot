@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { RunStatus, type RunsFilterState } from '../../types';
-import { RunsFilters } from '../runs-filters';
+import { EMPTY_RUN_FILTERS, RunStatus, type RunsFilterState } from '../../types';
+import { FilterChipBar } from '../filter-chip-bar';
 import { SelectionToolbar } from '../selection-toolbar';
 
 // #478, asserted the way #397's run-detail mobile assertions do (they live in
@@ -85,68 +85,66 @@ describe('SelectionToolbar at phone width', () => {
   });
 });
 
-describe('RunsFilters at phone width', () => {
-  function renderFilters(overrides: Partial<RunsFilterState> = {}) {
+describe('FilterChipBar at phone width', () => {
+  function renderChips(overrides: Partial<RunsFilterState> = {}) {
     render(
-      <RunsFilters
-        filters={{
-          status: 'all',
-          searchQuery: '',
-          program: '',
-          site: '',
-          modelKey: '',
-          anomalyProfile: '',
-          tag: '',
-          ...overrides,
-        }}
+      <FilterChipBar
+        filters={{ ...EMPTY_RUN_FILTERS, ...overrides }}
         onFiltersChange={vi.fn()}
-        groupBy="none"
-        onGroupByChange={vi.fn()}
-        rangeStart={1}
-        rangeEnd={2}
-        filteredTotal={2}
-        onExport={vi.fn()}
-        showExport={true}
+        onClearAll={vi.fn()}
       />
     );
   }
 
-  it('wraps the filter row and the export row', () => {
-    renderFilters();
+  // Eight filters can be active at once, and the bar is the one row on this screen
+  // that grows without bound, so it has to wrap rather than overflow at 390px.
+  it('wraps the chips and the add button', () => {
+    renderChips({ status: [RunStatus.RUNNING] });
 
-    const exportRow = toolbarRow(screen.getByRole('button', { name: 'Export CSV' }));
-    expect(exportRow).toHaveClass('flex-wrap');
-    const filterRow = toolbarRow(screen.getByRole('button', { name: /More filters/ }));
-    expect(filterRow).toHaveClass('sm:flex-wrap');
+    expect(screen.getByTestId('runs-filter-chips')).toHaveClass('flex-wrap');
   });
 
-  it('keeps the export button named while its label is hidden below sm', () => {
-    renderFilters();
+  // The chip is the only place an applied filter is visible now, so its three parts
+  // have to read as a sentence: attribute, operator, value.
+  it('spells a status filter as attribute, operator and value', () => {
+    renderChips({ status: [RunStatus.COMPLETED] });
 
-    const button = screen.getByRole('button', { name: 'Export CSV' });
-    expect(button).toHaveAttribute('aria-label', 'Export CSV');
-    expect(button.querySelector('span')).toHaveClass('hidden', 'sm:inline');
+    const chip = screen.getByTestId('filter-chip-status');
+    expect(chip).toHaveTextContent('Status');
+    expect(chip).toHaveTextContent('is');
+    expect(chip).toHaveTextContent('Completed');
+    expect(screen.queryByText('completed')).not.toBeInTheDocument();
   });
 
-  // The densest row on the filter bar at 390px, and it only mounts once a filter
-  // is active -- a render with no filters never sees it.
-  it('wraps the active-filter badges and their clear-all button', () => {
-    renderFilters({ status: RunStatus.RUNNING });
+  it('says "is any of" once a status filter holds more than one status', () => {
+    renderChips({ status: [RunStatus.COMPLETED, RunStatus.FAILED] });
 
-    const row = toolbarRow(screen.getByRole('button', { name: /Clear all/ }));
-    expect(row).toHaveClass('flex-wrap');
-    // And the badge list inside it, which is the part that grows: eight filters
-    // can be active at once, and it is the only row on this bar that can.
-    const badge = screen.getByText('Status: Running');
-    expect(badge.closest('.flex-wrap')).not.toBe(row);
+    const chip = screen.getByTestId('filter-chip-status');
+    expect(chip).toHaveTextContent('is any of');
+    expect(chip).toHaveTextContent('Completed, Failed');
   });
 
-  // The chip and the select above it name the same filter; before this they
-  // disagreed -- "Completed" in the select, "completed" on the chip.
-  it('names the active status filter the way the select does', () => {
-    renderFilters({ status: RunStatus.COMPLETED });
+  // The × is an icon button, so its name is the only thing that says which of eight
+  // chips it removes.
+  it('names what each remove button removes', () => {
+    renderChips({ site: 'Basel pilot' });
 
-    expect(screen.getByText('Status: Completed')).toBeInTheDocument();
-    expect(screen.queryByText('Status: completed')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Remove filter: site is Basel pilot' })
+    ).toBeInTheDocument();
+  });
+
+  it('offers Clear all only once something is filtered', () => {
+    renderChips();
+    expect(screen.queryByRole('button', { name: /Clear all/ })).not.toBeInTheDocument();
+
+    render(
+      <FilterChipBar
+        filters={{ ...EMPTY_RUN_FILTERS, program: 'FP-MAB-411' }}
+        onFiltersChange={vi.fn()}
+        onClearAll={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Clear all/ })).toBeInTheDocument();
   });
 });
