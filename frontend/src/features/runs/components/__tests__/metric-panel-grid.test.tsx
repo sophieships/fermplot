@@ -221,6 +221,16 @@ describe('MetricTableSheet', () => {
     }
   });
 
+  // Same tailwind-merge trap as the Compare sheets: a bare `sm:max-w-lg` did not replace
+  // the variant-prefixed base, so this sheet rendered at 384 rather than 512.
+  it('keeps its own width against the sheet default', () => {
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
+
+    const sheet = screen.getByTestId('metric-table-sheet');
+    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-lg');
+    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
+  });
+
   it('omits the clock column for a run with no absolute start', () => {
     render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 

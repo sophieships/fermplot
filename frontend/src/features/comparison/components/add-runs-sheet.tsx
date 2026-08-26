@@ -106,7 +106,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="w-full gap-0 sm:max-w-[400px]"
+        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[400px]"
         data-testid="add-runs-sheet"
         aria-describedby="add-runs-sheet-description"
       >

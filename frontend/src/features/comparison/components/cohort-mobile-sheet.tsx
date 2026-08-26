@@ -70,7 +70,10 @@ export function CohortMobileSheet({
             </span>
           </button>
         </SheetTrigger>
-        <SheetContent className="w-full gap-0 sm:max-w-[343px]" data-testid="cohort-sheet">
+        <SheetContent
+          className="gap-0 data-[side=right]:w-full data-[side=right]:max-w-[343px] data-[side=right]:sm:max-w-[343px]"
+          data-testid="cohort-sheet"
+        >
           <SheetHeader>
             <SheetTitle>Cohort</SheetTitle>
             <SheetDescription>Colour is the run, on every panel and in the table.</SheetDescription>

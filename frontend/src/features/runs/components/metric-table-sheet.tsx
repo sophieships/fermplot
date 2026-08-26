@@ -132,7 +132,7 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
 
   return (
     <Sheet open={panel !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-lg" data-testid="metric-table-sheet">
+      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg" data-testid="metric-table-sheet">
         <SheetHeader>
           <SheetTitle>{panel?.name}</SheetTitle>
           <SheetDescription>

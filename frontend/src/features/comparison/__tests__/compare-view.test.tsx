@@ -311,6 +311,22 @@ describe('CompareView', () => {
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
+  // `SheetContent`'s own width rules are variant-prefixed, and tailwind-merge only
+  // deduplicates utilities whose modifiers match — a bare `sm:max-w-[400px]` left the base
+  // 384 in place and won nothing.
+  it('opens Add runs at the design’s 400, not the sheet default', async () => {
+    const user = userEvent.setup();
+    renderView(<CompareView />);
+    await screen.findByTestId('cohort-strip');
+
+    await user.click(screen.getByTestId('header-add-runs'));
+    const sheet = await screen.findByTestId('add-runs-sheet');
+
+    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-[400px]');
+    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
+    expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
+  });
+
   it('shows the design’s panel footnote with the counts the server sent', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
