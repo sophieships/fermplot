@@ -160,10 +160,7 @@ export function RunActionsMenu({
               <p className="mt-1 text-xs text-muted-foreground">
                 It stays in Compare and exports until it is restored. Reason is required.
               </p>
-              <Label
-                htmlFor="run-archive-reason"
-                className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground"
-              >
+              <Label htmlFor="run-archive-reason" className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground">
                 Reason
               </Label>
               <Input

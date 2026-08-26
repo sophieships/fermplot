@@ -248,7 +248,10 @@ export function buildRunTimeSeriesOption(
   // reader muted that one variable from the legend -- the legend hides a series
   // without rebuilding the option, so nothing moved the markers on. Appended
   // last, which also draws the verticals over the curves rather than under them.
-  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events, runStartTsUtc), theme);
+  const eventSeries = runEventAnnotationSeries(
+    runEventMarkers(data, events, runStartTsUtc),
+    theme
+  );
   const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
 
   return {

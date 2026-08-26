@@ -16,6 +16,7 @@ import { NO_VALUE } from '@/lib/format-measurement';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   BOTTOM_BAND_PX,
   buildRunTimeSeriesOption,
@@ -24,7 +25,6 @@ import {
   X_AXIS_BAND_PX,
 } from '../run-time-series-option';
 import type { RunTimeSeriesSeries } from '../run-time-series-options';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
   fourUnitRun,
@@ -772,9 +772,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
   // drag that axis' extent -- rule 2 is about what the axis contains.
   it('leaves every axis extent exactly where it was without the events', () => {
     const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
-    const without = renderExpectingNoMissingModules(
-      optionFor(fourUnitRun, { width: RENDER_WIDTH })
-    );
+    const without = renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }));
 
     expect(tickLabels(withEvents)).toEqual(tickLabels(without));
   });

@@ -3,9 +3,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_METRIC_PRESET,
-  defaultSelection,
   MAX_PLOTTED_METRICS,
   METRIC_PRESETS,
+  defaultSelection,
   parseMetricPreset,
   presetForSelection,
   resolvePreset,

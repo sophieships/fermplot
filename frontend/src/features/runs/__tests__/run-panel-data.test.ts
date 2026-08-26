@@ -64,7 +64,10 @@ describe('sharedXDomain', () => {
   it('reads the domain of a run too long to spread onto the stack', () => {
     const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
 
-    expect(sharedXDomain(response({ unified_time, variables: [] }))).toEqual([0, 199_999 * 0.01]);
+    expect(sharedXDomain(response({ unified_time, variables: [] }))).toEqual([
+      0,
+      199_999 * 0.01,
+    ]);
   });
 });
 
@@ -85,7 +88,9 @@ describe('panelFootnote', () => {
   it('says an offline metric was never a curve', () => {
     // An assay panel has no continuous series to decimate, so "extrema preserved" would be
     // a claim about a process that never ran.
-    expect(panelFootnote(undefined, 14)).toBe('showing 14 assay points · offline, no downsampling');
+    expect(panelFootnote(undefined, 14)).toBe(
+      'showing 14 assay points · offline, no downsampling'
+    );
   });
 });
 
@@ -177,13 +182,7 @@ describe('productionBand', () => {
   it('draws no band at a guessed origin', () => {
     expect(
       productionBand(
-        [
-          phase({
-            start_time_hours: null,
-            end_time_hours: null,
-            start_ts_utc: '2026-08-17T12:00:00Z',
-          }),
-        ],
+        [phase({ start_time_hours: null, end_time_hours: null, start_ts_utc: '2026-08-17T12:00:00Z' })],
         null
       )
     ).toBeNull();

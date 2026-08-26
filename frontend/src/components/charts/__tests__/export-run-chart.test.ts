@@ -5,8 +5,8 @@ import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.sch
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { axisLayout } from '../run-time-series-layout';
-import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
+import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
 interface InitCall {

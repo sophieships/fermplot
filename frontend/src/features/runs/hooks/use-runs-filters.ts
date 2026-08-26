@@ -28,7 +28,11 @@ type HistoryMode = 'push' | 'replace';
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
 
 /** The query string `filters` would produce; the URL keeps only non-default values. */
-function filtersToQueryString(filters: RunsFilterState, page: number, sort: RunSortState): string {
+function filtersToQueryString(
+  filters: RunsFilterState,
+  page: number,
+  sort: RunSortState
+): string {
   const params = new URLSearchParams();
 
   if (filters.status !== 'all') params.set('status', filters.status);

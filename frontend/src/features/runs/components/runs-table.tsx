@@ -92,6 +92,7 @@ export function formatDate(date: Date | undefined): string {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
+
 export function mergeVisibleSelection(
   selectedIds: Set<string>,
   representedIds: Set<string>,

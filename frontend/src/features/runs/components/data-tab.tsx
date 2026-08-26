@@ -321,8 +321,8 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
                 Plotting the first{' '}
                 <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> metrics;{' '}
                 <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
-                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric to
-                swap one in.
+                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric
+                to swap one in.
               </span>
             )}
           </p>

@@ -14,7 +14,13 @@
  */
 
 /** Every preset id, in the order the segmented control shows them. */
-export const METRIC_PRESET_IDS = ['growth', 'metabolites', 'process', 'gases', 'custom'] as const;
+export const METRIC_PRESET_IDS = [
+  'growth',
+  'metabolites',
+  'process',
+  'gases',
+  'custom',
+] as const;
 
 export type MetricPresetId = (typeof METRIC_PRESET_IDS)[number];
 

@@ -56,7 +56,9 @@ describe('Paging the runs table', () => {
       expect(dataRows()).toHaveLength(0);
       expect(screen.getAllByRole('columnheader')).toHaveLength(10);
       expect(screen.getByText('No runs found')).toBeInTheDocument();
-      expect(screen.getByRole('checkbox', { name: 'Select all runs on this page' })).toBeDisabled();
+      expect(
+        screen.getByRole('checkbox', { name: 'Select all runs on this page' })
+      ).toBeDisabled();
     });
   });
 
