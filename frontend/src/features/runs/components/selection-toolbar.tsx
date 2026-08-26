@@ -90,7 +90,7 @@ export function SelectionToolbar({
         onClick={onCompare}
         disabled={overCap}
         title={compareReason}
-        aria-label={`Compare ${selectedCount} runs`}
+        aria-label={`Compare ${selectedCount} ${selectedCount === 1 ? 'run' : 'runs'}`}
         data-testid="compare-runs-button"
         className={cn(buttonVariants({ size: 'sm' }), 'shrink-0')}
       >

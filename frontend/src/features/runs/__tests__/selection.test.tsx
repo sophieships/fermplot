@@ -318,6 +318,17 @@ describe('Selection Functionality', () => {
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
+    // "Compare 1 runs" is what the accessible name said while the visible text said
+    // "Compare 1 run"; a screen reader is owed the same grammar.
+    it('names the one run in the singular, and more in the plural', () => {
+      const { unmount } = renderToolbar({ selectedCount: 1 });
+      expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 1 run');
+      unmount();
+
+      renderToolbar({ selectedCount: 3 });
+      expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 3 runs');
+    });
+
     it('disables Compare past the cohort cap and says by how much', () => {
       renderToolbar({ selectedCount: 13 });
 
