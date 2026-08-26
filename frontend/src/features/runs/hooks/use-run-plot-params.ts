@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import {
   DEFAULT_METRIC_PRESET,
@@ -71,10 +71,17 @@ export function useRunPlotParams(runId: string): RunPlotParams {
   );
 
   const metricsParam = searchParams.get(METRICS_PARAM);
+  // Memoised on the raw parameter, which is a string: a fresh array here reaches the
+  // panels as a fresh `chart` prop, and `echarts-for-react` answers that by disposing and
+  // re-creating every instance on the page.
+  const metrics = useMemo(
+    () => (metricsParam === null ? null : metricsParam.split(',').filter(Boolean)),
+    [metricsParam]
+  );
 
   return {
     preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
-    metrics: metricsParam === null ? null : metricsParam.split(',').filter(Boolean),
+    metrics,
     xMode: parseXMode(searchParams.get(X_PARAM)),
     layoutMode: parseLayoutMode(searchParams.get(LAYOUT_PARAM)),
     showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
