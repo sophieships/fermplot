@@ -3,6 +3,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
   MarkLineComponent,
   ToolboxComponent,
   TooltipComponent,
@@ -10,6 +11,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
+import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
@@ -32,6 +34,7 @@ echarts.use([
   LegendComponent,
   DataZoomComponent,
   MarkLineComponent,
+  MarkAreaComponent,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -189,5 +192,56 @@ export function exportRunChart({
     );
   } finally {
     chart.dispose();
+  }
+}
+
+/** Publication canvas for one panel: the same 2x PNG, in the panel's own aspect. */
+export const PANEL_EXPORT_WIDTH_PX = 900;
+export const PANEL_EXPORT_HEIGHT_PX = 420;
+
+export interface ExportMetricPanelInput {
+  /** The same input the on-screen panel builds its option from, minus the screen's theme. */
+  chart: Omit<MetricPanelInput, 'theme'>;
+  /** Names the downloaded file alongside the metric. */
+  runName: string;
+}
+
+/**
+ * Download one panel as a publication-sized PNG.
+ *
+ * The same path as {@link exportRunChart}: an offscreen instance, the light tokens
+ * whatever the UI is set to, `--card` behind it, and the option rebuilt from the data —
+ * so a panel exported while the grid is zoomed is still the whole run.
+ *
+ * Bigger than the 313x150 on screen, because a figure in a report is read at its own size
+ * and a 2x capture of a thumbnail is a thumbnail.
+ */
+export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInput): void {
+  const theme = lightChartTheme();
+  const container = document.createElement('div');
+  const instance = echarts.init(container, undefined, {
+    renderer: 'canvas',
+    width: PANEL_EXPORT_WIDTH_PX,
+    height: PANEL_EXPORT_HEIGHT_PX,
+  });
+
+  try {
+    instance.setOption({
+      ...buildMetricPanelOption({ ...chart, theme }),
+      animation: false,
+      backgroundColor: theme.card,
+      // A wheel binding baked into a published figure is noise.
+      dataZoom: [],
+    });
+    triggerDownload(
+      instance.getDataURL({
+        type: 'png',
+        pixelRatio: EXPORT_PIXEL_RATIO,
+        backgroundColor: theme.card,
+      }),
+      `${slug(runName)}-${slug(chart.metricName)}-${new Date().toISOString().slice(0, 10)}.png`
+    );
+  } finally {
+    instance.dispose();
   }
 }

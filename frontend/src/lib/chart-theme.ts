@@ -29,6 +29,20 @@ export interface ChartTheme {
   card: string;
   /** `--muted-foreground`: secondary text inside a tooltip. */
   mutedForeground: string;
+  /** `--border`: the rule under a plot, which is chrome rather than a chart colour. */
+  border: string;
+  /** `--primary`: the linked cursor and its elapsed-time chip. Never a series. */
+  primary: string;
+  /** `--primary-foreground`: the text on that chip. */
+  primaryForeground: string;
+  /**
+   * `--font-mono`: axis ticks and the cursor chip, which are figures.
+   *
+   * A custom property's `var()` references are substituted at computed-value time, so this
+   * arrives as the family list next/font wrote — a string the canvas renderer can use, not
+   * `var(--font-jetbrains-mono)`.
+   */
+  mono: string;
 }
 
 /**
@@ -49,6 +63,10 @@ export const UNSTYLED_CHART_THEME: ChartTheme = {
   foreground: 'black',
   card: 'white',
   mutedForeground: 'dimgray',
+  border: 'silver',
+  primary: 'teal',
+  primaryForeground: 'white',
+  mono: 'monospace',
 };
 
 /**
@@ -85,6 +103,14 @@ export function readChartTheme(element?: Element | null): ChartTheme {
     foreground: token(styles, '--foreground', UNSTYLED_CHART_THEME.foreground),
     card: token(styles, '--card', UNSTYLED_CHART_THEME.card),
     mutedForeground: token(styles, '--muted-foreground', UNSTYLED_CHART_THEME.mutedForeground),
+    border: token(styles, '--border', UNSTYLED_CHART_THEME.border),
+    primary: token(styles, '--primary', UNSTYLED_CHART_THEME.primary),
+    primaryForeground: token(
+      styles,
+      '--primary-foreground',
+      UNSTYLED_CHART_THEME.primaryForeground
+    ),
+    mono: token(styles, '--font-mono', UNSTYLED_CHART_THEME.mono),
   };
 }
 
@@ -125,6 +151,10 @@ export function chartThemeEquals(left: ChartTheme, right: ChartTheme): boolean {
     left.foreground === right.foreground &&
     left.card === right.card &&
     left.mutedForeground === right.mutedForeground &&
+    left.border === right.border &&
+    left.primary === right.primary &&
+    left.primaryForeground === right.primaryForeground &&
+    left.mono === right.mono &&
     left.series.length === right.series.length &&
     left.series.every((color, slot) => color === right.series[slot])
   );
@@ -172,4 +202,36 @@ export function useChartTheme(): ChartTheme {
   }, []);
 
   return chartTheme;
+}
+
+/**
+ * `color` at `alpha`, in a form zrender can paint.
+ *
+ * The tokens are the only source of colour (rule 5), but a phase band is the token at 4%
+ * and `color-mix(...)` is CSS the canvas renderer cannot parse — it would be dropped and
+ * the band would vanish, or worse, fall back to opaque. So the token's own value is
+ * re-expressed as `rgba()`.
+ *
+ * Hex and `rgb()`/`rgba()` are what `globals.css` and `getComputedStyle` actually produce.
+ * Anything else returns `transparent`: an unrecognised colour drawn at full strength would
+ * be a solid block across the plot, and an invisible band is the safer failure.
+ */
+export function withAlpha(color: string, alpha: number): string {
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(color.trim());
+  if (hex) {
+    const digits = hex[1];
+    const expand = digits.length <= 4 ? (i: number) => digits[i].repeat(2) : (i: number) => digits.slice(i * 2, i * 2 + 2);
+    const [r, g, b] = [0, 1, 2].map((i) => Number.parseInt(expand(i), 16));
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  const rgb = /^rgba?\(([^)]+)\)$/i.exec(color.trim());
+  if (rgb) {
+    const [r, g, b] = rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3);
+    if (r !== undefined && g !== undefined && b !== undefined) {
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+  }
+
+  return 'transparent';
 }
