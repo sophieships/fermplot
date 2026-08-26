@@ -233,7 +233,10 @@ describe('RunsViewContent bulk archive', () => {
   vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
   it('names the selected runs and archives nothing until confirmed', async () => {
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
@@ -373,7 +376,6 @@ describe('RunsViewContent bulk archive', () => {
       'data-placement',
       'floating'
     );
-    vi.unstubAllGlobals();
   });
 
   it('keeps the confirm disabled until a reason is given', async () => {

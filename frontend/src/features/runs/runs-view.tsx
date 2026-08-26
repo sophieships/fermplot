@@ -14,8 +14,6 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
-import { useContainerWidth } from '@/hooks/use-container-width';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
@@ -29,12 +27,13 @@ import { AddColumnPicker } from './components/add-column-picker';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useMeasuredColumnWidths } from './hooks/use-measured-column-widths';
 import { useMetricsCatalog } from './hooks/use-metrics-catalog';
+import { useNarrowContainer } from './hooks/use-narrow-container';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
-import { isNarrowContainer } from './lib/narrow-container';
+import { NARROW_CONTAINER_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
@@ -412,9 +411,7 @@ function RunsViewContent() {
   // beside the footer's two halves, and docks under the table where it does not. Asked of
   // the column itself, for the same reason the table asks its scrollport.
   const columnRef = useRef<HTMLDivElement>(null);
-  const columnWidth = useContainerWidth(columnRef);
-  const viewportNarrow = useIsMobile();
-  const narrowColumn = isNarrowContainer(columnWidth, viewportNarrow);
+  const narrowColumn = useNarrowContainer(columnRef, NARROW_CONTAINER_WIDTH);
 
   // The picker offers the whole metrics reference: a column can name a metric no run on
   // *this page* carries, and those cells honestly read as an em dash.

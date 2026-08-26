@@ -23,12 +23,11 @@ import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useContainerWidth } from '@/hooks/use-container-width';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
+import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
-import { isNarrowContainer } from '../lib/narrow-container';
+import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
@@ -376,11 +375,9 @@ export function RunsTable({
 
   // Asked of the scrollport, not the viewport: beside the expanded sidebar an 800px
   // viewport leaves this box 500 wide, narrower than a 767px viewport leaves it once the
-  // sidebar has gone. The viewport only answers until the box has been measured.
+  // sidebar has gone.
   const containerRef = useRef<HTMLDivElement>(null);
-  const containerWidth = useContainerWidth(containerRef);
-  const viewportNarrow = useIsMobile();
-  const narrow = isNarrowContainer(containerWidth, viewportNarrow);
+  const narrow = useNarrowContainer(containerRef, NARROW_CONTAINER_WIDTH);
   const columns = useMemo(
     () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
     [compareRun, density, metricColumns, narrow, runColumns]

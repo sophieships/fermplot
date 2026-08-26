@@ -367,30 +367,34 @@ describe('the table below the mobile breakpoint', () => {
 
 type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
 
-/** A ResizeObserver the test drives: the scrollport is as wide as the test says. */
-class FakeResizeObserver {
-  static latest: FakeResizeObserver | undefined;
-  constructor(private readonly callback: ResizeCallback) {
-    FakeResizeObserver.latest = this;
-  }
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-  resize(width: number) {
-    this.callback([{ contentRect: { width } }]);
-  }
-}
-
 // The viewport is only a proxy. Beside the expanded sidebar a wide viewport can leave the
 // scrollport narrower than a phone's, and the trend goes by the scrollport.
 describe('the table in a narrow container', () => {
+  const callbacks: ResizeCallback[] = [];
+  const originalWidth = window.innerWidth;
+  const resize = (width: number) =>
+    act(() => {
+      for (const callback of callbacks) callback([{ contentRect: { width } }]);
+    });
+
   beforeEach(() => {
-    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeCallback) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    FakeResizeObserver.latest = undefined;
+    callbacks.length = 0;
+    Object.defineProperty(window, 'innerWidth', { value: originalWidth, writable: true });
   });
 
   it('drops the trend when the scrollport is narrow, whatever the viewport says', () => {
@@ -398,10 +402,10 @@ describe('the table in a narrow container', () => {
     renderTable([run(1)], [entry(1)]);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
 
-    act(() => FakeResizeObserver.latest?.resize(NARROW_CONTAINER_WIDTH - 1));
+    resize(NARROW_CONTAINER_WIDTH - 1);
     expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
 
-    act(() => FakeResizeObserver.latest?.resize(NARROW_CONTAINER_WIDTH));
+    resize(NARROW_CONTAINER_WIDTH);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 
@@ -410,7 +414,16 @@ describe('the table in a narrow container', () => {
     renderTable([run(1)], [entry(1)]);
     expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
 
-    act(() => FakeResizeObserver.latest?.resize(733));
+    resize(733);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  // A collapsed or not-yet-laid-out box reports 0; that is "not measured", not "no room".
+  it('leaves the viewport answering while the scrollport reports no width', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true });
+    renderTable([run(1)], [entry(1)]);
+
+    resize(0);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 });
