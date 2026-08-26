@@ -2,8 +2,11 @@ import { createColumnHelper, type Row } from '@tanstack/react-table';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
+import { RunQualityCell } from '../components/run-quality-cell';
+import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
 import { metricColumnKey } from './metric-columns';
+import { RunStatus } from '../types';
 import type { GroupedRow } from './grouping';
 import type { runsTableFeatures } from '../components/runs-table';
 
@@ -22,14 +25,59 @@ export interface SummaryColumnOptions {
 }
 
 /**
- * The columns that come from `GET /runs/summary`.
+ * The four columns that come from `GET /runs/summary`: quality, the trend, and the
+ * reader's metric columns.
  *
- * Built outside the table so that the table itself stays about geometry, selection and
- * sort — and so a run list rendered without a summary (a test, a first paint) simply has
- * fewer columns rather than columns of placeholders.
+ * They are built outside the table so that the table itself stays about geometry,
+ * selection and sort — and so a run list rendered without a summary (a test, a first
+ * paint) simply has four fewer columns rather than four columns of placeholders.
  */
 export function buildSummaryColumns(options: SummaryColumnOptions) {
   const { summary, byRun, loading, metricColumns } = options;
+  const headline = summary?.sparkline_metric;
+
+  const quality = helper.display({
+    id: 'quality',
+    size: 172,
+    meta: { width: 172 },
+    header: () => 'Quality',
+    cell: ({ row }: { row: SummaryRow }) => {
+      const run = row.original.data;
+      if (!run) return null;
+      return (
+        <RunQualityCell
+          summary={byRun.get(run.id)}
+          loading={loading}
+          running={run.status === RunStatus.RUNNING}
+        />
+      );
+    },
+  });
+
+  const trend = helper.display({
+    id: 'trend',
+    size: 80,
+    meta: {
+      width: 80,
+      droppable: true,
+      fullLabel: headline ? `${headline.name} trend` : undefined,
+    },
+    // The header names the metric the column actually drew, which the server resolved
+    // once for the page. A column called "VCD trend" over a corpus with no cell counting
+    // would be a lie told fifty times.
+    header: () => (headline ? `${shortMetricName(headline.name)} trend` : 'Trend'),
+    cell: ({ row }: { row: SummaryRow }) => {
+      const run = row.original.data;
+      if (!run) return null;
+      return (
+        <RunSparkline
+          sparkline={byRun.get(run.id)?.sparkline}
+          loading={loading}
+          metricName={headline?.name}
+        />
+      );
+    },
+  });
 
   const metrics = metricColumns.map((column) => {
     const resolved = summary?.columns.find(
@@ -81,7 +129,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     });
   });
 
-  return metrics;
+  return [quality, trend, ...metrics];
 }
 
 function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {

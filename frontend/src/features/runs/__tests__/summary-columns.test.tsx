@@ -23,13 +23,18 @@ function entry(index: number, overrides: Partial<RunSummaryEntry> = {}): RunSumm
     run_id: `run-${index}`,
     quality: { good: 100, suspect: 2, bad: 0 },
     mappings_to_review: 0,
+    sparkline: {
+      times: [0, 1, 2, 3],
+      values: [1, 4, 2, 9],
+      original_point_count: 400,
+    },
     metrics: [{ code: 'titer', aggregation: 'last', value: 14.82, unit: 'g/L' }],
     ...overrides,
   };
 }
 
 const RESPONSE: RunSummaryResponse = {
-  sparkline_metric: null,
+  sparkline_metric: { code: 'vcd', name: 'Viable cell density', unit: '10⁶ cells/mL' },
   columns: [{ code: 'titer', name: 'Titer', aggregation: 'last', unit: 'g/L' }],
   runs: [],
 };
@@ -62,8 +67,52 @@ describe('summary columns', () => {
     expect(header).toHaveTextContent('Titer');
     expect(header).toHaveTextContent('g/L');
     expect(header).toHaveTextContent('last');
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('14.82');
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).not.toHaveTextContent('g/L');
+    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('14.82');
+    expect(within(dataRows()[0]).getAllByRole('cell')[5]).not.toHaveTextContent('g/L');
+  });
+
+  // The header names the metric the server actually resolved, so a corpus with no cell
+  // counting does not get a column called "VCD trend" over some other metric's curve.
+  it('names the resolved headline metric in the trend header', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    expect(
+      screen.getByRole('columnheader', { name: 'Viable cell density trend' })
+    ).toBeInTheDocument();
+  });
+
+  it('shows the quality glyph and its count, never colour alone', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    const cell = within(dataRows()[0]).getAllByRole('cell')[3];
+    expect(cell).toHaveTextContent('2 suspect');
+    expect(cell).toHaveTextContent('0 bad');
+    expect(cell).toHaveTextContent('!');
+  });
+
+  it('reads Clean when a run has no suspect or bad measurements', () => {
+    renderTable([run(1)], [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]);
+
+    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean');
+  });
+
+  // A run with nothing ingested says why rather than showing three zeroes it does not
+  // have.
+  it('says why a run has no measurements instead of counting to zero', () => {
+    renderTable(
+      [run(1)],
+      [
+        entry(1, {
+          quality: { good: 0, suspect: 0, bad: 0 },
+          mappings_to_review: 23,
+          sparkline: null,
+        }),
+      ]
+    );
+
+    const cell = within(dataRows()[0]).getAllByRole('cell')[3];
+    expect(cell).toHaveTextContent('23 mappings to review');
+    expect(cell).not.toHaveTextContent('0 bad');
   });
 
   it('leaves an em dash with a reason where a run has no value', () => {
@@ -72,7 +121,7 @@ describe('summary columns', () => {
       [entry(1, { metrics: [{ code: 'titer', aggregation: 'last', value: null }] })]
     );
 
-    const cell = within(dataRows()[0]).getAllByRole('cell')[3];
+    const cell = within(dataRows()[0]).getAllByRole('cell')[5];
     expect(cell).toHaveTextContent('—');
     expect(within(cell).getByTitle('No Titer recorded for this run.')).toBeInTheDocument();
   });
@@ -86,7 +135,37 @@ describe('summary columns', () => {
       ]
     );
 
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('14.82');
-    expect(within(dataRows()[1]).getAllByRole('cell')[3]).toHaveTextContent('4.00');
+    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('14.82');
+    expect(within(dataRows()[1]).getAllByRole('cell')[5]).toHaveTextContent('4.00');
+  });
+
+  // A run still producing data has no final count, so the cell does not claim one.
+  it('says "Clean so far" while a run is still running', () => {
+    renderTable(
+      [run(1, { status: RunStatus.RUNNING })],
+      [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]
+    );
+
+    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean so far');
+  });
+
+  // Fifty ECharts instances for a mark 40px wide with no axes and no interaction is the
+  // thing this column exists to avoid.
+  it('draws fifty sparklines as inline SVG and no canvases at all', () => {
+    const runs = Array.from({ length: 50 }, (_, index) => run(index));
+    const entries = runs.map((_, index) => entry(index));
+    const { container } = renderTable(runs, entries);
+
+    expect(dataRows()).toHaveLength(50);
+    expect(container.querySelectorAll('tbody svg[role="img"]')).toHaveLength(50);
+    expect(container.querySelectorAll('canvas')).toHaveLength(0);
+  });
+
+  it('says what the trend is a trend of, for a reader who cannot see it', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    expect(
+      screen.getByRole('img', { name: 'Viable cell density trend over 400 readings' })
+    ).toBeInTheDocument();
   });
 });
