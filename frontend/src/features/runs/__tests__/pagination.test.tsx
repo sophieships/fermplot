@@ -50,12 +50,17 @@ describe('Paging the runs table', () => {
 
     it('keeps its header and says so when there is nothing to list', () => {
       renderWithProviders(
-        <RunsTable runs={[]} onSelectionChange={mockOnSelectionChange} groupBy="none" />
+        <RunsTable
+          runs={[]}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+          emptyBody={<p>Nothing here</p>}
+        />
       );
 
       expect(dataRows()).toHaveLength(0);
-      expect(screen.getAllByRole('columnheader')).toHaveLength(10);
-      expect(screen.getByText('No runs found')).toBeInTheDocument();
+      expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+      expect(screen.getByText('Nothing here')).toBeInTheDocument();
       expect(
         screen.getByRole('checkbox', { name: 'Select all runs on this page' })
       ).toBeDisabled();
@@ -130,11 +135,13 @@ describe('Paging the runs table', () => {
   });
 
   describe('Cells', () => {
+    // Six columns, in the spec's order: select, Run, Status, Started, Duration, actions.
+    // Program and site are the Run cell's second line rather than columns of their own,
+    // which is what buys the width the quality and metric columns need.
     it('prints the columns the reader came for', () => {
       const run = generateTestRuns(1)[0];
       run.program = 'mAb-1';
       run.site = 'Basel';
-      run.scaleL = 250;
       run.durationHours = 36;
 
       renderWithProviders(
@@ -143,13 +150,30 @@ describe('Paging the runs table', () => {
 
       const [row] = dataRows();
       const cells = within(row).getAllByRole('cell');
+      expect(cells[1]).toHaveTextContent(run.name);
+      expect(cells[1]).toHaveTextContent('mAb-1 · Basel');
       expect(cells[3]).toHaveTextContent(formatRunDate(run.startTime));
-      expect(cells[4]).toHaveTextContent(formatRunDate(run.endTime));
-      expect(cells[5]).toHaveTextContent(formatDuration(36));
-      expect(cells[6]).toHaveTextContent(formatRunDate(run.createdAt));
-      expect(cells[7]).toHaveTextContent('mAb-1');
-      expect(cells[8]).toHaveTextContent('Basel');
-      expect(cells[9]).toHaveTextContent('250');
+      expect(cells[4]).toHaveTextContent(formatDuration(36));
+    });
+
+    it('drops the second line in compact density', () => {
+      const run = generateTestRuns(1)[0];
+      run.program = 'mAb-1';
+      run.site = 'Basel';
+
+      renderWithProviders(
+        <RunsTable
+          runs={[run]}
+          onSelectionChange={mockOnSelectionChange}
+          groupBy="none"
+          density="compact"
+        />
+      );
+
+      const [row] = dataRows();
+      const cells = within(row).getAllByRole('cell');
+      expect(cells[1]).toHaveTextContent(run.name);
+      expect(cells[1]).not.toHaveTextContent('mAb-1 · Basel');
     });
 
     it('leaves a dash where a run has nothing to report', () => {
@@ -166,8 +190,6 @@ describe('Paging the runs table', () => {
       const cells = within(row).getAllByRole('cell');
       expect(cells[3]).toHaveTextContent('--');
       expect(cells[4]).toHaveTextContent('--');
-      expect(cells[5]).toHaveTextContent('--');
-      expect(cells[7]).toHaveTextContent('--');
     });
 
     it('badges the status as a word, not a raw enum', () => {

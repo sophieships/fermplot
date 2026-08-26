@@ -101,7 +101,7 @@ describe('Selection Functionality', () => {
       expect(table).toBeInTheDocument();
       expect(screen.queryByRole('grid')).toBeNull();
       expect(screen.queryByRole('gridcell')).toBeNull();
-      expect(screen.getAllByRole('columnheader')).toHaveLength(10);
+      expect(screen.getAllByRole('columnheader')).toHaveLength(6);
     });
 
     it('should call selection change callback when row checkbox is clicked', async () => {
@@ -208,10 +208,13 @@ describe('Selection Functionality', () => {
       await user.keyboard(' ');
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1']));
 
-      // Tab leaves the checkbox for the row's own link, then the next row's checkbox --
-      // ordinary document order, because there is no roving focus to escape from.
+      // Tab leaves the checkbox for the row's own link, then its two row actions, then
+      // the next row's checkbox -- ordinary document order, because there is no roving
+      // focus to escape from.
       await user.tab();
       expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toHaveFocus();
+      await user.tab();
+      await user.tab();
       await user.tab();
       expect(runCheckbox('BPR-2024-002')).toHaveFocus();
 
@@ -234,17 +237,7 @@ describe('Selection Functionality', () => {
       const headerCheckbox = screen.getByRole('checkbox', { name: 'Select all runs on this page' });
       headerCheckbox.focus();
 
-      for (const label of [
-        'Name',
-        'Status',
-        'Start Time',
-        'End Time',
-        'Duration',
-        'Created At',
-        'Program',
-        'Site',
-        'Scale (L)',
-      ]) {
+      for (const label of ['Run', 'Status', 'Started', 'Duration']) {
         await user.tab();
         expect(screen.getByRole('button', { name: label })).toHaveFocus();
       }
@@ -263,7 +256,7 @@ describe('Selection Functionality', () => {
 
       const groupRows = screen
         .getAllByRole('row')
-        .filter((row) => within(row).queryByRole('button', { expanded: false }) !== null);
+        .filter((row) => within(row).queryByRole('button', { expanded: true }) !== null);
 
       expect(groupRows.length).toBeGreaterThan(0);
       for (const row of groupRows) {
@@ -273,78 +266,71 @@ describe('Selection Functionality', () => {
   });
 
   describe('Selection Toolbar', () => {
-    it('should display correct selection count', () => {
-      const selectedCount = 3;
-      const mockOnClearSelection = vi.fn();
-      const mockOnExport = vi.fn();
-
-      renderWithProviders(
+    function renderToolbar(props: Partial<Parameters<typeof SelectionToolbar>[0]> = {}) {
+      return renderWithProviders(
         <SelectionToolbar
-          selectedCount={selectedCount}
-          onClearSelection={mockOnClearSelection}
-          onExport={mockOnExport}
+          selectedCount={3}
+          compareLimit={12}
+          onClearSelection={vi.fn()}
+          onExport={vi.fn()}
+          onCompare={vi.fn()}
+          {...props}
         />
       );
+    }
 
-      expect(screen.getByText('3 runs selected')).toBeInTheDocument();
+    it('should display correct selection count', () => {
+      renderToolbar();
+
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('3 runs selected');
     });
 
     it('should display singular form for single selection', () => {
-      renderWithProviders(
-        <SelectionToolbar selectedCount={1} onClearSelection={vi.fn()} onExport={vi.fn()} />
-      );
+      renderToolbar({ selectedCount: 1 });
 
-      expect(screen.getByText('1 run selected')).toBeInTheDocument();
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 run selected');
     });
 
     it('should not render when no items are selected', () => {
-      renderWithProviders(
-        <SelectionToolbar selectedCount={0} onClearSelection={vi.fn()} onExport={vi.fn()} />
-      );
+      renderToolbar({ selectedCount: 0 });
 
-      // The component returns null when selectedCount is 0, so it won't render any toolbar content
-      expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /clear selection/i })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('runs-selection-toolbar')).not.toBeInTheDocument();
+    });
+
+    // The cap is stated while there is still room, not only once Compare refuses.
+    it('says how much of the compare cohort the selection has spent', () => {
+      renderToolbar({ selectedCount: 4 });
+
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent(
+        'of 12 Compare allows'
+      );
     });
 
     it('should call clear selection when clear button is clicked', async () => {
       const user = userEvent.setup();
       const mockOnClearSelection = vi.fn();
 
-      renderWithProviders(
-        <SelectionToolbar
-          selectedCount={3}
-          onClearSelection={mockOnClearSelection}
-          onExport={vi.fn()}
-        />
-      );
+      renderToolbar({ onClearSelection: mockOnClearSelection });
 
-      const clearButton = screen.getByRole('button', { name: /clear selection/i });
-      await user.click(clearButton);
+      await user.click(screen.getByRole('button', { name: 'Clear' }));
 
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
-    it('visibly describes why comparison is disabled', () => {
-      const reason = 'Comparisons are limited to 12 runs. Clear selections to continue.';
-      renderWithProviders(
-        <SelectionToolbar
-          selectedCount={13}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-          onCompare={vi.fn()}
-          compareDisabledReason={reason}
-        />
-      );
+    it('disables Compare past the cohort cap and says by how much', () => {
+      renderToolbar({ selectedCount: 13 });
 
-      expect(screen.getByText(reason)).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(reason);
+      const compare = screen.getByTestId('compare-runs-button');
+      expect(compare).toBeDisabled();
+      expect(
+        screen.getByText('Compare takes at most 12 runs; 13 are selected.')
+      ).toBeInTheDocument();
     });
 
-    it('offers no archive control until a handler is passed', () => {
-      renderWithProviders(
-        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
-      );
+    // Absent, not disabled: a greyed-out Archive invites a reader to work out why, and
+    // "you are not an admin" is not something they can act on from this bar.
+    it('offers no archive control at all without a handler', () => {
+      renderToolbar();
 
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
     });
@@ -352,14 +338,7 @@ describe('Selection Functionality', () => {
     it('calls the archive handler', async () => {
       const user = userEvent.setup();
       const onArchive = vi.fn();
-      renderWithProviders(
-        <SelectionToolbar
-          selectedCount={2}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-          onArchive={onArchive}
-        />
-      );
+      renderToolbar({ selectedCount: 2, onArchive });
 
       // "Archive", because DELETE /runs/{id} sets status='archived' and hard-deletes
       // nothing — the label has to describe what the route actually does.
@@ -367,41 +346,14 @@ describe('Selection Functionality', () => {
       expect(onArchive).toHaveBeenCalledOnce();
     });
 
-    it('visibly describes why archiving is disabled', () => {
-      const reason = 'Archiving a run needs the admin role in this workspace.';
-      renderWithProviders(
-        <SelectionToolbar
-          selectedCount={2}
-          onClearSelection={vi.fn()}
-          onExport={vi.fn()}
-          onArchive={vi.fn()}
-          archiveDisabledReason={reason}
-        />
-      );
-
-      const button = screen.getByRole('button', { name: 'Archive' });
-      expect(button).toBeDisabled();
-      expect(screen.getByText(reason)).toBeVisible();
-      expect(button).toHaveAccessibleDescription(reason);
-    });
-
-    it('should call export with correct format when export buttons are clicked', async () => {
+    it('exports the selection as CSV', async () => {
       const user = userEvent.setup();
       const mockOnExport = vi.fn();
 
-      renderWithProviders(
-        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={mockOnExport} />
-      );
+      renderToolbar({ selectedCount: 2, onExport: mockOnExport });
 
-      // Test CSV export
-      const csvButton = screen.getByRole('button', { name: /export csv/i });
-      await user.click(csvButton);
+      await user.click(screen.getByRole('button', { name: 'Export CSV' }));
       expect(mockOnExport).toHaveBeenCalledWith('csv');
-
-      // Test JSON export
-      const jsonButton = screen.getByRole('button', { name: /export json/i });
-      await user.click(jsonButton);
-      expect(mockOnExport).toHaveBeenCalledWith('json');
     });
   });
 
@@ -575,36 +527,16 @@ describe('Selection Functionality', () => {
         />
       );
 
-      expect(screen.queryAllByRole('checkbox', { name: /^Select BPR/ })).toHaveLength(0);
+      // Groups open by default, so the runs are there to be selected straight away.
+      const [firstGroup] = screen.getAllByRole('button', { expanded: true });
+      expect(runCheckbox('BPR-2024-001')).toBeInTheDocument();
 
-      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
       await user.click(firstGroup);
 
-      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
-      // test-exp-1 holds runs 1 and 4; both arrive with the group, both selectable.
-      expect(dataRows()).toHaveLength(2);
-      expect(runCheckbox('BPR-2024-001')).toBeInTheDocument();
+      expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
+      // test-exp-1 holds runs 1 and 4; folding the group takes both out of reach.
+      expect(screen.queryByRole('checkbox', { name: 'Select BPR-2024-001' })).toBeNull();
     });
   });
 
-  describe('Export with Selection', () => {
-    it('should call export function when export buttons are clicked', async () => {
-      const user = userEvent.setup();
-      const mockExport = vi.fn();
-
-      renderWithProviders(
-        <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={mockExport} />
-      );
-
-      // Test CSV export
-      const csvButton = screen.getByRole('button', { name: /export csv/i });
-      await user.click(csvButton);
-      expect(mockExport).toHaveBeenCalledWith('csv');
-
-      // Test JSON export
-      const jsonButton = screen.getByRole('button', { name: /export json/i });
-      await user.click(jsonButton);
-      expect(mockExport).toHaveBeenCalledWith('json');
-    });
-  });
 });

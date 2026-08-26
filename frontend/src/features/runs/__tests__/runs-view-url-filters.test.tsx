@@ -144,10 +144,11 @@ describe('RunsView with a sort in the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    const header = await screen.findByRole('button', { name: 'Start Time' });
-    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+    const header = await screen.findByRole('button', { name: 'Started' });
+    // The default order is visible before anything is clicked: Started, descending.
+    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
       'aria-sort',
-      'none'
+      'descending'
     );
 
     await user.click(header);
@@ -159,7 +160,7 @@ describe('RunsView with a sort in the URL', () => {
         expect.anything()
       )
     );
-    expect(screen.getByRole('columnheader', { name: /Start Time/ })).toHaveAttribute(
+    expect(screen.getByRole('columnheader', { name: /Started/ })).toHaveAttribute(
       'aria-sort',
       'ascending'
     );

@@ -114,11 +114,18 @@ describe('SelectionToolbar — Compare entry point', () => {
     expect(screen.getByTestId('compare-runs-button')).toBeInTheDocument();
   });
 
-  it('does not render Compare button when onCompare is not provided', () => {
+  // Compare is the selection bar's reason to exist, so it is always there — what changes
+  // is whether the cohort cap lets it be pressed.
+  it('disables Compare past the cohort cap', () => {
     renderWithProviders(
-      <SelectionToolbar selectedCount={2} onClearSelection={vi.fn()} onExport={vi.fn()} />
+      <SelectionToolbar
+        selectedCount={13}
+        onClearSelection={vi.fn()}
+        onExport={vi.fn()}
+        onCompare={vi.fn()}
+      />
     );
-    expect(screen.queryByTestId('compare-runs-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('compare-runs-button')).toBeDisabled();
   });
 
   it('calls onCompare when Compare button is clicked', async () => {

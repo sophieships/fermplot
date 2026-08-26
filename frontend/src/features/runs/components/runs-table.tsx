@@ -2,7 +2,6 @@
 
 import {
   IconArrowsSort,
-  IconDatabase,
   IconSortAscending,
   IconSortDescending,
 } from '@tabler/icons-react';
@@ -21,42 +20,46 @@ import {
 } from '@tanstack/react-table';
 import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
-import { EmptyState } from '@/components/empty-state';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import type { RunSortField, RunSortOrder } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
-import type { GroupingOption, RunView } from '../types';
+import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
-/** The order the list is in, or `null` for the server's default (newest first). */
+/** The order the list is in, or `null` for the list's own default (newest started first). */
 export type RunsSort = { field: RunSortField; order: RunSortOrder } | null;
 
 /**
- * What a column needs beyond its cell: how to align it, and nothing else.
+ * The order a list with nothing in `?sort=` is in.
  *
- * Sortability is not here — a column is sortable exactly when its id is one of the
- * server's allowlisted sort fields, which is a property of the id itself.
+ * Started descending, per the runs-list spec — "sort state is visible, never inferred", so
+ * the default has to be a column the header can point at. Runs with no absolute start sink
+ * to the end (`nullslast`, `backend/app/api/endpoints/runs.py`), which is where rows that
+ * have nothing to say about the ordering belong.
  */
+export const DEFAULT_RUNS_SORT = { field: 'start_time', order: 'desc' } as const satisfies
+  NonNullable<RunsSort>;
+
 interface RunsColumnMeta {
   align?: 'right';
+  /** The mono unit line under a metric column's name. */
+  unit?: string;
+  /** The aggregation line under it — `last`, `max`. */
+  aggregation?: string;
+  /** Pinned columns keep their own background so they cover the cells scrolling under. */
+  pinned?: 'select' | 'name';
+  /** Fixed width in px, straight from the spec's column table. */
+  width: number;
+  /** Dropped first when the container narrows. */
+  droppable?: boolean;
 }
 
 // Only what this table uses. No sorted, filtered, grouped or paginated row model is
 // registered: the server does all four, so the core row model renders the page it sent,
-// in the order it sent it. `columnSizingFeature` supplies the numeric widths the fixed
-// table layout below applies; it replaces three `setTimeout`s and a `window.resize`
-// listener that measured the DOM and wrote widths back into it.
+// in the order it sent it.
 const features = tableFeatures({
   rowSelectionFeature,
   rowSortingFeature,
@@ -87,17 +90,6 @@ function groupRegionId(groupKey: string): string {
   return `runs-group-${groupKey}`;
 }
 
-/**
- * A date cell: the day in the reader's zone, with the exact instant on hover.
- *
- * Not `toISOString()`: the table printed UTC while run detail printed the reader's clock,
- * so one run's Started read as two different times on two screens (#559).
- */
-function dateCell(date: Date | undefined) {
-  return <span title={runTimestampTitle(date)}>{formatRunDate(date)}</span>;
-}
-
-
 export function mergeVisibleSelection(
   selectedIds: Set<string>,
   representedIds: Set<string>,
@@ -110,117 +102,136 @@ export function mergeVisibleSelection(
   return merged;
 }
 
-/** A run cell's value, or the em-dash-free placeholder the table has always used. */
-function orDash(value: string | number | undefined | null): string {
-  return value === undefined || value === null || value === '' ? '--' : String(value);
+/** Right-aligned figures, so two rows' digits line up under each other. */
+const NUMERIC_CELL = 'text-right font-variant-numeric tabular-nums';
+
+/**
+ * The ten columns, in the spec's order and at the spec's widths.
+ *
+ * Built per render rather than declared once because the row actions need the caller's
+ * navigation and the metric columns are chosen by the reader.
+ */
+function buildColumns(options: {
+  density: RunsDensity;
+  onCompareRun: (run: RunView) => void;
+  extraColumns: readonly ReturnType<typeof helper.display>[];
+}) {
+  const { density, onCompareRun, extraColumns } = options;
+  return helper.columns([
+    helper.display({
+      id: 'select',
+      size: 36,
+      meta: { width: 36, pinned: 'select' },
+      header: () => null,
+      cell: () => null,
+    }),
+    helper.accessor((row) => row.data?.name, {
+      id: 'name',
+      header: 'Run',
+      size: 204,
+      meta: { width: 204, pinned: 'name' },
+      cell: ({ row }) => {
+        const run = row.original.data;
+        if (!run) return null;
+        const second = [run.program, run.site].filter(Boolean).join(' · ');
+        return (
+          <>
+            <Link
+              href={`/runs/${run.id}`}
+              // No prefetch. There is no loading.tsx above /runs/[id], so Next prefetches
+              // the whole RSC payload for every row that scrolls into view — one page fired
+              // ten of them at once and the origin shed three with a 503.
+              prefetch={false}
+              className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {run.name}
+            </Link>
+            {density === 'comfortable' && second ? (
+              <span className="text-muted-foreground mt-px block truncate text-xs leading-tight">
+                {second}
+              </span>
+            ) : null}
+          </>
+        );
+      },
+    }),
+    helper.accessor((row) => row.data?.status, {
+      id: 'status',
+      header: 'Status',
+      size: 92,
+      meta: { width: 92 },
+      cell: ({ row }) => {
+        const status = row.original.data?.status;
+        return status ? <StatusBadge status={status} className="h-5 px-2 py-0" /> : null;
+      },
+    }),
+    ...extraColumns,
+    helper.accessor((row) => row.data?.startTime, {
+      id: 'start_time',
+      header: 'Started',
+      size: 112,
+      meta: { width: 112 },
+      cell: ({ row }) => {
+        const startTime = row.original.data?.startTime;
+        return (
+          <span className="font-mono text-[13px] tabular-nums" title={runTimestampTitle(startTime)}>
+            {formatRunDate(startTime)}
+          </span>
+        );
+      },
+    }),
+    helper.accessor((row) => row.data?.durationHours, {
+      id: 'duration_hours',
+      header: 'Duration',
+      size: 88,
+      meta: { width: 88 },
+      cell: ({ row }) => (
+        <span className="font-mono text-[13px] tabular-nums">
+          {formatDuration(row.original.data?.durationHours)}
+        </span>
+      ),
+    }),
+    helper.display({
+      id: 'actions',
+      size: 100,
+      meta: { width: 100, align: 'right' },
+      header: () => <span className="sr-only">Row actions</span>,
+      cell: ({ row }) => {
+        const run = row.original.data;
+        if (!run) return null;
+        return (
+          // Revealed by hover *and* focus-within, never hover-only: a keyboard reader
+          // tabbing into the row has to be shown the same two actions a pointer gets.
+          <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+            <Link
+              href={`/runs/${run.id}`}
+              prefetch={false}
+              onClick={(event) => event.stopPropagation()}
+              className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
+            >
+              Open
+            </Link>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onCompareRun(run);
+              }}
+              className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
+            >
+              Compare
+            </button>
+          </span>
+        );
+      },
+    }),
+  ]);
 }
 
-const NUMERIC_CELL = 'text-right font-mono tabular-nums';
-
-const columns = helper.columns([
-  helper.display({
-    id: 'select',
-    size: 44,
-    minSize: 44,
-    header: () => null,
-    cell: () => null,
-  }),
-  helper.accessor((row) => row.data?.name, {
-    id: 'name',
-    header: 'Name',
-    size: 240,
-    minSize: 160,
-    cell: ({ row }) => {
-      const run = row.original.data;
-      if (!run) return null;
-      return (
-        <Link
-          href={`/runs/${run.id}`}
-          // No prefetch. There is no loading.tsx above /runs/[id], so Next prefetches the
-          // whole RSC payload for every row that scrolls into view — one page of results
-          // fired ten of them at once and the origin shed three with a 503. A run page is
-          // opened one at a time and its data is fetched client-side anyway, so the
-          // speculative render buys nothing.
-          prefetch={false}
-          className="font-medium text-primary underline-offset-4 hover:underline"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {run.name}
-        </Link>
-      );
-    },
-  }),
-  helper.accessor((row) => row.data?.status, {
-    id: 'status',
-    header: 'Status',
-    size: 130,
-    minSize: 110,
-    cell: ({ row }) => {
-      const status = row.original.data?.status;
-      return status ? <StatusBadge status={status} className="text-xs" /> : null;
-    },
-  }),
-  helper.accessor((row) => row.data?.startTime, {
-    id: 'start_time',
-    header: 'Start Time',
-    size: 150,
-    minSize: 130,
-    cell: ({ row }) => dateCell(row.original.data?.startTime),
-  }),
-  helper.accessor((row) => row.data?.endTime, {
-    id: 'end_time',
-    header: 'End Time',
-    size: 150,
-    minSize: 130,
-    cell: ({ row }) => dateCell(row.original.data?.endTime),
-  }),
-  helper.accessor((row) => row.data?.durationHours, {
-    id: 'duration_hours',
-    header: 'Duration',
-    size: 110,
-    minSize: 100,
-    meta: { align: 'right' },
-    cell: ({ row }) => formatDuration(row.original.data?.durationHours),
-  }),
-  helper.accessor((row) => row.data?.createdAt, {
-    id: 'created_at',
-    header: 'Created At',
-    size: 150,
-    minSize: 130,
-    cell: ({ row }) => dateCell(row.original.data?.createdAt),
-  }),
-  helper.accessor((row) => row.data?.program, {
-    id: 'program',
-    header: 'Program',
-    size: 130,
-    minSize: 110,
-    cell: ({ row }) => orDash(row.original.data?.program),
-  }),
-  helper.accessor((row) => row.data?.site, {
-    id: 'site',
-    header: 'Site',
-    size: 110,
-    minSize: 90,
-    cell: ({ row }) => orDash(row.original.data?.site),
-  }),
-  helper.accessor((row) => row.data?.scaleL, {
-    id: 'scale_l',
-    header: 'Scale (L)',
-    size: 110,
-    minSize: 90,
-    meta: { align: 'right' },
-    cell: ({ row }) => orDash(row.original.data?.scaleL),
-  }),
-]);
-
-/** Row heights, as classes rather than the pixel options a canvas grid needed. */
 const DENSITY_ROW_CLASS = {
   compact: 'h-7',
   comfortable: 'h-[38px]',
-} as const;
-const DENSITY_HEAD_CLASS = {
-  compact: 'h-[30px]',
-  comfortable: 'h-10',
 } as const;
 
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
@@ -231,14 +242,22 @@ interface RunsTableProps {
   onRowClick?: (run: RunView) => void;
   selectedRunIds?: Set<string>;
   onSelectionChange: (selectedIds: Set<string>) => void;
+  /** Compare this one run, from its row. */
+  onCompareRun?: (run: RunView) => void;
   groupBy: GroupingOption;
-  density?: 'comfortable' | 'compact';
+  density?: RunsDensity;
   /** Experiment names by id, for the group headers when grouping by experiment. */
   experimentNames?: ReadonlyMap<string, string>;
-  /** The order the server applied, or `null` for its default. */
+  /** The order the server applied, or `null` for the list's default. */
   sort?: RunsSort;
   /** Absent, the headers are plain text: there is nowhere for a sort to be recorded. */
   onSortChange?: (sort: RunsSort) => void;
+  /** Columns the reader added, spliced in after Status. */
+  extraColumns?: readonly ReturnType<typeof helper.display>[];
+  /** Rendered in the table card's footer, under the scrollport. */
+  footer?: React.ReactNode;
+  /** Rendered in place of the rows — the "no matches" message. */
+  emptyBody?: React.ReactNode;
 }
 
 export function RunsTable({
@@ -247,17 +266,31 @@ export function RunsTable({
   onRowClick,
   selectedRunIds = new Set(),
   onSelectionChange,
+  onCompareRun,
   groupBy,
   density = 'comfortable',
   experimentNames,
   sort = null,
   onSortChange,
+  extraColumns = [],
+  footer,
+  emptyBody,
 }: RunsTableProps) {
-  // Expansion is the table's own business: it is a view state of the rows on screen, not
-  // something the server or the URL has an opinion about.
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  // Groups open by default: a grouped list whose groups are all shut shows the reader a
+  // list of headings where they asked for their runs.
+  const [closedGroups, setClosedGroups] = useState<Set<string>>(() => new Set());
+  const openGroups = useMemo(() => {
+    const keys = new Set<string>();
+    for (const row of groupData(runs, groupBy, new Set(), experimentNames)) {
+      if (row.rowType === 'group' && row.groupKey && !closedGroups.has(row.groupKey)) {
+        keys.add(row.groupKey);
+      }
+    }
+    return keys;
+  }, [closedGroups, experimentNames, groupBy, runs]);
+
   const toggleGroup = useCallback(
-    (groupKey: string) => setOpenGroups((previous) => toggleGroupExpansion(previous, groupKey)),
+    (groupKey: string) => setClosedGroups((previous) => toggleGroupExpansion(previous, groupKey)),
     []
   );
 
@@ -274,9 +307,18 @@ export function RunsTable({
     [displayData]
   );
 
+  const compareRun = useCallback(
+    (run: RunView) => onCompareRun?.(run),
+    [onCompareRun]
+  );
+
+  const columns = useMemo(
+    () => buildColumns({ density, onCompareRun: compareRun, extraColumns }),
+    [compareRun, density, extraColumns]
+  );
+
   // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in
-  // `useRunsSelection`, which is why a selection survives paging (#463). Every write goes
-  // back out through `mergeVisibleSelection` so rows the reader cannot see are untouched.
+  // `useRunsSelection`, which is why a selection survives paging (#463).
   const rowSelection = useMemo(() => {
     const selection: RowSelectionState = {};
     for (const runId of pageRunIds) {
@@ -285,10 +327,10 @@ export function RunsTable({
     return selection;
   }, [pageRunIds, selectedRunIds]);
 
-  const sorting = useMemo<SortingState>(
-    () => (sort ? [{ id: sort.field, desc: sort.order === 'desc' }] : []),
-    [sort]
-  );
+  const sorting = useMemo<SortingState>(() => {
+    const applied = sort ?? DEFAULT_RUNS_SORT;
+    return [{ id: applied.field, desc: applied.order === 'desc' }];
+  }, [sort]);
 
   const onSortingChange = useCallback(
     (updater: Updater<SortingState>) => {
@@ -296,6 +338,15 @@ export function RunsTable({
       const next = typeof updater === 'function' ? updater(sorting) : updater;
       const [first]: (ColumnSort | undefined)[] = next;
       if (!first || !SORT_FIELDS.has(first.id)) {
+        onSortChange(null);
+        return;
+      }
+      // Asking for the default order again is asking for no order at all, so the URL stays
+      // clean and a shared link says only what was chosen.
+      if (
+        first.id === DEFAULT_RUNS_SORT.field &&
+        (first.desc ? 'desc' : 'asc') === DEFAULT_RUNS_SORT.order
+      ) {
         onSortChange(null);
         return;
       }
@@ -319,13 +370,13 @@ export function RunsTable({
     data: displayData,
     getRowId: (row) =>
       row.rowType === 'data' && row.data ? `run-${row.data.id}` : `group-${row.groupKey}`,
-    // The server sorts and pages; the table renders what arrived. Without a sorted or
-    // paginated row model these flags are belt and braces, but they are also the contract
-    // a future reader needs to see before adding one.
     manualSorting: true,
     enableSorting: Boolean(onSortChange),
-    // First click ascending, then descending, then back to the server's default order.
     sortDescFirst: false,
+    // No third "unsorted" step: the list always has an order and the header always says
+    // which, so a cycle through nothing would show a header pointing at no column while
+    // the rows were still sorted by Started.
+    enableSortingRemoval: false,
     enableMultiSort: false,
     enableRowSelection: (row: Row<typeof features, GroupedRow>) => row.original.rowType === 'data',
     enableSubRowSelection: false,
@@ -335,160 +386,207 @@ export function RunsTable({
   });
 
   const rows = table.getRowModel().rows;
-  const columnCount = table.getAllLeafColumns().length;
+  const leafColumns = table.getAllLeafColumns();
+  const columnCount = leafColumns.length;
+  const minWidth = leafColumns.reduce(
+    (total, column) => total + (column.columnDef.meta?.width ?? column.getSize()),
+    0
+  );
   const rowClass = DENSITY_ROW_CLASS[density];
   const allSelected = pageRunIds.length > 0 && pageRunIds.every((id) => selectedRunIds.has(id));
   const someSelected = !allSelected && pageRunIds.some((id) => selectedRunIds.has(id));
 
+  /** Pinned cells sit over the cells scrolling beneath, so they carry their own surface. */
+  const cellClass = (meta: RunsColumnMeta | undefined, selected: boolean) =>
+    cn(
+      'h-inherit truncate border-b px-2.5 py-0 align-middle',
+      selected ? 'bg-accent' : 'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
+      meta?.align === 'right' && NUMERIC_CELL,
+      meta?.pinned === 'select' && 'sticky left-0 z-1',
+      meta?.pinned === 'name' && 'sticky left-9 z-1'
+    );
+
   const renderDataRow = (row: Row<typeof features, GroupedRow>) => {
     const run = row.original.data;
     if (!run) return null;
+    const selected = row.getIsSelected();
     return (
-      <TableRow
+      <tr
         key={row.id}
         id={`runs-row-${run.id}`}
-        data-state={row.getIsSelected() ? 'selected' : undefined}
-        className={rowClass}
+        data-state={selected ? 'selected' : undefined}
+        className={cn('group/row', rowClass)}
         onClick={() => onRowClick?.(run)}
       >
-        <TableCell className="px-2 py-0">
+        <td className={cellClass({ width: 36, pinned: 'select' }, selected)}>
           <Checkbox
             aria-label={`Select ${run.name}`}
-            checked={row.getIsSelected()}
+            checked={selected}
             onCheckedChange={(checked) => row.toggleSelected(checked === true)}
             onClick={(event) => event.stopPropagation()}
           />
-        </TableCell>
+        </td>
         {row
           .getAllCells()
           .slice(1)
           .map((cell) => (
-            <TableCell
-              key={cell.id}
-              className={cn(
-                'overflow-hidden text-ellipsis px-2 py-0',
-                cell.column.columnDef.meta?.align === 'right' && NUMERIC_CELL
-              )}
-            >
+            <td key={cell.id} className={cellClass(cell.column.columnDef.meta, selected)}>
               <table.FlexRender cell={cell} />
-            </TableCell>
+            </td>
           ))}
-      </TableRow>
+      </tr>
     );
   };
 
   return (
-    <Table
-      aria-label="Run library"
-      aria-busy={loading}
-      containerClassName="h-full overflow-auto rounded-md border"
-      // Fixed layout plus a minimum width is the whole sizing story: columns keep the
-      // widths the model gives them, and a narrow viewport scrolls the table inside its
-      // own box instead of scrolling the page.
-      className="table-fixed"
-      style={{ minWidth: table.getTotalSize() }}
-    >
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => {
-              const column = header.column;
-              const sorted = column.getCanSort() ? column.getIsSorted() : false;
-              const SortIcon =
-                sorted === 'asc'
-                  ? IconSortAscending
-                  : sorted === 'desc'
-                    ? IconSortDescending
-                    : IconArrowsSort;
-              return (
-                <TableHead
-                  key={header.id}
-                  scope="col"
-                  aria-sort={
-                    column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
-                  }
-                  style={{ width: header.getSize() }}
-                  className={cn(
-                    DENSITY_HEAD_CLASS[density],
-                    'sticky top-0 z-10 bg-background px-2',
-                    // Sticky cells in a collapsed-border table lose their bottom rule, so
-                    // the header's own rule is drawn inside it.
-                    'shadow-[inset_0_-1px_0_var(--border)]',
-                    column.columnDef.meta?.align === 'right' && 'text-right'
-                  )}
-                >
-                  {header.id === 'select' ? (
-                    <Checkbox
-                      aria-label={
-                        allSelected
-                          ? 'Deselect all runs on this page'
-                          : 'Select all runs on this page'
+    <div className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border">
+      {/* The scrollport: the table overflows here rather than on the page, and the sticky
+          header resolves against this box, so it has to be the thing that scrolls. */}
+      <div data-slot="table-container" className="h-full min-h-0 flex-1 overflow-auto">
+        <table
+          aria-label="Run library"
+          aria-busy={loading}
+          className="w-full table-fixed border-separate border-spacing-0 text-sm"
+          style={{ minWidth }}
+        >
+          <colgroup>
+            {leafColumns.map((column) => (
+              <col key={column.id} style={{ width: column.columnDef.meta?.width }} />
+            ))}
+          </colgroup>
+          <thead>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id} className="h-[46px]">
+                {headerGroup.headers.map((header) => {
+                  const column = header.column;
+                  const meta = column.columnDef.meta;
+                  const sorted = column.getCanSort() ? column.getIsSorted() : false;
+                  const SortIcon =
+                    sorted === 'asc'
+                      ? IconSortAscending
+                      : sorted === 'desc'
+                        ? IconSortDescending
+                        : IconArrowsSort;
+                  return (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      aria-sort={
+                        column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
                       }
-                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                      disabled={pageRunIds.length === 0}
-                      onCheckedChange={(checked) => table.toggleAllRowsSelected(checked === true)}
-                    />
-                  ) : column.getCanSort() ? (
-                    <button
-                      type="button"
-                      onClick={column.getToggleSortingHandler()}
                       className={cn(
-                        'inline-flex w-full items-center gap-1 rounded-sm outline-none',
-                        'hover:text-primary focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-                        column.columnDef.meta?.align === 'right' && 'justify-end'
+                        'bg-card sticky top-0 z-2 px-2.5 pt-2 pb-2 align-bottom text-xs font-medium',
+                        // A collapsed border would be lost under a sticky cell, so the
+                        // header draws its own rule inside itself.
+                        'shadow-[inset_0_-1px_0_var(--border)]',
+                        sorted ? 'text-foreground' : 'text-muted-foreground',
+                        meta?.align === 'right' ? 'text-right' : 'text-left',
+                        meta?.pinned === 'select' && 'sticky left-0 z-3',
+                        meta?.pinned === 'name' && 'sticky left-9 z-3'
                       )}
                     >
-                      <table.FlexRender header={header} />
-                      <SortIcon
-                        aria-hidden="true"
-                        className={cn(
-                          'size-3.5 shrink-0',
-                          sorted ? 'text-primary' : 'text-muted-foreground/60'
-                        )}
-                      />
-                    </button>
-                  ) : (
-                    <table.FlexRender header={header} />
-                  )}
-                </TableHead>
-              );
-            })}
-          </TableRow>
-        ))}
-      </TableHeader>
-      {groupBy === 'none' ? (
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={columnCount}>
-                <EmptyState
-                  icon={IconDatabase}
-                  title="No runs found"
-                  description="This page of the run library has nothing to list."
-                />
-              </TableCell>
-            </TableRow>
+                      {header.id === 'select' ? (
+                        <Checkbox
+                          aria-label={
+                            allSelected
+                              ? 'Deselect all runs on this page'
+                              : 'Select all runs on this page'
+                          }
+                          checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                          disabled={pageRunIds.length === 0}
+                          onCheckedChange={(checked) =>
+                            table.toggleAllRowsSelected(checked === true)
+                          }
+                        />
+                      ) : column.getCanSort() ? (
+                        <button
+                          type="button"
+                          onClick={column.getToggleSortingHandler()}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-sm outline-none',
+                            'hover:text-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+                            meta?.align === 'right' && 'w-full flex-wrap justify-end'
+                          )}
+                        >
+                          <table.FlexRender header={header} />
+                          {meta?.unit ? (
+                            <span className="text-muted-foreground font-mono text-xs font-normal">
+                              {meta.unit}
+                            </span>
+                          ) : null}
+                          <SortIcon
+                            aria-hidden="true"
+                            className={cn(
+                              'size-3.5 shrink-0',
+                              sorted ? 'text-foreground' : 'text-muted-foreground/50'
+                            )}
+                          />
+                          {meta?.aggregation ? (
+                            <span className="text-muted-foreground/80 mt-px w-full basis-full text-right text-xs font-normal">
+                              {meta.aggregation}
+                            </span>
+                          ) : null}
+                        </button>
+                      ) : (
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1',
+                            meta?.align === 'right' && 'w-full flex-wrap justify-end'
+                          )}
+                        >
+                          <table.FlexRender header={header} />
+                          {meta?.unit ? (
+                            <span className="text-muted-foreground font-mono text-xs font-normal">
+                              {meta.unit}
+                            </span>
+                          ) : null}
+                          {meta?.aggregation ? (
+                            <span className="text-muted-foreground/80 mt-px w-full basis-full text-right text-xs font-normal">
+                              {meta.aggregation}
+                            </span>
+                          ) : null}
+                        </span>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+          </thead>
+          {rows.length === 0 && emptyBody ? (
+            <tbody>
+              <tr>
+                <td colSpan={columnCount} className="p-0">
+                  {emptyBody}
+                </td>
+              </tr>
+            </tbody>
+          ) : groupBy === 'none' ? (
+            <tbody>{rows.map(renderDataRow)}</tbody>
           ) : (
-            rows.map(renderDataRow)
+            groupSections(rows).map((section) => (
+              <tbody key={section.groupKey} id={groupRegionId(section.groupKey)}>
+                <GroupRow
+                  groupKey={section.groupKey}
+                  groupName={section.groupName}
+                  groupCount={section.groupCount}
+                  isExpanded={openGroups.has(section.groupKey)}
+                  controls={groupRegionId(section.groupKey)}
+                  columnCount={columnCount}
+                  onToggle={toggleGroup}
+                />
+                {section.rows.map(renderDataRow)}
+              </tbody>
+            ))
           )}
-        </TableBody>
-      ) : (
-        groupSections(rows).map((section) => (
-          <tbody key={section.groupKey} id={groupRegionId(section.groupKey)}>
-            <GroupRow
-              groupKey={section.groupKey}
-              groupName={section.groupName}
-              groupCount={section.groupCount}
-              isExpanded={openGroups.has(section.groupKey)}
-              controls={groupRegionId(section.groupKey)}
-              columnCount={columnCount}
-              onToggle={toggleGroup}
-            />
-            {section.rows.map(renderDataRow)}
-          </tbody>
-        ))
-      )}
-    </Table>
+        </table>
+      </div>
+      {footer ? (
+        <div className="bg-card flex h-11 shrink-0 items-center gap-2.5 border-t px-3">
+          {footer}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -502,10 +600,9 @@ interface GroupSection {
 /**
  * Re-fold the flat `GroupedRow[]` into the sections it came from.
  *
- * `grouping.ts` emits a group row followed by its (expanded) data rows, which is what a
- * canvas grid with one row per array entry needed. A real `<table>` wants one `<tbody>` per
- * group so the group's toggle has a single element to name in `aria-controls`, in both the
- * expanded and the collapsed state.
+ * `grouping.ts` emits a group row followed by its (expanded) data rows. A real `<table>`
+ * wants one `<tbody>` per group so the group's toggle has a single element to name in
+ * `aria-controls`, expanded or collapsed.
  */
 function groupSections(rows: Row<typeof features, GroupedRow>[]): GroupSection[] {
   const sections: GroupSection[] = [];

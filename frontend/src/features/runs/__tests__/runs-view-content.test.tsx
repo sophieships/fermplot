@@ -154,7 +154,7 @@ describe('RunsViewContent', () => {
       expect.objectContaining({ limit: 50, offset: 50 }),
       expect.anything()
     );
-    expect(screen.getByText('2 runs selected')).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 runs selected');
     expect(screen.getByText('Showing 51–51 of 51')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Page Two Run' })).toHaveAttribute(
       'href',
@@ -191,6 +191,8 @@ describe('RunsViewContent bulk archive', () => {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
     }
     await user.click(screen.getByTestId('archive-runs-button'));
+    // Every archive records why; the confirm button stays disabled until it has one.
+    await user.type(await screen.findByLabelText('Reason'), 'Superseded');
     return user;
   }
 
@@ -206,7 +208,7 @@ describe('RunsViewContent bulk archive', () => {
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
 
     // Scoped to the dialog: the same names are on the grid rows behind it.
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run One')).toBeInTheDocument();
     expect(within(dialog).getByText('Run Two')).toBeInTheDocument();
@@ -219,7 +221,7 @@ describe('RunsViewContent bulk archive', () => {
   it('counts the overflow instead of listing every selected run', async () => {
     await selectAllAndOpenDialog(Array.from({ length: 12 }, (_, i) => `Run ${i}`));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
     expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
@@ -235,8 +237,8 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0');
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0', 'Superseded');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1', 'Superseded');
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
@@ -266,7 +268,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
     // The failures stay selected so they can be retried without being hunted down again.
-    expect(screen.getByText('1 run selected')).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 run selected');
   });
 
   it('names every distinct failure cause instead of blaming the first', async () => {
@@ -287,7 +289,9 @@ describe('RunsViewContent bulk archive', () => {
     );
   });
 
-  it('disables archiving for a viewer once enforcement is on', async () => {
+  // Absent, not disabled: a greyed-out Archive is a standing invitation to work out why,
+  // and "you are not an admin" is not something a viewer can act on from this bar.
+  it('offers a viewer no archive control at all once enforcement is on', async () => {
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     authMocks.role = 'viewer';
     const user = userEvent.setup();
@@ -295,11 +299,21 @@ describe('RunsViewContent bulk archive', () => {
     renderWithProviders(<RunsView />);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
 
-    const button = screen.getByTestId('archive-runs-button');
-    expect(button).toBeDisabled();
-    expect(
-      screen.getByText('Archiving a run needs the admin role in this workspace.')
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
+    expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
+  });
+
+  it('keeps the confirm disabled until a reason is given', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await user.click(screen.getByTestId('archive-runs-button'));
+
+    expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
+
+    await user.type(screen.getByLabelText('Reason'), 'Superseded');
+    expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });
 

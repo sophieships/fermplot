@@ -43,9 +43,10 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      // Every group starts collapsed, so the table shows headers and no run rows at all.
-      expect(screen.getAllByRole('button', { expanded: false }).length).toBeGreaterThan(0);
-      expect(dataRows()).toHaveLength(0);
+      // Every group starts open: a grouped list whose groups are all shut shows the
+      // reader a list of headings where they asked for their runs.
+      expect(screen.getAllByRole('button', { expanded: true }).length).toBeGreaterThan(0);
+      expect(dataRows()).toHaveLength(6);
 
       // Test that grouping transformation works
       const expandedGroups = new Set<string>();
@@ -322,22 +323,22 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
-      firstGroup.focus();
-      await user.keyboard('{Enter}');
-
-      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
-      const revealed = dataRows();
-      expect(revealed.length).toBeGreaterThan(0);
-      // The rows it revealed live in the region it names, which is what makes the
+      const [firstGroup] = screen.getAllByRole('button', { expanded: true });
+      const shown = dataRows();
+      expect(shown.length).toBeGreaterThan(0);
+      // The rows it shows live in the region it names, which is what makes the
       // `aria-controls` claim true rather than decorative.
       const region = document.getElementById(firstGroup.getAttribute('aria-controls') ?? '');
       expect(region).not.toBeNull();
-      for (const row of revealed) expect(region).toContainElement(row);
 
+      firstGroup.focus();
       await user.keyboard('{Enter}');
       expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
-      expect(dataRows()).toHaveLength(0);
+      expect(dataRows().length).toBeLessThan(shown.length);
+
+      await user.keyboard('{Enter}');
+      expect(firstGroup).toHaveAttribute('aria-expanded', 'true');
+      expect(dataRows()).toHaveLength(shown.length);
     });
 
     it('should maintain selection within groups', async () => {
@@ -349,9 +350,6 @@ describe('Grouping Functionality', () => {
           groupBy="program"
         />
       );
-
-      const [firstGroup] = screen.getAllByRole('button', { expanded: false });
-      await user.click(firstGroup);
 
       const [firstRow] = dataRows();
       await user.click(within(firstRow).getByRole('checkbox'));
@@ -432,7 +430,7 @@ describe('Grouping Functionality', () => {
       );
 
       expect(dataRows()).toHaveLength(6);
-      expect(screen.queryAllByRole('button', { expanded: false })).toHaveLength(0);
+      expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
 
       rerender(
         <RunsTable
@@ -442,9 +440,9 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      expect(dataRows()).toHaveLength(0);
+      expect(dataRows()).toHaveLength(6);
       // exp-a, exp-b and the two runs the beforeEach left on their generated experiments.
-      expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(4);
+      expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(4);
     });
   });
 });

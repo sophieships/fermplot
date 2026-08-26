@@ -20,13 +20,6 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-/** The flex row a button sits in. */
-function toolbarRow(button: HTMLElement): HTMLElement {
-  const row = button.parentElement;
-  if (!row) throw new Error('the button is not in a row');
-  return row;
-}
-
 describe('SelectionToolbar at phone width', () => {
   function renderToolbar() {
     render(
@@ -40,48 +33,37 @@ describe('SelectionToolbar at phone width', () => {
     );
   }
 
-  it('wraps its rows instead of overflowing them', () => {
-    renderToolbar();
-
-    const actions = toolbarRow(screen.getByRole('button', { name: 'Export CSV' }));
-    expect(actions).toHaveClass('flex-wrap');
-    expect(actions.parentElement).toHaveClass('flex-wrap');
-  });
-
   // The `aria-label` is asserted directly, not through `getByRole`'s name: happy-dom
   // applies no CSS, so the `hidden sm:inline` half of a label is still visible to the
-  // accessible-name computation and a query by name resolves from it. Deleting every
-  // `aria-label` this pass added left this file green until this line existed.
-  it.each([
-    'Export CSV',
-    'Export JSON',
-    'Archive',
-  ])('keeps %s named while its label goes quiet below sm', (name) => {
+  // accessible-name computation and a query by name resolves from it.
+  it.each(['Export CSV', 'Archive'])(
+    'keeps %s named while its label goes quiet below sm',
+    (name) => {
+      renderToolbar();
+
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-label', name);
+      expect(button.querySelector('span')).toHaveClass('hidden', 'sm:inline');
+    }
+  );
+
+  // Export's glyph is a bare download arrow, so the format has to survive the label
+  // being shortened — otherwise a phone shows a button that could mean anything.
+  it('leaves Export CSV showing its format below sm', () => {
     renderToolbar();
 
-    const button = screen.getByRole('button', { name });
-    expect(button).toHaveAttribute('aria-label', name);
-    // The label a wide viewport shows and the name a screen reader always hears
-    // are the same string. happy-dom applies no CSS, so `textContent` is the wide
-    // label -- which is exactly what has to equal the `aria-label`.
-    expect(button.textContent?.trim()).toBe(name);
-    expect(button.querySelector('span')).toHaveClass('hidden', 'sm:inline');
+    const button = screen.getByRole('button', { name: 'Export CSV' });
+    const hidden = [...button.querySelectorAll('.hidden')].map((node) => node.textContent).join('');
+    expect(button.textContent).toContain('CSV');
+    expect(hidden).not.toContain('CSV');
   });
 
-  // Both exports draw the same download glyph, so the format has to survive the
-  // label being shortened -- otherwise a phone shows two identical buttons.
-  it.each([
-    ['Export CSV', 'CSV'],
-    ['Export JSON', 'JSON'],
-  ])('leaves %s showing its format below sm', (name, format) => {
+  // One Tab stop, arrow keys inside: a bar that appears under the reader's hands must not
+  // add five stops to every traversal of the page.
+  it('is one toolbar with a name', () => {
     renderToolbar();
 
-    // The format has to be somewhere that is not inside the half that hides, so
-    // this asks where the text sits rather than which node holds it.
-    const button = screen.getByRole('button', { name });
-    const hidden = [...button.querySelectorAll('.hidden')].map((node) => node.textContent).join('');
-    expect(button.textContent).toContain(format);
-    expect(hidden).not.toContain(format);
+    expect(screen.getByRole('toolbar', { name: 'Selection actions' })).toBeInTheDocument();
   });
 });
 
