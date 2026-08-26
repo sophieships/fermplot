@@ -14,6 +14,8 @@ interface RunSparklineProps {
   loading: boolean;
   /** What the mark is a trend *of*, for the accessible summary. */
   metricName?: string;
+  /** The metric's unit, which a mark with no axis can only state in its name. */
+  unit?: string | null;
 }
 
 /**
@@ -27,7 +29,7 @@ interface RunSparklineProps {
  * fifty differently coloured sparklines would claim a categorical scale that does not
  * exist. The metric columns beside it are the mark's text alternative.
  */
-export function RunSparkline({ sparkline, loading, metricName }: RunSparklineProps) {
+export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparklineProps) {
   const theme = useChartTheme();
 
   const points = useMemo(() => {
@@ -77,7 +79,7 @@ export function RunSparkline({ sparkline, loading, metricName }: RunSparklinePro
       role="img"
       aria-label={
         metricName
-          ? `${metricName} trend over ${sparkline?.original_point_count ?? 0} readings`
+          ? `${metricName}${unit ? ` in ${unit}` : ''} trend over ${sparkline?.original_point_count ?? 0} readings`
           : 'Metric trend'
       }
     >

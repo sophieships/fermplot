@@ -290,6 +290,34 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
 
 
+# The trend column's header prints the headline metric's unit, so the headline has to
+# reach the aggregation scan even when nobody asked for it as a column.
+@pytest.mark.integration
+def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[("ids", ids["visible"]), ("sparkline", "summary_titer")],
+        )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["columns"] == []
+    assert payload["sparkline_metric"] == {
+        "code": "summary_titer",
+        "name": "Summary Titer",
+        "unit": "g/L",
+    }
+
+
 @pytest.mark.integration
 def test_run_summary_omits_runs_the_caller_cannot_see(
     guarded_database,

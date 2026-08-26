@@ -4,7 +4,7 @@ import logging
 import math
 from dataclasses import dataclass
 from itertools import chain
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -169,11 +169,44 @@ class RunDiscoveryFilters:
     scale_l_min: float | None
     scale_l_max: float | None
     tags: tuple[str, ...]
-    # Inclusive bounds on Run.run_start_ts_utc. A run with no absolute start is outside
-    # every window rather than inside all of them: the filter chip says "started after
-    # 2024-07-01", and a run that never recorded when it started cannot answer that.
+    # Bounds on Run.run_start_ts_utc, in UTC. `started_after` is inclusive and
+    # `started_before` is exclusive; a date-only value names a whole day, so the upper
+    # bound lands on the following midnight and `after=X, before=X` selects day X.
+    #
+    # A run with no absolute start is outside every window rather than inside all of
+    # them: the chip says "started on or after 2024-07-01", and a run that never
+    # recorded when it started cannot answer that.
     started_after: datetime | None = None
     started_before: datetime | None = None
+
+
+def _parse_started_bound(
+    value: str | None,
+    field: str,
+    *,
+    end_of_day: bool = False,
+) -> datetime | None:
+    """Parse a `started_*` bound as UTC, treating a date-only value as a whole day.
+
+    `run_start_ts_utc` is timestamptz, so a naive bound would be read in the database
+    session's own zone and the window would move with it. A date-only upper bound
+    advances to the following midnight and is applied exclusively, so that
+    `after=2024-07-01&before=2024-07-01` selects exactly that day rather than only the
+    runs that started at midnight.
+    """
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field} must be an ISO 8601 date or datetime",
+        ) from exc
+    date_only = len(value.strip()) == 10
+    if date_only and end_of_day:
+        parsed += timedelta(days=1)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _run_discovery_filters(
@@ -181,8 +214,11 @@ def _run_discovery_filters(
     # chip. A single `?status=completed` still parses, which is what every existing link,
     # bookmark and test sends.
     status: list[str] | None = Query(None),
-    started_after: datetime | None = Query(None),
-    started_before: datetime | None = Query(None),
+    # Strings, not datetimes: a date-only `2024-07-01` and an instant mean different
+    # windows, and FastAPI's datetime coercion erases the difference by silently
+    # choosing midnight for both.
+    started_after: str | None = Query(None),
+    started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
     search: str | None = Query(None, min_length=1),
     program: str | None = Query(None, min_length=1),
@@ -205,10 +241,12 @@ def _run_discovery_filters(
             raise HTTPException(status_code=422, detail="status values cannot be empty")
         if normalized_status not in normalized_statuses:
             normalized_statuses.append(normalized_status)
+    after_bound = _parse_started_bound(started_after, "started_after")
+    before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
     if (
-        started_after is not None
-        and started_before is not None
-        and started_after > started_before
+        after_bound is not None
+        and before_bound is not None
+        and after_bound > before_bound
     ):
         raise HTTPException(
             status_code=422,
@@ -244,8 +282,8 @@ def _run_discovery_filters(
         scale_l_min=scale_l_min,
         scale_l_max=scale_l_max,
         tags=tuple(normalized_tags),
-        started_after=started_after,
-        started_before=started_before,
+        started_after=after_bound,
+        started_before=before_bound,
     )
 
 
@@ -354,7 +392,7 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.started_after is not None:
         query = query.filter(Run.run_start_ts_utc >= filters.started_after)
     if filters.started_before is not None:
-        query = query.filter(Run.run_start_ts_utc <= filters.started_before)
+        query = query.filter(Run.run_start_ts_utc < filters.started_before)
     raw_tags = Run.run_metadata["tags"]
     for tag in filters.tags:
         query = query.filter(
@@ -1139,12 +1177,16 @@ def _summary_metric_aggregates(
             func.array_agg(
                 aggregate_order_by(
                     Measurement.value_numeric,
-                    nullslast(Measurement.time_hours.desc()),
+                    Measurement.time_hours.desc(),
                 ),
                 type_=ARRAY(Float),
             )[1].label("last"),
             func.min(Unit.symbol).label("unit_low"),
             func.max(Unit.symbol).label("unit_high"),
+            # SQL aggregates skip NULLs, so min == max would read "half these rows carry
+            # no unit at all" as agreement. Counted separately to catch that.
+            func.count(Unit.symbol).label("unit_rows"),
+            func.count().label("value_rows"),
         )
         .outerjoin(Unit, Measurement.unit_id == Unit.id)
         .filter(Measurement.value_numeric.isnot(None))
@@ -1158,9 +1200,14 @@ def _summary_metric_aggregates(
             "max": row.max,
             "mean": row.mean,
             "last": row.last,
-            # Two different symbols under one metric on one run is a mapping problem;
-            # the column reports no unit rather than picking a side.
-            "unit": row.unit_low if row.unit_low == row.unit_high else None,
+            # Two different symbols under one metric on one run is a mapping problem,
+            # and so is half the rows carrying none: the column reports no unit rather
+            # than picking a side.
+            "unit": (
+                row.unit_low
+                if row.unit_low == row.unit_high and row.unit_rows == row.value_rows
+                else None
+            ),
         }
     return aggregates
 
@@ -1215,10 +1262,7 @@ def _summary_sparklines(
             Measurement.time_hours.label("time_hours"),
             Measurement.value_numeric.label("value"),
         )
-        .filter(
-            Measurement.value_numeric.isnot(None),
-            Measurement.time_hours.isnot(None),
-        )
+        .filter(Measurement.value_numeric.isnot(None))
         .order_by(Measurement.run_id, Measurement.time_hours)
         .all()
     )
@@ -1264,8 +1308,13 @@ async def get_run_summaries(
 ):
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 
-    Cost-bounded by construction: at most fifty runs and six metric columns per call, and
-    one grouped scan per aggregation family rather than one query per run.
+    The query count is bounded by construction: at most fifty runs and six metric columns
+    per call, and one grouped scan per aggregation family rather than one query per run.
+
+    The *rows* those scans read still grow with the corpus. The sparkline scan is the one
+    that reads raw measurements — one metric's series for the page, decimated to forty
+    points in Python by the shared helper — so it is the first thing to move into SQL
+    bucketing if a page of dense runs ever gets slow.
 
     Runs the caller cannot see are omitted from the response rather than reported. A
     hidden run and a run that does not exist have to be indistinguishable, and a per-run
@@ -1283,6 +1332,8 @@ async def get_run_summaries(
         row.id
         for row in scope_workspace_query(db.query(Run.id), Run.workspace_id, actor)
         .filter(Run.id.in_(ids))
+        # Ordered so the response is reproducible; the client maps by id either way.
+        .order_by(Run.id)
         .all()
     ]
     if not visible:
@@ -1290,11 +1341,14 @@ async def get_run_summaries(
 
     quality = _summary_quality_counts(db, actor, visible)
     mappings = _summary_mappings_to_review(db, actor, visible)
-    codes = sorted({code for code, _ in requested})
+    headline = _resolve_sparkline_metric(db, actor, visible, candidates)
+    # The headline joins the aggregation scan rather than getting one of its own: the
+    # trend column's header needs its unit, and it is one more code in a query that is
+    # already grouped by metric.
+    codes = sorted({code for code, _ in requested} | ({headline} if headline else set()))
     aggregates = _summary_metric_aggregates(db, actor, visible, codes)
     names = _summary_metric_reference(db, sorted(set(codes) | set(candidates)))
 
-    headline = _resolve_sparkline_metric(db, actor, visible, candidates)
     sparklines = _summary_sparklines(db, actor, visible, headline) if headline else {}
 
     entries: list[RunSummaryEntry] = []

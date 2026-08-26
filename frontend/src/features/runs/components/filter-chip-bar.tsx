@@ -233,8 +233,8 @@ export function FilterChipBar({
           {step.name === 'value' && step.attribute.kind === 'date' ? (
             <FreeTextStep
               type="date"
-              label={`Started ${step.operator}`}
-              hint="Runs with no recorded start are not in the window."
+              label={`Started ${step.attribute.operators.find((o) => o.id === step.operator)?.label ?? step.operator}`}
+              hint="A date names the whole day. Runs with no recorded start are in no window at all."
               onSubmit={(value) =>
                 apply(
                   step.operator === 'after' ? { startedAfter: value } : { startedBefore: value }

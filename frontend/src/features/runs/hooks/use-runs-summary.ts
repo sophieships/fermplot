@@ -39,24 +39,28 @@ export function useRunsSummary(
   runIds: readonly string[],
   metricColumns: readonly MetricColumn[]
 ): RunsSummary {
-  const [response, setResponse] = useState<RunSummaryResponse>();
-  const [loading, setLoading] = useState(false);
+  // The response is stored *with* the key it answered for. Without that pairing the new
+  // page's rows commit one frame before the effect below sets `loading`, and every
+  // summary cell claims for that frame that the summary could not be read.
+  const [state, setState] = useState<{ key: string; response: RunSummaryResponse }>();
   const controllerRef = useRef<AbortController | null>(null);
 
   // Joined rather than passed as arrays: the effect below compares its dependencies by
   // identity, and a fresh array every render would refetch on every render.
   const idKey = runIds.join(',');
-  const columnKey = metricColumns.map((column) => metricColumnParam(column.code, column.aggregation)).join(',');
+  const columnKey = metricColumns
+    .map((column) => metricColumnParam(column.code, column.aggregation))
+    .join(',');
+  const requestKey = `${idKey}|${columnKey}`;
 
   useEffect(() => {
     controllerRef.current?.abort();
     if (!idKey) {
-      setResponse(undefined);
+      setState({ key: requestKey, response: { columns: [], runs: [] } });
       return;
     }
     const controller = new AbortController();
     controllerRef.current = controller;
-    setLoading(true);
     runsAPI
       .summary(
         {
@@ -66,24 +70,27 @@ export function useRunsSummary(
         },
         { signal: controller.signal }
       )
-      .then((payload) => {
-        if (!controller.signal.aborted) setResponse(payload);
+      .then((response) => {
+        if (!controller.signal.aborted) setState({ key: requestKey, response });
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
         logError(error, { operation: 'fetchRunSummaries' });
-        setResponse(undefined);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        // Recorded against this key, so the cells say "could not be read" rather than
+        // sitting on a spinner for a request that will not come back.
+        setState({ key: requestKey, response: { columns: [], runs: [] } });
       });
     return () => controller.abort();
-  }, [columnKey, idKey]);
+  }, [columnKey, idKey, requestKey]);
+
+  const current = state?.key === requestKey ? state.response : undefined;
 
   const byRun = useMemo(() => {
-    if (!response) return NO_ENTRIES;
-    return new Map(response.runs.map((entry) => [entry.run_id, entry]));
-  }, [response]);
+    if (!current) return NO_ENTRIES;
+    return new Map(current.runs.map((entry) => [entry.run_id, entry]));
+  }, [current]);
 
-  return { response, byRun, loading };
+  // Loading is "the answer on hand is not the answer to this question", which covers the
+  // frame between a new page committing and its request being started.
+  return { response: current, byRun, loading: current === undefined };
 }

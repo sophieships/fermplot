@@ -75,6 +75,9 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           sparkline={byRun.get(run.id)?.sparkline}
           loading={loading}
           metricName={headline?.name}
+          // The mark has no axis, so the unit only ever reaches a reader through its
+          // accessible name.
+          unit={formatUnitSymbol(headline?.unit ?? null)}
         />
       );
     },
@@ -123,9 +126,12 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         // Fixed decimals inside the product's four-significant-figure policy, so a column
-        // of figures lines up rather than each cell choosing its own precision.
+        // of figures lines up rather than each cell choosing its own precision. Outside
+        // the decimal band the policy has already reached for exponent notation, and
+        // re-expanding it would print a screenful of zeros.
         const text = formatMeasurementValue(value);
-        return text === NO_VALUE ? NO_SUMMARY : Number(text).toFixed(decimals);
+        if (text === NO_VALUE) return NO_SUMMARY;
+        return text.includes('e') ? text : Number(text).toFixed(decimals);
       },
     });
   });

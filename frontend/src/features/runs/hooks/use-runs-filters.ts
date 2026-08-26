@@ -232,7 +232,11 @@ export function useRunsFilters() {
     setFilters(initialFilters(params));
     setPageState(initialPage(params));
     setSortState(initialSort(params));
-    setMetricColumnsState(parseMetricColumns(params.getAll(METRIC_COLUMNS_PARAM)));
+    // Same rule as at mount: a URL that names columns is a request to see those, and one
+    // that names none has no opinion -- a palette jump to `/runs?program=…` must not
+    // silently drop the columns this browser chose and still remembers.
+    const urlColumns = parseMetricColumns(params.getAll(METRIC_COLUMNS_PARAM));
+    setMetricColumnsState(urlColumns.length > 0 ? urlColumns : readStoredMetricColumns());
   }, [queryString, updateUrl]);
 
   const updateFilters = useCallback(

@@ -30,6 +30,7 @@ import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { buildSummaryColumns } from './lib/summary-columns';
@@ -162,9 +163,12 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
-      // Absent unless the reader chose an order, so the server's newest-first default is
-      // the one thing an unsorted list can be.
-      ...(sort ? { sort: sort.field, order: sort.order } : {}),
+      // Always sent, even when the URL names no order. The header paints Started
+      // descending as the list's default (`DEFAULT_RUNS_SORT`), and the server's own
+      // default is `created_at` -- so leaving it off made the header state an order the
+      // rows were not in. The URL still says only what was chosen.
+      sort: (sort ?? DEFAULT_RUNS_SORT).field,
+      order: (sort ?? DEFAULT_RUNS_SORT).order,
     }),
     [
       debouncedSearch,
@@ -392,6 +396,10 @@ function RunsViewContent() {
     [catalog.data, unitSymbols]
   );
 
+  // Stable, because the table memoises its column model on it: a fresh closure each
+  // render would rebuild ten columns and hand `useTable` a new array every time.
+  const compareOneRun = useCallback((run: RunView) => openCompare([run.id]), [openCompare]);
+
   const addMetricColumn = useCallback(
     (column: MetricColumn) => {
       const key = metricColumnKey(column);
@@ -550,7 +558,7 @@ function RunsViewContent() {
               loading={loading}
               selectedRunIds={selectedRunIds}
               onSelectionChange={updateSelection}
-              onCompareRun={(run) => openCompare([run.id])}
+              onCompareRun={compareOneRun}
               groupBy={groupBy}
               density={density}
               experimentNames={experimentNames}

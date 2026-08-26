@@ -165,7 +165,9 @@ describe('summary columns', () => {
     renderTable([run(1)], [entry(1)]);
 
     expect(
-      screen.getByRole('img', { name: 'Viable cell density trend over 400 readings' })
+      screen.getByRole('img', {
+        name: 'Viable cell density in 10⁶ cells/mL trend over 400 readings',
+      })
     ).toBeInTheDocument();
   });
 });
@@ -186,5 +188,71 @@ describe('a metric column the summary has not resolved yet', () => {
 
     expect(screen.getByRole('columnheader', { name: /Glucose delivered/ })).toBeInTheDocument();
     expect(screen.queryByText('glucose_delivered')).not.toBeInTheDocument();
+  });
+});
+
+// The rows for a new page commit before that page's summary request starts. Reading the
+// gap as "the summary could not be read" put a false reason in every cell for a frame.
+describe('a page whose summary has not been asked for yet', () => {
+  it('reads as loading, not as a failure', () => {
+    const columns = buildSummaryColumns({
+      summary: undefined,
+      byRun: new Map(),
+      loading: true,
+      metricColumns: [{ code: 'titer', aggregation: 'last' }],
+    });
+    const { container } = renderWithProviders(
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+    );
+
+    expect(container.querySelectorAll('[title="The run summary could not be read."]')).toHaveLength(
+      0
+    );
+    expect(within(dataRows()[0]).getAllByRole('cell')[3]).not.toHaveTextContent('—');
+  });
+
+  it('says so plainly once the summary has answered and the run is not in it', () => {
+    const columns = buildSummaryColumns({
+      summary: { sparkline_metric: null, columns: [], runs: [] },
+      byRun: new Map(),
+      loading: false,
+      metricColumns: [{ code: 'titer', aggregation: 'last' }],
+    });
+    renderWithProviders(
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+    );
+
+    // Both the quality cell and the metric cell say it: neither has anything to report,
+    // and both name the same cause rather than one of them showing a bare dash.
+    expect(
+      within(dataRows()[0]).getAllByTitle('The run summary could not be read.')
+    ).toHaveLength(2);
+  });
+});
+
+// Outside the decimal band the precision policy has already reached for exponent
+// notation; re-expanding it printed a screenful of zeros in a 120px column.
+describe('a metric value outside the decimal band', () => {
+  it('keeps the exponent form rather than expanding it', () => {
+    const columns = buildSummaryColumns({
+      summary: {
+        sparkline_metric: null,
+        columns: [{ code: 'cells', name: 'Cells', aggregation: 'max', unit: null }],
+        runs: [],
+      },
+      byRun: new Map([
+        [
+          'run-1',
+          entry(1, { metrics: [{ code: 'cells', aggregation: 'max', value: 1.2e7 }] }),
+        ],
+      ]),
+      loading: false,
+      metricColumns: [{ code: 'cells', aggregation: 'max' }],
+    });
+    renderWithProviders(
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+    );
+
+    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('1.2e7');
   });
 });

@@ -124,7 +124,68 @@ def test_discovery_filters_by_started_window():
     )
 
     assert "runs.run_start_ts_utc >=" in sql
-    assert "runs.run_start_ts_utc <=" in sql
+    # Exclusive above, because a date-only bound has already advanced to the next
+    # midnight -- `< 2 July` is how "on or before 1 July" is spelled in SQL.
+    assert "runs.run_start_ts_utc <" in sql
+    assert "runs.run_start_ts_utc <=" not in sql
+
+
+def _bounds(after: str | None, before: str | None) -> RunDiscoveryFilters:
+    return _run_discovery_filters(
+        status=None,
+        started_after=after,
+        started_before=before,
+        experiment_id=None,
+        search=None,
+        program=None,
+        site=None,
+        organism=None,
+        product=None,
+        model_key=None,
+        operation_mode=None,
+        anomaly_profile=None,
+        campaign=None,
+        seed=None,
+        scale_l_min=None,
+        scale_l_max=None,
+        tag=None,
+    )
+
+
+# A date names a whole day. Without this, "started on or before 1 July" excluded every
+# run that started at 09:00 on 1 July, and asking for a single day returned only the
+# runs that began at exactly midnight.
+def test_a_date_only_upper_bound_covers_the_whole_day():
+    filters = _bounds("2024-07-01", "2024-07-01")
+
+    assert filters.started_after == datetime(2024, 7, 1, tzinfo=timezone.utc)
+    assert filters.started_before == datetime(2024, 7, 2, tzinfo=timezone.utc)
+
+
+def test_started_bounds_are_utc_even_when_the_caller_says_nothing():
+    """run_start_ts_utc is timestamptz; a naive bound would move with the session zone."""
+    filters = _bounds("2024-07-01T09:30:00", None)
+
+    assert filters.started_after == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
+
+
+def test_an_explicit_offset_is_honoured():
+    filters = _bounds("2024-07-01T09:30:00+08:00", None)
+
+    assert filters.started_after == datetime(2024, 7, 1, 1, 30, tzinfo=timezone.utc)
+
+
+def test_an_instant_upper_bound_is_taken_literally():
+    """Only a date-only value names a day; an instant is the instant it says."""
+    filters = _bounds(None, "2024-07-01T09:30:00Z")
+
+    assert filters.started_before == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("value", ["last tuesday", "2024-13-01", ""])
+def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
+    with pytest.raises(HTTPException, match="must be an ISO 8601 date or datetime"):
+        _bounds(value, None)
 
 
 def test_discovery_rejects_an_inverted_started_window():
@@ -132,8 +193,8 @@ def test_discovery_rejects_an_inverted_started_window():
     with pytest.raises(HTTPException, match="started_after must be less than"):
         _run_discovery_filters(
             status=None,
-            started_after=datetime(2025, 7, 1, tzinfo=timezone.utc),
-            started_before=datetime(2024, 7, 1, tzinfo=timezone.utc),
+            started_after="2025-07-01",
+            started_before="2024-07-01",
             experiment_id=None,
             search=None,
             program=None,

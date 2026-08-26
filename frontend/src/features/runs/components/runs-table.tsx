@@ -23,27 +23,16 @@ import { useCallback, useMemo, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import type { RunSortField, RunSortOrder } from '@/lib/validation/runs.schema';
+import type { RunSortField } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
+import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
+
+export type { RunsSort };
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
-/** The order the list is in, or `null` for the list's own default (newest started first). */
-export type RunsSort = { field: RunSortField; order: RunSortOrder } | null;
-
-/**
- * The order a list with nothing in `?sort=` is in.
- *
- * Started descending, per the runs-list spec — "sort state is visible, never inferred", so
- * the default has to be a column the header can point at. Runs with no absolute start sink
- * to the end (`nullslast`, `backend/app/api/endpoints/runs.py`), which is where rows that
- * have nothing to say about the ordering belong.
- */
-export const DEFAULT_RUNS_SORT = { field: 'start_time', order: 'desc' } as const satisfies
-  NonNullable<RunsSort>;
-
-export interface RunsColumnMeta {
+interface RunsColumnMeta {
   align?: 'right';
   /** The mono unit line under a metric column's name. */
   unit?: string;

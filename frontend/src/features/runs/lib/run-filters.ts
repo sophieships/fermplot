@@ -73,9 +73,11 @@ export const FILTER_ATTRIBUTES: readonly FilterAttribute[] = [
     group: 'Run',
     icon: IconCalendar,
     kind: 'date',
+    // Spelled so the words match the SQL: a date names a whole day at both ends, so
+    // "on or after 1 July" and "on or before 1 July" together select exactly 1 July.
     operators: [
-      { id: 'after', label: 'after' },
-      { id: 'before', label: 'before' },
+      { id: 'after', label: 'on or after' },
+      { id: 'before', label: 'on or before' },
     ],
   },
   {
@@ -249,7 +251,7 @@ export function filterChips(
     chips.push({
       key: 'started-after',
       attribute: 'Started',
-      operator: 'after',
+      operator: 'on or after',
       value: filters.startedAfter,
       icon: IconCalendar,
       mono: true,
@@ -261,7 +263,7 @@ export function filterChips(
     chips.push({
       key: 'started-before',
       attribute: 'Started',
-      operator: 'before',
+      operator: 'on or before',
       value: filters.startedBefore,
       icon: IconCalendar,
       mono: true,

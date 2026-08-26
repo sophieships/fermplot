@@ -126,26 +126,37 @@ describe('RunsView with a sort in the URL', () => {
     );
   });
 
-  it('asks for no order at all when the URL names none', async () => {
+  // The header paints Started descending as the list's default, so the request has to
+  // carry it: the server's own default is `created_at`, and a header claiming an order
+  // the rows are not in is the thing "sort state is visible, never inferred" forbids.
+  it('sends the list default when the URL names no order', async () => {
     mocks.searchParams = new URLSearchParams();
 
     renderWithProviders(<RunsView />);
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
-    const [params] = vi.mocked(runsAPI.list).mock.calls[0];
-    expect(params).not.toHaveProperty('sort');
-    expect(params).not.toHaveProperty('order');
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
+      sort: 'start_time',
+      order: 'desc',
+    });
+    // ...and the URL still says only what was chosen.
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalledWith(expect.stringContaining('sort='));
   });
 
   // The server 422s on a field outside its allowlist, and a 422 here replaces the whole
-  // list with an error card — the trap `experiment_id` fell into (#470).
+  // list with an error card — the trap `experiment_id` fell into (#470). It degrades to
+  // the list's own default, which is always a field the server accepts.
   it('drops a sort field the server would reject', async () => {
     mocks.searchParams = new URLSearchParams('sort=workspace_id&order=asc');
 
     renderWithProviders(<RunsView />);
 
     await waitFor(() => expect(runsAPI.list).toHaveBeenCalled());
-    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).not.toHaveProperty('sort');
+    expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
+      sort: 'start_time',
+      order: 'desc',
+    });
   });
 
   // The header is the only sort control there is, so it has to reach the request. Closes
@@ -593,5 +604,46 @@ describe('RunsView metric columns and the URL', () => {
     await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
     expect(vi.mocked(runsAPI.summary).mock.calls).toHaveLength(1);
     expect(vi.mocked(runsAPI.summary).mock.calls[0][0].ids).toHaveLength(12);
+  });
+});
+
+// A URL from outside — a palette jump, a Back to a link written before the columns were
+// chosen — names no columns and therefore has no opinion about them. Dropping the stored
+// set there reads as a glitch, because a hard reload brings them straight back.
+describe('RunsView metric columns across an external navigation', () => {
+  it('keeps the stored columns when a URL that names none arrives', async () => {
+    const store = new Map<string, string>([
+      ['runs_metric_columns', JSON.stringify(['titer:last'])],
+    ]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    mocks.searchParams = new URLSearchParams();
+
+    const { rerender } = renderWithProviders(<RunsView />);
+    await waitFor(() =>
+      expect(runsAPI.summary).toHaveBeenCalledWith(
+        expect.objectContaining({ columns: ['metric:titer:last'] }),
+        expect.anything()
+      )
+    );
+
+    // The palette lands on /runs?program=… — the same mounted component, a new URL.
+    mocks.searchParams = new URLSearchParams('program=Upstream');
+    rerender(<RunsView />);
+
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ program: 'Upstream' }),
+        expect.anything()
+      )
+    );
+    expect(vi.mocked(runsAPI.summary).mock.calls.at(-1)?.[0].columns).toEqual([
+      'metric:titer:last',
+    ]);
+    vi.unstubAllGlobals();
   });
 });
