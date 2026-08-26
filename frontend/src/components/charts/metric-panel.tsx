@@ -9,8 +9,8 @@ import {
   MarkLineComponent,
   TooltipComponent,
 } from 'echarts/components';
-import * as echarts from 'echarts/core';
 import type { ECharts } from 'echarts/core';
+import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useMemo, useRef } from 'react';
@@ -52,11 +52,29 @@ export interface MetricPanelProps {
    */
   groupId: string;
   /** The sentence under the plot — what was decimated, or that nothing was. */
-  footnote: string;
+  footnote: React.ReactNode;
   /** Elapsed hours under the cursor, or null when it leaves. */
   onCursorChange?: (hours: number | null) => void;
   onExportPng?: () => void;
   onViewAsTable?: () => void;
+  /**
+   * Download this panel's numbers. Absent on Run detail, where the run's own export
+   * covers it; present on Compare, where one panel is a cohort and the sheet is a sample.
+   */
+  onExportCsv?: () => void;
+  /** What the CSV item says — it names how many runs are in the file. */
+  exportCsvLabel?: string;
+  /**
+   * Whether the header wears the panel's colour slot.
+   *
+   * True on Run detail, where the slot *is* the metric. False on Compare, where colour
+   * means the run: a swatch on the panel header would claim the metric owned one.
+   */
+  showSlotSwatch?: boolean;
+  /** After the unit in the header — Compare's "· n runs". */
+  titleMeta?: React.ReactNode;
+  /** The canvas's accessible name. Defaults to "<metric> against elapsed hours". */
+  plotLabel?: string;
 }
 
 /** The axis-pointer event ECharts emits; only the x value is of interest here. */
@@ -78,6 +96,11 @@ export function MetricPanel({
   onCursorChange,
   onExportPng,
   onViewAsTable,
+  onExportCsv,
+  exportCsvLabel = 'Export CSV',
+  showSlotSwatch = true,
+  titleMeta,
+  plotLabel,
 }: MetricPanelProps) {
   const theme = useChartTheme();
   const unit = formatUnitSymbol(chart.unit);
@@ -126,15 +149,18 @@ export function MetricPanel({
       data-metric={chart.metricName}
     >
       <header className="flex h-6 items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-[3px] w-3 shrink-0 rounded-[2px]"
-          style={{ backgroundColor: panelSlotColor(chart.slot, theme) }}
-        />
+        {showSlotSwatch && (
+          <span
+            aria-hidden="true"
+            className="h-[3px] w-3 shrink-0 rounded-[2px]"
+            style={{ backgroundColor: panelSlotColor(chart.slot ?? 0, theme) }}
+          />
+        )}
         <span className="truncate text-sm font-medium">{chart.metricName}</span>
         {/* A dimensionless metric — pH, an optical density — shows nothing rather than a
             placeholder: it has no unit by nature, which is not the same as unknown. */}
         {unit && <span className="shrink-0 font-mono text-xs text-muted-foreground">{unit}</span>}
+        {titleMeta}
         <span className="flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -150,6 +176,9 @@ export function MetricPanel({
             <DropdownMenuItem disabled={!onExportPng} onSelect={() => onExportPng?.()}>
               Export PNG
             </DropdownMenuItem>
+            {onExportCsv && (
+              <DropdownMenuItem onSelect={() => onExportCsv()}>{exportCsvLabel}</DropdownMenuItem>
+            )}
             <DropdownMenuItem disabled={!onViewAsTable} onSelect={() => onViewAsTable?.()}>
               View as table
             </DropdownMenuItem>
@@ -159,7 +188,7 @@ export function MetricPanel({
       <div
         className="mt-1"
         role="img"
-        aria-label={`${chart.metricName} against elapsed hours`}
+        aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
         style={{ height: PANEL_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore

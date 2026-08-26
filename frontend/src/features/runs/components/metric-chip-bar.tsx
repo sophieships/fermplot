@@ -13,6 +13,16 @@ interface MetricChipBarProps {
   /** The colour of the panel each chip stands for. */
   slotColor: (slot: number) => string;
   onChange: (codes: string[]) => void;
+  /**
+   * Whether a chip wears its panel's colour.
+   *
+   * True on Run detail, where a panel *is* a metric and the chip is the panel's handle.
+   * False on Compare, where colour means the run: a swatch on a metric chip there would be
+   * a second claim on the same channel, and the reader would have to learn which one wins.
+   */
+  showSwatch?: boolean;
+  /** What the picker's trigger says. Compare's metrics are the cohort's, not one run's. */
+  pickerLabel?: string;
 }
 
 /**
@@ -22,7 +32,14 @@ interface MetricChipBarProps {
  * could be, they carry the panel's colour so a chip and its panel are the same object, and
  * removing one is one click instead of unchecking sixteen.
  */
-export function MetricChipBar({ metrics, selected, slotColor, onChange }: MetricChipBarProps) {
+export function MetricChipBar({
+  metrics,
+  selected,
+  slotColor,
+  onChange,
+  showSwatch = true,
+  pickerLabel,
+}: MetricChipBarProps) {
   const selectedCodes = selected.map((metric) => metric.code);
 
   return (
@@ -38,11 +55,13 @@ export function MetricChipBar({ metrics, selected, slotColor, onChange }: Metric
             className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border bg-card pr-1 pl-2 text-xs font-medium whitespace-nowrap"
             data-testid="metric-chip"
           >
-            <span
-              aria-hidden="true"
-              className="h-[3px] w-3 shrink-0 rounded-[2px]"
-              style={{ backgroundColor: slotColor(slot) }}
-            />
+            {showSwatch && (
+              <span
+                aria-hidden="true"
+                className="h-[3px] w-3 shrink-0 rounded-[2px]"
+                style={{ backgroundColor: slotColor(slot) }}
+              />
+            )}
             {metric.name}
             {unit && <span className="font-mono font-normal text-muted-foreground">{unit}</span>}
             <button
@@ -56,7 +75,12 @@ export function MetricChipBar({ metrics, selected, slotColor, onChange }: Metric
           </span>
         );
       })}
-      <MetricPicker metrics={metrics} selected={selectedCodes} onApply={onChange} />
+      <MetricPicker
+        metrics={metrics}
+        selected={selectedCodes}
+        onApply={onChange}
+        searchLabel={pickerLabel}
+      />
     </div>
   );
 }
