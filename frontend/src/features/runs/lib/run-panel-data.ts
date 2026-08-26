@@ -5,11 +5,7 @@ import type {
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
-import type {
-  ProcessPhase,
-  RunDataResponse,
-  RunDataVariable,
-} from '@/lib/validation/runs.schema';
+import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { metricNameWithoutUnit, type PlottableMetric } from './plottable-metrics';
 
@@ -99,10 +95,7 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
  * a decimated curve (the server says so, and says the extrema survived), an intact curve,
  * and an offline metric that was never a curve.
  */
-export function panelFootnote(
-  variable: RunDataVariable | undefined,
-  assayCount: number
-): string {
+export function panelFootnote(variable: RunDataVariable | undefined, assayCount: number): string {
   if (!variable || variable.times.length === 0) {
     return `showing ${assayCount.toLocaleString()} assay points · offline, no downsampling`;
   }

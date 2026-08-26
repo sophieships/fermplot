@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment } from 'react';
-import { clockLabel } from '@/components/charts/metric-panel-option';
+import { clockLabel, type RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
@@ -32,6 +32,21 @@ interface MetricHoverCardProps {
   slotColor: (slot: number) => string;
   /** Placement inside the grid, in px from its top-left. */
   position: { left: number; top: number };
+  /**
+   * What the cursor's x means.
+   *
+   * `relative` is elapsed hours and reads `t = 186.0 h`, which is the run page. `clock` is
+   * an absolute axis, where "elapsed hours" is not a thing the reader can be told — the
+   * title becomes the wall-clock time itself.
+   */
+  xMode?: RunTimeAxisMode;
+  /**
+   * A line between the title and the rows.
+   *
+   * Compare's rows are runs, so the card has to name the metric they are values *of*;
+   * on Run detail each row already carries its own metric name and this stays empty.
+   */
+  subtitle?: React.ReactNode;
 }
 
 /**
@@ -51,6 +66,8 @@ export function MetricHoverCard({
   rows,
   slotColor,
   position,
+  xMode = 'relative',
+  subtitle,
 }: MetricHoverCardProps) {
   // Narrowed by the predicate, so the footer can name each row's *own* quality: a card
   // holding one suspect and one bad reading used to take the first one's word for both.
@@ -68,14 +85,21 @@ export function MetricHoverCard({
     >
       <div className="flex items-baseline justify-between gap-2 border-b pb-[5px]">
         <span className="font-mono text-[13px] font-medium tabular-nums whitespace-nowrap">
-          {formatElapsedHours(hours)}
+          {xMode === 'clock' && runStartMs !== null
+            ? clockLabel(hours, runStartMs)
+            : formatElapsedHours(hours)}
         </span>
-        {runStartMs !== null && (
+        {xMode === 'relative' && runStartMs !== null && (
           <span className="font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground">
             {clockLabel(hours, runStartMs)}
           </span>
         )}
       </div>
+      {subtitle && (
+        <div className="pt-1 pb-0.5 text-xs font-medium" data-testid="hover-card-subtitle">
+          {subtitle}
+        </div>
+      )}
       {rows.map((row) => {
         const unit = formatUnitSymbol(row.unit);
         const quality = row.quality ? QUALITY_META[row.quality] : null;

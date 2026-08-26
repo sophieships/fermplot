@@ -69,10 +69,7 @@ describe('Integration Tests', () => {
 
         return (
           <div>
-            <button
-              type="button"
-              onClick={() => updateFilters({ status: RunStatus.COMPLETED })}
-            >
+            <button type="button" onClick={() => updateFilters({ status: RunStatus.COMPLETED })}>
               Filter Completed
             </button>
             <button type="button" onClick={() => setGroupBy('experiment')}>

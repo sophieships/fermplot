@@ -31,7 +31,10 @@ export function RunNotFound() {
       <p className="text-muted-foreground mb-4">
         The run you&apos;re looking for doesn&apos;t exist or has been removed.
       </p>
-      <Link href="/runs" className="text-primary underline underline-offset-4 hover:text-primary/80">
+      <Link
+        href="/runs"
+        className="text-primary underline underline-offset-4 hover:text-primary/80"
+      >
         Back to Runs
       </Link>
     </div>

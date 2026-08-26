@@ -137,7 +137,10 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
                   ·
                 </span>
               )}
-              <span className={cn(fact.mono && 'font-mono', fact.className)} data-testid={fact.testId}>
+              <span
+                className={cn(fact.mono && 'font-mono', fact.className)}
+                data-testid={fact.testId}
+              >
                 {fact.node}
               </span>
             </span>

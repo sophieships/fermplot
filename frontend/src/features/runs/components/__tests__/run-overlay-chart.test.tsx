@@ -67,10 +67,7 @@ describe('RunOverlayChart colour order', () => {
       variable('dry_cell_weight', null),
     ]);
 
-    expect(await chart()).toHaveAttribute(
-      'data-variables',
-      'od_600,titer,dry_cell_weight'
-    );
+    expect(await chart()).toHaveAttribute('data-variables', 'od_600,titer,dry_cell_weight');
   });
 
   it('groups the units in the layout instead, which names variables and cannot reorder', async () => {
@@ -80,10 +77,7 @@ describe('RunOverlayChart colour order', () => {
       variable('dry_cell_weight', null),
     ]);
 
-    expect(await chart()).toHaveAttribute(
-      'data-axes',
-      ':od_600+dry_cell_weight | g/L:titer'
-    );
+    expect(await chart()).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
   });
 
   // Hidden rather than removed, for the same reason: dropping it from `data.variables`
@@ -97,10 +91,7 @@ describe('RunOverlayChart colour order', () => {
     ]);
 
     const rendered = await chart();
-    expect(rendered).toHaveAttribute(
-      'data-variables',
-      'titer,viability,temperature,feed_rate'
-    );
+    expect(rendered).toHaveAttribute('data-variables', 'titer,viability,temperature,feed_rate');
     expect(rendered).toHaveAttribute('data-hidden', 'temperature');
   });
 

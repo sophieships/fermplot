@@ -2,24 +2,63 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
+import {
+  type CompareAlignment,
+  DEFAULT_COMPARE_ALIGNMENT,
+  parseCompareAlignment,
+} from '@/features/comparison/lib/compare-alignment';
+import {
+  type CompareColumn,
+  parseCompareColumns,
+  serializeCompareColumns,
+} from '@/features/comparison/lib/compare-summary';
+import {
+  DEFAULT_METRIC_PRESET,
+  type MetricPresetId,
+  parseMetricPreset,
+} from '@/features/runs/lib/metric-presets';
 
-export type AlignmentMode = 'absolute' | 'relative';
-export type ComparisonViewMode = 'overlay' | 'grid';
-export type CompatibilityMode = 'warn' | 'strict';
+/**
+ * What Compare is showing, addressed in the URL.
+ *
+ * A cohort is something people send each other — "these six runs, lined up at induction"
+ * is a link — so every choice on the screen lives in the query string and every default
+ * is written as absence. The shortest URL is the default view: six runs, Growth, Grid,
+ * aligned to inoculation, strict units.
+ */
 
-export interface ComparisonContext {
-  eventAnchor: string;
-  phaseFilter: string;
-  requestedUnit: string;
-}
+/** Grid is the default: one panel per metric is the reading, Overlay is the exception. */
+export type ComparisonViewMode = 'grid' | 'overlay';
 
-export interface ComparisonParams extends ComparisonContext {
+/**
+ * How a metric whose runs disagree on the unit is handled.
+ *
+ * Strict is the default because a cohort's whole promise is that the panels are
+ * comparable, and a run reporting cells/mL against a panel of 10⁶ cells/mL is a curve two
+ * orders of magnitude off that would flatten every other run into the axis.
+ */
+export type UnitReconciliation = 'strict' | 'warn';
+
+export interface ComparisonParams {
   selectedRunIds: string[];
-  selectedMetrics: string[];
-  alignmentMode: AlignmentMode;
+  /** Hand-picked metric codes, or null when the grid is following the preset. */
+  selectedMetrics: string[] | null;
+  preset: MetricPresetId;
+  showAll: boolean;
+  alignment: CompareAlignment;
   viewMode: ComparisonViewMode;
-  compatibilityMode: CompatibilityMode;
+  units: UnitReconciliation;
+  columns: CompareColumn[];
 }
+
+const RUNS_PARAM = 'runs';
+const METRICS_PARAM = 'metrics';
+const PRESET_PARAM = 'preset';
+const SHOW_ALL_PARAM = 'all';
+const ALIGN_PARAM = 'align';
+const VIEW_PARAM = 'view';
+const UNITS_PARAM = 'units';
+const COLUMNS_PARAM = 'cols';
 
 function parseIds(value: string | null): string[] {
   if (!value) return [];
@@ -27,139 +66,116 @@ function parseIds(value: string | null): string[] {
     ...new Set(
       value
         .split(',')
-        .map((s) => s.trim())
+        .map((entry) => entry.trim())
         .filter(Boolean)
     ),
   ];
 }
 
-function parseAlignmentMode(value: string | null): AlignmentMode {
-  return value === 'relative' ? 'relative' : 'absolute';
-}
-
 function parseViewMode(value: string | null): ComparisonViewMode {
-  return value === 'grid' ? 'grid' : 'overlay';
+  return value === 'overlay' ? 'overlay' : 'grid';
 }
 
-function parseCompatibilityMode(value: string | null): CompatibilityMode {
-  return value === 'strict' ? 'strict' : 'warn';
+function parseUnits(value: string | null): UnitReconciliation {
+  return value === 'warn' ? 'warn' : 'strict';
 }
 
-function parseText(value: string | null): string {
-  return value?.trim() ?? '';
+export interface ComparisonParamsApi extends ComparisonParams {
+  /** Replace the cohort wholesale — what the Add-runs sheet applies on Add. */
+  setRuns: (runIds: readonly string[]) => void;
+  removeRun: (runId: string) => void;
+  /** Pin an explicit metric set. Written whenever a chip is added or removed. */
+  setMetrics: (codes: readonly string[]) => void;
+  setPreset: (preset: MetricPresetId) => void;
+  setShowAll: (showAll: boolean) => void;
+  setAlignment: (alignment: CompareAlignment) => void;
+  setViewMode: (mode: ComparisonViewMode) => void;
+  setUnits: (units: UnitReconciliation) => void;
+  setColumns: (columns: readonly CompareColumn[]) => void;
+  /** Reopen a saved cohort: runs, metrics and alignment in one history entry. */
+  restore: (params: Partial<ComparisonParams>) => void;
 }
 
-function serializeParams(params: ComparisonParams): URLSearchParams {
-  const search = new URLSearchParams();
-  if (params.selectedRunIds.length > 0) search.set('runs', params.selectedRunIds.join(','));
-  if (params.selectedMetrics.length > 0) search.set('metrics', params.selectedMetrics.join(','));
-  if (params.alignmentMode !== 'absolute') search.set('align', params.alignmentMode);
-  if (params.viewMode !== 'overlay') search.set('view', params.viewMode);
-  // Everything below used to be component state only, so a reload or a shared
-  // link silently dropped it and the reader saw a different comparison.
-  if (params.compatibilityMode !== 'warn') search.set('mode', params.compatibilityMode);
-  if (params.eventAnchor) search.set('anchor', params.eventAnchor);
-  if (params.phaseFilter) search.set('phase', params.phaseFilter);
-  if (params.requestedUnit) search.set('unit', params.requestedUnit);
-  return search;
-}
-
-export function useComparisonParams() {
+export function useComparisonParams(): ComparisonParamsApi {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const params: ComparisonParams = useMemo(
-    () => ({
-      selectedRunIds: parseIds(searchParams.get('runs')),
-      selectedMetrics: parseIds(searchParams.get('metrics')),
-      alignmentMode: parseAlignmentMode(searchParams.get('align')),
-      viewMode: parseViewMode(searchParams.get('view')),
-      compatibilityMode: parseCompatibilityMode(searchParams.get('mode')),
-      eventAnchor: parseText(searchParams.get('anchor')),
-      phaseFilter: parseText(searchParams.get('phase')),
-      requestedUnit: parseText(searchParams.get('unit')),
-    }),
-    [searchParams]
+  const metricsParam = searchParams.get(METRICS_PARAM);
+  const runsParam = searchParams.get(RUNS_PARAM);
+  const columnsParam = searchParams.get(COLUMNS_PARAM);
+
+  // Memoised on the raw strings: a fresh array here reaches the panels as a fresh `chart`
+  // prop, and `echarts-for-react` answers that by disposing every instance on the page.
+  const selectedRunIds = useMemo(() => parseIds(runsParam), [runsParam]);
+  const selectedMetrics = useMemo(
+    () => (metricsParam === null ? null : parseIds(metricsParam)),
+    [metricsParam]
+  );
+  const columns = useMemo(() => parseCompareColumns(columnsParam), [columnsParam]);
+
+  const write = useCallback(
+    (changes: Record<string, string | null>) => {
+      const next = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null || value === '') next.delete(key);
+        else next.set(key, value);
+      }
+      const query = next.toString();
+      // `replace`, not `push`: flicking between Grid and Overlay is not a history the
+      // reader wants to walk back one step at a time.
+      router.replace(query ? `/analytics/compare?${query}` : '/analytics/compare');
+    },
+    [router, searchParams]
   );
 
-  const updateParams = useCallback(
-    (updates: Partial<ComparisonParams>) => {
-      const merged = { ...params, ...updates };
-      // Normalize: deduplicate and remove empty strings
-      merged.selectedRunIds = [...new Set(merged.selectedRunIds.filter(Boolean))];
-      merged.selectedMetrics = [...new Set(merged.selectedMetrics.filter(Boolean))];
-      merged.eventAnchor = merged.eventAnchor.trim();
-      merged.phaseFilter = merged.phaseFilter.trim();
-      merged.requestedUnit = merged.requestedUnit.trim();
-      const next = serializeParams(merged);
-      const qs = next.toString();
-      router.replace(qs ? `/analytics/compare?${qs}` : '/analytics/compare');
-    },
-    [params, router]
-  );
+  const params: ComparisonParams = {
+    selectedRunIds,
+    selectedMetrics,
+    preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
+    showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
+    alignment: parseCompareAlignment(searchParams.get(ALIGN_PARAM)),
+    viewMode: parseViewMode(searchParams.get(VIEW_PARAM)),
+    units: parseUnits(searchParams.get(UNITS_PARAM)),
+    columns,
+  };
 
-  const addRun = useCallback(
-    (runId: string) => {
-      if (params.selectedRunIds.includes(runId)) return;
-      updateParams({ selectedRunIds: [...params.selectedRunIds, runId] });
-    },
-    [params.selectedRunIds, updateParams]
-  );
-
-  const removeRun = useCallback(
-    (runId: string) => {
-      updateParams({ selectedRunIds: params.selectedRunIds.filter((id) => id !== runId) });
-    },
-    [params.selectedRunIds, updateParams]
-  );
-
-  const toggleMetric = useCallback(
-    (metric: string) => {
-      const metrics = params.selectedMetrics.includes(metric)
-        ? params.selectedMetrics.filter((m) => m !== metric)
-        : [...params.selectedMetrics, metric];
-      updateParams({ selectedMetrics: metrics });
-    },
-    [params.selectedMetrics, updateParams]
-  );
-
-  const setAlignmentMode = useCallback(
-    (mode: AlignmentMode) => {
-      updateParams({ alignmentMode: mode });
-    },
-    [updateParams]
-  );
-
-  const setViewMode = useCallback(
-    (mode: ComparisonViewMode) => {
-      updateParams({ viewMode: mode });
-    },
-    [updateParams]
-  );
-
-  const setCompatibilityMode = useCallback(
-    (mode: CompatibilityMode) => {
-      updateParams({ compatibilityMode: mode });
-    },
-    [updateParams]
-  );
-
-  const setContext = useCallback(
-    (context: ComparisonContext) => {
-      updateParams(context);
-    },
-    [updateParams]
+  const setRuns = useCallback(
+    (runIds: readonly string[]) => write({ [RUNS_PARAM]: [...new Set(runIds)].join(',') }),
+    [write]
   );
 
   return {
     ...params,
-    updateParams,
-    addRun,
-    removeRun,
-    toggleMetric,
-    setAlignmentMode,
-    setViewMode,
-    setCompatibilityMode,
-    setContext,
+    setRuns,
+    removeRun: (runId) => setRuns(selectedRunIds.filter((id) => id !== runId)),
+    setMetrics: (codes) =>
+      write({
+        [METRICS_PARAM]: [...new Set(codes)].join(','),
+        // A hand-picked set is not "show everything"; the two cannot both be in force.
+        [SHOW_ALL_PARAM]: null,
+      }),
+    setPreset: (preset) =>
+      write({
+        [PRESET_PARAM]: preset === DEFAULT_METRIC_PRESET ? null : preset,
+        // Choosing a preset is choosing its metrics, so the pinned list goes with it.
+        [METRICS_PARAM]: null,
+        [SHOW_ALL_PARAM]: null,
+      }),
+    setShowAll: (showAll) =>
+      write({ [SHOW_ALL_PARAM]: showAll ? '1' : null, [METRICS_PARAM]: null }),
+    setAlignment: (alignment) =>
+      write({ [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment }),
+    setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),
+    setUnits: (units) => write({ [UNITS_PARAM]: units === 'strict' ? null : units }),
+    setColumns: (next) => write({ [COLUMNS_PARAM]: serializeCompareColumns(next) }),
+    restore: (next) =>
+      write({
+        ...(next.selectedRunIds ? { [RUNS_PARAM]: next.selectedRunIds.join(',') } : {}),
+        [METRICS_PARAM]: next.selectedMetrics ? next.selectedMetrics.join(',') : null,
+        [PRESET_PARAM]: next.preset && next.preset !== DEFAULT_METRIC_PRESET ? next.preset : null,
+        [ALIGN_PARAM]:
+          next.alignment && next.alignment !== DEFAULT_COMPARE_ALIGNMENT ? next.alignment : null,
+        [SHOW_ALL_PARAM]: null,
+      }),
   };
 }

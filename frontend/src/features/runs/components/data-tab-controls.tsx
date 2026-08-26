@@ -1,10 +1,10 @@
 'use client';
 
 import { IconChartLine, IconLayoutGrid } from '@tabler/icons-react';
+import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import type { RunPlotLayoutMode } from '@/features/runs/hooks/use-run-plot-params';
 import {
   MAX_PLOTTED_METRICS,
@@ -111,8 +111,7 @@ export function DataTabControls({
         <Label htmlFor="show-all-metrics" className="text-xs font-normal">
           {metricCount > MAX_PLOTTED_METRICS ? (
             <>
-              Show first{' '}
-              <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> of{' '}
+              Show first <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> of{' '}
               <span className="font-mono tabular-nums">{metricCount}</span> metrics
             </>
           ) : (
@@ -139,9 +138,7 @@ export function DataTabControls({
           value="clock"
           className={SEGMENTED_ITEM_CLASS}
           disabled={!clockAvailable}
-          title={
-            clockAvailable ? undefined : 'This run has no start timestamp to convert against.'
-          }
+          title={clockAvailable ? undefined : 'This run has no start timestamp to convert against.'}
         >
           Clock time
         </ToggleGroupItem>

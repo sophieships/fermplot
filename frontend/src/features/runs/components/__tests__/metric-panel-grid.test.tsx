@@ -79,7 +79,9 @@ describe('MetricPanelGrid partial failure', () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
 
-    const cause = await screen.findByText('The chart could not be drawn. Retry, or reload the page.');
+    const cause = await screen.findByText(
+      'The chart could not be drawn. Retry, or reload the page.'
+    );
     expect(cause).toHaveAttribute('title', 'Chart engine failed');
     expect(screen.queryByText('Chart engine failed')).not.toBeInTheDocument();
   });
@@ -183,9 +185,7 @@ describe('MetricHoverCard', () => {
 describe('MetricTableSheet', () => {
   it('puts the unit in the header and never in a cell', () => {
     // A column of "7.05 pH" three hundred times is three hundred copies of one fact.
-    render(
-      <MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />
-    );
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.getByRole('columnheader', { name: 'Titer g/L' })).toBeInTheDocument();
     for (const cell of screen.getAllByRole('cell')) {
@@ -194,9 +194,7 @@ describe('MetricTableSheet', () => {
   });
 
   it('omits the clock column for a run with no absolute start', () => {
-    render(
-      <MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />
-    );
+    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.queryByRole('columnheader', { name: 'Clock time' })).not.toBeInTheDocument();
   });
