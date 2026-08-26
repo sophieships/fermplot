@@ -5,16 +5,15 @@ import {
   AXIS_NAME_ROOM_PX,
   axisLayout,
   axisTitle,
-  defaultAxisAssignment,
   drawnAxes,
-  groupVariablesByUnit,
   markerSymbolFor,
   seriesColorFor,
   showMarkers,
   UNMEASURED_WIDTH_PX,
 } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
-import { fourUnitRun, singleUnitRun, sixUnitRun } from './fixtures/synthetic-runs';
+import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
 // Expected values read straight off the legacy Python
 // (`get_adjusted_domain_and_y3_position.py`) for the breakpoint table in
@@ -175,65 +174,6 @@ describe('axisLayout', () => {
 
     expect(layout.gridLeft + layout.gridRight).toBeLessThan(width);
     expect(layout.positions[4].offset).toBeGreaterThanOrEqual(0);
-  });
-});
-
-describe('groupVariablesByUnit', () => {
-  it('keys each unit once, in first-seen order', () => {
-    expect([...groupVariablesByUnit(fourUnitRun.variables).keys()]).toEqual([
-      '%',
-      'pH',
-      'AU',
-      '°C',
-    ]);
-  });
-
-  it('collects every variable that shares a unit', () => {
-    const groups = groupVariablesByUnit(singleUnitRun.variables);
-
-    expect(groups.size).toBe(1);
-    expect(groups.get('%')?.map((variable) => variable.variable_name)).toEqual(['DO', 'CO2']);
-  });
-
-  it('keys a missing unit as the em dash placeholder', () => {
-    expect([...groupVariablesByUnit(sixUnitRun.variables).keys()]).toContain('—');
-  });
-});
-
-describe('defaultAxisAssignment', () => {
-  it('gives each unit its own axis, numbered in first-seen order', () => {
-    const layout = defaultAxisAssignment(fourUnitRun.variables);
-
-    expect(layout.axes.map((axis) => axis.id)).toEqual([1, 2, 3, 4]);
-    expect(layout.axes.map((axis) => axis.unit)).toEqual(['%', 'pH', 'AU', '°C']);
-    expect(layout.axes.every((axis) => axis.mixed === undefined)).toBe(true);
-    expect(layout.hidden).toEqual([]);
-  });
-
-  it('puts every variable sharing a unit on one axis', () => {
-    const layout = defaultAxisAssignment(singleUnitRun.variables);
-
-    expect(layout.axes).toHaveLength(1);
-    expect(layout.axes[0].variables).toEqual(['DO', 'CO2']);
-  });
-
-  it('folds units past the fourth into axis 4 and flags it mixed', () => {
-    const layout = defaultAxisAssignment(sixUnitRun.variables);
-
-    expect(layout.axes).toHaveLength(4);
-    expect(layout.axes[3].variables).toEqual(['TEMP', 'GLC', 'AGITATION']);
-    expect(layout.axes[3].mixed).toBe(true);
-    expect(layout.axes.slice(0, 3).every((axis) => axis.mixed === undefined)).toBe(true);
-  });
-
-  it('produces layouts the persisted schema accepts', () => {
-    for (const run of [fourUnitRun, singleUnitRun, sixUnitRun]) {
-      expect(() => PlotLayoutSchema.parse(defaultAxisAssignment(run.variables))).not.toThrow();
-    }
-  });
-
-  it('assigns no axes to a run with no variables', () => {
-    expect(defaultAxisAssignment([])).toEqual({ axes: [], hidden: [] });
   });
 });
 

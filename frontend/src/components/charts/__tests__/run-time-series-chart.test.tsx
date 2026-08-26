@@ -33,7 +33,8 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { RunTimeSeriesChart } from '../run-time-series-chart';
-import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { axisLayout } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
 // The shared setup mocks ResizeObserver as a no-op, so nothing here can observe

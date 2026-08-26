@@ -1,7 +1,6 @@
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
-import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
 /**
  * Multi-axis layout maths ported from the legacy Dash app
@@ -91,15 +90,6 @@ export const AXIS_NAME_ROOM_PX = 60;
  * `X_1`/`X_2` into one, whereas this counts variables.
  */
 export const MAX_TITLE_NAMES = 3;
-
-/** Unit-group key for variables the backend delivers without a unit. */
-export const NO_UNIT_KEY = '—';
-
-/**
- * The legacy had four y-axis pickers, and only that cap of four carries over --
- * it assigned variables to them by hand, where this assigns one axis per unit.
- */
-export const MAX_AXES = 4;
 
 /**
  * The colour a variable's curve is drawn in, keyed by its index in
@@ -236,46 +226,6 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
       4: { position: 'right', offset: gutter },
     },
   };
-}
-
-/** Groups variables by unit in first-seen order; a missing unit keys as {@link NO_UNIT_KEY}. */
-export function groupVariablesByUnit(
-  variables: readonly RunDataVariable[]
-): Map<string, RunDataVariable[]> {
-  const groups = new Map<string, RunDataVariable[]>();
-
-  for (const variable of variables) {
-    const key = variable.unit ?? NO_UNIT_KEY;
-    const group = groups.get(key);
-    if (group) group.push(variable);
-    else groups.set(key, [variable]);
-  }
-
-  return groups;
-}
-
-/** One axis per unit in first-seen order; units past the fourth fold into axis 4. */
-export function defaultAxisAssignment(variables: readonly RunDataVariable[]): PlotLayout {
-  const axes: PlotLayoutAxis[] = [];
-
-  for (const [key, group] of groupVariablesByUnit(variables)) {
-    const names = group.map((variable) => variable.variable_name);
-
-    if (axes.length < MAX_AXES) {
-      axes.push({
-        id: (axes.length + 1) as AxisId,
-        unit: key === NO_UNIT_KEY ? null : key,
-        variables: names,
-      });
-      continue;
-    }
-
-    const overflow = axes[MAX_AXES - 1];
-    overflow.variables.push(...names);
-    overflow.mixed = true;
-  }
-
-  return { axes, hidden: [] };
 }
 
 /**

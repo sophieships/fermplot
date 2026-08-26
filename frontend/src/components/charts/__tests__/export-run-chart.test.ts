@@ -4,7 +4,8 @@ import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
-import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { axisLayout } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { BOTTOM_BAND_PX, X_AXIS_BAND_PX } from '../run-time-series-option';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 

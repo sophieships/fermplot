@@ -15,7 +15,8 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
-import { axisLayout, defaultAxisAssignment } from '../run-time-series-layout';
+import { axisLayout } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   BOTTOM_BAND_PX,
   buildRunTimeSeriesOption,
