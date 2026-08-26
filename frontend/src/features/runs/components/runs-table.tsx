@@ -35,6 +35,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { RunSortField, RunSortOrder } from '@/lib/validation/runs.schema';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
+import { formatDuration } from '../lib/run-utils';
 import type { GroupingOption, RunView } from '../types';
 import { GroupRow } from './group-row';
 
@@ -91,27 +92,6 @@ export function formatDate(date: Date | undefined): string {
   return date.toISOString().slice(0, 16).replace('T', ' ');
 }
 
-/**
- * Elapsed time as hours, or as days and hours once it passes a day.
- *
- * The column exists because most runs arrive as a CSV of elapsed hours and have no
- * absolute start or end at all: their Start Time and End Time cells are honestly empty,
- * and how long the run lasted is the thing the reader was looking for in them.
- *
- * Days start at 24 h, not 48: the old threshold printed a day-and-a-half run as `36.0 h`
- * beside a two-day one as `2 d`, so two adjacent rows measured the same quantity in
- * different units and neither could be read against the other (#538).
- */
-export function formatDuration(hours: number | undefined): string {
-  if (hours === undefined || !Number.isFinite(hours)) return '--';
-  if (hours < 1) return `${hours.toFixed(2)} h`;
-  if (hours < 24) return `${hours.toFixed(1)} h`;
-  const days = Math.floor(hours / 24);
-  const remainder = Math.round(hours - days * 24);
-  // 47.6 h is 1 d and 23.6 h; rounding the remainder on its own would print `1 d 24 h`.
-  if (remainder === 24) return `${days + 1} d`;
-  return remainder === 0 ? `${days} d` : `${days} d ${remainder} h`;
-}
 
 export function mergeVisibleSelection(
   selectedIds: Set<string>,
@@ -539,3 +519,7 @@ function groupSections(rows: Row<typeof features, GroupedRow>[]): GroupSection[]
   }
   return sections;
 }
+
+// Re-exported where it used to live: the run header shows the same duration, and the
+// column's own test addresses it here.
+export { formatDuration };

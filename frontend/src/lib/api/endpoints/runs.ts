@@ -132,7 +132,14 @@ export const runsAPI = {
   /**
    * Archive a run. Admin only, and reversible: the route soft-deletes by setting
    * `status = 'archived'` and answers `204`, so there is no body to validate.
+   *
+   * `reason` is the archiver's own words for why, recorded in the audit trail. The server
+   * accepts the call without one — the route is idempotent and has to stay callable by a
+   * client that predates the field — so requiring it is the form's job.
    */
-  archive: (runId: string, config: RequestConfig = {}) =>
-    apiClient.delete<null>(`/runs/${encodeURIComponent(runId)}`, config),
+  archive: (runId: string, reason?: string, config: RequestConfig = {}) =>
+    apiClient.delete<null>(`/runs/${encodeURIComponent(runId)}`, {
+      ...config,
+      params: reason ? { reason } : undefined,
+    }),
 };

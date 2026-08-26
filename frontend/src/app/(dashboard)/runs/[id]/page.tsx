@@ -28,8 +28,10 @@ function RunDetailContent() {
 
   const { run, loading, notFound, error, reload, setRun, dataRefreshKey, refreshData } =
     useRunDetail(runId);
-  // Only the data tab draws the markers, so only it pays for the request.
-  const chartEvents = useRunEvents(runId, { enabled: activeTab === 'data' });
+  // Read on every tab now, not only Data: the same list is both the markers the panels
+  // draw and the count the tab strip prints, and a count that only appears once the tab
+  // has been opened is not a count.
+  const chartEvents = useRunEvents(runId);
 
   // The header breadcrumb would otherwise show the raw run id.
   usePublishBreadcrumbTitle(run?.name ?? null);

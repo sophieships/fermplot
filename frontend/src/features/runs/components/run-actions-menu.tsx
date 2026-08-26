@@ -1,6 +1,6 @@
 'use client';
 
-import { IconDots } from '@tabler/icons-react';
+import { IconArchive, IconDots, IconPencil } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -43,8 +43,13 @@ export function RunActionsMenu({
   onArchived,
   workspaceRole,
 }: RunActionsMenuProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The menu has two contents, not two surfaces: archiving is a reversible edit, so it is
+  // confirmed where it was asked for rather than in a modal that stops the page.
+  const [archiving, setArchiving] = useState(false);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -52,6 +57,13 @@ export function RunActionsMenu({
 
   const canRename = permitsWorkspaceWrite(workspaceRole, 'scientist');
   const canArchive = permitsWorkspaceWrite(workspaceRole, 'admin');
+
+  function closeMenu() {
+    setMenuOpen(false);
+    setArchiving(false);
+    setReason('');
+    setReasonError(null);
+  }
 
   function openRename() {
     setName(run.name);
@@ -87,10 +99,16 @@ export function RunActionsMenu({
   }
 
   async function submitArchive() {
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setReasonError('A reason is required.');
+      return;
+    }
+    setReasonError(null);
     setSubmitting(true);
     try {
-      await runsAPI.archive(run.id);
-      setArchiveOpen(false);
+      await runsAPI.archive(run.id, trimmed);
+      closeMenu();
       toast.success(`Archived "${run.name}".`);
       onArchived();
     } catch (error) {
@@ -101,44 +119,107 @@ export function RunActionsMenu({
     }
   }
 
-  const deniedReasons = [
-    ...(canRename ? [] : [RENAME_DENIED]),
-    ...(canArchive ? [] : [ARCHIVE_DENIED]),
-  ];
-
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu
+        open={menuOpen}
+        onOpenChange={(open) => (open ? setMenuOpen(true) : closeMenu())}
+      >
         <DropdownMenuTrigger asChild>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            aria-label="Run actions"
+            aria-label="More run actions"
+            className="size-8 border p-0"
             data-testid="run-actions-menu"
           >
             <IconDots className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!canRename} onSelect={openRename}>
-            Rename…
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={!canArchive} onSelect={() => setArchiveOpen(true)}>
-            Archive…
-          </DropdownMenuItem>
-          {/* Spelled out rather than hung off the disabled items: a disabled menu item takes
-              no pointer events, so neither a tooltip nor a `title` on one ever appears, and
-              the block would carry no explanation at all. DropdownMenuLabel rather than a
-              bare <p> so the menu keeps its ARIA shape. */}
-          {deniedReasons.map((reason) => (
-            <DropdownMenuLabel
-              key={reason}
-              className="max-w-64 font-normal text-xs text-muted-foreground"
+        {archiving ? (
+          <DropdownMenuContent
+            align="end"
+            className="w-[312px] p-0"
+            // Radix gives menu content `role="menu"`, which this is not once it holds a
+            // form; both attributes are declared before the caller's props, so passing
+            // them here replaces them.
+            role="dialog"
+            aria-orientation={undefined}
+            aria-label={`Archive run ${run.name}`}
+          >
+            {/* Keydown stops here: the menu root prevents Tab and feeds every character to
+                its typeahead, which would take the Reason field's keystrokes and its only
+                route to the buttons below. Escape is a document-level listener, so it
+                still closes the menu. */}
+            <div
+              className="px-3 py-2.5"
+              onKeyDown={(event) => event.stopPropagation()}
+              data-testid="run-archive-form"
             >
-              {reason}
-            </DropdownMenuLabel>
-          ))}
-        </DropdownMenuContent>
+              <p className="text-sm font-medium">Archive run {run.name}?</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                It stays in Compare and exports until it is restored. Reason is required.
+              </p>
+              <Label htmlFor="run-archive-reason" className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground">
+                Reason
+              </Label>
+              <Input
+                id="run-archive-reason"
+                autoFocus
+                value={reason}
+                maxLength={500}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  if (reasonError) setReasonError(null);
+                }}
+              />
+              {reasonError && <p className="mt-1 text-xs text-destructive">{reasonError}</p>}
+              <div className="mt-2.5 flex justify-end gap-1.5">
+                <Button variant="ghost" size="sm" onClick={closeMenu} disabled={submitting}>
+                  Cancel
+                </Button>
+                {/* Primary, never destructive: the run is not deleted, and the archive is
+                    reversed by a PATCH from the banner on its own page. */}
+                <Button size="sm" onClick={submitArchive} disabled={submitting}>
+                  Archive run
+                </Button>
+              </div>
+            </div>
+          </DropdownMenuContent>
+        ) : (
+          <DropdownMenuContent align="end" className="w-[196px]">
+            <DropdownMenuItem disabled={!canRename} onSelect={openRename}>
+              <IconPencil aria-hidden="true" />
+              Rename run
+            </DropdownMenuItem>
+            {/* Absent rather than disabled: a scientist has no route to the admin role from
+                here, so a permanently greyed row is chrome that only ever reports a fact
+                about someone else's account. Rename stays visible because the role above it
+                is one step away and the sentence below says which. */}
+            {canArchive && (
+              <DropdownMenuItem
+                // The menu keeps this content open and swaps it for the form; the default
+                // select behaviour would close it.
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setArchiving(true);
+                }}
+              >
+                <IconArchive aria-hidden="true" />
+                Archive run…
+              </DropdownMenuItem>
+            )}
+            {!canRename && (
+              // Spelled out rather than hung off the disabled item: a disabled menu item
+              // takes no pointer events, so neither a tooltip nor a `title` on one ever
+              // appears. DropdownMenuLabel rather than a bare <p> so the menu keeps its
+              // ARIA shape.
+              <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                {RENAME_DENIED}
+              </DropdownMenuLabel>
+            )}
+          </DropdownMenuContent>
+        )}
       </DropdownMenu>
 
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
@@ -178,26 +259,6 @@ export function RunActionsMenu({
             </Button>
             <Button onClick={submitRename} disabled={submitting}>
               Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={archiveOpen} onOpenChange={setArchiveOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Archive run</DialogTitle>
-            <DialogDescription>
-              &ldquo;{run.name}&rdquo; leaves the run list. Nothing is deleted — filter the list by
-              the archived status to find it again and restore it.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setArchiveOpen(false)} disabled={submitting}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={submitArchive} disabled={submitting}>
-              Archive run
             </Button>
           </DialogFooter>
         </DialogContent>

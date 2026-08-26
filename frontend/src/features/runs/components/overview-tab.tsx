@@ -12,6 +12,7 @@ import {
   analysisErrorMessage,
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
+import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
@@ -66,38 +67,6 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       </dd>
     </div>
   );
-}
-
-/**
- * The corpus facets, and what Details calls each one.
- *
- * They are the same fields the runs table shows as columns and filters by, but the detail
- * response carries them only inside `run_metadata` -- so the Overview used to leave them
- * to the raw Metadata dump at the bottom of the tab, where `scale_l` sat unlabelled among
- * ingestion bookkeeping (#539). Promoted here and removed from that dump, so neither
- * card repeats the other.
- */
-export const CORPUS_DETAILS = [
-  ['program', 'Program'],
-  ['site', 'Site'],
-  ['scale_l', 'Scale (L)'],
-  ['organism', 'Organism'],
-  ['product', 'Product'],
-  ['campaign', 'Campaign'],
-] as const;
-
-/**
- * One corpus field as text, or null when the run does not carry it.
- *
- * `run_metadata` is an untyped JSON column, so a value is whatever the ingest wrote:
- * anything that is not a non-blank string or a finite number is treated as absent rather
- * than stringified into `[object Object]` or `NaN`.
- */
-export function corpusValue(metadata: Record<string, unknown> | null | undefined, key: string) {
-  const value = metadata?.[key];
-  if (typeof value === 'string') return value.trim() || null;
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return null;
 }
 
 export function OverviewTab({ run }: { run: RunDetail }) {
