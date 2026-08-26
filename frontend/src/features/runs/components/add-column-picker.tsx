@@ -26,20 +26,26 @@ function typeIcon(metric: PlottableMetric) {
 interface AddColumnPickerProps {
   metrics: readonly PlottableMetric[];
   columns: readonly MetricColumn[];
-  onAdd: (column: MetricColumn) => void;
+  /** On for a column the table does not have, off for one it does. */
+  onToggle: (column: MetricColumn) => void;
 }
 
 /**
- * "Add column": pick a metric, then pick what to reduce it to.
+ * "Add column": pick a metric, then tick what to reduce it to.
  *
  * Two steps rather than one flat list of metric x aggregation, because the second question
  * only makes sense once the first is answered — and a list of four hundred rows is not a
  * picker.
+ *
+ * The second step's rows are checkboxes, not buttons: a column a reader added is a column
+ * they can take away, and until this was a toggle the only way out of one was to hand-edit
+ * the URL — localStorage put it straight back on the next bare `/runs` (#570).
  */
-export function AddColumnPicker({ metrics, columns, onAdd }: AddColumnPickerProps) {
+export function AddColumnPicker({ metrics, columns, onToggle }: AddColumnPickerProps) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<PlottableMetric>();
   const full = columns.length >= MAX_SUMMARY_COLUMNS;
+  const capReason = `A page shows at most ${MAX_SUMMARY_COLUMNS} metric columns.`;
 
   const items: PickerItem[] = groupMetricsByCategory(metrics).flatMap((group) =>
     group.metrics.map((metric) => ({
@@ -64,12 +70,12 @@ export function AddColumnPicker({ metrics, columns, onAdd }: AddColumnPickerProp
       }}
     >
       <PopoverTrigger asChild>
+        {/* Never disabled, even at the cap: the picker is now also where a column is
+            turned off, and locking the reader out of it at six columns would leave them
+            with no way back to five. */}
         <button
           type="button"
-          disabled={full}
-          title={
-            full ? `A page shows at most ${MAX_SUMMARY_COLUMNS} metric columns.` : undefined
-          }
+          title={full ? capReason : undefined}
           className="text-primary hover:bg-accent hover:border-primary focus-visible:ring-ring flex h-8 items-center gap-1.5 rounded-md border border-dashed px-2.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
         >
           <IconColumns aria-hidden="true" className="size-4" />
@@ -81,20 +87,27 @@ export function AddColumnPicker({ metrics, columns, onAdd }: AddColumnPickerProp
           <PickerList
             searchLabel={`Choose what to show for ${chosen.name}`}
             placeholder="last, mean, min or max"
-            items={RunSummaryAggregationSchema.options.map((aggregation) => ({
-              id: aggregation,
-              label: `${metricNameWithoutUnit(chosen.name, chosen.unit)} · ${AGGREGATION_LABEL[aggregation]}`,
-              note: formatUnitSymbol(chosen.unit) ?? undefined,
-              selected: columns.some(
+            multiple
+            items={RunSummaryAggregationSchema.options.map((aggregation) => {
+              const selected = columns.some(
                 (column) => metricColumnKey(column) === `${chosen.code}:${aggregation}`
-              ),
-            }))}
-            onSelect={(aggregation) => {
-              onAdd({ code: chosen.code, aggregation: aggregation as RunSummaryAggregation });
-              setOpen(false);
-              setChosen(undefined);
-            }}
-            footnote="last is the value at the end of the run, not the largest one."
+              );
+              return {
+                id: aggregation,
+                label: `${metricNameWithoutUnit(chosen.name, chosen.unit)} · ${AGGREGATION_LABEL[aggregation]}`,
+                note: formatUnitSymbol(chosen.unit) ?? undefined,
+                selected,
+                // At the cap the columns already on the table stay tickable, so the way
+                // to a seventh is visibly to give up one of the six.
+                disabledReason: full && !selected ? capReason : undefined,
+              };
+            })}
+            // The popover stays open through a tick: four aggregations of one metric is a
+            // reasonable thing to want, and re-opening the picker for each is not.
+            onSelect={(aggregation) =>
+              onToggle({ code: chosen.code, aggregation: aggregation as RunSummaryAggregation })
+            }
+            footnote="Tick to add the column, untick to take it away. last is the value at the end of the run, not the largest one."
           />
         ) : (
           <PickerList

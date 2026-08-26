@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
 import { renderWithProviders } from './test-utils';
@@ -697,6 +698,94 @@ describe('RunsView metric columns across an external navigation', () => {
     expect(vi.mocked(runsAPI.summary).mock.calls.at(-1)?.[0].columns).toEqual([
       'metric:titer:last',
     ]);
+    vi.unstubAllGlobals();
+  });
+});
+
+// A column a reader added is a column they can take away. Until the picker was a toggle
+// there was no way out of one: re-picking did nothing and localStorage put it back on the
+// next bare `/runs` (#570).
+describe('RunsView taking a metric column away', () => {
+  const TITER = {
+    code: 'titer',
+    display_name: 'Titer',
+    is_active: true,
+    default_unit_id: null,
+    measurement_category: 'offline_assay',
+  };
+
+  /** A localStorage that answers, so the "last column clears the entry" case can read it. */
+  function stubStorage(initial: [string, string][] = []) {
+    const store = new Map<string, string>(initial);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    return store;
+  }
+
+  /** The last URL the view asked the router to write, whatever it wrote it through. */
+  function lastUrl(): string {
+    const calls = [...mocks.replace.mock.calls, ...mocks.push.mock.calls];
+    return String(calls.at(-1)?.[0] ?? '');
+  }
+
+  beforeEach(() => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [TITER],
+      total: 1,
+      limit: 200,
+      offset: 0,
+    } as never);
+  });
+
+  it('unticks a column in the picker and drops it from the URL', async () => {
+    stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
+
+    // The row is a checkbox now, and it is already ticked: this column is on the table.
+    const row = await screen.findByRole('option', { name: /Titer · last/ });
+    expect(row).toHaveAttribute('aria-selected', 'true');
+
+    await userEvent.click(row);
+
+    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    vi.unstubAllGlobals();
+  });
+
+  it('removes a column from its header in one click', async () => {
+    stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
+
+    await waitFor(() => expect(lastUrl()).not.toContain('column=titer'));
+    vi.unstubAllGlobals();
+  });
+
+  // A reader who takes their last column away has asked for the plain list back. Storing
+  // `[]` would leave an entry behind that says nothing the absence of one does not.
+  it('clears the stored set when the last column goes', async () => {
+    const store = stubStorage([['runs_metric_columns', JSON.stringify(['titer:last'])]]);
+    mocks.searchParams = new URLSearchParams('column=titer:last');
+
+    renderWithProviders(<RunsView />);
+    await waitFor(() => expect(runsAPI.summary).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Remove the Titer/ }));
+
+    await waitFor(() => expect(store.has('runs_metric_columns')).toBe(false));
     vi.unstubAllGlobals();
   });
 });

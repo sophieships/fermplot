@@ -72,6 +72,13 @@ export function readStoredMetricColumns(): MetricColumn[] {
 
 export function storeMetricColumns(columns: readonly MetricColumn[]): void {
   try {
+    // An empty set is stored as no entry at all, not as `[]`. A reader who takes their
+    // last column away has said they want the plain list back, and a stored empty array
+    // is indistinguishable from one on the next read anyway.
+    if (columns.length === 0) {
+      localStorage.removeItem(METRIC_COLUMNS_STORAGE_KEY);
+      return;
+    }
     localStorage.setItem(METRIC_COLUMNS_STORAGE_KEY, JSON.stringify(serialiseMetricColumns(columns)));
   } catch (error) {
     // A blocked or full localStorage is not a reason to refuse the column for this visit.

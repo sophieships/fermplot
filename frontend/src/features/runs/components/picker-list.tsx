@@ -2,6 +2,7 @@
 
 import { type Icon, IconCheck, IconSearch } from '@tabler/icons-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CheckboxGlyph } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 
 /** One selectable row. `group` is the heading it files under. */
@@ -17,6 +18,8 @@ export interface PickerItem {
   /** Extra words the search box matches, beyond the label. */
   keywords?: string;
   selected?: boolean;
+  /** Offered but refused, with the sentence that says why. */
+  disabledReason?: string;
 }
 
 interface PickerListProps {
@@ -29,7 +32,10 @@ interface PickerListProps {
   emptyLabel?: string;
   /** Accessible name for the search box; the visible label is the placeholder. */
   searchLabel: string;
-  /** Multi-select lists keep the popover open and show a check beside chosen rows. */
+  /**
+   * Rows are checkboxes: selecting one turns it on, selecting it again turns it off, and
+   * the list stays open through both. The caller keeps the popover open to match.
+   */
   multiple?: boolean;
   className?: string;
 }
@@ -116,7 +122,7 @@ export function PickerList({
               const item = matches[activeIndex];
               if (item) {
                 event.preventDefault();
-                onSelect(item.id);
+                if (!item.disabledReason) onSelect(item.id);
               }
             }
           }}
@@ -144,14 +150,18 @@ export function PickerList({
                     type="button"
                     role="option"
                     aria-selected={multiple ? Boolean(item.selected) : index === activeIndex}
+                    disabled={Boolean(item.disabledReason)}
+                    title={item.disabledReason}
                     data-active={index === activeIndex}
                     onMouseMove={() => setActiveIndex(index)}
                     onClick={() => onSelect(item.id)}
                     className={cn(
                       'flex h-7 w-full items-center gap-2 px-3 text-left text-sm transition-colors',
-                      index === activeIndex && 'bg-accent text-accent-foreground'
+                      index === activeIndex && 'bg-accent text-accent-foreground',
+                      item.disabledReason && 'cursor-not-allowed opacity-50'
                     )}
                   >
+                    {multiple ? <CheckboxGlyph checked={Boolean(item.selected)} /> : null}
                     {ItemIcon ? (
                       <ItemIcon aria-hidden="true" className="text-muted-foreground size-3.5" />
                     ) : null}
@@ -164,7 +174,9 @@ export function PickerList({
                     {item.hint ? (
                       <span className="text-muted-foreground ml-auto text-xs">{item.hint}</span>
                     ) : null}
-                    {item.selected ? (
+                    {/* A single-select list has no box, so a chosen row is marked where it
+                        ends. A multi-select one already says so in its checkbox. */}
+                    {item.selected && !multiple ? (
                       <IconCheck
                         aria-hidden="true"
                         className={cn('text-primary size-3.5', item.note || item.hint || 'ml-auto')}

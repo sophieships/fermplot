@@ -372,6 +372,14 @@ function RunsViewContent() {
   // One summary call per page, behind the list rather than in front of it: the rows are
   // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
+  const removeMetricColumn = useCallback(
+    (column: MetricColumn) => {
+      const key = metricColumnKey(column);
+      setMetricColumns(metricColumns.filter((existing) => metricColumnKey(existing) !== key));
+    },
+    [metricColumns, setMetricColumns]
+  );
+
   const summary = useRunsSummary(runIds, metricColumns);
   const summaryColumns = useMemo(
     () =>
@@ -380,8 +388,9 @@ function RunsViewContent() {
         byRun: summary.byRun,
         loading: summary.loading,
         metricColumns,
+        onRemoveColumn: removeMetricColumn,
       }),
-    [metricColumns, summary.byRun, summary.loading, summary.response]
+    [metricColumns, removeMetricColumn, summary.byRun, summary.loading, summary.response]
   );
 
   // The picker offers the whole metrics reference: a column can name a metric no run on
@@ -405,13 +414,23 @@ function RunsViewContent() {
   // render would rebuild ten columns and hand `useTable` a new array every time.
   const compareOneRun = useCallback((run: RunView) => openCompare([run.id]), [openCompare]);
 
-  const addMetricColumn = useCallback(
+  /**
+   * On for a column the table does not have, off for one it does.
+   *
+   * A picker that could only add left a reader who added the wrong column with no way out
+   * of it: re-picking was a no-op and localStorage restored the set on the next bare
+   * `/runs` (#570).
+   */
+  const toggleMetricColumn = useCallback(
     (column: MetricColumn) => {
       const key = metricColumnKey(column);
-      if (metricColumns.some((existing) => metricColumnKey(existing) === key)) return;
+      if (metricColumns.some((existing) => metricColumnKey(existing) === key)) {
+        removeMetricColumn(column);
+        return;
+      }
       setMetricColumns([...metricColumns, column].slice(0, MAX_SUMMARY_COLUMNS));
     },
-    [metricColumns, setMetricColumns]
+    [metricColumns, removeMetricColumn, setMetricColumns]
   );
 
   // The first load, before there is anything to show. The header still renders: the route
@@ -551,7 +570,7 @@ function RunsViewContent() {
                 <AddColumnPicker
                   metrics={pickerMetrics}
                   columns={metricColumns}
-                  onAdd={addMetricColumn}
+                  onToggle={toggleMetricColumn}
                 />
               }
             />
