@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -289,7 +290,7 @@ function RunsViewContent() {
     }
   };
 
-  const { principal } = useCurrentUser();
+  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only — see `permitsWorkspaceWrite`. With enforcement off this permits
   // everyone, which is correct: the server checks nothing then, so a client block would
   // deny a write the API accepts. When enforcement is on, a 403 the gate misses still
@@ -419,6 +420,12 @@ function RunsViewContent() {
   // to filter — and the page's single `--cta` moves into the empty state.
   const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
+  // The product's demo is the seeded Demo Lab workspace, which approval can admit someone
+  // to alongside their own (`grant_demo_workspace`, `backend/app/services/access_requests.py`).
+  // There is no demo *route*: a link that filtered this workspace was pointing at the same
+  // empty list the reader is already looking at.
+  const demoWorkspace = switchableDemoWorkspace(principal);
+
   return (
     // A column that owns the height the shell gives it: the table scrolls inside it and
     // the footer sits under the table, on screen.
@@ -433,10 +440,25 @@ function RunsViewContent() {
         actions={
           onboarding ? (
             // The onboarding state's one orange action lives in the empty state, so the
-            // header must not offer a second — a screen gets one `--cta`.
-            <Button variant="secondary" asChild>
-              <Link href="/runs?status=completed&sort=start_time&order=desc">See a demo run</Link>
-            </Button>
+            // header must not offer a second — a screen gets one `--cta`. And nothing at
+            // all for a reader with no demo membership: an action that leads nowhere is
+            // worse than the space it fills.
+            demoWorkspace ? (
+              <Button
+                variant="secondary"
+                disabled={isSwitching}
+                onClick={() => {
+                  // The same switch the profile menu makes (`components/nav-user.tsx`),
+                  // which lands on /runs by itself: `activatePrincipal` navigates to the
+                  // workspace-safe href for the current route before it swaps the scope.
+                  void selectWorkspace(demoWorkspace.id).catch(() => {
+                    toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
+                  });
+                }}
+              >
+                See a demo run
+              </Button>
+            ) : null
           ) : (
             // Runs are created by upload -- there is no "new run" anywhere in the product
             // -- so the one cta this screen is allowed is the way to bring data in.

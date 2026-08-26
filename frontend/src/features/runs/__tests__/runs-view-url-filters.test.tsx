@@ -40,7 +40,9 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'admin' } },
+    isSwitching: false,
+    selectWorkspace: vi.fn(),
+    principal: { active_workspace: { id: 'active-workspace', role: 'admin' }, workspaces: [] },
   }),
 }));
 

@@ -18,7 +18,11 @@ const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 
-const authMocks = vi.hoisted(() => ({ role: 'admin' as string | undefined }));
+const authMocks = vi.hoisted(() => ({
+  role: 'admin' as string | undefined,
+  workspaces: [] as { id: string; slug: string; name: string; role: string }[],
+  selectWorkspace: vi.fn(async () => {}),
+}));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
@@ -53,7 +57,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: authMocks.role } },
+    isSwitching: false,
+    selectWorkspace: authMocks.selectWorkspace,
+    principal: {
+      active_workspace: { id: 'active-workspace', role: authMocks.role },
+      workspaces: authMocks.workspaces,
+    },
   }),
 }));
 
@@ -218,6 +227,7 @@ describe('RunsViewContent bulk archive', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.role = 'admin';
+    authMocks.workspaces = [];
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
@@ -398,6 +408,7 @@ describe('RunsView empty and failed states', () => {
     });
     navigationMocks.searchParams = new URLSearchParams();
     authMocks.role = 'admin';
+    authMocks.workspaces = [];
     vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
     vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
   vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
@@ -410,11 +421,54 @@ describe('RunsView empty and failed states', () => {
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
     // Nothing to filter, so no filter bar and no density control — and the page's one
-    // orange action has moved into the empty state, so the header offers the demo instead.
+    // orange action has moved into the empty state, so the header's cta goes with it.
     expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'See a demo run' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
+  });
+
+  // The demo is a workspace, not a route: the only honest "See a demo run" is the one that
+  // switches to a demo membership the reader actually holds.
+  it('offers the demo workspace in the header when the reader is a member of it', async () => {
+    const user = userEvent.setup();
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
+      { id: 'demo-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    await user.click(await screen.findByRole('button', { name: 'See a demo run' }));
+
+    expect(authMocks.selectWorkspace).toHaveBeenCalledWith('demo-workspace');
+  });
+
+  it('omits the demo action when the reader holds no demo membership', async () => {
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
+  });
+
+  // The demo workspace is where the reader already is: switching would land them on the
+  // same empty list.
+  it('omits the demo action when the empty workspace is itself the demo one', async () => {
+    authMocks.workspaces = [
+      { id: 'active-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
+    ];
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
