@@ -1,0 +1,7 @@
+/* Element defaults. Borders carry structure; shadows minimal; no gradients. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.45; background: var(--background); color: var(--foreground); -webkit-font-smoothing: antialiased; }
+a { color: var(--primary); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { color: var(--accent-foreground); }
+code, kbd, samp { font-family: var(--font-mono); font-size: 0.93em; }
+::selection { background: color-mix(in srgb, var(--primary) 22%, transparent); }

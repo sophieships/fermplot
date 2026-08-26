@@ -1,0 +1,19 @@
+<!-- @dsCard group="Components" viewport="900x340" name="Empty state & skeleton" subtitle="Dashed card, one sentence, one action · static skeleton, same grid, no pulse" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>body{padding:14px 16px;background:var(--background)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}.lbl{font-size:11px;color:var(--muted-foreground);margin:0 0 6px}</style>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const {EmptyState,Skeleton,SkeletonPanel,Button}=window.FermPlotDesignSystem_1d2a06;
+ReactDOM.createRoot(document.getElementById('root')).render(<div className="grid">
+  <div><p className="lbl">empty · icon + heading + one sentence + one action</p>
+  <EmptyState title="No measurements yet" action={<Button variant="primary">Upload CSV export</Button>}>
+    This run has no data files. Upload a bioreactor CSV export to plot it.
+  </EmptyState></div>
+  <div><p className="lbl">loading · static blocks, panel-identical height, no pulse</p>
+  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}><SkeletonPanel/><SkeletonPanel/></div></div>
+</div>);
+</script></body></html>

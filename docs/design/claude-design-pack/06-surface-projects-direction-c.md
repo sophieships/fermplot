@@ -154,14 +154,20 @@ Deliver, in addition to the screens: a one-page spec listing type sizes, spacing
 dimensions, chip dimensions, and the exact tokens used for every element.
 ```
 
-When A is accepted: export the `.dc.html` and PNGs to `exports/run-detail/`, name the
-1440-light PNG `run-detail-1440-light.png`, and save the one-page spec as
-`exports/run-detail/spec.md`.
+When A is accepted, save the export to `exports/run-detail/`. **Done 2026-08-25:** the
+export is a canvas page (`Run detail - Direction C.html` + `fp-*.jsx` + `run-detail.css` +
+`_ds/`), the spec is `Run detail - spec.html` (converted to `spec.md`), and the eight frames
+are rendered at 2× under `png/` (`run-detail-1440-light/dark`, `-1024-light`, `-375-light`,
+`state-loading/empty/partial-failure`, `overlay-mode`). To re-render after a change: serve
+the folder over HTTP (Babel cannot fetch the `.jsx` over `file://`) and screenshot each
+`mount(...)` call at its declared size.
 
 ## Step 3 — design system: add A's components
 
-Open the design system, attach `exports/run-detail/run-detail.dc.html` and
-`exports/run-detail/spec.md`, and prompt:
+Open the design system and attach, from `exports/run-detail/`: `spec.md`,
+`fp-panel.jsx`, `fp-shell.jsx`, `run-detail.css`, `png/run-detail-1440-light.png`,
+`png/run-detail-1440-dark.png`. (Text files are cheap; images re-cost every turn — two is
+enough.) Prompt:
 
 ```
 Add these components from the attached accepted Run detail design, taking every
@@ -175,23 +181,49 @@ when a footnote vs a banner) as usage notes.
 
 Publish again. Only now create B and C.
 
+**Fix round 1 (2026-08-25, audit of `~/Desktop/fermPlot_Design_System_updated`).** Passed:
+tokens byte-identical, hex audit clean, type scale clean, inline Tabler only, 11 atomic
+parts unchanged, all 9 new components present with spec geometry (gutter 34 / plot 313×150 /
+axis 18, chip h26, seg 30/24, hover pad 7 9 8, phase band `--event` 4%, header 30/600 with
+no orange). Failed — six deviations from A's export, sent back with the prompt below:
+(1) MetricPanel / SkeletonPanel / failed MetricPanel render 236 / 229 / 214 px tall at 373
+wide (spec: identical; A adds a 4px header→chart gap and keeps the footnote in the failed
+state); (2) HoverCard header is the run name and values drop their units — A's header is
+`t = 186.0 h` + clock time, values carry a muted unit, footer legend; (3) preset specimen
+says "Metabolic" — A's presets are Growth · Metabolites · Process · Gases · Custom;
+(4) PageHeader specimen invents facts (mAb-411 · CHO-K1 · AMBR 250) and its note claims
+codes are sans — A renders FP-MAB-411 / 2 L / CHO-DG44 in mono and has a bordered ghost
+overflow trigger; (5) ChartFrame t-chip reads `186.0` (A: `186 h`), x ticks within 34px of
+the cursor are not hidden, direct label overprints the single series; (6) `tokens/base.css`
+has no `*{box-sizing:border-box}` (A's `run-detail.css` line 1 does), so chips measure 28
+and the hover card 324 in the specimen cards. Re-run the audit on the next export.
+
+**Export 2 (`~/Desktop/fermPlot_Design_System_updated_2`) PASSED the same evening:** all six
+fixed and measured (panel / skeleton / failed panel 241 / 241 / 241 at 373 wide; chip 26,
+segmented 30, md button 32, hover card 304; `base.css` now border-box); tokens and the 11
+atomic parts still byte-identical; hex/type/icon/vocabulary audits clean. **This is the
+version to Publish.** Copy it to `exports/design-system/` when convenient (not required for
+B/C — they inherit the published system).
+
 ## Step 4 — Projects B ∥ C (parallel, separate projects)
 
 Each: new project, Opus 5, UI mockup. Paste `02-master-brief.md` with the **B/C
 replacement** for its final paragraph (no questions; assumptions stated), then the block.
-Attach exactly four files each — A's export counts as one.
+Attach at most four images each; A's text files (spec + code) are extra and cheap.
 
 ### B. Compare — `/analytics/compare` (unblocks #569)
 
-Attach: `exports/run-detail/run-detail.dc.html`,
-`reference/july-2026-layout-reference/03-compare.jpg` (layout to keep),
-`screens/05b-compare-overlay-absolute.png`, `screens/05e-compare-grid-view.png`.
-(`05a` dropped — the empty state is fully specified below.)
+Attach: from `exports/run-detail/` — `spec.md`, `fp-panel.jsx`, `run-detail.css`,
+`png/run-detail-1440-light.png`; plus `reference/july-2026-layout-reference/03-compare.jpg`
+(layout to keep), `screens/05b-compare-overlay-absolute.png`,
+`screens/05e-compare-grid-view.png`. Four images total; `05a` dropped — the empty state is
+fully specified below.
 
 ```
-The attached run-detail.dc.html is the accepted Run detail design: reuse its chart frame,
-metric panel, chip bar, presets and hover card exactly — same colours, type, spacing,
-panel dimensions. Design the Compare workspace in Direction C, keeping the STRUCTURE of
+The attached run-detail-1440-light.png, spec.md, fp-panel.jsx and run-detail.css are the
+accepted Run detail design: reuse its chart frame, metric panel, chip bar, presets and
+hover card exactly — same colours, type, spacing, panel dimensions (take numbers from the
+spec and the code, not from the image). Design the Compare workspace in Direction C, keeping the STRUCTURE of
 the July reference (03-compare.jpg): metric chips → one panel per metric with runs
 overlaid → run legend colour-keyed → summary table with the same colour dots — but
 replace its fixed right-hand run rail with a cohort strip of run chips above the charts
@@ -221,14 +253,15 @@ shadcn/Radix part. Deliver the same one-page spec as Run detail.
 
 ### C. Runs list — `/runs` (unblocks #570)
 
-Attach: `exports/run-detail/run-detail.dc.html`,
-`reference/july-2026-layout-reference/01-runs.jpg` (layout to keep),
-`screens/02-runs-list.png`, `screens/02c-runs-search-filtered.png`.
-(`16` dropped — both empty states are fully specified below.)
+Attach: from `exports/run-detail/` — `spec.md`, `fp-shell.jsx`, `run-detail.css`,
+`png/run-detail-1440-light.png`; plus `reference/july-2026-layout-reference/01-runs.jpg`
+(layout to keep), `screens/02-runs-list.png`, `screens/02c-runs-search-filtered.png`.
+Four images total; `16` dropped — both empty states are fully specified below.
 
 ```
-The attached run-detail.dc.html is the accepted Run detail design: reuse its page header,
-status and quality chips, type and spacing exactly. Design the Runs library in Direction C,
+The attached run-detail-1440-light.png, spec.md, fp-shell.jsx and run-detail.css are the
+accepted Run detail design: reuse its page header, sidebar, status and quality chips, type
+and spacing exactly (numbers from the spec and the code, not from the image). Design the Runs library in Direction C,
 keeping the STRUCTURE of the July reference (01-runs.jpg): a filter-chip row (attribute ·
 operator · value, removable, "+ Filter", "Clear all"), grouped rows with counts, an
 add-column metric picker with type icons, right-aligned tabular numerics. Only the
@@ -253,13 +286,39 @@ the same one-page spec.
 
 ## What to bring back for each surface (attach to #568 / #569 / #570)
 
-1. The `.dc.html` export and PNGs at every requested width/theme, under `exports/<surface>/`.
+1. The HTML export (canvas page + its `.jsx`/`.css`) and PNGs at every requested width/theme,
+   under `exports/<surface>/` (see the note under Step 2 for how to render PNGs locally).
 2. The one-page spec (type sizes, spacing, dimensions, tokens per element) as `spec.md`.
 3. The component list naming shadcn/Radix parts.
 4. Any place the design deviates from the issue's "Target" section, stated explicitly, so the
    implementing agent knows the design wins.
 
 Then remove `needs-design` / `status:blocked` from the issue and add `agent-ready`.
+
+**B/C export 1 audit (2026-08-25 evening, `~/Desktop/compare_part_b`, `~/Desktop/runs_list_part_c`).**
+Both inherit the published DS (bundle byte-identical), hex/type/icon/vocabulary audits clean,
+every requested frame + state present, both specs delivered (C's is an artboard inside
+`Runs library.dc.html`, to be converted to `spec.md`). Sent back for one small round each:
+- C: sidebar shows "Access requests" for a Scientist (A removed it; B omits it) · selection
+  bar offers Archive to a Scientist while C's own spec says admin-only/absent · loading and
+  no-matches headers clip "VCD 10⁶ cells/mL · max" to "· n" (140px column too narrow for the mono header) · onboarding empty
+  state has a second action "See a demo run" (DS rule: one action).
+- B ∥ C: metric column headers disagree — B "Last titer g/L", C "Titer g/L · last".
+  Decision: **C's form** (`Metric unit · aggregation`) in both; B changes its two headers.
+  Record the form in the DS readme at the next DS update.
+Deviations from the issue Targets to record when attaching (#569): cohort strip replaces the
+right rail; metric chips carry no swatch (colour = run); 2 panel columns at 1440 (568/508×150);
+events are cohort min–max bands (`--event` 6%) not rules; no phase bands; alignment is a
+Radix Select. (#570): headers name the aggregation after the mono unit; row actions are
+buttons inside a row-link; Archive absent for non-admins.
+
+**B/C export 2 PASSED (2026-08-25 late evening).** All fix items verified in source and render;
+staged at `exports/compare/` and `exports/runs-list/` (minus `uploads/`) with `spec.md` and 2×
+`png/` per frame (render recipe: inject a script that hides every other `.fp-label` parent,
+pins the kept frame at 0,0 and reports its size in `document.title`; B's frames are absolutely
+positioned). Handoff comments posted on #568 / #569 / #570 with the deviation lists above;
+labels swapped to `agent-ready`. Step 4 and this document are complete — implementation
+handoff lives in the memory file `fermplot-surface-implementation-handoff-2026-08-26`.
 
 ## Iteration rules
 

@@ -1,0 +1,23 @@
+<!-- @dsCard group="Components" viewport="760x240" name="Metric chips & segmented controls" subtitle="Chip bar with dashed add · preset / x-axis / layout switches" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>body{padding:14px 16px;background:var(--background)}.row{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}.lbl{width:64px;font-size:11px;color:var(--muted-foreground);flex:none}</style>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const {MetricChip,ChipBar,Segmented}=window.FermPlotDesignSystem_1d2a06;
+ReactDOM.createRoot(document.getElementById('root')).render(<div>
+  <div className="row"><span className="lbl">chip bar</span>
+    <ChipBar onAdd={()=>{}}>
+      <MetricChip slot={1} label="viable cell density" unit="10⁶ cells/mL" onRemove={()=>{}}/>
+      <MetricChip slot={2} label="viability" unit="%" onRemove={()=>{}}/>
+      <MetricChip slot={3} label="titer" unit="g/L" onRemove={()=>{}}/>
+      <MetricChip slot={4} label="IVCD" unit="10⁶ cells·h/mL" onRemove={()=>{}}/>
+    </ChipBar></div>
+  <div className="row"><span className="lbl">no unit</span><MetricChip slot={5} label="pH" onRemove={()=>{}}/><MetricChip slot={6} label="RQ" onRemove={()=>{}}/><span style={{fontSize:11,color:'var(--muted-foreground)'}}>pH and RQ carry no unit and show none</span></div>
+  <div className="row"><span className="lbl">preset</span><Segmented label="Preset" defaultValue="growth" items={[{value:"growth",label:"Growth"},{value:"metabolites",label:"Metabolites"},{value:"process",label:"Process"},{value:"gases",label:"Gases"},{value:"custom",label:"Custom"}]}/></div>
+  <div className="row"><span className="lbl">x axis</span><Segmented label="X axis" defaultValue="elapsed" items={[{value:"elapsed",label:"Elapsed h"},{value:"clock",label:"Clock time"}]}/><span className="lbl" style={{width:"auto"}}>layout</span><Segmented label="Layout" defaultValue="panels" items={[{value:"panels",label:"Panels"},{value:"overlay",label:"Overlay"}]}/></div>
+</div>);
+</script></body></html>

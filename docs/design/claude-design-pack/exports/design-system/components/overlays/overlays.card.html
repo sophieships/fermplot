@@ -1,0 +1,26 @@
+<!-- @dsCard group="Components" viewport="700x360" name="Dialog vs Sheet" subtitle="Dialog interrupts (blocking decisions); Sheet accompanies (reference)" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>body{padding:14px 16px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}.rule{font-size:11px;color:var(--muted-foreground);margin:0 0 8px}</style>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const {Dialog,Sheet,Button,Badge}=window.FermPlotDesignSystem_1d2a06;
+ReactDOM.createRoot(document.getElementById('root')).render(<div className="cols">
+  <div><p className="rule"><b>Dialog</b> — blocking decisions: confirm, archive, abort. One at a time, never stacked. 440px.</p>
+    <Dialog inline title="Archive run fp-mab-411_singapore_1000?" onClose={()=>{}} width={310}
+      footer={<React.Fragment><Button variant="ghost" size="sm">Cancel</Button><Button size="sm">Archive run</Button></React.Fragment>}>
+      It stays in Compare and exports until it is restored. Reason is required.
+    </Dialog></div>
+  <div><p className="rule"><b>Sheet</b> — reference while working: run details, provenance, export options. Plot stays visible. 400px, right-anchored.</p>
+    <Sheet inline title="Run details" onClose={()=>{}} width={310}
+      footer={<Button variant="secondary" size="sm">Close</Button>}>
+      <div style={{display:'flex',flexDirection:'column',gap:8,fontSize:13}}>
+        <div>FP-MAB-411 · Singapore MSAT · 2 L · CHO-DG44</div>
+        <div>Quality <Badge variant="good"/></div>
+      </div>
+    </Sheet></div>
+</div>);
+</script></body></html>

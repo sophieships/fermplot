@@ -1,0 +1,16 @@
+/* fermPlot type: Geist (UI 400/500, display 600), JetBrains Mono (IDs, hashes, units).
+   Both loaded from Google Fonts — @font-face rules live in the imported Google CSS.
+   Tabular numerals (font-variant-numeric: tabular-nums) on every numeric column.
+   Scale: 12 / 13 (mono only) / 14 / 30 — every font size in the system is one of these tokens. */
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+:root {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --text-hero: 30px;      /* hero numbers, weight 600 */
+  --text-body: 14px;      /* UI + table body, weight 400 */
+  --text-caption: 12px;   /* captions, table headers, badges */
+  --text-mono: 13px;      /* every mono run: inputs, hashes, lot numbers, tab counts — optical match for sans 14 */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-display: 600;
+}

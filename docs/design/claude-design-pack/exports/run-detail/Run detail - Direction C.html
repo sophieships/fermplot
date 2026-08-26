@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="design_doc_mode" content="canvas">
+<title>Run detail — Direction C (Hybrid Instrument)</title>
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/colors.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/typography.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/radius.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/base.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/styles.css">
+<link rel="stylesheet" href="run-detail.css">
+<style>
+body{background:#e6ebec}
+.frame{position:absolute}
+.intro{width:1440px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:18px 20px}
+.intro h1{font-size:30px;font-weight:600;margin:0 0 6px;letter-spacing:-.015em}
+.intro p{margin:0;font-size:14px;color:var(--muted-foreground);max-width:1080px}
+.intro ul{margin:10px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px;font-size:12px;color:var(--muted-foreground)}
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/_ds_bundle.js"></script>
+</head>
+<body>
+<div class="frame" style="left:0px;top:0px">
+<div class="intro">
+<h1>Run detail — Direction C “Hybrid Instrument”</h1>
+<p>July composition kept: metric chips above a grid of single-metric panels, each with its own y-axis and unit. Everything else re-skinned on the fermPlot design system — teal is the only interactive chrome, orange only marks events and phases, chart series come from the validated 8-slot palette by plot order. Secondary information stays in <b>tabs</b>, not a right inspector (reasoning on the spec sheet). Type sizes, spacing, panel and chip dimensions and per-element tokens: <a href="Run%20detail%20%E2%80%94%20spec.html">Run detail — spec</a>.</p>
+<ul>
+<li>Assumption · elapsed time is the default x-axis; clock time is a toggle, not a second axis.</li>
+<li>Assumption · Growth preset = viable cell density, viability, titer, IVCD (4 panels).</li>
+<li>Assumption · assay points are offline measurements, drawn as discrete markers, never downsampled.</li>
+<li>Assumption · 5,214 online timestamps are shared by every online channel, so one downsampling note fits all panels.</li>
+<li>Assumption · the run header carries no orange; the single reserved CTA is spent nowhere on this screen.</li>
+<li>Assumption · skeletons do not pulse — the system allows 120 ms colour transitions only.</li>
+</ul>
+</div>
+</div>
+<div class="frame" style="left:0px;top:200px"><div class="fp-label">1440 · light<span>Data tab · Growth preset · linked cursor + hover card at t = 186.0 h</span></div><div id="f1"></div></div>
+<div class="frame" style="left:1540px;top:200px"><div class="fp-label">1440 · dark<span>Add metric picker open — searchable, grouped by family, unit beside each metric</span></div><div id="f2"></div></div>
+<div class="frame" style="left:0px;top:1200px"><div class="fp-label">1024 · light<span>Icon rail · 2 columns · overflow menu with the inline archive reason</span></div><div id="f3"></div></div>
+<div class="frame" style="left:1104px;top:1200px"><div class="fp-label">375 · light<span>Full page · 1 column</span></div><div id="f4"></div></div>
+<div class="frame" style="left:1560px;top:1200px"><div class="fp-label">State · loading<span>Skeleton matches the panel grid: same widths, same heights, no motion</span></div><div id="f5"></div></div>
+<div class="frame" style="left:1560px;top:1980px"><div class="fp-label">State · empty<span>No measurements yet — icon, heading, one sentence, one action</span></div><div id="f6"></div></div>
+<div class="frame" style="left:1560px;top:2560px"><div class="fp-label">State · partial failure<span>One panel failed with retry; the other three keep rendering</span></div><div id="f7"></div></div>
+<div class="frame" style="left:0px;top:3060px"><div class="fp-label">Overlay mode<span>One axis group, two y-axes maximum — and it says so</span></div><div id="f8"></div></div>
+<script type="text/babel" src="fp-data.jsx"></script>
+<script type="text/babel" src="fp-panel.jsx"></script>
+<script type="text/babel" src="fp-shell.jsx"></script>
+<script type="text/babel">
+const mount=(id,el)=>{const n=document.getElementById(id);if(n)ReactDOM.createRoot(n).render(el);};
+mount("f1",<Screen w={1440} h={920} cols={3} hover={true}/>);
+mount("f2",<Screen w={1440} h={920} cols={3} dark={true} picker={true}/>);
+mount("f3",<Screen w={1024} h={980} nav="rail" cols={2} overflow="archive" panelMenu={1}/>);
+mount("f4",<Screen w={375} h={1740} nav="none" cols={1}/>);
+mount("f5",<StateFrame w={1200} h={700} state="skeleton"/>);
+mount("f6",<StateFrame w={1200} h={490} state="empty"/>);
+mount("f7",<StateFrame w={1200} h={745} state="partial"/>);
+mount("f8",<StateFrame w={1200} h={520} state="overlay"/>);
+</script>
+</body>
+</html>
