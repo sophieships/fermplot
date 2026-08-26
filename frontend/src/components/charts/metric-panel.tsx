@@ -40,9 +40,6 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-/** The card's own height, so a skeleton or a failed panel reserves exactly this box. */
-export const PANEL_BODY_HEIGHT_PX = PANEL_CHART_HEIGHT_PX;
-
 export interface MetricPanelProps {
   /** Everything the option builder needs; the panel adds only its chrome. */
   chart: Omit<MetricPanelInput, 'theme'>;
@@ -83,7 +80,6 @@ export function MetricPanel({
   onViewAsTable,
 }: MetricPanelProps) {
   const theme = useChartTheme();
-  const instanceRef = useRef<ECharts | null>(null);
   const unit = formatUnitSymbol(chart.unit);
   // Memoised, and the caller keeps `chart` stable across a hover: `echarts-for-react`
   // deep-compares `option` and calls `setOption(notMerge)` when it differs, which costs
@@ -93,7 +89,6 @@ export function MetricPanel({
 
   const onChartReady = useCallback(
     (instance: ECharts) => {
-      instanceRef.current = instance;
       // `group` is a property of the instance, not of the option, so it is set here and
       // not by the builder. `connect` is idempotent — it only marks the group live.
       instance.group = groupId;

@@ -1,7 +1,7 @@
 'use client';
 
 import { clockLabel } from '@/components/charts/metric-panel-option';
-import { formatElapsedHours, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -104,7 +104,6 @@ export function MetricHoverCard({
           </div>
         );
       })}
-      {rows.length === 0 && <p className="py-1 text-xs text-muted-foreground">{NO_VALUE}</p>}
       {flagged.length > 0 && (
         <p className="mt-[5px] border-t pt-[5px] text-xs text-muted-foreground">
           {QUALITY_META.good.glyph} good · {flagged.map((row) => row.name).join(', ')} flagged{' '}
