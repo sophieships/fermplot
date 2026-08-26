@@ -55,7 +55,12 @@ const HOVER_CARD_OFFSET_PX = 12;
  * viewport-keyed breakpoint would put three panels in a 736px column the day the rail
  * lands. A container query asks the only question that matters: how wide is this box.
  *
- * The stops are the design's content widths: 1152 → 3 columns, 920 → 2, 343 → 1.
+ * The stops are 1080px → 3 columns, 700px → 2, below that 1 — deliberately under the
+ * design's content widths (1152 / 920 / 343), because a container query measures the box
+ * *before* the grid's own gutters and the page padding come out of it. A grid told to
+ * break at 1152 would still be two columns inside the 1152px content column the design
+ * draws three in. The numbers are the widths at which three and two panels stay at or
+ * above the design's 313px plot, not the widths of the page.
  */
 export const PANEL_GRID_CLASS =
   'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
@@ -85,7 +90,11 @@ export function MetricPanelGrid({
   // Which panels are currently showing their failure, so the banner above the grid can
   // count them. A Set, because a panel can recover and the count has to fall.
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  const [retryToken, setRetryToken] = useState(0);
+  // One token per metric code, not one for the grid. Remounting is what gives a broken
+  // panel a fresh chart instance, and a single grid-wide token remounted all twelve --
+  // throwing away every healthy panel's instance, and with it the reader's zoom and the
+  // cursor they were holding, to retry the one that broke.
+  const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
 
   const markFailed = useCallback((code: string, isFailed: boolean) => {
     setFailed((current) => {
@@ -99,6 +108,14 @@ export function MetricPanelGrid({
 
   // Only panels still on screen: removing a chip must not leave its failure in the count.
   const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
+
+  const retryFailed = useCallback(() => {
+    setRetryTokens((current) => {
+      const next = new Map(current);
+      for (const code of failed) next.set(code, (next.get(code) ?? 0) + 1);
+      return next;
+    });
+  }, [failed]);
 
   // One object per panel, rebuilt only when the figure changes. Moving the cursor
   // re-renders this grid, and a fresh `chart` prop each time would rebuild every panel's
@@ -182,7 +199,7 @@ export function MetricPanelGrid({
               variant="ghost"
               size="sm"
               className="text-error"
-              onClick={() => setRetryToken((token) => token + 1)}
+              onClick={retryFailed}
             >
               <IconRefresh aria-hidden="true" />
               Retry {failedCount === 1 ? 'failed panel' : 'failed panels'}
@@ -194,8 +211,9 @@ export function MetricPanelGrid({
             <MetricPanelBoundary
               // The token is in the key so a retry remounts the boundary: an error boundary
               // that has caught keeps its state until it is reset or replaced, and replacing
-              // it is also what gives the panel a fresh chart instance.
-              key={`${panel.code}-${retryToken}`}
+              // it is also what gives the panel a fresh chart instance. Per code, so a
+              // panel that never failed keeps the instance it has.
+              key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
               metricName={panel.name}
               slotColor={slotColor(slot)}
               unit={panel.unit}
