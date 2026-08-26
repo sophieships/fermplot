@@ -281,10 +281,14 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  const handleExport = async (format: 'csv' | 'json') => {
+  // CSV only: the design's selection bar has four actions and JSON is not one of them, so
+  // nothing on this screen renders the other branch. `exportRuns` still takes a format --
+  // it is library code with its own tests, and deleting a capability nobody asked me to
+  // delete is not this PR's job.
+  const handleExport = async () => {
     const runsToExport = selectionCount > 0 ? selectedRuns : runs;
     try {
-      await exportRuns(runsToExport, { format });
+      await exportRuns(runsToExport, { format: 'csv' });
     } catch (err) {
       logError(err);
     }
@@ -541,7 +545,7 @@ function RunsViewContent() {
               onGroupByChange={setGroupBy}
               density={density}
               onDensityChange={setDensity}
-              onExport={() => handleExport('csv')}
+              onExport={handleExport}
               showExport={selectionCount === 0}
               addColumn={
                 <AddColumnPicker

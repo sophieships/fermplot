@@ -11,7 +11,14 @@ interface SelectionToolbarProps {
   /** The cohort cap Compare enforces; the bar says how much of it is spent. */
   compareLimit?: number;
   onClearSelection: () => void;
-  onExport: (format: 'csv' | 'json') => void;
+  /**
+   * CSV, and only CSV.
+   *
+   * The design's bar carries Compare, Export CSV, Archive and Clear; JSON is not one of
+   * them, and a format parameter with one caller and one value is a second format the
+   * screen has no button for.
+   */
+  onExport: () => void;
   onCompare: () => void;
   /**
    * Archive, or nothing at all.
@@ -82,7 +89,7 @@ export function SelectionToolbar({
       </ToolbarPrimitive.Button>
 
       <ToolbarPrimitive.Button
-        onClick={() => onExport('csv')}
+        onClick={onExport}
         aria-label="Export CSV"
         className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'shrink-0')}
       >

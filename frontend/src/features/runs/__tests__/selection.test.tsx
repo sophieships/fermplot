@@ -353,7 +353,8 @@ describe('Selection Functionality', () => {
       renderToolbar({ selectedCount: 2, onExport: mockOnExport });
 
       await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-      expect(mockOnExport).toHaveBeenCalledWith('csv');
+      // No format argument: the bar exports CSV and there is no other button.
+      expect(mockOnExport).toHaveBeenCalledOnce();
     });
   });
 
