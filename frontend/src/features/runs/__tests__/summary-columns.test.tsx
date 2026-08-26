@@ -292,6 +292,46 @@ describe('a metric value outside the decimal band', () => {
   });
 });
 
+describe('the header cell', () => {
+  // The whole header, unit included, on the cell itself — the DS writes a metric column
+  // as `Metric unit · aggregation`, and a title on the clipped span alone is offered only
+  // over the clipped span.
+  it('carries the full label, unit included, as its title', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    const header = screen.getByRole('columnheader', { name: /Titer/ });
+    expect(header).toHaveAttribute('title', 'Titer g/L · last');
+    expect(header.querySelector('span[title]')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toHaveAttribute(
+      'title',
+      'Viable cell density trend'
+    );
+  });
+
+  it('names the column, unit included, on the control that removes it', () => {
+    const byRun = new Map([[entry(1).run_id, entry(1)]]);
+    const columns = buildSummaryColumns({
+      summary: { ...RESPONSE, runs: [entry(1)] },
+      byRun,
+      loading: false,
+      metricColumns: [{ code: 'titer', aggregation: 'last' }],
+      onRemoveColumn: vi.fn(),
+    });
+    renderWithProviders(
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
+    );
+
+    const remove = screen.getByRole('button', { name: 'Remove the Titer g/L · last column' });
+    expect(remove).toHaveAttribute('title', 'Remove column');
+  });
+});
+
 // "At 375 seven columns and an 808 min-width scroll the same way." A column that is only
 // hidden still costs the container its width, so the droppable ones are not built.
 describe('the table below the mobile breakpoint', () => {

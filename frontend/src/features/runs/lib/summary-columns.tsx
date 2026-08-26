@@ -111,7 +111,10 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         align: 'right' as const,
         unit,
         aggregation,
-        fullLabel: `${resolved?.name ?? humanizeCode(column.code)} · ${aggregation}`,
+        // The whole header in one line, the way the DS writes it — `Titer g/L · last` —
+        // for the cell's `title` and the remove control's name. The short name, because
+        // the reference's parenthesised unit would print twice beside the symbol.
+        fullLabel: `${unit ? `${name} ${unit}` : name} · ${aggregation}`,
         onRemove: onRemoveColumn ? () => onRemoveColumn(column) : undefined,
       },
       header: () => name,

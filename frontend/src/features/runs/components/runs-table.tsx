@@ -262,11 +262,9 @@ function headerLines(
   return (
     <>
       <span className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}>
-        {/* Truncated rather than wrapped, with the untruncated label in `title`: a metric
-            called "Product Concentration" is wider than any column the spec allows. */}
-        <span className="min-w-0 truncate" title={meta?.fullLabel}>
-          {label}
-        </span>
+        {/* Truncated rather than wrapped: a metric called "Product Concentration" is wider
+            than any column the spec allows. The untruncated label is the cell's `title`. */}
+        <span className="min-w-0 truncate">{label}</span>
         {meta?.unit ? (
           <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
             {meta.unit}
@@ -536,6 +534,9 @@ export function RunsTable({
                     <th
                       key={header.id}
                       scope="col"
+                      // On the cell, so the untruncated label is offered wherever the
+                      // reader rests in it, not only over the clipped span.
+                      title={meta?.fullLabel}
                       aria-sort={
                         column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
                       }
@@ -602,6 +603,9 @@ export function RunsTable({
                           type="button"
                           onClick={meta.onRemove}
                           aria-label={`Remove the ${meta.fullLabel ?? 'metric'} column`}
+                          // Its own tooltip, or the cell's would name the column over
+                          // the one control that takes it away.
+                          title="Remove column"
                           className="bg-card hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute top-1.5 right-1 flex size-4 items-center justify-center rounded-[3px] opacity-0 outline-none group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
                         >
                           <IconX aria-hidden="true" className="size-3" />
