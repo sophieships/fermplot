@@ -15,13 +15,21 @@
  */
 export const NARROW_CONTAINER_WIDTH = 640;
 
+/** The bar at its widest: count, Compare, Export CSV, Archive and Clear, measured at 1440. */
+const MAX_SELECTION_BAR_WIDTH = 638;
+
+/** Previous and Next with their gap and the card's padding, measured at 1440. */
+const FOOTER_CONTROLS_WIDTH = 160;
+
 /**
  * Below this the selection bar docks under the table instead of floating over it.
  *
  * Floating, the bar is centred over the pagination footer with the footer's two halves
- * either side of it. The narrowest column the spec floats it in is 1024's 920; in
- * anything narrower a 527px bar (638 with Archive) lands on "Page N of M" and then on
- * Previous, which is unreachable until the selection is cleared (#570). So the bar floats
- * only where the design showed it floating.
+ * either side of it, so the column has to hold the widest bar plus the paging controls on
+ * its right — any less and the bar lands on Previous, which is then unreachable until the
+ * selection is cleared (#570). The footer's *text* ("Showing…", "Page N of M") may still
+ * sit under the bar above this width; that is the design's own floating bar at the spec's
+ * 1024 frame, whose 920 column already does so. Today's 1024 (710 beside the expanded
+ * sidebar) docks until the icon rail (#577) gives it the spec's column.
  */
-export const FLOATING_BAR_MIN_COLUMN_WIDTH = 920;
+export const FLOATING_BAR_MIN_COLUMN_WIDTH = MAX_SELECTION_BAR_WIDTH + 2 * FOOTER_CONTROLS_WIDTH;
