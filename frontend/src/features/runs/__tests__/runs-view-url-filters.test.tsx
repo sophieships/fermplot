@@ -552,6 +552,57 @@ describe('RunsView filter chips and the URL', () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?status=aborted'));
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
   });
+
+  // Nobody knows an experiment by its UUID. The reader picks a name; the id is what
+  // travels, so the URL and the request are unchanged by this step existing.
+  it('picks an experiment by name and puts its id in the URL', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+
+    expect(screen.queryByLabelText('Experiment id')).toBeNull();
+    await userEvent.click(await screen.findByRole('option', { name: /Glucose feed screen/ }));
+
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(`/runs?experiment_id=${EXPERIMENT_ID}`)
+    );
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent(
+      'Glucose feed screen'
+    );
+  });
+
+  // The id is still a way in for anyone who arrived holding one, it is just never the
+  // thing on screen.
+  it('still finds an experiment by a pasted id', async () => {
+    mocks.searchParams = new URLSearchParams();
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+    await userEvent.type(
+      await screen.findByRole('combobox', { name: 'Choose an experiment' }),
+      EXPERIMENT_ID
+    );
+
+    expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
+  });
+
+  it('says the experiments are still being read rather than that there are none', async () => {
+    mocks.searchParams = new URLSearchParams();
+    vi.mocked(experimentsAPI.list).mockReturnValue(new Promise(() => {}));
+
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
+
+    expect(await screen.findByText('Reading experiments…')).toBeInTheDocument();
+    expect(screen.queryByText('No experiments in this workspace.')).toBeNull();
+  });
 });
 
 // A metric column is a reading choice worth sending, so it round-trips through the URL

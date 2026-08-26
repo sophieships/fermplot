@@ -1,12 +1,13 @@
 'use client';
 
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import type { RunFacets } from '@/lib/validation/runs.schema';
+import { useWorkspaceExperiments } from '../hooks/use-workspace-experiments';
 import {
   FILTER_ATTRIBUTES,
   type FilterAttribute,
@@ -14,6 +15,7 @@ import {
   filterChips,
   STATUS_OPTIONS,
 } from '../lib/run-filters';
+import { experimentIdLabel } from '../lib/run-utils';
 import type { RunStatus, RunsFilterState } from '../types';
 import { type PickerItem, PickerList } from './picker-list';
 
@@ -65,6 +67,23 @@ export function FilterChipBar({
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<BuilderStep>(START_STEP);
   const chips = filterChips(filters, { experimentName });
+
+  // Only while the builder is actually asking for an experiment: the list is one request,
+  // and a "+ Filter" that never reaches this step must not cost it.
+  const atExperimentStep = step.name === 'value' && step.attribute.kind === 'experiment';
+  const { experiments, status: experimentsStatus } = useWorkspaceExperiments(atExperimentStep);
+  const experimentItems = useMemo<PickerItem[]>(
+    () =>
+      experiments.map((experiment) => ({
+        id: experiment.id,
+        label: experiment.name.trim() || experimentIdLabel(experiment.id),
+        // The id is searchable but never shown: a reader who arrived from a run page or a
+        // shared URL with an id in hand can still paste it, and everyone else reads names.
+        keywords: experiment.id,
+        note: String(experiment.run_count),
+      })),
+    [experiments]
+  );
 
   const close = () => {
     setOpen(false);
@@ -215,10 +234,21 @@ export function FilterChipBar({
           ) : null}
 
           {step.name === 'value' && step.attribute.kind === 'experiment' ? (
-            <FreeTextStep
-              label="Experiment id"
-              hint="Paste the experiment's id. Its runs also link here from the run page."
-              onSubmit={(value) => apply({ experimentId: value })}
+            <PickerList
+              searchLabel="Choose an experiment"
+              placeholder="Experiment…"
+              items={experimentItems}
+              emptyLabel={
+                experimentsStatus === 'failed'
+                  ? 'Could not read this workspace’s experiments.'
+                  : experimentsStatus === 'ready'
+                    ? 'No experiments in this workspace.'
+                    : 'Reading experiments…'
+              }
+              // The filter still travels as an id -- this step only stops the reader having
+              // to know one. The chip resolves the name back for display.
+              onSelect={(value) => apply({ experimentId: value })}
+              footnote="The 200 newest experiments; the count is how many runs each holds."
             />
           ) : null}
 
