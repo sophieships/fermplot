@@ -12,6 +12,11 @@ interface EmptyStateProps extends React.ComponentProps<'div'> {
   description: React.ReactNode;
   /** The single way out, when there is one. */
   action?: React.ReactNode;
+  /**
+   * Between the sentence and the action: the onboarding step cards, and nothing that
+   * competes with the action for the reader's next move.
+   */
+  children?: React.ReactNode;
 }
 
 /**
@@ -28,6 +33,7 @@ export function EmptyState({
   title,
   description,
   action,
+  children,
   className,
   ...props
 }: EmptyStateProps): React.ReactElement {
@@ -47,6 +53,7 @@ export function EmptyState({
         <h3 className="text-base font-semibold">{title}</h3>
         <p className="text-muted-foreground mx-auto max-w-md text-sm text-balance">{description}</p>
       </div>
+      {children}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );

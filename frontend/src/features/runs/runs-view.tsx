@@ -8,7 +8,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { TablePagination } from '@/components/table-pagination';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
@@ -16,8 +16,10 @@ import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/vali
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
-import { RunsEmptyState } from './components/runs-empty-state';
+import { RunsNoMatches } from './components/runs-empty-state';
+import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
+import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { useExperimentNames } from './hooks/use-experiment-names';
@@ -27,7 +29,7 @@ import { exportRuns } from './lib/export';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
-import type { GroupingOption, RunView } from './types';
+import type { GroupingOption, RunsDensity, RunView } from './types';
 
 // The table is the heaviest thing on this route; the boundary keeps it off every other
 // one, and the skeleton is what /runs shows until it arrives.
@@ -76,10 +78,13 @@ export function toRunView(summary: RunSummary): RunView {
   };
 }
 
-function getDensityFromStorage(): 'comfortable' | 'compact' {
+/** Where a reader's density choice lives between visits. Per browser, not per workspace. */
+const DENSITY_STORAGE_KEY = 'runs_density';
+
+function getDensityFromStorage(): RunsDensity {
   if (typeof window === 'undefined') return 'comfortable';
   try {
-    const value = localStorage.getItem('runs_density');
+    const value = localStorage.getItem(DENSITY_STORAGE_KEY);
     return value === 'comfortable' || value === 'compact' ? value : 'comfortable';
   } catch (e) {
     logError(e);
@@ -87,10 +92,22 @@ function getDensityFromStorage(): 'comfortable' | 'compact' {
   }
 }
 
+function storeDensity(density: RunsDensity): void {
+  try {
+    localStorage.setItem(DENSITY_STORAGE_KEY, density);
+  } catch (e) {
+    // A blocked or full localStorage is not a reason to refuse the choice for this visit.
+    logError(e);
+  }
+}
+
 function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [facets, setFacets] = useState<RunFacets>();
   const [total, setTotal] = useState(0);
+  // The unfiltered count, for the fact row and the footer. Read once per mount rather than
+  // per keystroke: the number the workspace holds does not move while a filter is typed.
+  const [workspaceTotal, setWorkspaceTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -213,6 +230,19 @@ function RunsViewContent() {
     return () => requestControllerRef.current?.abort();
   }, [loadData]);
 
+  // One unfiltered head request, for the two places the list has to say how much of the
+  // workspace it is showing. `limit: 1` because only `total` is read.
+  useEffect(() => {
+    const controller = new AbortController();
+    runsAPI
+      .list({ limit: 1 }, { signal: controller.signal })
+      .then((response) => setWorkspaceTotal(response.total))
+      .catch((error) => {
+        if (!controller.signal.aborted) logError(error, { context: 'RunsView.workspaceTotal' });
+      });
+    return () => controller.abort();
+  }, []);
+
   const router = useRouter();
   const {
     selectedRunIds,
@@ -309,7 +339,11 @@ function RunsViewContent() {
     [loadData, retainSelection, selectedRuns]
   );
 
-  const [density] = useState<'comfortable' | 'compact'>(getDensityFromStorage);
+  const [density, setDensityState] = useState<RunsDensity>(getDensityFromStorage);
+  const setDensity = useCallback((next: RunsDensity) => {
+    setDensityState(next);
+    storeDensity(next);
+  }, []);
 
   // Only fetched where a name would actually be shown, so the common case — an unfiltered,
   // ungrouped list — costs no extra request.
@@ -321,79 +355,135 @@ function RunsViewContent() {
     return <RunsSkeleton />;
   }
 
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-destructive mb-4">Error loading runs: {error}</p>
-        <Button variant="outline" onClick={loadData}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
+  // No runs at all, and nothing filtering them out: an onboarding problem, not a search
+  // one. The table, the filters and the density control are all absent — there is nothing
+  // to filter — and the page's single `--cta` moves into the empty state.
+  const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
   return (
     // A column that owns the height the shell gives it: the table scrolls inside it and
-    // the pagination sits under the table, on screen. It used to be an ordinary stacked
-    // block over a table sized to `100vh - 220px`, a constant that knew nothing about the
-    // filter bar above it -- so expanding "More filters" pushed Page 1 of 1 / Previous /
-    // Next off the bottom of the window.
+    // the footer sits under the table, on screen.
+    //
     // `relative`, because the selection bar pins to this content column rather than to
     // the viewport -- a fixed overlay would sit over the sidebar and over any dialog.
     <div className="relative flex min-h-0 flex-1 flex-col gap-4">
-      <div className="shrink-0 space-y-3">
-        <FilterChipBar
-          filters={filters}
-          onFiltersChange={updateFilters}
-          onClearAll={clearFilters}
-          facets={facets}
-          experimentName={
-            filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
-          }
-        />
-        <RunsToolbar
-          searchQuery={filters.searchQuery}
-          onSearchChange={(value) => updateFilters({ searchQuery: value })}
-          groupBy={groupBy}
-          onGroupByChange={setGroupBy}
-          onExport={() => handleExport('csv')}
-          showExport={selectionCount === 0}
-          rangeStart={total === 0 ? 0 : offset + 1}
-          rangeEnd={Math.min(offset + runs.length, total)}
-          filteredTotal={total}
-        />
-      </div>
+      <PageHeader
+        className="shrink-0"
+        title="Runs"
+        titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
+        actions={
+          onboarding ? (
+            // The onboarding state's one orange action lives in the empty state, so the
+            // header must not offer a second — a screen gets one `--cta`.
+            <Button variant="secondary" asChild>
+              <Link href="/runs?status=completed&sort=start_time&order=desc">See a demo run</Link>
+            </Button>
+          ) : (
+            // Runs are created by upload -- there is no "new run" anywhere in the product
+            // -- so the one cta this screen is allowed is the way to bring data in.
+            <Button variant="cta" asChild>
+              <Link href="/upload">
+                <IconUpload aria-hidden="true" className="size-4" />
+                Upload
+              </Link>
+            </Button>
+          )
+        }
+      >
+        <p className="text-muted-foreground mt-[7px] flex flex-wrap items-baseline gap-x-2 text-xs">
+          {onboarding ? (
+            <span>No runs yet in this workspace</span>
+          ) : (
+            <>
+              <span>
+                <span className="font-mono tabular-nums">
+                  {(workspaceTotal ?? total).toLocaleString('en-GB')}
+                </span>{' '}
+                runs in this workspace
+              </span>
+              {hasActiveFilters ? (
+                <>
+                  <span aria-hidden="true" className="text-muted-foreground/55">
+                    ·
+                  </span>
+                  <span>
+                    <span className="font-mono tabular-nums">
+                      {total.toLocaleString('en-GB')}
+                    </span>{' '}
+                    match these filters
+                  </span>
+                </>
+              ) : null}
+            </>
+          )}
+        </p>
+      </PageHeader>
 
-      <SelectionToolbar
-        selectedCount={selectionCount}
-        compareLimit={MAX_COMPARISON_RUNS}
-        onClearSelection={clearSelection}
-        onExport={handleExport}
-        onCompare={handleCompare}
-        // Absent, not disabled, for everyone below admin: the reason a scientist cannot
-        // archive is not something they can act on from this bar.
-        onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
-      />
+      {/* A failed reload keeps the rows it already had: throwing away a readable list
+          because the *next* request failed loses the reader more than the banner tells
+          them. Only a first load with nothing to keep gets the bare error. */}
+      {error ? (
+        <Alert variant="error" className="flex shrink-0 items-center gap-3">
+          <AlertDescription className="flex-1">
+            {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
+          </AlertDescription>
+          <Button variant="outline" size="sm" onClick={loadData}>
+            Retry
+          </Button>
+        </Alert>
+      ) : null}
 
-      <ArchiveRunsDialog
-        open={archiveOpen}
-        onOpenChange={setArchiveOpen}
-        runs={selectedRuns}
-        archiving={archiving}
-        onConfirm={archiveSelected}
-      />
-
-      {runs.length === 0 ? (
-        <RunsEmptyState hasFilters={hasActiveFilters} onClearFilters={clearFilters} />
+      {onboarding ? (
+        <RunsOnboarding />
       ) : (
         <>
+          <div className="shrink-0 space-y-3">
+            <FilterChipBar
+              filters={filters}
+              onFiltersChange={updateFilters}
+              onClearAll={clearFilters}
+              facets={facets}
+              experimentName={
+                filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
+              }
+            />
+            <RunsToolbar
+              searchQuery={filters.searchQuery}
+              onSearchChange={(value) => updateFilters({ searchQuery: value })}
+              groupBy={groupBy}
+              onGroupByChange={setGroupBy}
+              density={density}
+              onDensityChange={setDensity}
+              onExport={() => handleExport('csv')}
+              showExport={selectionCount === 0}
+            />
+          </div>
+
+          <SelectionToolbar
+            selectedCount={selectionCount}
+            compareLimit={MAX_COMPARISON_RUNS}
+            onClearSelection={clearSelection}
+            onExport={handleExport}
+            onCompare={handleCompare}
+            // Absent, not disabled, for everyone below admin: the reason a scientist
+            // cannot archive is not something they can act on from this bar.
+            onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
+          />
+
+          <ArchiveRunsDialog
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            runs={selectedRuns}
+            archiving={archiving}
+            onConfirm={archiveSelected}
+          />
+
           {/* min-h-0 is what lets the grid shrink: without it the flex item's automatic
               minimum is its content height and the column overflows instead of scrolling. */}
           <div className="min-h-0 flex-1">
             <RunsTable
               runs={runs}
               loading={loading}
-              onRowClick={() => {}}
               selectedRunIds={selectedRunIds}
               onSelectionChange={updateSelection}
               onCompareRun={(run) => openCompare([run.id])}
@@ -402,17 +492,18 @@ function RunsViewContent() {
               experimentNames={experimentNames}
               sort={sort}
               onSortChange={setSort}
-            />
-          </div>
-          <div className="shrink-0">
-            {/* The shared control speaks offsets, because that is what the list
-                endpoints take; this view keeps its page in the URL and converts here. */}
-            <TablePagination
-              offset={offset}
-              limit={RUNS_PAGE_SIZE}
-              total={total}
-              onOffsetChange={(nextOffset) => setPage(Math.floor(nextOffset / RUNS_PAGE_SIZE) + 1)}
-              label="Run library pages"
+              emptyBody={<RunsNoMatches onClearFilters={clearFilters} />}
+              footer={
+                <RunsTableFooter
+                  rangeStart={total === 0 ? 0 : offset + 1}
+                  rangeEnd={Math.min(offset + runs.length, total)}
+                  filteredTotal={total}
+                  workspaceTotal={workspaceTotal}
+                  page={page}
+                  pageCount={Math.max(Math.ceil(total / RUNS_PAGE_SIZE), 1)}
+                  onPageChange={setPage}
+                />
+              }
             />
           </div>
         </>
@@ -424,21 +515,6 @@ function RunsViewContent() {
 export default function RunsView() {
   return (
     <PageContainer fill>
-      {/* Runs are created by upload -- there is no "new run" anywhere in the product --
-          so the one cta this screen is allowed is the way to bring data in. */}
-      <PageHeader
-        className="mb-4 shrink-0"
-        title="Runs"
-        description="Every bioprocess run this workspace holds."
-        actions={
-          <Button variant="cta" asChild>
-            <Link href="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload
-            </Link>
-          </Button>
-        }
-      />
       <RunsViewErrorBoundary>
         <Suspense fallback={<RunsSkeleton />}>
           <RunsViewContent />

@@ -260,7 +260,7 @@ describe('Grouping Functionality', () => {
       renderGroupRow();
 
       expect(screen.getByText('Test Group')).toBeInTheDocument();
-      expect(screen.getByText('5 runs')).toBeInTheDocument();
+      expect(screen.getByText('5 runs here')).toBeInTheDocument();
     });
 
     it('spans the whole row from a single cell', () => {
@@ -308,7 +308,7 @@ describe('Grouping Functionality', () => {
 
     it('says "run" for a group of one', () => {
       renderGroupRow({ groupCount: 1 });
-      expect(screen.getByText('1 run')).toBeInTheDocument();
+      expect(screen.getByText('1 run here')).toBeInTheDocument();
     });
   });
 

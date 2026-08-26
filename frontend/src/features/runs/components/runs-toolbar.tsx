@@ -1,50 +1,66 @@
 'use client';
 
-import { IconDownload, IconSearch } from '@tabler/icons-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import type { GroupingOption } from '../types';
+  IconBaselineDensityMedium,
+  IconBaselineDensitySmall,
+  IconChevronDown,
+  IconDownload,
+  IconLayoutRows,
+  IconSearch,
+} from '@tabler/icons-react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
+import type { GroupingOption, RunsDensity } from '../types';
+
+/** The grouping menu's items, in the design's order. */
+const GROUPINGS: readonly { id: GroupingOption; label: string }[] = [
+  { id: 'experiment', label: 'Grouped by experiment' },
+  { id: 'program', label: 'Grouped by program' },
+  { id: 'site', label: 'Grouped by site' },
+  { id: 'none', label: 'No grouping' },
+];
 
 interface RunsToolbarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   groupBy: GroupingOption;
   onGroupByChange: (groupBy: GroupingOption) => void;
+  density: RunsDensity;
+  onDensityChange: (density: RunsDensity) => void;
   onExport: () => void;
   /** Hidden while the selection bar owns the export, so one screen has one Export CSV. */
   showExport: boolean;
-  /** 1-based index of the first row on screen, or 0 when there are none. */
-  rangeStart: number;
-  rangeEnd: number;
-  /** How many runs match the current filters, across every page. */
-  filteredTotal: number;
+  /** The add-column control, which needs the metrics catalog the table's owner holds. */
+  addColumn?: React.ReactNode;
 }
 
 /**
- * The control row under the filter chips: search, grouping, export.
+ * The control row under the filter chips: search, grouping, density, columns, export.
  *
  * Separate from the chips above it because the two answer different questions — the chips
- * say what the list is restricted to, these say how what is left is arranged — and the
- * design gives them their own rows for that reason.
+ * say what the list is restricted to, these say how what is left is arranged.
  */
 export function RunsToolbar({
   searchQuery,
   onSearchChange,
   groupBy,
   onGroupByChange,
+  density,
+  onDensityChange,
   onExport,
   showExport,
-  rangeStart,
-  rangeEnd,
-  filteredTotal,
+  addColumn,
 }: RunsToolbarProps) {
+  const grouping = GROUPINGS.find((option) => option.id === groupBy) ?? GROUPINGS[3];
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative w-full min-w-[200px] sm:w-66">
@@ -61,25 +77,56 @@ export function RunsToolbar({
         />
       </div>
 
-      <Select value={groupBy} onValueChange={(value) => onGroupByChange(value as GroupingOption)}>
-        <SelectTrigger size="sm" aria-label="Group runs by">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="experiment">Grouped by experiment</SelectItem>
-          <SelectItem value="program">Grouped by program</SelectItem>
-          <SelectItem value="site">Grouped by site</SelectItem>
-          <SelectItem value="none">No grouping</SelectItem>
-        </SelectContent>
-      </Select>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" className="font-normal">
+            <IconLayoutRows aria-hidden="true" className="size-4" />
+            {grouping.label}
+            <IconChevronDown aria-hidden="true" className="text-muted-foreground size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {GROUPINGS.map((option) => (
+            <DropdownMenuItem key={option.id} onSelect={() => onGroupByChange(option.id)}>
+              {option.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <span className="flex-1" />
 
-      <p className="text-muted-foreground text-xs whitespace-nowrap">
-        {filteredTotal === 0
-          ? 'No matching runs'
-          : `Showing ${rangeStart}\u2013${rangeEnd} of ${filteredTotal}`}
-      </p>
+      <ToggleGroup
+        type="single"
+        value={density}
+        aria-label="Row density"
+        // A ToggleGroup can be emptied by pressing the active item; a table has a density
+        // either way, so an empty value is ignored rather than treated as a choice.
+        onValueChange={(value) => {
+          if (value === 'comfortable' || value === 'compact') onDensityChange(value);
+        }}
+        className="bg-card gap-0.5 rounded-md border p-0.5"
+      >
+        {(
+          [
+            ['comfortable', 'Comfortable', IconBaselineDensityMedium],
+            ['compact', 'Compact', IconBaselineDensitySmall],
+          ] as const
+        ).map(([value, label, Icon]) => (
+          <ToggleGroupItem
+            key={value}
+            value={value}
+            className={cn(
+              'text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-accent-foreground h-6 gap-1.5 rounded px-2 text-xs font-medium'
+            )}
+          >
+            <Icon aria-hidden="true" className="size-3.5" />
+            {label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+
+      {addColumn}
 
       {showExport ? (
         <Button variant="secondary" size="sm" onClick={onExport}>

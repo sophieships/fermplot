@@ -76,7 +76,21 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0, limit: 50, offset: 0 });
+  // One run, not none: an empty workspace is the onboarding state, which replaces the
+  // filter bar these cases are about.
+  vi.mocked(runsAPI.list).mockResolvedValue({
+    runs: [
+      {
+        id: 'run-1',
+        name: 'Filterable Run',
+        status: 'completed',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ] as never,
+    total: 1,
+    limit: 50,
+    offset: 0,
+  });
   vi.mocked(experimentsAPI.list).mockResolvedValue({
     experiments: [EXPERIMENT],
     total: 1,

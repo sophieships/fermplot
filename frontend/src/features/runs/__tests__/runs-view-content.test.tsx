@@ -10,6 +10,7 @@ import { generateTestRuns, renderWithProviders } from './test-utils';
 
 const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
+  searchParams: new URLSearchParams(),
 }));
 
 const toastMocks = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ vi.mock('sonner', () => ({ toast: { success: toastMocks.success, error: toastMoc
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: navigationMocks.push, replace: vi.fn() }),
   usePathname: () => '/runs',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => navigationMocks.searchParams,
 }));
 
 // RunsView gates its bulk archive on the workspace role. The gate is dormant here because
@@ -89,7 +90,7 @@ describe('RunsViewContent', () => {
     vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
     renderWithProviders(<RunsView />);
     await waitFor(() => {
-      expect(screen.getByText(/Error loading runs/)).toBeInTheDocument();
+      expect(screen.getByText(/Could not load runs/)).toBeInTheDocument();
     });
     expect(screen.getByText(/Network error/)).toBeInTheDocument();
   });
@@ -114,9 +115,12 @@ describe('RunsViewContent', () => {
       expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     });
 
+    const before = vi.mocked(runsAPI.list).mock.calls.length;
     await user.click(screen.getByRole('button', { name: /retry/i }));
 
-    expect(vi.mocked(runsAPI.list)).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before)
+    );
   });
 
   it('requests the next server page and keeps cross-page selections', async () => {
@@ -155,7 +159,9 @@ describe('RunsViewContent', () => {
       expect.anything()
     );
     expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 runs selected');
-    expect(screen.getByText('Showing 51–51 of 51')).toBeInTheDocument();
+    expect(screen.getByRole('table').parentElement?.parentElement).toHaveTextContent(
+      'Showing 51–51 of 51 runs'
+    );
     expect(screen.getByRole('link', { name: 'Page Two Run' })).toHaveAttribute(
       'href',
       '/runs/page-two'
@@ -356,5 +362,113 @@ describe('groupByExperiment with missing experimentId', () => {
     const noExpGroup = groups.find((r) => r.groupKey === 'experiment-no-experiment');
 
     expect(noExpGroup?.groupCount).toBe(2);
+  });
+});
+
+// The three states the list can be in when it has nothing to show, which are three
+// different problems: an empty workspace, a filter that matches nothing, and a load
+// that failed after the reader already had rows.
+describe('RunsView empty and failed states', () => {
+  // happy-dom's localStorage does not round-trip, so the density test drives a real one.
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store.clear();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    });
+    navigationMocks.searchParams = new URLSearchParams();
+    authMocks.role = 'admin';
+    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+  });
+
+  it('replaces the whole list with onboarding when the workspace has no runs', async () => {
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    // Nothing to filter, so no filter bar and no density control — and the page's one
+    // orange action has moved into the empty state, so the header offers the demo instead.
+    expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See a demo run' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the filters and the table header when the filters match nothing', async () => {
+    navigationMocks.searchParams = new URLSearchParams('status=aborted');
+    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+
+    renderWithProviders(<RunsView />);
+
+    expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
+  });
+
+  // Throwing away a readable list because the *next* request failed loses the reader
+  // more than a banner does.
+  it('keeps the last good rows when a reload fails, with a banner and Retry', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValueOnce({
+      runs: [
+        {
+          id: 'kept',
+          name: 'Kept Run',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ] as never,
+      total: 120,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Kept Run' });
+
+    vi.mocked(runsAPI.list).mockRejectedValue(new Error('gateway timeout'));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByText(/Could not refresh the list/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Kept Run' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('remembers the density the reader picked', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        {
+          id: 'dense',
+          name: 'Dense Run',
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+          program: 'FP-MAB-411',
+          site: 'Basel pilot',
+        },
+      ] as never,
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+
+    const { unmount } = renderWithProviders(<RunsView />);
+    expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Compact' }));
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+    expect(localStorage.getItem('runs_density')).toBe('compact');
+
+    unmount();
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Dense Run' });
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
   });
 });
