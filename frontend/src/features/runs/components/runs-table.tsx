@@ -234,10 +234,13 @@ function buildColumns(options: {
       },
     }),
   ]);
-  // Dropped rather than hidden: a column the table still counts is 80px of the min-width
-  // the container has to scroll, which is the difference between the spec's 884 and its
-  // 808 at 375. The trend is the one column marked droppable — the sparkline is the only
-  // cell on the row whose meaning survives being read from the run's other columns.
+  // Dropped rather than hidden: a column the table still counts is 80px of min-width the
+  // container has to scroll, which is the whole point of dropping it. The trend is the one
+  // column marked droppable — the sparkline is the only cell on the row whose meaning
+  // survives being read out of the run's other columns.
+  //
+  // Eight columns are 884 and seven are 804, four short of the 808 the spec names for 375.
+  // The spec's own widths do not add to 808 either; 804 is what its column table says.
   return narrow ? columns.filter((column) => column.meta?.droppable !== true) : columns;
 }
 
@@ -274,7 +277,7 @@ function headerLines(
       {meta?.aggregation ? (
         <span className="flex w-full min-w-0 items-center justify-end gap-1 leading-4">
           <span className="text-muted-foreground/80 truncate text-xs font-normal">
-            {`\u00b7 ${meta.aggregation}`}
+            {`· ${meta.aggregation}`}
           </span>
           {sortGlyph}
         </span>
