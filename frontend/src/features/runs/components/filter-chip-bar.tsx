@@ -1,8 +1,10 @@
 'use client';
 
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
@@ -303,6 +305,8 @@ function FreeTextStep({
   onSubmit: (value: string) => void;
 }) {
   const [value, setValue] = useState('');
+  const fieldId = useId();
+  const hintId = useId();
   return (
     <form
       className="flex flex-col gap-2 p-3"
@@ -312,18 +316,22 @@ function FreeTextStep({
         if (trimmed) onSubmit(trimmed);
       }}
     >
-      <label className="flex flex-col gap-1 text-xs font-medium">
+      <Label htmlFor={fieldId} className="text-xs">
         {label}
-        <input
-          // Focus lands in the field because the popover opened for it.
-          autoFocus
-          type={type}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className="border-input focus-visible:ring-ring h-8 rounded-md border px-2 text-sm font-normal outline-none focus-visible:ring-2"
-        />
-      </label>
-      <p className="text-muted-foreground text-xs">{hint}</p>
+      </Label>
+      <Input
+        id={fieldId}
+        // Focus lands in the field because the popover opened for it.
+        autoFocus
+        type={type}
+        value={value}
+        aria-describedby={hintId}
+        onChange={(event) => setValue(event.target.value)}
+        className="h-8 px-2 text-sm"
+      />
+      <p id={hintId} className="text-muted-foreground text-xs">
+        {hint}
+      </p>
       <Button type="submit" size="sm" disabled={!value.trim()}>
         Add filter
       </Button>

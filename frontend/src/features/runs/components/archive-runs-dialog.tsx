@@ -11,6 +11,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import type { RunView } from '../types';
 
 /** How many run names the dialog spells out before it starts counting. */
@@ -78,10 +80,8 @@ export function ArchiveRunsDialog({
         </ul>
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={reasonId} className="text-sm font-medium">
-            Reason
-          </label>
-          <input
+          <Label htmlFor={reasonId}>Reason</Label>
+          <Input
             id={reasonId}
             type="text"
             value={reason}
@@ -89,7 +89,6 @@ export function ArchiveRunsDialog({
             aria-describedby={hintId}
             onChange={(event) => setReason(event.target.value)}
             placeholder="Superseded by the repeat campaign"
-            className="border-input focus-visible:ring-ring h-9 rounded-md border px-3 text-sm outline-none focus-visible:ring-2"
           />
           <span id={hintId} className="text-muted-foreground text-xs">
             Recorded in the audit trail beside your name.
