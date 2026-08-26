@@ -8,8 +8,13 @@ import { openedAgo, type RecentCohort } from '@/features/comparison/lib/recent-c
 import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-skeleton';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
-/** How many panels the skeleton reserves. The design's Growth preset is four. */
-const SKELETON_PANELS = 4;
+/**
+ * The panels the skeleton reserves. The design's Growth preset is four.
+ *
+ * Named rather than counted, because a placeholder has no identity of its own and an
+ * array index is the one key React asks callers not to use.
+ */
+const SKELETON_PANEL_KEYS = ['first', 'second', 'third', 'fourth'] as const;
 
 /**
  * The cohort's shape, before its data.
@@ -23,13 +28,10 @@ export function CompareSkeleton() {
   return (
     <div aria-hidden="true" className="space-y-3" data-testid="compare-skeleton">
       <div className="flex flex-wrap items-center gap-1.5">
-        {[168, 172, 164, 176, 158, 170].map((width, index) => (
-          <span
-            // Widths are the placeholder's own geometry, so the index is the only key.
-            key={index}
-            className="block h-[26px] rounded-sm bg-muted"
-            style={{ width }}
-          />
+        {/* Six chip-shaped blocks of the widths a cohort's run names come out at. Keyed by
+            width, which is the only thing that distinguishes one placeholder from another. */}
+        {[168, 172, 164, 176, 158, 170].map((width) => (
+          <span key={width} className="block h-[26px] rounded-sm bg-muted" style={{ width }} />
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -46,8 +48,8 @@ export function CompareSkeleton() {
       </div>
       <div className="@container">
         <div className={COHORT_GRID_CLASS}>
-          {Array.from({ length: SKELETON_PANELS }, (_, index) => (
-            <MetricPanelSkeleton key={index} />
+          {SKELETON_PANEL_KEYS.map((key) => (
+            <MetricPanelSkeleton key={key} />
           ))}
         </div>
       </div>

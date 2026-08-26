@@ -36,9 +36,14 @@ export interface RunLibrary {
 
 /**
  * @param filters extra `GET /runs` filters the caller wants applied — the Add-runs sheet
- * passes the same status/experiment/site vocabulary the runs list uses.
+ * passes the same status/program/site vocabulary the runs list uses.
+ * @param enabled whether to read at all. The sheet passes its own open state: it spends
+ * most of a session closed, and a page load should not pay for a list nobody has opened.
  */
-export function useRunLibrary(filters: RunsListParams = {}): RunLibrary {
+export function useRunLibrary(
+  filters: RunsListParams = {},
+  { enabled = true }: { enabled?: boolean } = {}
+): RunLibrary {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [cache, setCache] = useState<Map<string, RunSummary>>(new Map());
   const [total, setTotal] = useState(0);
@@ -55,6 +60,7 @@ export function useRunLibrary(filters: RunsListParams = {}): RunLibrary {
 
   const load = useCallback(async () => {
     controllerRef.current?.abort();
+    if (!enabled) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setError(null);
@@ -92,7 +98,7 @@ export function useRunLibrary(filters: RunsListParams = {}): RunLibrary {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [debouncedSearch, offset, filterKey]);
+  }, [debouncedSearch, offset, filterKey, enabled]);
 
   useEffect(() => {
     void load();

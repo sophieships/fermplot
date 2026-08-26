@@ -10,7 +10,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useChartTheme } from '@/lib/chart-theme';
-import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
@@ -25,11 +24,11 @@ import { CompareEmptyState, CompareSkeleton } from './components/compare-states'
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { FailedRunBanner } from './components/failed-run-banner';
 import { useCohortPanels } from './hooks/use-cohort-panels';
+import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunLibrary } from './hooks/use-run-library';
 import { alignmentRequestFields } from './lib/compare-alignment';
-import { downloadCohortPanelCsv } from './lib/compare-export';
 import { defaultSummaryColumns } from './lib/compare-summary';
 import { withRunNames } from './lib/comparison-warnings';
 import {
@@ -69,9 +68,11 @@ export default function CompareView() {
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
+  // One page of runs, for the names the cohort chips need *before* the comparison lands:
+  // the URL carries run ids, so a reloaded Compare knows which runs are in the cohort long
+  // before it knows what they are called, and a strip of UUIDs is not a legend.
   const library = useRunLibrary();
   const { event_anchor: eventAnchor } = alignmentRequestFields(alignment);
 
@@ -116,6 +117,7 @@ export default function CompareView() {
     diagnostics,
     emptyResult,
     axisMode,
+    metricsLoading,
   } = cohortData;
 
   const summaryColumns = useMemo(
@@ -128,7 +130,10 @@ export default function CompareView() {
   useEffect(() => setRecent(readRecentCohorts()), []);
 
   // A cohort is remembered once it has actually drawn something, not on every keystroke
-  // of the URL: a half-typed `?runs=` is not a cohort anyone will want back.
+  // of the URL: a half-typed `?runs=` is not a cohort anyone will want back. The deps are
+  // the cohort's own, not its names — a name arriving from a later response is not a new
+  // cohort, and re-writing the entry for it would keep bumping the list's order around.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
@@ -141,65 +146,15 @@ export default function CompareView() {
         label: cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
       })
     );
-    // Deliberately keyed off the *cohort*, not the names: a run name arriving late is not
-    // a new cohort, and re-writing the entry would keep bumping it to the top.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comparison, selectedRunIds.join(','), selectedMetrics?.join(','), preset, alignment]);
 
-  const exportPanel = useCallback(
-    async (code: string) => {
-      const panel = panels.find((entry) => entry.code === code);
-      if (!panel || !xDomain) return;
-      try {
-        setExportError(null);
-        // Imported on demand: the export module pulls in ECharts, and a static value
-        // import would put it back in the page chunk.
-        const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
-        exportMetricPanelChart({
-          runName: `cohort-${panel.code}`,
-          chart: {
-            metricName: panel.name,
-            unit: panel.unit,
-            series: panel.series.map((entry) => ({
-              key: entry.runId,
-              name: entry.runName,
-              slot: entry.slot,
-              dashed: entry.dashed,
-              points: entry.points,
-            })),
-            events: [],
-            eventBands,
-            productionBand: null,
-            xDomain,
-            yDomain: panel.yDomain,
-            xMode: axisMode,
-            runStartMs: axisMode === 'clock' ? 0 : null,
-          },
-        });
-      } catch (err) {
-        logError(err, { metric: code, operation: 'exportCohortPanel' });
-        setExportError(
-          'The panel could not be exported. Try again; if it keeps failing, reload the page.'
-        );
-      }
-    },
-    [panels, xDomain, eventBands, axisMode]
-  );
-
-  const exportCsv = useCallback(
-    (code: string) => {
-      const panel = panels.find((entry) => entry.code === code);
-      if (!panel) return;
-      try {
-        setExportError(null);
-        downloadCohortPanelCsv(panel);
-      } catch (err) {
-        logError(err, { metric: code, operation: 'exportCohortCsv' });
-        setExportError('The CSV could not be written. Try again.');
-      }
-    },
-    [panels]
-  );
+  const { exportPanel, exportCsv, exportError } = useCompareExports({
+    panels,
+    xDomain,
+    eventBands,
+    axisMode,
+  });
 
   const restore = useCallback(
     (cohortEntry: RecentCohort) =>
@@ -221,7 +176,11 @@ export default function CompareView() {
       availableMetricCount={metrics.length}
       xDomain={xDomain}
       onAddRuns={() => setAddRunsOpen(true)}
-      onExportBundle={() => panels.forEach((panel) => exportCsv(panel.code))}
+      onExportBundle={() => {
+        // One CSV per plotted panel: a "bundle" of a cohort is its figures, and the
+        // browser's own download queue is what serialises them.
+        for (const panel of panels) exportCsv(panel.code);
+      }}
       exportDisabled={panels.length === 0}
     />
   );
@@ -331,14 +290,25 @@ export default function CompareView() {
                 Retry
               </Button>
             </div>
-          ) : loading && !comparison ? (
+          ) : (loading || metricsLoading) && !comparison ? (
             <CompareSkeleton />
           ) : panels.length === 0 || !xDomain ? (
             // Named, not "no data": the reasons a cohort comes back empty are the
             // reader's own controls as often as they are the runs, and the state says
             // which — the diagnostics the response carried are what tell them apart.
             <div className="rounded-lg border border-dashed">
-              {emptyResult ? (
+              {availableCodes.length === 0 ? (
+                <p className="py-16 text-center text-sm text-muted-foreground">
+                  These runs hold no curated measurements, so there is nothing to compare.
+                </p>
+              ) : plottedCodes.length === 0 ? (
+                // No request was made and none is owed: the way out is the Add metric
+                // picker in the chip bar directly above, and a second button here would
+                // be a second answer to that.
+                <p className="py-16 text-center text-sm text-muted-foreground">
+                  No metrics selected. Add one from the chip bar above to plot it.
+                </p>
+              ) : emptyResult ? (
                 <ComparisonEmptyResult state={emptyResult} />
               ) : (
                 <p className="py-16 text-center text-sm text-muted-foreground">
@@ -365,7 +335,7 @@ export default function CompareView() {
               eventBands={eventBands}
               units={units}
               slotColor={slotColor}
-              onExportPanel={(code) => void exportPanel(code)}
+              onExportPanel={exportPanel}
               onExportCsv={exportCsv}
               onViewAsTable={setTableCode}
             />

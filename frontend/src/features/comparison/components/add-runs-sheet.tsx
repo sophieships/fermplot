@@ -70,7 +70,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     }),
     [status, site, program]
   );
-  const library = useRunLibrary(filters);
+  const library = useRunLibrary(filters, { enabled: open });
   const facets = useRunFacetOptions({ enabled: open });
 
   // The draft starts from what is on screen every time it opens, so a cancelled edit
@@ -339,6 +339,9 @@ function ResultRow({
   }
 
   return (
+    // The control is the Radix Checkbox inside it — a button with role="checkbox", which
+    // is not the <input> this rule looks for.
+    // biome-ignore lint/a11y/noLabelWithoutControl: see above
     <label
       className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
       data-testid="run-result-row"

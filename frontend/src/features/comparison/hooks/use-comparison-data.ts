@@ -29,6 +29,15 @@ export interface ComparisonRequestParams {
   /** The plotted metric codes. Empty asks the server for every metric these runs carry. */
   metrics: readonly string[];
   alignment: CompareAlignment;
+  /**
+   * Whether there is a question to ask yet.
+   *
+   * The plotted codes come from a catalog read that settles a beat after the first render,
+   * and firing before it would send an *unfiltered* request — every metric of every run,
+   * seventeen of them across a corpus cohort — for a figure that is replaced a moment
+   * later by the filtered one.
+   */
+  enabled?: boolean;
 }
 
 export interface ComparisonData {
@@ -65,14 +74,14 @@ export function useComparisonData(
   // Joined, so an array rebuilt on every render of the view does not refetch.
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
-  const { alignment } = params;
+  const { alignment, enabled = true } = params;
 
   const load = useCallback(async () => {
     controllerRef.current?.abort();
     const runIds = runKey === '' ? [] : runKey.split(',');
     const metrics = metricKey === '' ? [] : metricKey.split(',');
 
-    if (runIds.length === 0) {
+    if (runIds.length === 0 || !enabled) {
       controllerRef.current = null;
       setComparison(null);
       setError(null);
@@ -124,7 +133,7 @@ export function useComparisonData(
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [runKey, metricKey, alignment]);
+  }, [runKey, metricKey, alignment, enabled]);
 
   // Only parameter *changes* wait out the debounce; the first load — a mount from a
   // complete deep-link URL — fetches immediately.

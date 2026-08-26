@@ -1,0 +1,99 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import { logError } from '@/lib/error-utils';
+import type { CohortPanel } from '../lib/compare-cohort';
+import { downloadCohortPanelCsv } from '../lib/compare-export';
+
+/**
+ * Taking a cohort panel off the screen: a publication PNG, or its numbers as CSV.
+ *
+ * Both can fail — the PNG's renderer is a lazily-fetched chunk and the CSV is a blob the
+ * browser may refuse — and both fail *silently* if nobody says so, which is the worst
+ * shape for an action whose whole success signal is a file appearing somewhere else. One
+ * message, held here, is what the view puts under the controls.
+ */
+export interface CompareExportsInput {
+  panels: readonly CohortPanel[];
+  xDomain: [number, number] | null;
+  eventBands: readonly MetricPanelEventBand[];
+  axisMode: 'relative' | 'clock';
+}
+
+export interface CompareExports {
+  exportPanel: (code: string) => void;
+  exportCsv: (code: string) => void;
+  /** What went wrong last, or null. Cleared on the next attempt. */
+  exportError: string | null;
+}
+
+export function useCompareExports({
+  panels,
+  xDomain,
+  eventBands,
+  axisMode,
+}: CompareExportsInput): CompareExports {
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const exportPanel = useCallback(
+    (code: string) => {
+      const panel = panels.find((entry) => entry.code === code);
+      if (!panel || !xDomain) return;
+      void (async () => {
+        try {
+          setExportError(null);
+          // Imported on demand: the export module pulls in its own ECharts instance, and a
+          // static value import would put it back in the page chunk.
+          const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
+          exportMetricPanelChart({
+            runName: `cohort-${panel.code}`,
+            chart: {
+              metricName: panel.name,
+              unit: panel.unit,
+              series: panel.series.map((entry) => ({
+                key: entry.runId,
+                name: entry.runName,
+                slot: entry.slot,
+                dashed: entry.dashed,
+                points: entry.points,
+                assayPoints: entry.assayPoints,
+              })),
+              events: [],
+              eventBands,
+              productionBand: null,
+              xDomain,
+              yDomain: panel.yDomain,
+              xMode: axisMode,
+              // Clock mode already plots hours since the epoch, so its origin is zero.
+              runStartMs: axisMode === 'clock' ? 0 : null,
+            },
+          });
+        } catch (err) {
+          logError(err, { metric: code, operation: 'exportCohortPanel' });
+          setExportError(
+            'The panel could not be exported. Try again; if it keeps failing, reload the page.'
+          );
+        }
+      })();
+    },
+    [panels, xDomain, eventBands, axisMode]
+  );
+
+  const exportCsv = useCallback(
+    (code: string) => {
+      const panel = panels.find((entry) => entry.code === code);
+      if (!panel) return;
+      try {
+        setExportError(null);
+        downloadCohortPanelCsv(panel);
+      } catch (err) {
+        logError(err, { metric: code, operation: 'exportCohortCsv' });
+        setExportError('The CSV could not be written. Try again.');
+      }
+    },
+    [panels]
+  );
+
+  return { exportPanel, exportCsv, exportError };
+}

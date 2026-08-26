@@ -81,6 +81,8 @@ export interface CohortPanelsResult {
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
   axisMode: 'relative' | 'clock';
+  /** Whether the metric list is still resolving, which is not the same as "no metrics". */
+  metricsLoading: boolean;
 }
 
 export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
@@ -113,7 +115,9 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // Only the plotted metrics are requested: an unfiltered request would ask the server for
   // every metric of every run, and a cohort of six corpus runs is seventeen of them.
   const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
-    { runIds, metrics: plottedCodes, alignment },
+    // Nothing to ask for until a metric is plotted — and nothing to draw either, so the
+    // grid's own empty state is the answer rather than a request for everything.
+    { runIds, metrics: plottedCodes, alignment, enabled: plottedCodes.length > 0 },
     input.onAlignmentFallback
   );
 
@@ -262,5 +266,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     diagnostics,
     emptyResult,
     axisMode,
+    metricsLoading: metricCatalog.loading,
   };
 }
