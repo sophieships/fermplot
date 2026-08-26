@@ -46,7 +46,10 @@ export function GroupRow({
           aria-controls={controls}
           onClick={() => onToggle(groupKey)}
           className={cn(
-            'flex h-[30px] w-full items-center px-2.5 text-left text-xs',
+            // 29 and not 30: the cell draws the row's 1px rule under it, and the spec's
+            // 30 is the whole row. A data row gets the same total from its `tr` height,
+            // which its cells' content never has to fight.
+            'flex h-[29px] w-full items-center px-2.5 text-left text-xs',
             'focus-visible:ring-ring/50 transition-colors outline-none hover:bg-[color-mix(in_srgb,var(--accent)_55%,var(--muted))] focus-visible:ring-[3px]'
           )}
         >
