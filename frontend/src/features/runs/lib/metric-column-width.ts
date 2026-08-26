@@ -45,6 +45,17 @@ interface MetricHeaderParts {
   aggregation: string;
 }
 
+interface MetricColumnWidthOptions {
+  /**
+   * Measure the header's text off a canvas, rather than sizing it by character advance.
+   *
+   * Off by default: a canvas measures whichever face is drawing at the time, and a width
+   * read off the fallback face before the web font arrived was cached for the session.
+   * The caller turns it on once the fonts have loaded — see `useFontGeneration`.
+   */
+  measure?: boolean;
+}
+
 let context: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -74,8 +85,17 @@ function fontFamilies(): { name: string; unit: string } | null {
 
 const widths = new Map<string, number>();
 
-function textWidth(text: string, font: string, fallbackAdvance: number): number {
+/**
+ * Forget every measured width. For when the faces have changed under the cache — the
+ * page's fonts finishing loading is the case that matters.
+ */
+export function clearMetricColumnWidthCache(): void {
+  widths.clear();
+}
+
+function textWidth(text: string, font: string, fallbackAdvance: number, measure: boolean): number {
   if (!text) return 0;
+  if (!measure) return text.length * fallbackAdvance;
   const key = `${font}|${text}`;
   const cached = widths.get(key);
   if (cached !== undefined) return cached;
@@ -97,15 +117,18 @@ function textWidth(text: string, font: string, fallbackAdvance: number): number 
  * not counted: it is revealed over the cell's right edge on hover and focus, the way the
  * row actions are, so it costs the column no width it would otherwise spend on the unit.
  */
-export function metricColumnWidth({ name, unit, aggregation }: MetricHeaderParts): number {
-  const families = fontFamilies();
+export function metricColumnWidth(
+  { name, unit, aggregation }: MetricHeaderParts,
+  { measure = false }: MetricColumnWidthOptions = {}
+): number {
+  const families = measure ? fontFamilies() : null;
   const nameFont = families ? `500 12px ${families.name}` : '';
   const unitFont = families ? `400 12px ${families.unit}` : '';
 
   const firstLine =
-    textWidth(name, nameFont, FALLBACK_NAME_ADVANCE) +
-    (unit ? UNIT_GAP + textWidth(unit, unitFont, FALLBACK_UNIT_ADVANCE) : 0);
-  const secondLine = textWidth(`· ${aggregation}`, nameFont, FALLBACK_NAME_ADVANCE);
+    textWidth(name, nameFont, FALLBACK_NAME_ADVANCE, measure) +
+    (unit ? UNIT_GAP + textWidth(unit, unitFont, FALLBACK_UNIT_ADVANCE, measure) : 0);
+  const secondLine = textWidth(`· ${aggregation}`, nameFont, FALLBACK_NAME_ADVANCE, measure);
 
   const content = HEADER_PADDING + SORT_SLOT + Math.max(firstLine, secondLine);
   const onGrid = Math.ceil(content / GRID) * GRID;

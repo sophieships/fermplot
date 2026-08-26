@@ -20,13 +20,14 @@ import {
   useTable,
 } from '@tanstack/react-table';
 import Link from 'next/link';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
+import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
+import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
 import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-utils';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
@@ -117,7 +118,7 @@ function buildColumns(options: {
   onCompareRun: (run: RunView) => void;
   runColumns: readonly ReturnType<typeof helper.display>[];
   metricColumns: readonly ReturnType<typeof helper.display>[];
-  /** Below the product's mobile breakpoint the droppable columns are not built at all. */
+  /** In a narrow container the droppable columns are not built at all. */
   narrow: boolean;
 }) {
   const { density, onCompareRun, runColumns, metricColumns, narrow } = options;
@@ -262,11 +263,9 @@ function headerLines(
   return (
     <>
       <span className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}>
-        {/* Truncated rather than wrapped, with the untruncated label in `title`: a metric
-            called "Product Concentration" is wider than any column the spec allows. */}
-        <span className="min-w-0 truncate" title={meta?.fullLabel}>
-          {label}
-        </span>
+        {/* Truncated rather than wrapped: a metric called "Product Concentration" is wider
+            than any column the spec allows. The untruncated label is the cell's `title`. */}
+        <span className="min-w-0 truncate">{label}</span>
         {meta?.unit ? (
           <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
             {meta.unit}
@@ -374,9 +373,12 @@ export function RunsTable({
     [onCompareRun]
   );
 
-  // The container is the page's content column at every width the spec names, so the
-  // viewport breakpoint and the container breakpoint are the same question here.
-  const narrow = useIsMobile();
+  // Asked of the card, not the viewport: beside the expanded sidebar an 800px viewport
+  // leaves it 500 wide, narrower than a 767px viewport leaves it once the sidebar has
+  // gone. The card rather than the scrollport inside it, because the scrollport's width
+  // moves with its own vertical scrollbar, and the columns decide how tall the table is.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrowContainer(cardRef, NARROW_CONTAINER_WIDTH);
   const columns = useMemo(
     () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
     [compareRun, density, metricColumns, narrow, runColumns]
@@ -504,7 +506,10 @@ export function RunsTable({
   };
 
   return (
-    <div className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border">
+    <div
+      ref={cardRef}
+      className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border"
+    >
       {/* The scrollport: the table overflows here rather than on the page, and the sticky
           header resolves against this box, so it has to be the thing that scrolls. */}
       <div data-slot="table-container" className="h-full min-h-0 flex-1 overflow-auto">
@@ -536,6 +541,12 @@ export function RunsTable({
                     <th
                       key={header.id}
                       scope="col"
+                      // On the cell, so the untruncated label is offered wherever the
+                      // reader rests in it, not only over the clipped span. A `title`
+                      // here is also the header's accessible description, which repeats
+                      // the name whenever nothing is truncated; accepted over a tooltip
+                      // that would come and go with the column's width.
+                      title={meta?.fullLabel}
                       aria-sort={
                         column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
                       }
@@ -602,6 +613,9 @@ export function RunsTable({
                           type="button"
                           onClick={meta.onRemove}
                           aria-label={`Remove the ${meta.fullLabel ?? 'metric'} column`}
+                          // Its own tooltip, or the cell's would name the column over
+                          // the one control that takes it away.
+                          title="Remove column"
                           className="bg-card hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute top-1.5 right-1 flex size-4 items-center justify-center rounded-[3px] opacity-0 outline-none group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
                         >
                           <IconX aria-hidden="true" className="size-3" />

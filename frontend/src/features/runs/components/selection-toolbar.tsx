@@ -28,6 +28,18 @@ interface SelectionToolbarProps {
    * something they can act on from here.
    */
   onArchive?: () => void;
+  /**
+   * In the flow under the content, rather than floating over it.
+   *
+   * The floating bar is centred in the content column with the pagination footer's two
+   * halves either side of it; in a column too narrow for all three the bar spans the
+   * width and sits on the footer, and the way to the next page is under it until the
+   * selection is cleared (#570). Docked, the bar takes its own row below the table and
+   * covers nothing.
+   */
+  docked?: boolean;
+  /** The bar's root, for whoever has to measure it — see `useDockedSelectionBar`. */
+  ref?: React.Ref<HTMLDivElement>;
   className?: string;
 }
 
@@ -49,6 +61,8 @@ interface SelectionToolbarProps {
  * positioned box shrinks to fit the space from its `left` to the container's right edge,
  * so `left:50%` halved the width it was allowed to wrap into and stacked the bar four
  * rows high at 375. The transform is paint-time and never gave the width back.
+ *
+ * Floating only where there is room to float: see `docked`.
  */
 export function SelectionToolbar({
   selectedCount,
@@ -57,6 +71,8 @@ export function SelectionToolbar({
   onExport,
   onCompare,
   onArchive,
+  docked = false,
+  ref,
   className,
 }: SelectionToolbarProps) {
   if (selectedCount === 0) return null;
@@ -66,13 +82,17 @@ export function SelectionToolbar({
   const compareReason = overCap
     ? `${capSentence} ${selectedCount} are selected.`
     : undefined;
+  const runsWord = selectedCount === 1 ? 'run' : 'runs';
 
   return (
     <ToolbarPrimitive.Root
+      ref={ref}
       aria-label="Selection actions"
       data-testid="runs-selection-toolbar"
+      data-placement={docked ? 'docked' : 'floating'}
       className={cn(
-        'bg-popover text-popover-foreground pointer-events-auto absolute inset-x-0 bottom-[22px] z-25 mx-auto flex max-w-full min-h-[46px] w-fit flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
+        'bg-popover text-popover-foreground pointer-events-auto z-25 mx-auto flex max-w-full min-h-[46px] w-fit flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
+        docked ? 'relative shrink-0' : 'absolute inset-x-0 bottom-[22px]',
         className
       )}
     >
@@ -90,7 +110,7 @@ export function SelectionToolbar({
         onClick={onCompare}
         disabled={overCap}
         title={compareReason}
-        aria-label={`Compare ${selectedCount} runs`}
+        aria-label={`Compare ${selectedCount} ${runsWord}`}
         data-testid="compare-runs-button"
         className={cn(buttonVariants({ size: 'sm' }), 'shrink-0')}
       >
@@ -98,9 +118,7 @@ export function SelectionToolbar({
         Compare
         {/* The count is already in the sentence to the left; repeating it is 40px a
             phone spends on a number it can read twice. */}
-        <span className="hidden sm:inline">
-          {` ${selectedCount} ${selectedCount === 1 ? 'run' : 'runs'}`}
-        </span>
+        <span className="hidden sm:inline">{` ${selectedCount} ${runsWord}`}</span>
       </ToolbarPrimitive.Button>
 
       <ToolbarPrimitive.Button

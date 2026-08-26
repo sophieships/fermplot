@@ -318,6 +318,33 @@ describe('Selection Functionality', () => {
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
+    // "Compare 1 runs" is what the accessible name said while the visible text said
+    // "Compare 1 run"; a screen reader is owed the same grammar.
+    it('names the one run in the singular, and more in the plural', () => {
+      const { unmount } = renderToolbar({ selectedCount: 1 });
+      expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 1 run');
+      unmount();
+
+      renderToolbar({ selectedCount: 3 });
+      expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 3 runs');
+    });
+
+    // Floating, the bar is centred over the footer's empty middle; docked, it takes its
+    // own row under the table and covers nothing.
+    it('floats over the content unless docked under it', () => {
+      const { unmount } = renderToolbar();
+      const floating = screen.getByTestId('runs-selection-toolbar');
+      expect(floating).toHaveAttribute('data-placement', 'floating');
+      expect(floating).toHaveClass('absolute');
+      unmount();
+
+      renderToolbar({ docked: true });
+      const docked = screen.getByTestId('runs-selection-toolbar');
+      expect(docked).toHaveAttribute('data-placement', 'docked');
+      expect(docked).toHaveClass('relative');
+      expect(docked).not.toHaveClass('absolute');
+    });
+
     it('disables Compare past the cohort cap and says by how much', () => {
       renderToolbar({ selectedCount: 13 });
 

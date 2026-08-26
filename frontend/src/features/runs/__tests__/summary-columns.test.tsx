@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
 import { RunsTable } from '../components/runs-table';
+import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, renderWithProviders } from './test-utils';
@@ -292,6 +293,46 @@ describe('a metric value outside the decimal band', () => {
   });
 });
 
+describe('the header cell', () => {
+  // The whole header, unit included, on the cell itself — the DS writes a metric column
+  // as `Metric unit · aggregation`, and a title on the clipped span alone is offered only
+  // over the clipped span.
+  it('carries the full label, unit included, as its title', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    const header = screen.getByRole('columnheader', { name: /Titer/ });
+    expect(header).toHaveAttribute('title', 'Titer g/L · last');
+    expect(header.querySelector('span[title]')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toHaveAttribute(
+      'title',
+      'Viable cell density trend'
+    );
+  });
+
+  it('names the column, unit included, on the control that removes it', () => {
+    const byRun = new Map([[entry(1).run_id, entry(1)]]);
+    const columns = buildSummaryColumns({
+      summary: { ...RESPONSE, runs: [entry(1)] },
+      byRun,
+      loading: false,
+      metricColumns: [{ code: 'titer', aggregation: 'last' }],
+      onRemoveColumn: vi.fn(),
+    });
+    renderWithProviders(
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
+    );
+
+    const remove = screen.getByRole('button', { name: 'Remove the Titer g/L · last column' });
+    expect(remove).toHaveAttribute('title', 'Remove column');
+  });
+});
+
 // "At 375 seven columns and an 808 min-width scroll the same way." A column that is only
 // hidden still costs the container its width, so the droppable ones are not built.
 describe('the table below the mobile breakpoint', () => {
@@ -321,5 +362,68 @@ describe('the table below the mobile breakpoint', () => {
       const narrow = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
       expect(wide - narrow).toBe(80);
     });
+  });
+});
+
+type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
+
+// The viewport is only a proxy. Beside the expanded sidebar a wide viewport can leave the
+// card narrower than a phone's, and the trend goes by the card.
+describe('the table in a narrow container', () => {
+  const callbacks: ResizeCallback[] = [];
+  const originalWidth = window.innerWidth;
+  const resize = (width: number) =>
+    act(() => {
+      for (const callback of callbacks) callback([{ contentRect: { width } }]);
+    });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeCallback) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    callbacks.length = 0;
+    Object.defineProperty(window, 'innerWidth', { value: originalWidth, writable: true });
+  });
+
+  it('drops the trend when the card is narrow, whatever the viewport says', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 800, writable: true });
+    renderTable([run(1)], [entry(1)]);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+
+    resize(NARROW_CONTAINER_WIDTH - 1);
+    expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+
+    resize(NARROW_CONTAINER_WIDTH);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  it('keeps the trend in a wide card even on a narrow viewport', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 375, writable: true });
+    renderTable([run(1)], [entry(1)]);
+    expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+
+    resize(733);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  // A collapsed or not-yet-laid-out box reports 0; that is "not measured", not "no room".
+  it('leaves the viewport answering while the card reports no width', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true });
+    renderTable([run(1)], [entry(1)]);
+
+    resize(0);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 });

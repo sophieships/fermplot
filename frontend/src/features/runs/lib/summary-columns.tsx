@@ -26,6 +26,11 @@ export interface SummaryColumnOptions {
   metricColumns: readonly MetricColumn[];
   /** Absent where a column set is not the reader's to change — then no header carries an ×. */
   onRemoveColumn?: (column: MetricColumn) => void;
+  /**
+   * Size the metric columns by measuring their headers, rather than by character count.
+   * Only once the page's fonts are loaded — see `useFontGeneration`.
+   */
+  measureWidths?: boolean;
 }
 
 /**
@@ -39,7 +44,7 @@ export interface SummaryColumnOptions {
  * `metricTableColumns` are the reader's, which the spec puts after Duration.
  */
 export function buildSummaryColumns(options: SummaryColumnOptions) {
-  const { summary, byRun, loading, metricColumns, onRemoveColumn } = options;
+  const { summary, byRun, loading, metricColumns, onRemoveColumn, measureWidths = false } = options;
   const headline = summary?.sparkline_metric;
 
   const quality = helper.display({
@@ -102,7 +107,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     const aggregation = AGGREGATION_LABEL[column.aggregation];
     // Not a fixed width: `Titer g/L · last` and `VCD 10⁶ cells/mL · max` are the spec's
     // own examples and they differ by 68px, so the column is as wide as its header needs.
-    const width = metricColumnWidth({ name, unit, aggregation });
+    const width = metricColumnWidth({ name, unit, aggregation }, { measure: measureWidths });
     return helper.display({
       id: `metric:${metricColumnKey(column)}`,
       size: width,
@@ -111,7 +116,10 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         align: 'right' as const,
         unit,
         aggregation,
-        fullLabel: `${resolved?.name ?? humanizeCode(column.code)} · ${aggregation}`,
+        // The whole header in one line, the way the DS writes it — `Titer g/L · last` —
+        // for the cell's `title` and the remove control's name. The short name, because
+        // the reference's parenthesised unit would print twice beside the symbol.
+        fullLabel: `${unit ? `${name} ${unit}` : name} · ${aggregation}`,
         onRemove: onRemoveColumn ? () => onRemoveColumn(column) : undefined,
       },
       header: () => name,
