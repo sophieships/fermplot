@@ -114,9 +114,10 @@ const NUMERIC_CELL = 'text-right font-variant-numeric tabular-nums';
 function buildColumns(options: {
   density: RunsDensity;
   onCompareRun: (run: RunView) => void;
-  extraColumns: readonly ReturnType<typeof helper.display>[];
+  runColumns: readonly ReturnType<typeof helper.display>[];
+  metricColumns: readonly ReturnType<typeof helper.display>[];
 }) {
-  const { density, onCompareRun, extraColumns } = options;
+  const { density, onCompareRun, runColumns, metricColumns } = options;
   return helper.columns([
     helper.display({
       id: 'select',
@@ -166,7 +167,8 @@ function buildColumns(options: {
         return status ? <StatusBadge status={status} className="h-5 px-2 py-0" /> : null;
       },
     }),
-    ...extraColumns,
+    // Quality and the trend belong among the run's own facts, before the dates.
+    ...runColumns,
     helper.accessor((row) => row.data?.startTime, {
       id: 'start_time',
       header: 'Started',
@@ -192,6 +194,8 @@ function buildColumns(options: {
         </span>
       ),
     }),
+    // The reader's own columns come after Duration, where the spec's table puts them.
+    ...metricColumns,
     helper.display({
       id: 'actions',
       size: 100,
@@ -296,8 +300,10 @@ interface RunsTableProps {
   sort?: RunsSort;
   /** Absent, the headers are plain text: there is nowhere for a sort to be recorded. */
   onSortChange?: (sort: RunsSort) => void;
-  /** The summary columns — quality, trend and the reader's metric columns. */
-  extraColumns?: readonly ReturnType<typeof helper.display>[];
+  /** Quality and the trend, which sit among the run's own facts. */
+  runColumns?: readonly ReturnType<typeof helper.display>[];
+  /** The metric columns the reader added, which follow Duration. */
+  metricColumns?: readonly ReturnType<typeof helper.display>[];
   /** Rendered in the table card's footer, under the scrollport. */
   footer?: React.ReactNode;
   /** Rendered in place of the rows — the "no matches" message. */
@@ -316,7 +322,8 @@ export function RunsTable({
   experimentNames,
   sort = null,
   onSortChange,
-  extraColumns = [],
+  runColumns = [],
+  metricColumns = [],
   footer,
   emptyBody,
 }: RunsTableProps) {
@@ -357,8 +364,8 @@ export function RunsTable({
   );
 
   const columns = useMemo(
-    () => buildColumns({ density, onCompareRun: compareRun, extraColumns }),
-    [compareRun, density, extraColumns]
+    () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns }),
+    [compareRun, density, metricColumns, runColumns]
   );
 
   // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in

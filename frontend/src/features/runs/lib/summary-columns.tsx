@@ -29,12 +29,14 @@ export interface SummaryColumnOptions {
 }
 
 /**
- * The four columns that come from `GET /runs/summary`: quality, the trend, and the
- * reader's metric columns.
+ * The columns that come from `GET /runs/summary`, in the two groups the table takes them.
  *
  * They are built outside the table so that the table itself stays about geometry,
  * selection and sort — and so a run list rendered without a summary (a test, a first
- * paint) simply has four fewer columns rather than four columns of placeholders.
+ * paint) simply has fewer columns rather than columns of placeholders.
+ *
+ * `runColumns` are quality and the trend, which sit among the run's own facts;
+ * `metricTableColumns` are the reader's, which the spec puts after Duration.
  */
 export function buildSummaryColumns(options: SummaryColumnOptions) {
   const { summary, byRun, loading, metricColumns, onRemoveColumn } = options;
@@ -146,7 +148,10 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     });
   });
 
-  return [quality, trend, ...metrics];
+  // Split, not one list: the spec's order is Select · Run · Status · Quality · Trend ·
+  // Started · Duration · the reader's metric columns · Row actions, and the table splices
+  // these in at two different points.
+  return { runColumns: [quality, trend], metricTableColumns: metrics };
 }
 
 function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {

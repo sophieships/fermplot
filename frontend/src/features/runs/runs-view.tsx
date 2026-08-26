@@ -609,7 +609,8 @@ function RunsViewContent() {
               experimentNames={experimentNames}
               sort={sort}
               onSortChange={setSort}
-              extraColumns={summaryColumns}
+              runColumns={summaryColumns.runColumns}
+              metricColumns={summaryColumns.metricTableColumns}
               emptyBody={<RunsNoMatches onClearFilters={clearFilters} />}
               footer={
                 <RunsTableFooter

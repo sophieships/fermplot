@@ -52,9 +52,22 @@ function renderTable(runs: RunView[], entries: RunSummaryEntry[], loading = fals
       runs={runs}
       onSelectionChange={vi.fn()}
       groupBy="none"
-      extraColumns={columns}
+      runColumns={columns.runColumns}
+      metricColumns={columns.metricTableColumns}
     />
   );
+}
+
+/**
+ * The metric column's cell in a row, found from where its header sits.
+ *
+ * A literal index has to be rewritten every time the spec moves a column — it moved from
+ * 5 to 7 when the metric columns went after Duration — and the header already knows.
+ */
+function metricCell(row: HTMLElement, header = 'Titer'): HTMLElement {
+  const headers = screen.getAllByRole('columnheader');
+  const index = headers.findIndex((cell) => cell.textContent?.includes(header));
+  return within(row).getAllByRole('cell')[index];
 }
 
 describe('summary columns', () => {
@@ -67,10 +80,28 @@ describe('summary columns', () => {
     expect(header).toHaveTextContent('Titer');
     expect(header).toHaveTextContent('g/L');
     expect(header).toHaveTextContent('last');
-    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('14.82');
-    expect(within(dataRows()[0]).getAllByRole('cell')[5]).not.toHaveTextContent('g/L');
+    expect(metricCell(dataRows()[0])).toHaveTextContent('14.82');
+    expect(metricCell(dataRows()[0])).not.toHaveTextContent('g/L');
   });
 
+
+  // The spec's column table, in order: Select · Run · Status · Quality · Trend · Started ·
+  // Duration · the reader's metric columns · Row actions. All the summary columns used to
+  // be spliced in at one point, which put the metric columns between Trend and Started.
+  it('puts the reader’s metric columns after Duration', () => {
+    renderTable([run(1)], [entry(1)]);
+
+    const headers = screen
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent?.trim() ?? '');
+    expect(headers).toHaveLength(9);
+    expect(headers[3]).toContain('Quality');
+    expect(headers[4]).toContain('trend');
+    expect(headers[5]).toContain('Started');
+    expect(headers[6]).toContain('Duration');
+    expect(headers[7]).toContain('Titer');
+    expect(headers[8]).toContain('Row actions');
+  });
   // The header names the metric the server actually resolved, so a corpus with no cell
   // counting does not get a column called "VCD trend" over some other metric's curve.
   it('names the resolved headline metric in the trend header', () => {
@@ -121,7 +152,7 @@ describe('summary columns', () => {
       [entry(1, { metrics: [{ code: 'titer', aggregation: 'last', value: null }] })]
     );
 
-    const cell = within(dataRows()[0]).getAllByRole('cell')[5];
+    const cell = metricCell(dataRows()[0]);
     expect(cell).toHaveTextContent('—');
     expect(within(cell).getByTitle('No Titer recorded for this run.')).toBeInTheDocument();
   });
@@ -135,8 +166,8 @@ describe('summary columns', () => {
       ]
     );
 
-    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('14.82');
-    expect(within(dataRows()[1]).getAllByRole('cell')[5]).toHaveTextContent('4.00');
+    expect(metricCell(dataRows()[0])).toHaveTextContent('14.82');
+    expect(metricCell(dataRows()[1])).toHaveTextContent('4.00');
   });
 
   // A run still producing data has no final count, so the cell does not claim one.
@@ -183,7 +214,8 @@ describe('a metric column the summary has not resolved yet', () => {
       metricColumns: [{ code: 'glucose_delivered', aggregation: 'mean' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
+      metricColumns={columns.metricTableColumns} />
     );
 
     expect(screen.getByRole('columnheader', { name: /Glucose delivered/ })).toBeInTheDocument();
@@ -202,7 +234,8 @@ describe('a page whose summary has not been asked for yet', () => {
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
     const { container } = renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
+      metricColumns={columns.metricTableColumns} />
     );
 
     expect(container.querySelectorAll('[title="The run summary could not be read."]')).toHaveLength(
@@ -219,7 +252,8 @@ describe('a page whose summary has not been asked for yet', () => {
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
+      metricColumns={columns.metricTableColumns} />
     );
 
     // Both the quality cell and the metric cell say it: neither has anything to report,
@@ -231,7 +265,7 @@ describe('a page whose summary has not been asked for yet', () => {
 });
 
 // Outside the decimal band the precision policy has already reached for exponent
-// notation; re-expanding it printed a screenful of zeros in a 120px column.
+// notation; re-expanding it printed a screenful of zeros in a column sized for a figure.
 describe('a metric value outside the decimal band', () => {
   it('keeps the exponent form rather than expanding it', () => {
     const columns = buildSummaryColumns({
@@ -250,9 +284,10 @@ describe('a metric value outside the decimal band', () => {
       metricColumns: [{ code: 'cells', aggregation: 'max' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
+      metricColumns={columns.metricTableColumns} />
     );
 
-    expect(within(dataRows()[0]).getAllByRole('cell')[5]).toHaveTextContent('1.2e7');
+    expect(metricCell(dataRows()[0], 'Cells')).toHaveTextContent('1.2e7');
   });
 });
