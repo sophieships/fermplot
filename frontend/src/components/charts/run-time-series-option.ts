@@ -74,11 +74,10 @@ export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
 /**
  * Canvas width, in px, up to which the legend labels are elided.
  *
- * Same threshold the comparison chart splits on
- * (`features/comparison/lib/comparison-chart-options.ts:286-325`), so the two
- * charts stop naming their series in full at the same width -- though only this
- * one restores whole names above it, where the comparison chart keeps eliding at
- * a wider 260px.
+ * This threshold is now this chart's alone. It used to be shared with the
+ * comparison chart's own option builder, which is gone: Compare draws through
+ * `MetricPanel` and `compare-overlay-option.ts`, and neither renders an ECharts
+ * legend at all -- colour is the run there, and the cohort strip is the legend.
  *
  * A phone's chart is narrower than its 390px viewport once the page and card
  * padding are taken off, and at that width the legend fits about two items.
@@ -248,10 +247,7 @@ export function buildRunTimeSeriesOption(
   // reader muted that one variable from the legend -- the legend hides a series
   // without rebuilding the option, so nothing moved the markers on. Appended
   // last, which also draws the verticals over the curves rather than under them.
-  const eventSeries = runEventAnnotationSeries(
-    runEventMarkers(data, events, runStartTsUtc),
-    theme
-  );
+  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events, runStartTsUtc), theme);
   const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
 
   return {
