@@ -1,5 +1,6 @@
 import { createColumnHelper, type Row } from '@tanstack/react-table';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/runs.schema';
 import { RunQualityCell } from '../components/run-quality-cell';
@@ -96,9 +97,9 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         align: 'right' as const,
         unit: formatUnitSymbol(resolved?.unit ?? null) ?? undefined,
         aggregation: AGGREGATION_LABEL[column.aggregation],
-        fullLabel: `${resolved?.name ?? column.code} · ${AGGREGATION_LABEL[column.aggregation]}`,
+        fullLabel: `${resolved?.name ?? humanizeCode(column.code)} · ${AGGREGATION_LABEL[column.aggregation]}`,
       },
-      header: () => shortMetricName(resolved?.name ?? column.code),
+      header: () => shortMetricName(resolved?.name ?? humanizeCode(column.code)),
       cell: ({ row }: { row: SummaryRow }) => {
         const run = row.original.data;
         if (!run) return null;
@@ -113,7 +114,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
               className="text-muted-foreground"
               title={
                 entry
-                  ? `No ${resolved?.name ?? column.code} recorded for this run.`
+                  ? `No ${resolved?.name ?? humanizeCode(column.code)} recorded for this run.`
                   : 'The run summary could not be read.'
               }
             >
@@ -140,6 +141,10 @@ function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null |
 
 /**
  * A metric's name, short enough for a 120px header.
+ *
+ * The summary answers with the reference's display name; until it does — an empty page,
+ * a first paint — the header humanises the code rather than printing `glucose_delivered`
+ * at the reader, which is the same rule every other surface follows.
  *
  * The reference's display names run to `Product Concentration (g/L)`; the column already
  * prints the unit on its own line, so the parenthesis is redundant and the header only has

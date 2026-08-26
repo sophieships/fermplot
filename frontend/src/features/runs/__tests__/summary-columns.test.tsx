@@ -169,3 +169,22 @@ describe('summary columns', () => {
     ).toBeInTheDocument();
   });
 });
+
+// Until the summary answers — an empty page, a first paint — the header has only the
+// metric code, and no surface in this product prints a raw enum at the reader.
+describe('a metric column the summary has not resolved yet', () => {
+  it('humanises the code rather than printing it', () => {
+    const columns = buildSummaryColumns({
+      summary: { sparkline_metric: null, columns: [], runs: [] },
+      byRun: new Map(),
+      loading: false,
+      metricColumns: [{ code: 'glucose_delivered', aggregation: 'mean' }],
+    });
+    renderWithProviders(
+      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" extraColumns={columns} />
+    );
+
+    expect(screen.getByRole('columnheader', { name: /Glucose delivered/ })).toBeInTheDocument();
+    expect(screen.queryByText('glucose_delivered')).not.toBeInTheDocument();
+  });
+});
