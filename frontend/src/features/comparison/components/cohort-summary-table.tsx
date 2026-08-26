@@ -264,8 +264,11 @@ export function CohortSummaryTable({
       data-testid="cohort-summary-table"
     >
       <header className="flex h-10 items-center gap-2 border-b px-3">
-        <h2 className="text-sm font-medium">Cohort summary</h2>
-        <span className="text-xs text-muted-foreground">
+        <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
+        {/* Hidden at 375, where a 40px header cannot hold it: the sentence wrapped to
+            three lines and pushed the table down the screen to explain what "last" means
+            in a column header that is already on screen. */}
+        <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
           {cohort.length === 1 ? 'run' : 'runs'} · aggregations computed over each run’s own window
         </span>
