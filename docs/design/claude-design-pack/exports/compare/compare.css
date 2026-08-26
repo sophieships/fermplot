@@ -1,0 +1,53 @@
+/* Compare workspace — additions to the accepted Run detail sheet (run-detail.css). Nothing here restyles a Run detail part. */
+.fp-cohort{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fp-runchip{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 4px 0 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);font-size:12px;font-weight:500;white-space:nowrap}
+.fp-runchip .fp-runchip__site{font-weight:400;color:var(--muted-foreground)}
+.fp-runchip--failed{border-style:dashed}
+.fp-runchip--failed .fp-runchip__nm{color:var(--muted-foreground)}
+.fp-cap{font-size:12px;color:var(--muted-foreground);white-space:nowrap}
+.fp-ctrls{display:flex;align-items:center;gap:10px}
+.fp-ctrl{display:flex;align-items:center;gap:6px}
+.fp-ctrl__lb{font-size:12px;color:var(--muted-foreground)}
+.fp-select{display:inline-flex;align-items:center;gap:7px;height:30px;line-height:1;white-space:nowrap;padding:0 8px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--card);font-family:inherit;font-size:12px;font-weight:500;color:var(--foreground);cursor:pointer;transition:border-color .12s ease,background-color .12s ease}
+.fp-select:hover{background:var(--accent)}
+.fp-screen .fp-select{height:30px}
+.fp-select svg{color:var(--muted-foreground)}
+.fp-info{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);cursor:pointer}
+.fp-info:hover{background:var(--accent);color:var(--accent-foreground)}
+/* summary table */
+.fp-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg)}
+.fp-card__hd{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-bottom:1px solid var(--border)}
+.fp-card__ttl{font-size:14px;font-weight:500}
+.fp-tblwrap{overflow:auto}
+table.fp-tbl{border-collapse:separate;border-spacing:0;width:100%;table-layout:auto}
+.fp-tbl .stick{position:sticky;left:0;z-index:2;background:var(--card);box-shadow:1px 0 0 var(--border)}
+.fp-tbl tr:hover .fp-td{background:var(--accent)}
+.fp-tbl tr:hover .stick{background:color-mix(in srgb,var(--accent) 100%,var(--card))}
+.fp-agg{font-weight:400;color:var(--muted-foreground)}
+.fp-th .fp-agg{margin-left:4px;font-family:var(--font-sans);font-size:12px}
+.fp-runcell{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.fp-addcol{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 7px;border:1px dashed var(--border);border-radius:var(--radius-sm);background:transparent;color:var(--primary);font-family:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.fp-addcol:hover{background:var(--accent);border-color:var(--primary)}
+/* add-runs sheet: keep the DS Sheet, scope its overlay to the frame */
+.fp-screen .fp-sheet-overlay:not(.fp-sheet-overlay--inline){position:absolute;background:rgba(15,23,32,.35)}
+.fp-fchips{display:flex;flex-wrap:wrap;gap:6px}
+.fp-fchip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card);font-family:inherit;font-size:12px;font-weight:500;color:var(--foreground);cursor:pointer;transition:border-color .12s ease,color .12s ease}
+.fp-fchip:hover{border-color:var(--primary)}
+.fp-fchip.on{border-color:var(--primary);color:var(--primary);background:var(--accent)}
+.fp-rrow{display:flex;align-items:center;gap:9px;min-height:38px;padding:5px 2px;border-bottom:1px solid color-mix(in srgb,var(--border) 70%,transparent)}
+.fp-rrow__nm{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-rrow__mt{font-size:12px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-rrow>span[data-txt]{min-width:0;overflow:hidden}
+.fp-capline{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border:1px solid color-mix(in srgb,var(--warning) 40%,transparent);background:var(--warning-bg);color:var(--warning);border-radius:var(--radius-md);font-size:12px;text-wrap:pretty}
+/* 375 */
+.fp-trigger{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);font-family:inherit;font-size:14px;font-weight:500;color:var(--foreground);cursor:pointer}
+.fp-trigger .fp-cap{margin-left:auto}
+.fp-scrollrow{display:flex;gap:6px;align-items:center;overflow:hidden;flex-wrap:nowrap}
+.fp-swatches{display:flex;gap:3px;align-items:center}
+/* recent cohorts */
+.fp-recent{display:flex;flex-direction:column}
+.fp-recent__r{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border-top:1px solid var(--border);font-size:14px;cursor:pointer;transition:background-color .12s ease}
+.fp-recent__r:hover{background:var(--accent)}
+.fp-recent__r .fp-cap{margin-left:auto}
+/* canvas frame labels */
+.fp-frame{position:absolute}

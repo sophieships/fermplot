@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+<meta charset="utf-8">
+<title>fermPlot — Compare workspace · build spec</title>
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/colors.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/typography.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/radius.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/base.css">
+<style>
+body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5}
+main{max-width:920px;margin:0 auto;padding:40px 32px 72px}
+h1{font-size:30px;font-weight:600;letter-spacing:-.015em;line-height:1.15;margin:0 0 8px}
+h2{font-size:14px;font-weight:500;margin:34px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+p{margin:0 0 10px;text-wrap:pretty}
+.lede{color:var(--muted-foreground);margin-bottom:0}
+code,.m{font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums}
+table{border-collapse:separate;border-spacing:0;width:100%;margin:6px 0 4px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+th{font-size:12px;font-weight:500;color:var(--muted-foreground);text-align:left;padding:7px 10px;border-bottom:1px solid var(--border);background:var(--card)}
+td{padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+tr:last-child td{border-bottom:none}
+td.n{text-align:right;font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th.n{text-align:right}
+ul{margin:0 0 10px;padding-left:18px}
+li{margin-bottom:5px;text-wrap:pretty}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.note{color:var(--muted-foreground);font-size:12px}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:7px}
+a{color:var(--primary)}a:hover{color:color-mix(in srgb,var(--primary) 82%,var(--foreground))}
+</style>
+</head>
+<body>
+<main>
+<h1>Compare workspace — Direction C · build spec</h1>
+<p class="lede">Every value is a token or a token multiple, and every value shared with Run detail is unchanged. Sizes are CSS px at 1× (Next 15 / React 19 / Tailwind v4 with shadcn token names, Radix primitives, ECharts, TanStack Table on a semantic <code>&lt;table&gt;</code>, Tabler icons). Screens: Compare — 1440 light Grid · 1440 dark Overlay · 1440 Add runs sheet · loading · one run failed · empty · Add runs at the cap · 375 light · 375 cohort sheet.</p>
+
+<h2>What changed from Run detail, and why</h2>
+<ul>
+<li><b>Colour means the run, not the metric.</b> A run takes a palette slot (<code>--chart-1…8</code>) when it enters the cohort and keeps it in its chip, in every panel, in the hover card and in the summary table. Metric chips therefore carry <b>no swatch</b> — they are name + unit + remove only.</li>
+<li><b>The cohort strip is the legend.</b> It replaces the July reference’s fixed right-hand run rail, so the panel grid keeps the full content width at every breakpoint, and it is always visible above the charts.</li>
+<li><b>Two panel columns, not three.</b> Six overlaid series need horizontal room: panel <span class="m">568</span> / plot <span class="m">508 × 150</span> at 1440. Panel chrome, plot height, axis band, gutter, stroke weights and footnote type are identical to Run detail.</li>
+<li><b>Event rules become one cohort band per event.</b> Six runs induced at different times would be six orange rules per panel; instead each event is a band spanning the cohort’s min–max for that event (<span class="m">--event</span> 6% fill, 1px leading edge, one rotated label). Phase bands are dropped in Compare — phase boundaries differ per run.</li>
+<li><b>Downsampling stays a footnote</b> (“showing 800 of 5,214 points per run · extrema preserved”). Only conditions that span panels are banners: a run that failed to load, never a rendering fact.</li>
+</ul>
+
+<h2>Type — the same four sizes; nothing here invents a fifth</h2>
+<table>
+<thead><tr><th>Role</th><th>Token</th><th>Size / weight</th><th>Applied to</th></tr></thead>
+<tbody>
+<tr><td>Page title</td><td><code>--text-hero</code></td><td>30 / 600, −0.015em</td><td>“Compare” — Geist, never mono</td></tr>
+<tr><td>UI body</td><td><code>--text-body</code></td><td>14 / 400</td><td>Nav items, sheet rows, menu items, table cells, empty-state sentence</td></tr>
+<tr><td>UI emphasis</td><td><code>--text-body</code></td><td>14 / 500</td><td>Panel titles, buttons, card titles, run names in the sheet and the table</td></tr>
+<tr><td>Caption</td><td><code>--text-caption</code></td><td>12 / 400–500</td><td>Fact row, run chips, metric chips, presets, segmented controls, panel footnote, event labels, cap line, table headers, column aggregation (“· last”)</td></tr>
+<tr><td>Mono run</td><td><code>--text-mono</code></td><td>13 / 400, tabular</td><td>Durations, hover-card values, table numbers, cursor <span class="m">t</span></td></tr>
+<tr><td>Mono caption</td><td><code>--text-caption</code></td><td>12 / 400, tabular</td><td>Units in panel titles, chips and table headers; axis ticks; counts inside sentences</td></tr>
+</tbody></table>
+<p class="note">Units live in the panel title and in the table header — never per cell, never on the axis. A metric column header is metric · mono unit · aggregation, the same naming the add-column picker and the filter chips use (“Titer <span class="m">g/L</span> · last”, “VCD <span class="m">10⁶ cells/mL</span> · max”, “Viability <span class="m">%</span> · min”). pH and RQ carry no unit and show none. Sentence case everywhere.</p>
+
+<h2>Spacing — 4px base grid</h2>
+<div class="two">
+<table>
+<thead><tr><th>Slot</th><th class="n">px</th></tr></thead>
+<tbody>
+<tr><td>Page padding (≥1024)</td><td class="n">20 / 24 / 24</td></tr>
+<tr><td>Page padding (375)</td><td class="n">20 / 16 / 24</td></tr>
+<tr><td>Title → fact row</td><td class="n">7</td></tr>
+<tr><td>Fact row → Runs/Metrics/Window</td><td class="n">13</td></tr>
+<tr><td>Header → cohort strip</td><td class="n">16</td></tr>
+<tr><td>Cohort strip → banner (when shown)</td><td class="n">12</td></tr>
+</tbody></table>
+<table>
+<thead><tr><th>Slot</th><th class="n">px</th></tr></thead>
+<tbody>
+<tr><td>Cohort strip → metric chips</td><td class="n">12</td></tr>
+<tr><td>Metric chips → control row</td><td class="n">12</td></tr>
+<tr><td>Control row → panel grid</td><td class="n">16</td></tr>
+<tr><td>Panel grid gap (row and column)</td><td class="n">16</td></tr>
+<tr><td>Grid → axis footnote</td><td class="n">12</td></tr>
+<tr><td>Axis footnote → summary table</td><td class="n">16</td></tr>
+</tbody></table>
+</div>
+
+<h2>Panel geometry — 2 columns at 1440 and 1024 · 1 at 375</h2>
+<table>
+<thead><tr><th>Width</th><th>Chrome</th><th class="n">Content</th><th class="n">Cols</th><th class="n">Panel</th><th class="n">Plot</th><th class="n">Panel height</th></tr></thead>
+<tbody>
+<tr><td>1440</td><td>Sidebar 240</td><td class="n">1152</td><td class="n">2</td><td class="n">568</td><td class="n">508 × 150</td><td class="n">240</td></tr>
+<tr><td>1024</td><td>Icon rail 56</td><td class="n">920</td><td class="n">2</td><td class="n">452</td><td class="n">392 × 150</td><td class="n">240</td></tr>
+<tr><td>375</td><td>Off-canvas sheet</td><td class="n">343</td><td class="n">1</td><td class="n">343</td><td class="n">283 × 150</td><td class="n">240</td></tr>
+<tr><td>1440 · Overlay</td><td>Sidebar 240</td><td class="n">1152</td><td class="n">1</td><td class="n">1152</td><td class="n">1058 × 250</td><td class="n">340</td></tr>
+</tbody></table>
+<p class="note">A grid row equalises to <span class="m">258</span> where a footnote runs to two lines (the VCD panel names the run excluded by strict units). Skeleton panels use the identical geometry, so nothing reflows when data arrives.</p>
+<div class="two">
+<table>
+<thead><tr><th>Panel part</th><th class="n">px</th></tr></thead>
+<tbody>
+<tr><td>Card padding</td><td class="n">10 / 12</td></tr>
+<tr><td>Header row height</td><td class="n">24</td></tr>
+<tr><td>Swatch (chip · hover card · table)</td><td class="n">12 × 3, r 2</td></tr>
+<tr><td>Y-axis gutter (Overlay: both sides)</td><td class="n">34</td></tr>
+<tr><td>Plot height / x-axis band</td><td class="n">150 / 18</td></tr>
+<tr><td>Series stroke / grid / axis line</td><td class="n">1.5 / 1 / 1</td></tr>
+<tr><td>Assay marker (good / suspect)</td><td class="n">r 2.6 filled / r 3.2 hollow</td></tr>
+<tr><td>Cursor line / dot per run / t-chip</td><td class="n">1 / r 3 / 42 × 15</td></tr>
+<tr><td>Event band fill / leading edge</td><td class="n">--event 6% / 1</td></tr>
+<tr><td>Per-panel menu button / menu</td><td class="n">24 × 24 / w 172, item 30</td></tr>
+</tbody></table>
+<table>
+<thead><tr><th>Control</th><th class="n">px</th></tr></thead>
+<tbody>
+<tr><td>Run chip (cohort strip)</td><td class="n">h 26 · pad 0 4 0 8 · gap 7 · r 4</td></tr>
+<tr><td>Metric chip (no swatch)</td><td class="n">h 26 · pad 0 4 0 8 · gap 6 · r 4</td></tr>
+<tr><td>Chip remove (×)</td><td class="n">18 × 18 · r 3 · icon 12</td></tr>
+<tr><td>Add runs / Add metric (dashed)</td><td class="n">h 26 · pad 0 8 · r 4</td></tr>
+<tr><td>Segmented (preset · units · layout)</td><td class="n">h 30 outer · 24 inner · r 6/4</td></tr>
+<tr><td>Alignment select</td><td class="n">h 30 · pad 0 8 · r 6</td></tr>
+<tr><td>Buttons</td><td class="n">sm 28 · md 32 (header) · lg 36</td></tr>
+<tr><td>Hover card</td><td class="n">w 304 · row 21 · pad 7 9 8</td></tr>
+<tr><td>Add runs sheet / result row</td><td class="n">w 400 · row 50</td></tr>
+<tr><td>Cohort sheet (375) / row</td><td class="n">w 343 · row 50</td></tr>
+<tr><td>Table header / row / cell padding</td><td class="n">30 / 33 / 6 × 10</td></tr>
+<tr><td>Add column (dashed)</td><td class="n">h 24 · pad 0 7 · r 4</td></tr>
+</tbody></table>
+</div>
+
+<h2>Colour — the run’s slot</h2>
+<table>
+<thead><tr><th>Slot</th><th>Run</th><th>Experiment · site</th><th class="n">Duration</th></tr></thead>
+<tbody>
+<tr><td><span class="sw" style="background:var(--chart-1)"></span><code>--chart-1</code></td><td>fp-mab-411_singapore_1000</td><td>FP-MAB-411 · Singapore MSAT</td><td class="n">13 d 0 h</td></tr>
+<tr><td><span class="sw" style="background:var(--chart-2)"></span><code>--chart-2</code></td><td>fp-mab-411_singapore_1001</td><td>FP-MAB-411 · Singapore MSAT</td><td class="n">13 d 0 h</td></tr>
+<tr><td><span class="sw" style="background:var(--chart-3)"></span><code>--chart-3</code></td><td>fp-mab-412_singapore_1000</td><td>FP-MAB-412 · Singapore MSAT</td><td class="n">12 d 0 h</td></tr>
+<tr><td><span class="sw" style="background:var(--chart-4)"></span><code>--chart-4</code></td><td>fp-mab-402_utrecht_1000</td><td>FP-MAB-402 · Utrecht PD</td><td class="n">14 d 0 h</td></tr>
+<tr><td><span class="sw" style="background:var(--chart-5)"></span><code>--chart-5</code></td><td>fp-mab-402_utrecht_1001</td><td>FP-MAB-402 · Utrecht PD · aborted</td><td class="n">9 d 0 h</td></tr>
+<tr><td><span class="sw" style="background:var(--chart-6)"></span><code>--chart-6</code></td><td>fp-mab-415_utrecht_1000</td><td>FP-MAB-415 · Utrecht PD</td><td class="n">13 d 0 h</td></tr>
+</tbody></table>
+<p class="note">Slots are assigned on entry, never by identity across cohorts, and are freed when a run is removed — a re-added run takes the next free slot. <code>--chart-4</code> is 3.2:1 on white, which is why a legend (the cohort strip) is mandatory and never optional. Runs 7–12 continue <code>--chart-7</code>, <code>--chart-8</code>, then the same eight at 1.5px dashed <span class="m">6 3</span>, with the dash stated in the chip.</p>
+
+<h2>Tokens by element</h2>
+<table>
+<thead><tr><th>Element</th><th>Tokens</th></tr></thead>
+<tbody>
+<tr><td>App background / page canvas</td><td><code>--background</code></td></tr>
+<tr><td>Sidebar / rail</td><td><code>--sidebar</code>, <code>--sidebar-border</code>, <code>--sidebar-foreground</code>; active <code>--sidebar-accent</code> + <code>--sidebar-accent-foreground</code></td></tr>
+<tr><td>Top bar</td><td><code>--card</code> bg, <code>--border</code> bottom; search field <code>--input</code> on <code>--background</code>; ⌘K hint <code>--muted-foreground</code></td></tr>
+<tr><td>Page title / fact row / meta</td><td><code>--foreground</code>; captions <code>--muted-foreground</code>; separators <code>--muted-foreground</code> 55%</td></tr>
+<tr><td>Add runs (primary) / Export bundle (secondary) / overflow (ghost)</td><td><code>--primary</code>/<code>--primary-foreground</code> · <code>--secondary</code>/<code>--secondary-foreground</code> + <code>--border</code> · transparent → <code>--accent</code></td></tr>
+<tr><td>Run chip</td><td><code>--card</code> on <code>--border</code>; name <code>--foreground</code>; swatch <code>--chart-1…8</code>; failed run: dashed <code>--border</code>, name <code>--muted-foreground</code>, glyph <code>--error</code></td></tr>
+<tr><td>Metric chip</td><td><code>--card</code> on <code>--border</code>; label <code>--foreground</code>; unit mono <code>--muted-foreground</code>; no swatch</td></tr>
+<tr><td>Add runs / Add metric / Add column (dashed = add)</td><td>border dashed <code>--border</code> → <code>--primary</code> on hover; label <code>--primary</code>; hover bg <code>--accent</code></td></tr>
+<tr><td>Segmented + alignment select</td><td><code>--card</code> on <code>--border</code>; selected <code>--accent</code>/<code>--accent-foreground</code>; select border <code>--input</code></td></tr>
+<tr><td>Panel card</td><td><code>--card</code>, 1px <code>--border</code>, <code>--radius-lg</code> (8)</td></tr>
+<tr><td>Grid / axis rule / tick labels</td><td><code>--chart-grid</code> / <code>--border</code> / <code>--chart-axis</code> (both Overlay axes use <code>--chart-axis</code> — an axis is never coloured, because colour is the run)</td></tr>
+<tr><td>Series</td><td><code>--chart-1…8</code> by cohort slot; Overlay second metric = same colour, dashed <span class="m">3 2.5</span></td></tr>
+<tr><td>Event band + label</td><td><code>--event</code> 6% fill, 1px <code>--event</code> leading edge, label 12px sans rotated 90°</td></tr>
+<tr><td>Linked cursor + t chip</td><td><code>--primary</code> line and chip, <code>--primary-foreground</code> text, one dot per run ringed <code>--card</code></td></tr>
+<tr><td>Hover card</td><td><code>--popover</code>/<code>--popover-foreground</code>, <code>--border</code>, shadow <code>--foreground</code> 12%, <code>--radius-md</code></td></tr>
+<tr><td>Quality glyphs</td><td>✓ <code>--quality-good</code> · ! <code>--quality-suspect</code> · ✕ <code>--quality-bad</code> (mono 700, glyph + label, never colour alone)</td></tr>
+<tr><td>Summary table</td><td>card <code>--card</code>/<code>--border</code>; header 12px <code>--muted-foreground</code>; sticky first column <code>--card</code> + 1px <code>--border</code> right edge; row hover <code>--accent</code>; numbers tabular right-aligned</td></tr>
+<tr><td>Sheet (Add runs, Cohort)</td><td><code>--card</code> on <code>--border</code>, scrim flat navy rgba(15,23,32,.35), shadow <code>--foreground</code> 18%</td></tr>
+<tr><td>Cap line</td><td><code>--warning</code> on <code>--warning-bg</code>, border <code>--warning</code> 40% — a limit, not an error, and never orange</td></tr>
+<tr><td>Failed-run banner</td><td><code>--error</code> on <code>--error-bg</code>, border <code>--error</code> 40%; Retry run = secondary button</td></tr>
+<tr><td>Skeleton blocks</td><td><code>--muted</code>, r 4 (plot block <code>--muted</code> 62%) — static, no pulse</td></tr>
+<tr><td>Empty state</td><td><code>--card</code>, dashed <code>--border</code>, icon + sentence <code>--muted-foreground</code>, action <code>--primary</code></td></tr>
+<tr><td>Focus (all interactive)</td><td>2px <code>--ring</code> outline, offset 2 (fields: 2px <code>--ring</code> 25% ring shadow)</td></tr>
+<tr><td>Motion</td><td>120ms ease on background / border / colour only</td></tr>
+</tbody></table>
+<p class="note">Orange budget on this screen: event bands and their labels. Nothing else — the header carries no orange, and the reserved <code>--cta</code> stays unspent, because Compare has no campaign action.</p>
+
+<h2>Parts — what an engineer builds each thing from</h2>
+<table>
+<thead><tr><th>Screen element</th><th>Part</th></tr></thead>
+<tbody>
+<tr><td>Sidebar, icon rail, 375 off-canvas nav</td><td>shadcn Sidebar (Radix Collapsible for Analytics; Radix Dialog-based Sheet at 375)</td></tr>
+<tr><td>Breadcrumb, ⌘K search</td><td>shadcn Breadcrumb · shadcn Command (cmdk) in Radix Dialog</td></tr>
+<tr><td>Cohort strip</td><td>Radix ToggleGroup (multiple) of DS Badge-style run chips; each × is a button inside the chip, not a nested toggle</td></tr>
+<tr><td>Add runs / Cohort sheets</td><td>DS Sheet (Radix Dialog, side right, 400 / 343) — search is DS Input, filters are Radix DropdownMenu triggers, rows are DS Checkbox + DS Badge, list is shadcn Command for keyboard search</td></tr>
+<tr><td>Metric chip bar + Add metric</td><td>DS ChipBar · Radix Popover + shadcn Command (CommandInput / CommandGroup per family / CommandItem) + DS Checkbox</td></tr>
+<tr><td>Preset · Units · Layout switches</td><td>Radix ToggleGroup (single) → DS Segmented</td></tr>
+<tr><td>Alignment (inoculation / induction / clock time)</td><td>Radix Select — three named options, not a toggle group</td></tr>
+<tr><td>Units explanation</td><td>DS Tooltip on a ghost icon button (Radix Tooltip); the strict/warn consequence is also written in the affected panel’s footnote</td></tr>
+<tr><td>Panel</td><td>shadcn Card + one ECharts instance, all runs as series; shared <code>axisPointer</code> group gives the linked cursor</td></tr>
+<tr><td>Per-panel menu (Export PNG · Export CSV, 6 runs · View as table)</td><td>Radix DropdownMenu; “View as table” opens a Sheet with TanStack Table (DS Th/Td)</td></tr>
+<tr><td>Hover card</td><td>ECharts tooltip formatter rendering DS HoverCard markup (Radix HoverCard for the keyboard path)</td></tr>
+<tr><td>Summary table</td><td>TanStack Table on a semantic <code>&lt;table&gt;</code> with DS Th/Td; column pinning for the run column; sorting on every numeric column; the container scrolls, the page never does</td></tr>
+<tr><td>Add column</td><td>Radix Popover + shadcn Command — metric, then aggregation (Last / Max / Min / Mean / At t)</td></tr>
+<tr><td>Loading / empty</td><td>DS SkeletonPanel in the real grid · DS EmptyState + a recent-cohorts Card</td></tr>
+<tr><td>Icons</td><td>@tabler/icons-react, inline SVG, stroke 1.75–2</td></tr>
+</tbody></table>
+
+<h2>Behaviour the screens assert</h2>
+<ul>
+<li><b>Cohort</b> — 6 runs across two sites, cap 12. Each run holds its slot colour in the chip, every panel, the hover card and the table. Removing a run frees the slot; the cap is stated in the strip (“6 of 12 runs · colour is the run”) and in the sheet, and is never a hard stop: at 12 of 12 the result list stays live and adding asks which run to drop.</li>
+<li><b>Default view</b> — Growth preset (viable cell density, viability, titer, IVCD), Grid layout, Align to inoculation, strict units. “Show all 23 metrics” is opt-in on Run detail and stays opt-in here.</li>
+<li><b>Shared x</b> — elapsed hours from inoculation, one domain <span class="m">0–336</span> h on every panel (the cohort’s longest run); each run’s line simply stops at its own duration. “Clock time” is a label swap, never a second axis; “Align to induction” re-zeroes each run at its own induction and collapses the induction band to a single rule at <span class="m">t = 0</span>.</li>
+<li><b>Shared y per metric</b> — one domain per metric across the cohort, so panels are comparable run to run; the domain is the union of the plotted runs, rounded to the tick step.</li>
+<li><b>Linked cursor</b> — one <span class="m">t</span> for all panels, a mono <span class="m">t</span> chip on each x-axis, one hover card on the panel under the pointer listing every run at that <span class="m">t</span> with unit and quality glyph.</li>
+<li><b>Unit reconciliation</b> — strict plots only runs whose stored unit matches the panel and names the excluded run in that panel’s footnote and in its table cell (“cells/mL”, never a bare dash); warn converts where a conversion exists and marks the converted series. Stored values never change.</li>
+<li><b>Downsampling is a footnote</b> — “showing 800 of 5,214 points per run · extrema preserved”; assay panels say “offline, no downsampling”. Never a banner.</li>
+<li><b>Overlay</b> — one chart, one axis group, two y-axes maximum: colour stays the run, line style separates the metric, and the footnote names the metrics that stay behind in Grid view.</li>
+<li><b>Loading</b> — the skeleton is the real grid: same columns, gaps and panel heights, static, no pulse.</li>
+<li><b>One run failed</b> — a banner above the grid names the run and counts what rendered (“5 of 6 runs are plotted”) with Retry run; its chip goes dashed with an error glyph; its table cells read “not loaded”; every other run keeps rendering.</li>
+<li><b>Empty</b> — “Pick 2–12 runs to compare”, one sentence, one action, then recent cohorts, which restore runs, metrics and alignment together.</li>
+<li><b>375</b> — the cohort strip becomes a Sheet behind a trigger that still shows the six slot colours; Add stays visible in the header (no fixed overlay); panels stack one per row at the same 150px plot height; chip and preset rows scroll inside their own containers; the summary table scrolls in its container with the run column pinned. No horizontal page scroll at any width.</li>
+<li><b>Accessibility</b> — every status and quality is glyph + label; each panel exposes a text summary and “View as table”; the cursor is keyboard-driven (← → steps <span class="m">t</span>, ⇧ jumps to the next event band); 2px <code>--ring</code> focus on every control; 200% zoom drops to one panel column; reduced motion is already satisfied — nothing animates but colour.</li>
+</ul>
+
+<h2>A cohort strip, not a right rail</h2>
+<p>The July reference kept runs in a fixed 300px right rail. At 1440 that rail costs the grid a whole panel column, and at 1024 it costs the grid entirely — for a control that is used in bursts (build the cohort, then read the charts for minutes) but priced continuously. The strip inverts that: <b>the run list becomes the legend</b>, one 26px row of chips that already has to be on screen for colour to be readable, and the act of adding runs — search, filters, statuses, the cap — moves into a Sheet that opens over the grid and closes again. Removing a run stays one click, where it was in the rail.</p>
+<p>Two things follow. The panel grid keeps the full <span class="m">1152</span> content width at 1440 and stays two columns at 1024, so a cohort of six is legible at both widths. And the cap becomes explainable in place: the strip states <span class="m">6 of 12</span>, the sheet states the consequence in words, and “Add runs” is the same primary action in the header, in the strip, in the empty state and at 375.</p>
+</main>
+</body>
+</html>

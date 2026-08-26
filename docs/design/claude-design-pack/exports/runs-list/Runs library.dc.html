@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/colors.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/typography.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/radius.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/base.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/styles.css">
+<script src="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/_ds_bundle.js"></script>
+<link rel="stylesheet" href="runs.css">
+</helmet>
+<div class="fp-board fp-light">
+
+
+
+<div>
+<div class="fp-label">1440 · light<span>Grouped by experiment · three filters · add-column picker open · row 2 hovered</span></div>
+<div class="fp-screen" style="width:1440px;height:980px;display:flex">
+  <nav class="fp-side" style="width:240px" aria-label="Sections" data-part="shadcn:Sidebar">
+    <div class="fp-side__brand"><img src="assets/logo.svg" width="18" height="18" alt=""><span class="fp-side__wm">fermPlot</span></div>
+    <div style="padding-top:8px">
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4h6v6h-6z"></path><path d="M14 4h6v6h-6z"></path><path d="M4 14h6v6h-6z"></path><path d="M14 14h6v6h-6z"></path></svg>Dashboard</a>
+        <a href="#1a" class="on"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Runs</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"></path><path d="M8 17v-4"></path><path d="M12 17v-8"></path><path d="M16 17v-5"></path><path d="M20 17v-9"></path></svg>Analytics<span style="margin-left:auto;color:var(--muted-foreground);display:flex"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></span></a>
+        <a href="#1a" class="sub">Overview</a>
+        <a href="#1a" class="sub">Compare</a>
+      </div>
+      <div class="fp-side__grp">Data</div>
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 6m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"></path><path d="M4 6v6a8 3 0 0 0 16 0v-6"></path><path d="M4 12v6a8 3 0 0 0 16 0v-6"></path></svg>Data library</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M5 9h14"></path><path d="M5 15h14"></path><path d="M11 4l-4 16"></path><path d="M17 4l-4 16"></path></svg>Metrics</a>
+      </div>
+    </div>
+    <div class="fp-side__ft">
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"></path><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"></path></svg>Settings</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path><path d="M12 17v.01"></path><path d="M12 13.5a1.5 1.5 0 0 1 1 -1.5a2.6 2.6 0 1 0 -3 -4"></path></svg>Get help</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search<span class="fp-kbd">⌘K</span></a>
+      </div>
+      <div class="fp-user">
+        <span class="fp-avatar">SN</span>
+        <span style="min-width:0">
+          <span style="display:block;font-size:14px;font-weight:500;line-height:1.25">Sophie Ng</span>
+          <span class="fp-note" style="display:block;line-height:1.25">Scientist · Demo lab</span>
+        </span>
+        <button class="fp-iconbtn" style="margin-left:auto" aria-label="Workspace menu"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+      </div>
+    </div>
+  </nav>
+  <div class="fp-main">
+    <header class="fp-top" data-part="shadcn:Breadcrumb + Command (⌘K)">
+      <button class="fp-iconbtn" aria-label="Collapse sidebar"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M9 4v16"></path></svg></button>
+      <div class="fp-crumb"><b>Runs</b></div>
+      <span style="flex:1"></span>
+      <div class="fp-search"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs, metrics<span class="fp-kbd">⌘K</span></div>
+      <button class="fp-iconbtn" aria-label="Theme"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"></path><path d="M3 12h1"></path><path d="M20 12h1"></path><path d="M12 3v1"></path><path d="M12 20v1"></path><path d="M5.6 5.6l.7 .7"></path><path d="M17.7 17.7l.7 .7"></path><path d="M5.6 18.4l.7 -.7"></path><path d="M17.7 6.3l.7 -.7"></path></svg></button>
+    </header>
+    <div class="fp-body">
+      <div class="fp-row" style="align-items:flex-start;gap:16px" data-part="DS PageHeader">
+        <div style="min-width:0;flex:1">
+          <h1 class="fp-h1">Runs</h1>
+          <div class="fp-facts" style="margin-top:7px">
+            <span><span class="fp-mono">1,010</span> runs in this workspace</span><i>·</i><span><span class="fp-mono">137</span> match these filters</span><i>·</i><span><span class="fp-mono">6</span> experiments</span><i>·</i><span>Last upload 24 Aug 2026, 09:49 SGT</span>
+          </div>
+        </div>
+        <div class="fp-row" style="gap:8px">
+          <button class="fp-btn fp-btn--cta fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</button>
+          <button class="fp-btn fp-btn--ghost fp-btn--md" style="width:32px;padding:0;border:1px solid var(--border)" aria-label="More actions"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+        </div>
+      </div>
+
+      <div class="fp-fbar" style="margin-top:16px" data-part="radix:Popover + shadcn Command (filter builder)">
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Status</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Completed</span><button class="fp-x" aria-label="Remove filter: status is completed"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Site</span><span class="fp-fchip__o">is any of</span><span class="fp-fchip__v">Singapore MSAT, Basel pilot</span><button class="fp-x" aria-label="Remove filter: site is any of Singapore MSAT, Basel pilot"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Titer (last)</span><span class="fp-fchip__o">at least</span><span class="fp-fchip__v">4.00 <span class="fp-mono" style="font-weight:400;color:var(--muted-foreground)">g/L</span></span><button class="fp-x" aria-label="Remove filter: titer at least 4 grams per litre"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M16 3v4"></path><path d="M8 3v4"></path><path d="M4 11h16"></path></svg>Started</span><span class="fp-fchip__o">after</span><span class="fp-fchip__v fp-mono" style="font-size:12px">2024-07-01</span><button class="fp-x" aria-label="Remove filter: started after 2024-07-01"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <button class="fp-addbtn"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Filter</button>
+        <span style="flex:1"></span>
+        <button class="fp-clear"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>Clear all</button>
+      </div>
+
+      <div class="fp-row" style="gap:8px;margin-top:12px">
+        <label class="fp-field" style="width:264px" data-part="DS Input"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs, programs, tags<span class="fp-kbd">/</span></label>
+        <button class="fp-trigger" data-part="radix:DropdownMenu"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Grouped by experiment<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></button>
+        <span style="flex:1"></span>
+        <div class="fp-seg" role="group" aria-label="Row density" data-part="radix:ToggleGroup (DS Segmented)">
+          <button class="on"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Comfortable</button>
+          <button><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 9h16"></path><path d="M4 15h16"></path></svg>Compact</button>
+        </div>
+        <span style="position:relative">
+          <button class="fp-addcol"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M10 4v16"></path><path d="M14 4v16"></path></svg>Add column</button>
+          <div class="fp-pop" style="top:38px;right:0;width:344px" data-part="radix:Popover.Content + shadcn Command">
+            <div style="padding:8px 8px 7px;border-bottom:1px solid var(--border)"><input class="fp-input" placeholder="Search metrics and attributes" style="width:100%;height:28px;font-size:14px"></div>
+            <div style="max-height:296px;overflow:hidden;padding-bottom:4px">
+              <div class="fp-pick__grp">Online metrics</div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Viable cell density<span class="fp-pick__u">10⁶ cells/mL</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--primary);margin-left:8px" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"></path></svg></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Viability<span class="fp-pick__u">%</span></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Dissolved oxygen<span class="fp-pick__u">%</span></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>pH<span class="fp-pick__t">no unit</span></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Temperature<span class="fp-pick__u">°C</span></div>
+              <div class="fp-pick__grp">Offline assays</div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M9 3h6"></path><path d="M10 3v6.5l-5 8.5a1.7 1.7 0 0 0 1.5 3h11a1.7 1.7 0 0 0 1.5 -3l-5 -8.5v-6.5"></path></svg>Titer<span class="fp-pick__u">g/L</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--primary);margin-left:8px" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"></path></svg></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M9 3h6"></path><path d="M10 3v6.5l-5 8.5a1.7 1.7 0 0 0 1.5 3h11a1.7 1.7 0 0 0 1.5 -3l-5 -8.5v-6.5"></path></svg>Glucose<span class="fp-pick__u">g/L</span></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M9 3h6"></path><path d="M10 3v6.5l-5 8.5a1.7 1.7 0 0 0 1.5 3h11a1.7 1.7 0 0 0 1.5 -3l-5 -8.5v-6.5"></path></svg>Lactate<span class="fp-pick__u">g/L</span></div>
+              <div class="fp-pick__grp">Attributes</div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M3 16v-6a2 2 0 1 1 4 0v6"></path><path d="M3 13h4"></path><path d="M10 8v8h3a2 2 0 0 0 0 -4h-3"></path><path d="M21 10a2 2 0 0 0 -2 -2h-1a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h1a2 2 0 0 0 2 -2"></path></svg>Cell line<span class="fp-pick__t">text</span></div>
+              <div class="fp-pick__row"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-pick__ic" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Media recipe<span class="fp-pick__t">list</span></div>
+            </div>
+            <div class="fp-note" style="border-top:1px solid var(--border);padding:7px 12px 8px">A numeric metric adds one column with an aggregate — last, max or mean. Units come from the mapping.</div>
+          </div>
+        </span>
+        <button class="fp-btn fp-btn--secondary fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 11l5 5l5 -5"></path><path d="M12 4v12"></path></svg>Export CSV</button>
+      </div>
+
+      <div class="fp-tbl" style="margin-top:16px" data-part="TanStack Table on semantic &lt;table&gt; · DS Th/Td">
+        <div class="fp-tbl__scroll">
+          <table class="fp-t {{ mainTableClass }}" style="min-width:1144px">
+            
+            <thead><tr>
+              <th class="fp-th fp-pin" style="width:36px"><label class="fp-check fp-check--cell" aria-label="Select all runs on this page"><input type="checkbox"><span class="fp-check__box"></span></label></th>
+              <th class="fp-th fp-pin2" scope="col" style="width:204px"><button class="fp-sort">Run<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:92px">Status</th>
+              <th class="fp-th" scope="col" style="width:172px">Quality</th>
+              <th class="fp-th c-trend" scope="col" style="width:80px">VCD trend</th>
+              <th class="fp-th fp-th--on" scope="col" aria-sort="descending" style="width:112px"><button class="fp-sort">Started<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M18 13l-6 6"></path><path d="M6 13l6 6"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:88px"><button class="fp-sort">Duration<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:96px"><button class="fp-sort">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:164px"><button class="fp-sort">VCD<span class="fp-th__unit">10⁶ cells/mL</span><span class="fp-th__q">max</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:100px"><span class="fp-note" style="font-size:12px">&nbsp;</span></th>
+            </tr></thead>
+            <tbody>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Process scale-up study</span><span class="fp-grp__c">8 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_1000"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_1000</span><span class="fp-sub">FP-MAB-411 · Singapore MSAT</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>2</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,7 20,5 25,3 30,2 35,3 40,4" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-19T20:00+08:00">19 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">14.82</td>
+                <td class="fp-td fp-td--numeric">24.6</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr is-hover">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_0996</span><span class="fp-sub">FP-MAB-411 · Singapore MSAT</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,10 15,8 20,5 25,4 30,4 35,5 40,7" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-05T20:00+08:00">5 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">13.94</td>
+                <td class="fp-td fp-td--numeric">22.8</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_basel_1004"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_basel_1004</span><span class="fp-sub">FP-MAB-411 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--running">Running</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean so far</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,8 20,6" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-08-19T04:00+02:00">19 Aug 2026</td>
+                <td class="fp-td fp-td--mono">6 d 4 h</td>
+                <td class="fp-td fp-td--numeric">9.12</td>
+                <td class="fp-td fp-td--numeric">18.4</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_durham_0976"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_durham_0976</span><span class="fp-sub">FP-MAB-411 · Durham GMP</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--failed">Failed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>14</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>118</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,11 10,9 15,12 20,14" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-01-08T04:00-05:00">8 Jan 2026</td>
+                <td class="fp-td fp-td--mono">1 d 3 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted" title="No titer assay recorded before the run failed">—</td>
+                <td class="fp-td fp-td--numeric">4.1</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Feed strategy screen</span><span class="fp-grp__c">24 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-310_redwood_0964"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0964</span><span class="fp-sub">FP-MAB-310 · Redwood City</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,9 15,7 20,6 25,5 30,5 35,6 40,8" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-06-18T04:00-07:00">18 Jun 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">12.07</td>
+                <td class="fp-td fp-td--numeric">21.3</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-310_redwood_0958"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0958</span><span class="fp-sub">FP-MAB-310 · Redwood City</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>3</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>1</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,11 15,9 20,7 25,6 30,6 35,7 40,9" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-06-04T04:00-07:00">4 Jun 2025</td>
+                <td class="fp-td fp-td--mono">12 d 8 h</td>
+                <td class="fp-td fp-td--numeric">11.64</td>
+                <td class="fp-td fp-td--numeric">20.9</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-820_basel_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-820_basel_0996</span><span class="fp-sub">FP-PEN-820 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--aborted">Aborted</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>1</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,10 15,9 20,10" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-12-14T04:00+01:00">14 Dec 2024</td>
+                <td class="fp-td fp-td--mono">2 d 6 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted" title="No titer assay recorded">—</td>
+                <td class="fp-td fp-td--numeric">8.2</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-810_basel_1002"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-810_basel_1002</span><span class="fp-sub">FP-PEN-810 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--pending">Pending</span></td>
+                <td class="fp-td"><span class="fp-qsum" title="Ingest has not started"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span>Not ingested</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono" title="Scheduled 2026-08-26T04:00+02:00">26 Aug 2026</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-yea-610_basel_1003"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-yea-610_basel_1003</span><span class="fp-sub">FP-YEA-610 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--draft">Draft</span></td>
+                <td class="fp-td"><span class="fp-qsum" title="Mappings not reviewed"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span><b>23</b> mappings to review</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Clone selection round 3</span><span class="fp-grp__c">12 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-bac-720_basel_0994"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-bac-720_basel_0994</span><span class="fp-sub">FP-BAC-720 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,8 15,5 20,4 25,4 30,5 35,7 40,9" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-11-10T04:00+01:00">10 Nov 2024</td>
+                <td class="fp-td fp-td--mono">3 d 12 h</td>
+                <td class="fp-td fp-td--numeric">6.41</td>
+                <td class="fp-td fp-td--numeric">15.7</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-bac-710_basel_0993"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-bac-710_basel_0993</span><span class="fp-sub">FP-BAC-710 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>6</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,10 15,6 20,5 25,4 30,6 35,8 40,10" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-10-24T04:00+01:00">24 Oct 2024</td>
+                <td class="fp-td fp-td--mono">3 d 0 h</td>
+                <td class="fp-td fp-td--numeric">5.88</td>
+                <td class="fp-td fp-td--numeric">14.9</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-kom-512_basel_0990"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-kom-512_basel_0990</span><span class="fp-sub">FP-KOM-512 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--archived">Archived</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,11 15,9 20,8 25,8 30,9 35,10 40,11" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-09-03T04:00+01:00">3 Sep 2024</td>
+                <td class="fp-td fp-td--mono">5 d 12 h</td>
+                <td class="fp-td fp-td--numeric">4.02</td>
+                <td class="fp-td fp-td--numeric">11.6</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="fp-tfoot">
+          <span class="fp-note">Showing <span class="fp-mono">1–50</span> of <span class="fp-mono">137</span> filtered runs · <span class="fp-mono">1,010</span> in the workspace</span>
+          <span style="flex:1"></span>
+          <span class="fp-note">Page <span class="fp-mono">1</span> of <span class="fp-mono">3</span></span>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm" disabled>Previous</button>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<div class="fp-label">1440 · dark<span>Compact density · sorted by titer · 4 runs selected → selection bar</span></div>
+<div class="fp-screen dark" style="width:1440px;height:900px;display:flex">
+  <nav class="fp-side" style="width:240px" aria-label="Sections" data-part="shadcn:Sidebar">
+    <div class="fp-side__brand"><img src="assets/logo-dark.svg" width="18" height="18" alt=""><span class="fp-side__wm">fermPlot</span></div>
+    <div style="padding-top:8px">
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4h6v6h-6z"></path><path d="M14 4h6v6h-6z"></path><path d="M4 14h6v6h-6z"></path><path d="M14 14h6v6h-6z"></path></svg>Dashboard</a>
+        <a href="#1a" class="on"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Runs</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"></path><path d="M8 17v-4"></path><path d="M12 17v-8"></path><path d="M16 17v-5"></path><path d="M20 17v-9"></path></svg>Analytics<span style="margin-left:auto;color:var(--muted-foreground);display:flex"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></span></a>
+        <a href="#1a" class="sub">Overview</a>
+        <a href="#1a" class="sub">Compare</a>
+      </div>
+      <div class="fp-side__grp">Data</div>
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 6m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"></path><path d="M4 6v6a8 3 0 0 0 16 0v-6"></path><path d="M4 12v6a8 3 0 0 0 16 0v-6"></path></svg>Data library</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M5 9h14"></path><path d="M5 15h14"></path><path d="M11 4l-4 16"></path><path d="M17 4l-4 16"></path></svg>Metrics</a>
+      </div>
+    </div>
+    <div class="fp-side__ft">
+      <div class="fp-nav">
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"></path><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"></path></svg>Settings</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path><path d="M12 17v.01"></path><path d="M12 13.5a1.5 1.5 0 0 1 1 -1.5a2.6 2.6 0 1 0 -3 -4"></path></svg>Get help</a>
+        <a href="#1a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search<span class="fp-kbd">⌘K</span></a>
+      </div>
+      <div class="fp-user">
+        <span class="fp-avatar">PR</span>
+        <span style="min-width:0">
+          <span style="display:block;font-size:14px;font-weight:500;line-height:1.25">Priya Rao</span>
+          <span class="fp-note" style="display:block;line-height:1.25">Admin · Demo lab</span>
+        </span>
+        <button class="fp-iconbtn" style="margin-left:auto" aria-label="Workspace menu"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+      </div>
+    </div>
+  </nav>
+  <div class="fp-main">
+    <header class="fp-top">
+      <button class="fp-iconbtn" aria-label="Collapse sidebar"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M9 4v16"></path></svg></button>
+      <div class="fp-crumb"><b>Runs</b></div>
+      <span style="flex:1"></span>
+      <div class="fp-search"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs, metrics<span class="fp-kbd">⌘K</span></div>
+      <button class="fp-iconbtn" aria-label="Theme"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"></path></svg></button>
+    </header>
+    <div class="fp-body">
+      <div class="fp-row" style="align-items:flex-start;gap:16px">
+        <div style="min-width:0;flex:1">
+          <h1 class="fp-h1">Runs</h1>
+          <div class="fp-facts" style="margin-top:7px">
+            <span><span class="fp-mono">1,010</span> runs in this workspace</span><i>·</i><span><span class="fp-mono">137</span> match these filters</span><i>·</i><span><span class="fp-mono">6</span> experiments</span><i>·</i><span>Last upload 24 Aug 2026, 09:49 SGT</span>
+          </div>
+        </div>
+        <div class="fp-row" style="gap:8px">
+          <button class="fp-btn fp-btn--cta fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</button>
+          <button class="fp-btn fp-btn--ghost fp-btn--md" style="width:32px;padding:0;border:1px solid var(--border)" aria-label="More actions"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+        </div>
+      </div>
+
+      <div class="fp-fbar" style="margin-top:16px">
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Status</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Completed</span><button class="fp-x" aria-label="Remove filter: status is completed"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Site</span><span class="fp-fchip__o">is any of</span><span class="fp-fchip__v">Singapore MSAT, Basel pilot</span><button class="fp-x" aria-label="Remove filter: site"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Titer (last)</span><span class="fp-fchip__o">at least</span><span class="fp-fchip__v">4.00 <span class="fp-mono" style="font-weight:400;color:var(--muted-foreground)">g/L</span></span><button class="fp-x" aria-label="Remove filter: titer"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <button class="fp-addbtn"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Filter</button>
+        <span style="flex:1"></span>
+        <button class="fp-clear"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>Clear all</button>
+      </div>
+
+      <div class="fp-row" style="gap:8px;margin-top:12px">
+        <label class="fp-field" style="width:264px"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs, programs, tags<span class="fp-kbd">/</span></label>
+        <button class="fp-trigger"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Grouped by experiment<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></button>
+        <span style="flex:1"></span>
+        <div class="fp-seg" role="group" aria-label="Row density">
+          <button><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Comfortable</button>
+          <button class="on"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 9h16"></path><path d="M4 15h16"></path></svg>Compact</button>
+        </div>
+        <button class="fp-addcol"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M10 4v16"></path><path d="M14 4v16"></path></svg>Add column</button>
+        <button class="fp-btn fp-btn--secondary fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 11l5 5l5 -5"></path><path d="M12 4v12"></path></svg>Export CSV</button>
+      </div>
+
+      <div class="fp-tbl" style="margin-top:16px">
+        <div class="fp-tbl__scroll">
+          <table class="fp-t is-compact" style="min-width:1144px">
+            
+            <thead><tr>
+              <th class="fp-th fp-pin" style="width:36px"><label class="fp-check fp-check--cell fp-check--ind" aria-label="Select all runs on this page"><input type="checkbox"><span class="fp-check__box"></span></label></th>
+              <th class="fp-th fp-pin2" scope="col" style="width:204px"><button class="fp-sort">Run<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:92px">Status</th>
+              <th class="fp-th" scope="col" style="width:172px">Quality</th>
+              <th class="fp-th c-trend" scope="col" style="width:80px">VCD trend</th>
+              <th class="fp-th" scope="col" style="width:112px"><button class="fp-sort">Started<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:88px"><button class="fp-sort">Duration<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th fp-th--numeric fp-th--on" scope="col" aria-sort="descending" style="width:96px"><button class="fp-sort">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M18 13l-6 6"></path><path d="M6 13l6 6"></path></svg></button></th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:164px"><button class="fp-sort">VCD<span class="fp-th__unit">10⁶ cells/mL</span><span class="fp-th__q">max</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:100px"><span class="fp-note" style="font-size:12px">&nbsp;</span></th>
+            </tr></thead>
+            <tbody>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Process scale-up study</span><span class="fp-grp__c">8 runs</span><span style="flex:1"></span><span class="fp-grp__c">3 selected</span></span></td></tr>
+              <tr class="fp-tr is-sel">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell"><input type="checkbox" checked aria-label="Selected fp-mab-411_singapore_1000"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_1000</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>2</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,7 20,5 25,3 30,2 35,3 40,4" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-19T20:00+08:00">19 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">14.82</td>
+                <td class="fp-td fp-td--numeric">24.6</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr is-sel">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell"><input type="checkbox" checked aria-label="Selected fp-mab-411_singapore_0996"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_0996</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,10 15,8 20,5 25,4 30,4 35,5 40,7" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-05T20:00+08:00">5 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">13.94</td>
+                <td class="fp-td fp-td--numeric">22.8</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr is-sel">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell"><input type="checkbox" checked aria-label="Selected fp-mab-411_basel_1004"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_basel_1004</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--running">Running</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean so far</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,8 20,6" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-08-19T04:00+02:00">19 Aug 2026</td>
+                <td class="fp-td fp-td--mono">6 d 4 h</td>
+                <td class="fp-td fp-td--numeric">9.12</td>
+                <td class="fp-td fp-td--numeric">18.4</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_durham_0976"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_durham_0976</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--failed">Failed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>14</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>118</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,11 10,9 15,12 20,14" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-01-08T04:00-05:00">8 Jan 2026</td>
+                <td class="fp-td fp-td--mono">1 d 3 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted" title="No titer assay recorded before the run failed">—</td>
+                <td class="fp-td fp-td--numeric">4.1</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Feed strategy screen</span><span class="fp-grp__c">24 runs</span><span style="flex:1"></span><span class="fp-grp__c">1 selected</span></span></td></tr>
+              <tr class="fp-tr is-sel">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell"><input type="checkbox" checked aria-label="Selected fp-mab-310_redwood_0964"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0964</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,9 15,7 20,6 25,5 30,5 35,6 40,8" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-06-18T04:00-07:00">18 Jun 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">12.07</td>
+                <td class="fp-td fp-td--numeric">21.3</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-310_redwood_0958"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0958</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>3</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>1</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,11 15,9 20,7 25,6 30,6 35,7 40,9" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-06-04T04:00-07:00">4 Jun 2025</td>
+                <td class="fp-td fp-td--mono">12 d 8 h</td>
+                <td class="fp-td fp-td--numeric">11.64</td>
+                <td class="fp-td fp-td--numeric">20.9</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-820_basel_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-820_basel_0996</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--aborted">Aborted</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>1</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,10 15,9 20,10" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-12-14T04:00+01:00">14 Dec 2024</td>
+                <td class="fp-td fp-td--mono">2 d 6 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted" title="No titer assay recorded">—</td>
+                <td class="fp-td fp-td--numeric">8.2</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-810_basel_1002"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-810_basel_1002</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--pending">Pending</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span>Not ingested</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono" title="Scheduled 2026-08-26T04:00+02:00">26 Aug 2026</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-yea-610_basel_1003"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-yea-610_basel_1003</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--draft">Draft</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span><b>23</b> mappings to review</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Clone selection round 3</span><span class="fp-grp__c">12 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-bac-720_basel_0994"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-bac-720_basel_0994</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,8 15,5 20,4 25,4 30,5 35,7 40,9" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-11-10T04:00+01:00">10 Nov 2024</td>
+                <td class="fp-td fp-td--mono">3 d 12 h</td>
+                <td class="fp-td fp-td--numeric">6.41</td>
+                <td class="fp-td fp-td--numeric">15.7</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-kom-512_basel_0990"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-kom-512_basel_0990</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--archived">Archived</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,11 15,9 20,8 25,8 30,9 35,10 40,11" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-09-03T04:00+01:00">3 Sep 2024</td>
+                <td class="fp-td fp-td--mono">5 d 12 h</td>
+                <td class="fp-td fp-td--numeric">4.02</td>
+                <td class="fp-td fp-td--numeric">11.6</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="fp-tfoot">
+          <span class="fp-note">Showing <span class="fp-mono">1–50</span> of <span class="fp-mono">137</span> filtered runs · <span class="fp-mono">1,010</span> in the workspace</span>
+          <span style="flex:1"></span>
+          <span class="fp-note">Page <span class="fp-mono">1</span> of <span class="fp-mono">3</span></span>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm" disabled>Previous</button>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm">Next</button>
+        </div>
+      </div>
+    </div>
+    <div class="fp-bulk" role="toolbar" aria-label="Selection actions" data-part="radix:Toolbar (non-modal)">
+      <span style="font-size:14px;font-weight:500;white-space:nowrap"><span class="fp-mono" style="font-size:13px">4</span> runs selected</span>
+      <span class="fp-note">of <span class="fp-mono">12</span> Compare allows</span>
+      <span class="fp-vr"></span>
+      <button class="fp-btn fp-btn--primary fp-btn--sm"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M6 4l-3 3l3 3"></path><path d="M3 7h12a3 3 0 0 1 3 3v1"></path><path d="M18 20l3 -3l-3 -3"></path><path d="M21 17h-12a3 3 0 0 1 -3 -3v-1"></path></svg>Compare 4 runs</button>
+      <button class="fp-btn fp-btn--secondary fp-btn--sm"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 11l5 5l5 -5"></path><path d="M12 4v12"></path></svg>Export CSV</button>
+      <button class="fp-btn fp-btn--ghost fp-btn--sm"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M3 4m0 2a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"></path><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-10"></path><path d="M10 12h4"></path></svg>Archive…</button>
+      <span class="fp-vr"></span>
+      <button class="fp-btn fp-btn--ghost fp-btn--sm">Clear</button>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<div class="fp-label">1024 · light<span>Icon rail · the table scrolls in its own container; select and Run stay pinned</span></div>
+<div class="fp-screen" style="width:1024px;height:760px;display:flex">
+  <nav class="fp-side" style="width:56px;align-items:center" aria-label="Sections" data-part="shadcn:Sidebar (icon rail)">
+    <div class="fp-side__brand" style="padding:0;justify-content:center;width:100%"><img src="assets/logo.svg" width="18" height="18" alt="fermPlot"></div>
+    <div class="fp-nav" style="padding:8px 0;align-items:center;gap:2px">
+      <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Dashboard"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4h6v6h-6z"></path><path d="M14 4h6v6h-6z"></path><path d="M4 14h6v6h-6z"></path><path d="M14 14h6v6h-6z"></path></svg></a>
+      <a href="#1a" class="on" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Runs"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg></a>
+      <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Analytics"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"></path><path d="M8 17v-4"></path><path d="M12 17v-8"></path><path d="M16 17v-5"></path><path d="M20 17v-9"></path></svg></a>
+      <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Upload"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg></a>
+      <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Data library"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 6m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"></path><path d="M4 6v6a8 3 0 0 0 16 0v-6"></path><path d="M4 12v6a8 3 0 0 0 16 0v-6"></path></svg></a>
+      <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Metrics"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M5 9h14"></path><path d="M5 15h14"></path><path d="M11 4l-4 16"></path><path d="M17 4l-4 16"></path></svg></a>
+    </div>
+    <div class="fp-side__ft" style="width:100%">
+      <div class="fp-nav" style="align-items:center;gap:2px">
+        <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Settings"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"></path><path d="M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"></path></svg></a>
+        <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Get help"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path><path d="M12 17v.01"></path><path d="M12 13.5a1.5 1.5 0 0 1 1 -1.5a2.6 2.6 0 1 0 -3 -4"></path></svg></a>
+        <a href="#1a" style="width:32px;height:32px;justify-content:center;padding:0" aria-label="Search"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg></a>
+      </div>
+      <div style="display:flex;justify-content:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--sidebar-border)"><span class="fp-avatar">SN</span></div>
+    </div>
+  </nav>
+  <div class="fp-main">
+    <header class="fp-top">
+      <button class="fp-iconbtn" aria-label="Expand sidebar"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M9 4v16"></path></svg></button>
+      <div class="fp-crumb"><b>Runs</b></div>
+      <span style="flex:1"></span>
+      <div class="fp-search" style="width:180px"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search<span class="fp-kbd">⌘K</span></div>
+      <button class="fp-iconbtn" aria-label="Theme"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"></path><path d="M3 12h1"></path><path d="M20 12h1"></path><path d="M12 3v1"></path><path d="M12 20v1"></path><path d="M5.6 5.6l.7 .7"></path><path d="M17.7 17.7l.7 .7"></path><path d="M5.6 18.4l.7 -.7"></path><path d="M17.7 6.3l.7 -.7"></path></svg></button>
+    </header>
+    <div class="fp-body">
+      <div class="fp-row" style="align-items:flex-start;gap:16px">
+        <div style="min-width:0;flex:1">
+          <h1 class="fp-h1">Runs</h1>
+          <div class="fp-facts" style="margin-top:7px">
+            <span><span class="fp-mono">1,010</span> runs</span><i>·</i><span><span class="fp-mono">137</span> match these filters</span><i>·</i><span><span class="fp-mono">6</span> experiments</span>
+          </div>
+        </div>
+        <div class="fp-row" style="gap:8px">
+          <button class="fp-btn fp-btn--cta fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</button>
+          <button class="fp-btn fp-btn--ghost fp-btn--md" style="width:32px;padding:0;border:1px solid var(--border)" aria-label="More actions"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+        </div>
+      </div>
+      <div class="fp-fbar" style="margin-top:16px">
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Status</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Completed</span><button class="fp-x" aria-label="Remove filter: status"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Site</span><span class="fp-fchip__o">is any of</span><span class="fp-fchip__v">Singapore MSAT, Basel pilot</span><button class="fp-x" aria-label="Remove filter: site"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <span class="fp-join">and</span>
+        <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Titer (last)</span><span class="fp-fchip__o">at least</span><span class="fp-fchip__v">4.00 <span class="fp-mono" style="font-weight:400;color:var(--muted-foreground)">g/L</span></span><button class="fp-x" aria-label="Remove filter: titer"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+        <button class="fp-addbtn"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Filter</button>
+        <span style="flex:1"></span>
+        <button class="fp-clear"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>Clear all</button>
+      </div>
+      <div class="fp-row" style="gap:8px;margin-top:12px">
+        <label class="fp-field" style="width:216px"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs<span class="fp-kbd">/</span></label>
+        <button class="fp-trigger"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Grouped by experiment<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></button>
+        <span style="flex:1"></span>
+        <div class="fp-seg" role="group" aria-label="Row density">
+          <button class="on"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Comfortable</button>
+          <button><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 9h16"></path><path d="M4 15h16"></path></svg>Compact</button>
+        </div>
+        <button class="fp-addcol"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M10 4v16"></path><path d="M14 4v16"></path></svg>Add column</button>
+        <button class="fp-btn fp-btn--secondary fp-btn--md" style="width:32px;padding:0" aria-label="Export CSV"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 11l5 5l5 -5"></path><path d="M12 4v12"></path></svg></button>
+      </div>
+      <div class="fp-tbl" style="margin-top:16px">
+        <div class="fp-tbl__scroll">
+          <table class="fp-t" style="min-width:1144px">
+            
+            <thead><tr>
+              <th class="fp-th fp-pin" style="width:36px"><label class="fp-check fp-check--cell" aria-label="Select all runs on this page"><input type="checkbox"><span class="fp-check__box"></span></label></th>
+              <th class="fp-th fp-pin2" scope="col" style="width:204px"><button class="fp-sort">Run<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" style="opacity:.5" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:92px">Status</th>
+              <th class="fp-th" scope="col" style="width:172px">Quality</th>
+              <th class="fp-th c-trend" scope="col" style="width:80px">VCD trend</th>
+              <th class="fp-th fp-th--on" scope="col" aria-sort="descending" style="width:112px"><button class="fp-sort">Started<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M18 13l-6 6"></path><path d="M6 13l6 6"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:88px">Duration</th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:96px">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span></th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:164px">VCD<span class="fp-th__unit">10⁶ cells/mL</span><span class="fp-th__q">max</span></th>
+              <th class="fp-th" scope="col" style="width:100px"><span class="fp-note" style="font-size:12px">&nbsp;</span></th>
+            </tr></thead>
+            <tbody>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Process scale-up study</span><span class="fp-grp__c">8 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_1000"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_1000</span><span class="fp-sub">FP-MAB-411 · Singapore MSAT</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>2</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,7 20,5 25,3 30,2 35,3 40,4" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-19T20:00+08:00">19 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">14.82</td>
+                <td class="fp-td fp-td--numeric">24.6</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_0996</span><span class="fp-sub">FP-MAB-411 · Singapore MSAT</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,13 10,10 15,8 20,5 25,4 30,4 35,5 40,7" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-02-05T20:00+08:00">5 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">13.94</td>
+                <td class="fp-td fp-td--numeric">22.8</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_basel_1004"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_basel_1004</span><span class="fp-sub">FP-MAB-411 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--running">Running</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean so far</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,12 10,10 15,8 20,6" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-08-19T04:00+02:00">19 Aug 2026</td>
+                <td class="fp-td fp-td--mono">6 d 4 h</td>
+                <td class="fp-td fp-td--numeric">9.12</td>
+                <td class="fp-td fp-td--numeric">18.4</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_durham_0976"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_durham_0976</span><span class="fp-sub">FP-MAB-411 · Durham GMP</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--failed">Failed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>14</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>118</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,13 5,11 10,9 15,12 20,14" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2026-01-08T04:00-05:00">8 Jan 2026</td>
+                <td class="fp-td fp-td--mono">1 d 3 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric">4.1</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="10"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Feed strategy screen</span><span class="fp-grp__c">24 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-310_redwood_0964"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0964</span><span class="fp-sub">FP-MAB-310 · Redwood City</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,9 15,7 20,6 25,5 30,5 35,6 40,8" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2025-06-18T04:00-07:00">18 Jun 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">12.07</td>
+                <td class="fp-td fp-td--numeric">21.3</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-820_basel_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-820_basel_0996</span><span class="fp-sub">FP-PEN-820 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--aborted">Aborted</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>1</b> suspect</span><span class="fp-join">·</span><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>0</b> bad</span></span></td>
+                <td class="fp-td c-trend"><svg class="fp-spark" width="40" height="16" viewBox="0 0 40 16" fill="none" aria-hidden="true"><polyline points="0,14 5,12 10,10 15,9 20,10" stroke="var(--chart-1)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"></polyline></svg></td>
+                <td class="fp-td fp-td--mono" title="2024-12-14T04:00+01:00">14 Dec 2024</td>
+                <td class="fp-td fp-td--mono">2 d 6 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric">8.2</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-pen-810_basel_1002"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-pen-810_basel_1002</span><span class="fp-sub">FP-PEN-810 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--pending">Pending</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span>Not ingested</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono" title="Scheduled 2026-08-26T04:00+02:00">26 Aug 2026</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-yea-610_basel_1003"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-yea-610_basel_1003</span><span class="fp-sub">FP-YEA-610 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--draft">Draft</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--muted-foreground)">·</span><span><b>23</b> mappings to review</span></span></td>
+                <td class="fp-td c-trend"><span class="fp-note">—</span></td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--mono fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+                <td class="fp-td"><span class="fp-rowact"><button class="fp-link">Open</button><button class="fp-link">Compare</button></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="fp-tfoot">
+          <span class="fp-note">Showing <span class="fp-mono">1–50</span> of <span class="fp-mono">137</span></span>
+          <span style="flex:1"></span>
+          <span class="fp-note">Page <span class="fp-mono">1</span> of <span class="fp-mono">3</span></span>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm" disabled>Previous</button>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<div class="fp-label">375 · light<span>Sidebar becomes a Sheet · Upload stays in the flow · chips and table scroll in their own containers</span></div>
+<div class="fp-screen" style="width:375px;height:740px;display:flex">
+  <div class="fp-main">
+    <header class="fp-top" style="padding:0 10px">
+      <button class="fp-iconbtn" aria-label="Open navigation" data-part="radix:Dialog-based Sheet"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M4 6h16"></path><path d="M4 12h16"></path><path d="M4 18h16"></path></svg></button>
+      <div class="fp-crumb"><b>Runs</b></div>
+      <span style="flex:1"></span>
+      <button class="fp-iconbtn" aria-label="Search"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg></button>
+      <button class="fp-iconbtn" aria-label="Theme"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" viewBox="0 0 24 24"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"></path><path d="M3 12h1"></path><path d="M20 12h1"></path><path d="M12 3v1"></path><path d="M12 20v1"></path><path d="M5.6 5.6l.7 .7"></path><path d="M17.7 17.7l.7 .7"></path><path d="M5.6 18.4l.7 -.7"></path><path d="M17.7 6.3l.7 -.7"></path></svg></button>
+    </header>
+    <div class="fp-body" style="padding:20px 16px 24px">
+      <h1 class="fp-h1">Runs</h1>
+      <div class="fp-facts" style="margin-top:7px">
+        <span><span class="fp-mono">1,010</span> runs</span><i>·</i><span><span class="fp-mono">137</span> match these filters</span>
+      </div>
+      <div style="display:flex;margin-top:14px">
+        <button class="fp-btn fp-btn--cta fp-btn--lg" style="flex:1"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload</button>
+      </div>
+      <div class="fp-xscroll" style="margin-top:12px">
+        <div class="fp-fbar" style="flex-wrap:nowrap;width:520px">
+          <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Status</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Completed</span><button class="fp-x" aria-label="Remove filter: status"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+          <span class="fp-join">and</span>
+          <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Site</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Basel pilot</span><button class="fp-x" aria-label="Remove filter: site"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+          <button class="fp-addbtn"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Filter</button>
+        </div>
+      </div>
+      <label class="fp-field" style="margin-top:12px"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>Search runs</label>
+      <div class="fp-row" style="margin-top:12px;gap:8px">
+        <button class="fp-trigger" style="flex:1;justify-content:space-between"><span style="display:flex;align-items:center;gap:6px"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"></path><path d="M4 12h16"></path></svg>Grouped by experiment</span><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" style="color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg></button>
+        <button class="fp-btn fp-btn--secondary fp-btn--md" style="width:32px;padding:0" aria-label="Sort and density"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M8 9l4 -4l4 4"></path><path d="M16 15l-4 4l-4 -4"></path></svg></button>
+      </div>
+      <div class="fp-tbl" style="margin-top:12px">
+        <div class="fp-tbl__scroll">
+          <table class="fp-t" style="min-width:808px">
+            
+            <thead><tr>
+              <th class="fp-th fp-pin" style="width:36px"><label class="fp-check fp-check--cell" aria-label="Select all runs on this page"><input type="checkbox"><span class="fp-check__box"></span></label></th>
+              <th class="fp-th fp-pin2" scope="col" style="width:204px">Run</th>
+              <th class="fp-th" scope="col" style="width:92px">Status</th>
+              <th class="fp-th" scope="col" style="width:172px">Quality</th>
+              <th class="fp-th fp-th--on" scope="col" aria-sort="descending" style="width:112px"><button class="fp-sort">Started<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M18 13l-6 6"></path><path d="M6 13l6 6"></path></svg></button></th>
+              <th class="fp-th" scope="col" style="width:88px">Duration</th>
+              <th class="fp-th fp-th--numeric" scope="col" style="width:96px">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span></th>
+            </tr></thead>
+            <tbody>
+              <tr class="fp-grp"><td class="fp-td" colspan="7"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Process scale-up study</span><span class="fp-grp__c">8 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_1000"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_1000</span><span class="fp-sub">FP-MAB-411 · Singapore</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-suspect)">!</span><span><b>2</b> suspect</span></span></td>
+                <td class="fp-td fp-td--mono" title="2025-02-19T20:00+08:00">19 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">14.82</td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_singapore_0996"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_singapore_0996</span><span class="fp-sub">FP-MAB-411 · Singapore</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td fp-td--mono" title="2025-02-05T20:00+08:00">5 Feb 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">13.94</td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_basel_1004"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_basel_1004</span><span class="fp-sub">FP-MAB-411 · Basel pilot</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--running">Running</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean so far</span></span></td>
+                <td class="fp-td fp-td--mono" title="2026-08-19T04:00+02:00">19 Aug 2026</td>
+                <td class="fp-td fp-td--mono">6 d 4 h</td>
+                <td class="fp-td fp-td--numeric">9.12</td>
+              </tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-411_durham_0976"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-411_durham_0976</span><span class="fp-sub">FP-MAB-411 · Durham GMP</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--failed">Failed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-bad)">✕</span><span><b>118</b> bad</span></span></td>
+                <td class="fp-td fp-td--mono" title="2026-01-08T04:00-05:00">8 Jan 2026</td>
+                <td class="fp-td fp-td--mono">1 d 3 h</td>
+                <td class="fp-td fp-td--numeric fp-td--muted">—</td>
+              </tr>
+              <tr class="fp-grp"><td class="fp-td" colspan="7"><span style="display:flex;align-items:center;width:100%"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14 fp-caret" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"></path></svg><span class="fp-grp__n">Feed strategy screen</span><span class="fp-grp__c">24 runs</span></span></td></tr>
+              <tr class="fp-tr">
+                <td class="fp-td fp-pin"><label class="fp-check fp-check--cell" aria-label="Select fp-mab-310_redwood_0964"><input type="checkbox"><span class="fp-check__box"></span></label></td>
+                <td class="fp-td fp-pin2"><span class="fp-runname">fp-mab-310_redwood_0964</span><span class="fp-sub">FP-MAB-310 · Redwood City</span></td>
+                <td class="fp-td"><span class="fp-badge fp-badge--completed">Completed</span></td>
+                <td class="fp-td"><span class="fp-qsum"><span class="fp-q" style="color:var(--quality-good)">✓</span><span>Clean</span></span></td>
+                <td class="fp-td fp-td--mono" title="2025-06-18T04:00-07:00">18 Jun 2025</td>
+                <td class="fp-td fp-td--mono">13 d 0 h</td>
+                <td class="fp-td fp-td--numeric">12.07</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="fp-tfoot" style="padding:0 8px 0 12px">
+          <span class="fp-note"><span class="fp-mono">1–50</span> of <span class="fp-mono">137</span></span>
+          <span style="flex:1"></span>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm" style="width:32px;padding:0" aria-label="Previous page" disabled><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" style="transform:rotate(180deg)" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"></path></svg></button>
+          <button class="fp-btn fp-btn--secondary fp-btn--sm" style="width:32px;padding:0" aria-label="Next page"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"></path></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div>
+<div class="fp-label">States · 1152 content column<span>Loading · no matches · no runs at all — each keeps the geometry of the loaded table</span></div>
+<div style="display:flex;flex-direction:column;gap:20px">
+
+<div class="fp-screen" style="width:1200px;padding:20px 24px 24px">
+  <div class="fp-note" style="margin-bottom:12px">Loading — the skeleton is the real grid: same columns, same row heights, static, no pulse.</div>
+  <div class="fp-row" style="gap:8px">
+    <span class="fp-skel" style="width:132px;height:26px"></span><span class="fp-skel" style="width:186px;height:26px"></span><span class="fp-skel" style="width:150px;height:26px"></span><span class="fp-skel" style="width:92px;height:26px;opacity:.6"></span>
+  </div>
+  <div class="fp-row" style="gap:8px;margin-top:12px">
+    <span class="fp-skel" style="width:264px;height:32px;border-radius:6px"></span><span class="fp-skel" style="width:196px;height:32px;border-radius:6px"></span><span style="flex:1"></span><span class="fp-skel" style="width:214px;height:32px;border-radius:6px"></span><span class="fp-skel" style="width:124px;height:32px;border-radius:6px"></span><span class="fp-skel" style="width:120px;height:32px;border-radius:6px"></span>
+  </div>
+  <div class="fp-tbl" style="margin-top:16px">
+    <table class="fp-t" style="min-width:1144px">
+      
+      <thead><tr>
+        <th class="fp-th" style="width:36px"><label class="fp-check fp-check--cell" aria-label="Select all"><input type="checkbox" disabled><span class="fp-check__box"></span></label></th>
+        <th class="fp-th" scope="col" style="width:204px">Run</th>
+        <th class="fp-th" scope="col" style="width:92px">Status</th>
+        <th class="fp-th" scope="col" style="width:172px">Quality</th>
+        <th class="fp-th" scope="col" style="width:80px">VCD trend</th>
+        <th class="fp-th" scope="col" style="width:112px">Started</th>
+        <th class="fp-th" scope="col" style="width:88px">Duration</th>
+        <th class="fp-th fp-th--numeric" scope="col" style="width:96px">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span></th>
+        <th class="fp-th fp-th--numeric" scope="col" style="width:164px">VCD<span class="fp-th__unit">10⁶ cells/mL</span><span class="fp-th__q">max</span></th>
+        <th class="fp-th" scope="col" style="width:100px"><span class="fp-note">&nbsp;</span></th>
+      </tr></thead>
+      <tbody>
+        <tr class="fp-grp"><td class="fp-td" colspan="10"><span class="fp-skel" style="display:inline-block;width:196px;height:12px"></span></td></tr>
+        <tr><td class="fp-td"><span class="fp-skel" style="display:block;width:16px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:206px;height:12px"></span><span class="fp-skel" style="display:block;width:132px;height:10px;margin-top:5px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:20px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:112px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:40px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:62px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"></td></tr>
+        <tr><td class="fp-td"><span class="fp-skel" style="display:block;width:16px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:188px;height:12px"></span><span class="fp-skel" style="display:block;width:124px;height:10px;margin-top:5px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:20px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:96px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:40px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:62px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"></td></tr>
+        <tr><td class="fp-td"><span class="fp-skel" style="display:block;width:16px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:214px;height:12px"></span><span class="fp-skel" style="display:block;width:118px;height:10px;margin-top:5px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:72px;height:20px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:104px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:40px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:62px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"></td></tr>
+        <tr class="fp-grp"><td class="fp-td" colspan="10"><span class="fp-skel" style="display:inline-block;width:164px;height:12px"></span></td></tr>
+        <tr><td class="fp-td"><span class="fp-skel" style="display:block;width:16px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:198px;height:12px"></span><span class="fp-skel" style="display:block;width:136px;height:10px;margin-top:5px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:20px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:88px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:40px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:62px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"></td></tr>
+        <tr><td class="fp-td"><span class="fp-skel" style="display:block;width:16px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:178px;height:12px"></span><span class="fp-skel" style="display:block;width:128px;height:10px;margin-top:5px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:76px;height:20px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:108px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:40px;height:16px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:84px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:62px;height:12px"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"><span class="fp-skel" style="display:block;width:44px;height:12px;margin-left:auto"></span></td><td class="fp-td"></td></tr>
+      </tbody>
+    </table>
+    <div class="fp-tfoot"><span class="fp-skel" style="width:280px;height:12px"></span><span style="flex:1"></span><span class="fp-skel" style="width:76px;height:28px;border-radius:6px"></span><span class="fp-skel" style="width:76px;height:28px;border-radius:6px"></span></div>
+  </div>
+</div>
+
+<div class="fp-screen" style="width:1200px;padding:20px 24px 24px">
+  <div class="fp-note" style="margin-bottom:12px">No matches — the filters and the header stay exactly where they were; only the body changes.</div>
+  <div class="fp-fbar">
+    <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z"></path></svg>Status</span><span class="fp-fchip__o">is</span><span class="fp-fchip__v">Aborted</span><button class="fp-x" aria-label="Remove filter: status"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+    <span class="fp-join">and</span>
+    <span class="fp-fchip"><span class="fp-fchip__a"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M4 19h16"></path><path d="M4 15l4 -6l4 2l4 -5l4 4"></path></svg>Titer (last)</span><span class="fp-fchip__o">at least</span><span class="fp-fchip__v">12.00 <span class="fp-mono" style="font-weight:400;color:var(--muted-foreground)">g/L</span></span><button class="fp-x" aria-label="Remove filter: titer"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-12" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg></button></span>
+    <button class="fp-addbtn"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>Filter</button>
+    <span style="flex:1"></span>
+    <button class="fp-clear"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>Clear all</button>
+  </div>
+  <div class="fp-tbl" style="margin-top:16px">
+    <table class="fp-t" style="min-width:1144px">
+      
+      <thead><tr>
+        <th class="fp-th" style="width:36px"><label class="fp-check fp-check--cell" aria-label="Select all"><input type="checkbox" disabled><span class="fp-check__box"></span></label></th>
+        <th class="fp-th" scope="col" style="width:204px">Run</th>
+        <th class="fp-th" scope="col" style="width:92px">Status</th>
+        <th class="fp-th" scope="col" style="width:172px">Quality</th>
+        <th class="fp-th" scope="col" style="width:80px">VCD trend</th>
+        <th class="fp-th fp-th--on" scope="col" aria-sort="descending" style="width:112px"><button class="fp-sort">Started<svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-13" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M18 13l-6 6"></path><path d="M6 13l6 6"></path></svg></button></th>
+        <th class="fp-th" scope="col" style="width:88px">Duration</th>
+        <th class="fp-th fp-th--numeric" scope="col" style="width:96px">Titer<span class="fp-th__unit">g/L</span><span class="fp-th__q">last</span></th>
+        <th class="fp-th fp-th--numeric" scope="col" style="width:164px">VCD<span class="fp-th__unit">10⁶ cells/mL</span><span class="fp-th__q">max</span></th>
+        <th class="fp-th" scope="col" style="width:100px"><span class="fp-note">&nbsp;</span></th>
+      </tr></thead>
+    </table>
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:200px;text-align:center">
+      <svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" style="width:24px;height:24px;color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>
+      <div style="font-size:14px">No runs match these filters. <span style="color:var(--muted-foreground)">The nearest match is <span class="fp-mono" style="font-size:13px">9.87 g/L</span>, in fp-pen-820_basel_0996.</span></div>
+      <button class="fp-btn fp-btn--secondary fp-btn--sm"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-14" viewBox="0 0 24 24"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>Clear filters</button>
+    </div>
+  </div>
+</div>
+
+<div class="fp-screen" style="width:1200px;padding:20px 24px 24px">
+  <div class="fp-note" style="margin-bottom:12px">No runs at all — the workspace onboarding replaces the table; filters and density controls are not shown, because there is nothing to filter.</div>
+  <div class="fp-row" style="align-items:flex-start;gap:16px">
+    <div style="min-width:0;flex:1">
+      <h1 class="fp-h1">Runs</h1>
+      <div class="fp-facts" style="margin-top:7px"><span>No runs yet in Demo lab</span></div>
+    </div>
+    <div class="fp-row" style="gap:8px">
+      <button class="fp-btn fp-btn--secondary fp-btn--md">See a demo run</button>
+      <button class="fp-btn fp-btn--ghost fp-btn--md" style="width:32px;padding:0;border:1px solid var(--border)" aria-label="More actions"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-16" viewBox="0 0 24 24"><path d="M5 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path><path d="M19 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"></path></svg></button>
+    </div>
+  </div>
+  <div class="fp-empty" style="margin-top:16px;padding:34px 24px 30px">
+    <svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic" style="width:24px;height:24px;color:var(--muted-foreground)" viewBox="0 0 24 24"><path d="M4 13h3l3 3h4l3 -3h3"></path><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z"></path></svg>
+    <div style="font-size:14px;font-weight:500">No runs yet</div>
+    <div class="fp-note" style="max-width:52ch">A run is one bioreactor or AMBR CSV export, ingested and mapped to metrics. Three steps from a file to a plot.</div>
+    <div class="fp-steps">
+      <div class="fp-step"><span class="fp-step__n">1</span><span><span class="fp-step__t">Upload a CSV</span><span class="fp-note" style="display:block;margin-top:2px">Bioreactor or AMBR export, up to 2 GB.</span></span></div>
+      <svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15 fp-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"></path></svg>
+      <div class="fp-step"><span class="fp-step__n">2</span><span><span class="fp-step__t">Review mappings</span><span class="fp-note" style="display:block;margin-top:2px">Confirm the columns, units and valid ranges.</span></span></div>
+      <svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15 fp-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"></path></svg>
+      <div class="fp-step"><span class="fp-step__n">3</span><span><span class="fp-step__t">Plot, compare, analyse</span><span class="fp-note" style="display:block;margin-top:2px">Open the run, or put several side by side.</span></span></div>
+    </div>
+    <div style="margin-top:12px">
+      <button class="fp-btn fp-btn--cta fp-btn--md"><svg fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="ic ic-15" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"></path><path d="M7 9l5 -5l5 5"></path><path d="M12 4v12"></path></svg>Upload a CSV</button>
+    </div>
+  </div>
+</div>
+
+</div>
+</div>
+
+<div>
+<div class="fp-label">Runs library — build spec<span>Every value is a token or a token multiple; sizes are CSS px at 1×</span></div>
+<div class="fp-spec">
+  <h2>Runs library — Direction C · build spec</h2>
+  <p>Next 15 app router · React 19 · Tailwind v4 with shadcn token names · Radix primitives · TanStack Table on a semantic <span class="fp-mono" style="font-size:13px">&lt;table&gt;</span> · Tabler icons. The page header, sidebar, top bar, chips, type and spacing are the accepted Run detail values, unchanged; everything below is what the library adds.</p>
+
+  <h3>Type — the same four sizes; the library invents none</h3>
+  <table>
+    <thead><tr><th>Role</th><th>Token</th><th class="n">Size / weight</th><th>Family</th><th>Applied to</th></tr></thead>
+    <tbody>
+      <tr><td>Page title</td><td class="n">--text-hero</td><td class="n">30 / 600, -0.015em</td><td>Geist</td><td>“Runs”</td></tr>
+      <tr><td>UI body</td><td class="n">--text-body</td><td class="n">14 / 400</td><td>Geist</td><td>Nav, menu and picker rows, metric values, empty-state sentence</td></tr>
+      <tr><td>UI emphasis</td><td class="n">--text-body</td><td class="n">14 / 500</td><td>Geist</td><td>Run names, buttons, active nav, group names, selection count</td></tr>
+      <tr><td>Caption</td><td class="n">--text-caption</td><td class="n">12 / 400–500</td><td>Geist</td><td>Fact row, filter chips, column headers, second line, quality summary, footnotes</td></tr>
+      <tr><td>Mono run</td><td class="n">--text-mono</td><td class="n">13 / 400, tabular</td><td>JetBrains Mono</td><td>Start dates, durations, page numbers, counts inside sentences</td></tr>
+      <tr><td>Mono caption</td><td class="n">--text-caption</td><td class="n">12 / 400, tabular</td><td>JetBrains Mono</td><td>Units in column headers and picker rows, group counts</td></tr>
+    </tbody>
+  </table>
+  <p>Units live in the column header — <span class="fp-mono" style="font-size:13px">Titer g/L last</span>, <span class="fp-mono" style="font-size:13px">VCD 10⁶ cells/mL max</span> — never in a cell, and the aggregate is named in the header beside the unit. Metric values are Geist 14 with tabular figures, right-aligned; dates and durations are mono 13. Run names are Geist 500, never mono. Sentence case everywhere.</p>
+
+  <div class="fp-2col">
+    <div>
+      <h3>Spacing — 4px base grid</h3>
+      <table>
+        <thead><tr><th>Slot</th><th class="n">px</th></tr></thead>
+        <tbody>
+          <tr><td>Page padding (≥1024)</td><td class="n">20 top / 24 sides / 24 bottom</td></tr>
+          <tr><td>Page padding (375)</td><td class="n">20 / 16 / 24</td></tr>
+          <tr><td>Title → fact row</td><td class="n">7</td></tr>
+          <tr><td>Fact row → filter bar</td><td class="n">16</td></tr>
+          <tr><td>Filter bar → control row</td><td class="n">12</td></tr>
+          <tr><td>Control row → table</td><td class="n">16</td></tr>
+          <tr><td>Filter chip gap / control gap</td><td class="n">6 / 8</td></tr>
+          <tr><td>Table cell padding</td><td class="n">0 10 (6 10 in the header)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <h3>Density and row geometry</h3>
+      <table>
+        <thead><tr><th>Part</th><th class="n">px</th></tr></thead>
+        <tbody>
+          <tr><td>Row — comfortable (default)</td><td class="n">38, two lines</td></tr>
+          <tr><td>Row — compact</td><td class="n">28, name only</td></tr>
+          <tr><td>Header row (two lines on metric columns) / group row / footer</td><td class="n">46 / 30 / 44</td></tr>
+          <tr><td>Status and quality chips</td><td class="n">h 20 · pad 0 8 · r 4</td></tr>
+          <tr><td>Sparkline</td><td class="n">40 × 16 · stroke 1.5</td></tr>
+          <tr><td>Row action buttons</td><td class="n">h 22 · pad 0 6 · r 4</td></tr>
+          <tr><td>Selection bar</td><td class="n">h 46 · 22 from the bottom · r 8</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Columns — 10 at 1440, the same 10 at 1024 with the container scrolling, 7 at 375</h3>
+  <table>
+    <thead><tr><th>Column</th><th class="n">Width</th><th>Alignment</th><th>Content</th></tr></thead>
+    <tbody>
+      <tr><td>Select</td><td class="n">36, pinned</td><td>—</td><td>DS Checkbox; the header box is indeterminate while a page is partly selected</td></tr>
+      <tr><td>Run</td><td class="n">204, pinned</td><td>left</td><td>Name Geist 500; program · site as a muted 12 second line, comfortable only</td></tr>
+      <tr><td>Status</td><td class="n">92</td><td>left</td><td>DS Badge — draft, pending, running, completed, failed, aborted, archived</td></tr>
+      <tr><td>Quality</td><td class="n">172</td><td>left</td><td>Glyph + count: <span class="fp-mono" style="font-size:13px">! 2 suspect · ✕ 0 bad</span>; clean runs read <span class="fp-mono" style="font-size:13px">✓ Clean</span>; a run with no measurements says why</td></tr>
+      <tr><td>VCD trend</td><td class="n">80</td><td>left</td><td>Sparkline of the headline metric in <span class="fp-mono" style="font-size:13px">--chart-1</span>; dropped first when the container narrows</td></tr>
+      <tr><td>Started</td><td class="n">112</td><td>left</td><td>Human date, mono 13; ISO 8601 with zone in the title attribute</td></tr>
+      <tr><td>Duration</td><td class="n">88</td><td>left</td><td>Mono 13; running runs show elapsed</td></tr>
+      <tr><td>Titer <span class="fp-mono" style="font-size:13px">g/L</span> · last</td><td class="n">96</td><td>right</td><td>Added metric column, 2 dp, tabular</td></tr>
+      <tr><td>VCD <span class="fp-mono" style="font-size:13px">10⁶ cells/mL</span> · max</td><td class="n">164</td><td>right</td><td>Added metric column, 1 dp, tabular</td></tr>
+      <tr><td>Row actions</td><td class="n">100</td><td>right</td><td>Open · Compare, revealed on hover and on keyboard focus</td></tr>
+    </tbody>
+  </table>
+  <p>Table min-width is 1144. At 1440 the content column is 1152 and nothing scrolls; at 1024 the content column is 920 and the table scrolls inside <span class="fp-mono" style="font-size:13px">.fp-tbl__scroll</span> with select and Run pinned; at 375 seven columns and an 808 min-width scroll the same way. The page itself never scrolls horizontally.</p>
+
+  <h3>Tokens by element</h3>
+  <table>
+    <thead><tr><th>Element</th><th>Tokens</th></tr></thead>
+    <tbody>
+      <tr><td>Page canvas / sidebar / top bar</td><td>--background · --sidebar + --sidebar-border · --card with --border bottom</td></tr>
+      <tr><td>Table card, sticky header</td><td>--card, 1px --border, --radius-lg (8); the header keeps --card so rows pass under it</td></tr>
+      <tr><td>Row hover / selected row</td><td>--accent at 55% over --card / --accent; pinned cells carry the same background so they cover scrolled cells</td></tr>
+      <tr><td>Group row</td><td>--muted, name --foreground 14/500, count mono 12 --muted-foreground</td></tr>
+      <tr><td>Status chips</td><td>DS Badge: --success, --status-running, --error, --status-aborted, --warning, --status-neutral (draft dashed)</td></tr>
+      <tr><td>Quality glyphs</td><td>✓ --quality-good · ! --quality-suspect · ✕ --quality-bad, mono 700 — glyph and label, never colour alone</td></tr>
+      <tr><td>Sparkline</td><td>--chart-1: one series, so slot 1 — the colour never encodes run identity; the two metric columns are its text alternative</td></tr>
+      <tr><td>Filter chip</td><td>--card on --border; attribute and operator --muted-foreground, value --foreground 500; remove × ghost → --accent</td></tr>
+      <tr><td>“+ Filter” and “Add column”</td><td>dashed --border → --primary on hover, label --primary, hover bg --accent (dashed = add, as on Run detail)</td></tr>
+      <tr><td>Sort affordance</td><td>Unsorted arrows at 50% --muted-foreground; the sorted header is --foreground with a solid arrow and aria-sort</td></tr>
+      <tr><td>Upload</td><td>--cta / --cta-foreground — the one orange on the screen; no other element on this page is orange</td></tr>
+      <tr><td>Selection bar</td><td>--popover on --border, shadow --foreground 18%, Compare --primary, Archive ghost</td></tr>
+      <tr><td>Skeleton / empty / onboarding step</td><td>--muted r 4, static · --card dashed --border · step card --background on --border, index mono in --secondary</td></tr>
+      <tr><td>Focus / motion</td><td>2px --ring outline, offset 2 · 120ms ease on background, border and colour only</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Parts — what an engineer builds each thing from</h3>
+  <table>
+    <thead><tr><th>Screen element</th><th>Part</th></tr></thead>
+    <tbody>
+      <tr><td>Sidebar, icon rail, 375 navigation</td><td>shadcn Sidebar (Radix Collapsible for Analytics; Radix Dialog-based Sheet at 375)</td></tr>
+      <tr><td>Breadcrumb, ⌘K search</td><td>shadcn Breadcrumb · shadcn Command (cmdk) in Radix Dialog</td></tr>
+      <tr><td>The table</td><td>TanStack Table on a semantic &lt;table&gt; with DS Th/Td — getGroupedRowModel for experiments, column pinning for select + Run, sticky thead, row virtualisation above 200 rows</td></tr>
+      <tr><td>Sort</td><td>TanStack sorting; each header is a button inside &lt;th&gt;, with aria-sort and a Tabler arrow</td></tr>
+      <tr><td>Select, select-all</td><td>TanStack rowSelection + DS Checkbox (Radix Checkbox); shift-click extends a range</td></tr>
+      <tr><td>Filter chip (attribute · operator · value)</td><td>Radix Popover + shadcn Command, three steps in one popover; the chip is a DS chip, “Clear all” a ghost DS Button</td></tr>
+      <tr><td>Group by</td><td>Radix DropdownMenu (Experiment · Program · Site · None)</td></tr>
+      <tr><td>Density</td><td>Radix ToggleGroup (single) as DS Segmented, persisted per user</td></tr>
+      <tr><td>Add column</td><td>Radix Popover.Content + shadcn Command (CommandInput, CommandGroup per family, CommandItem) + DS Checkbox; type icon left, unit mono right</td></tr>
+      <tr><td>Row actions</td><td>DS Button ghost sm; hidden with opacity, revealed by :hover and :focus-within — never hover-only</td></tr>
+      <tr><td>Selection bar</td><td>Radix Toolbar, non-modal, pinned to the content area (not a fixed page overlay)</td></tr>
+      <tr><td>Archive (bulk)</td><td>Radix AlertDialog 440 wide, reason required, names the count: “Archive 4 runs?”</td></tr>
+      <tr><td>Status, quality</td><td>DS Badge (status and quality variants)</td></tr>
+      <tr><td>Loading, no matches, no runs</td><td>DS Skeleton (static) · in-table message + DS Button · DS EmptyState (dashed card)</td></tr>
+      <tr><td>Pagination</td><td>Two DS Buttons, secondary sm; page state in the URL</td></tr>
+      <tr><td>Icons</td><td>@tabler/icons-react, inline SVG, stroke 1.75–2</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Behaviour the screens assert</h3>
+  <ul>
+    <li><b>1,010 runs, 50 per page.</b> Filtering and sorting are server-side; grouping by experiment groups the runs on the current page and names the count, so “8 runs” is the experiment’s size, not the page’s.</li>
+    <li><b>Sort state is visible, never inferred.</b> Default is Started descending; one sorted column at a time, arrow plus aria-sort.</li>
+    <li><b>Selection survives paging and filtering.</b> Compare takes at most 12 runs; the bar says how many of the 12 are spent and disables Compare past it. Export CSV exports the selection; the toolbar’s Export CSV exports the filter.</li>
+    <li><b>Archive is reversible.</b> It asks for a reason, names what it affects, and runs are never deleted. Admin only; for everyone else the action is absent, not disabled.</li>
+    <li><b>Quality is glyph + count.</b> A run with no measurements says “Not ingested” or “23 mappings to review” rather than showing a zero it does not have.</li>
+    <li><b>Missing numbers are an em dash with a reason in the title</b> — never a bare “--”, and never a fabricated unit.</li>
+    <li><b>Row hover reveals Open · Compare; keyboard focus reveals the same actions.</b> The whole row is a link target; the actions are buttons inside it.</li>
+    <li><b>Loading is the same grid.</b> Static skeleton, identical row heights, no pulse — nothing reflows when data arrives. A failed page keeps the last good rows and puts a banner with Retry above them.</li>
+    <li><b>375 keeps the table.</b> Sidebar becomes a Sheet, Upload stays in the flow above the list, select + Run stay pinned, and the rest of the columns scroll inside the table container.</li>
+  </ul>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;density&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;comfortable&quot;,&quot;compact&quot;],&quot;default&quot;:&quot;comfortable&quot;,&quot;tsType&quot;:&quot;'comfortable'|'compact'&quot;,&quot;section&quot;:&quot;Table&quot;},&quot;showTrend&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Table&quot;},&quot;groupByExperiment&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Table&quot;}}">
+class Component extends DCLogic {
+  renderVals(){
+    const p = this.props || {};
+    const density = p.density ?? "comfortable";
+    const cls = [];
+    if (density === "compact") cls.push("is-compact");
+    if (p.showTrend === false) cls.push("no-trend");
+    if (p.groupByExperiment === false) cls.push("no-groups");
+    return { mainTableClass: cls.join(" ") };
+  }
+}
+</script>
+</body>
+</html>

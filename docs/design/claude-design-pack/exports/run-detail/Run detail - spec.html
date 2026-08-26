@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run detail — Direction C · build spec</title>
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/colors.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/typography.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/radius.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/tokens/base.css">
+<link rel="stylesheet" href="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/_ds_bundle.js"></script>
+<style>
+*{box-sizing:border-box}
+body{background:var(--background)}
+.doc{width:1180px;margin:0 auto;padding:36px 40px 64px}
+h1{font-size:30px;font-weight:600;letter-spacing:-.015em;margin:0 0 6px}
+h2{font-size:14px;font-weight:500;margin:34px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+h2 span{font-weight:400;color:var(--muted-foreground);margin-left:8px;font-size:12px}
+p{margin:0 0 4px;font-size:14px;max-width:860px}
+p.lede{color:var(--muted-foreground)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+tr:last-child .fp-td{border-bottom:none}
+.m{font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+li{margin-bottom:3px}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.note{font-size:12px;color:var(--muted-foreground)}
+a{font-size:14px}
+</style>
+</head>
+<body>
+<div class="doc">
+<h1>Run detail — Direction C · build spec</h1>
+<p class="lede">Every value below is a token or a token multiple. Sizes are CSS px at 1× (Next 15 / React 19 / Tailwind v4 with shadcn token names, Radix primitives, ECharts, TanStack Table, Tabler icons). Screens: <a href="Run%20detail%20%E2%80%94%20Direction%20C.html">Run detail — Direction C</a>.</p>
+
+<h2>Type<span>the scale has four sizes; nothing on this screen invents a fifth</span></h2>
+<table>
+<thead><tr><th class="fp-th">Role</th><th class="fp-th">Token</th><th class="fp-th">Size / weight</th><th class="fp-th">Family</th><th class="fp-th">Applied to</th></tr></thead>
+<tbody>
+<tr><td class="fp-td fp-td--strong">Page title</td><td class="fp-td fp-td--mono">--text-hero</td><td class="fp-td fp-td--mono">30 / 600, -0.015em</td><td class="fp-td">Geist</td><td class="fp-td">Run name <span class="m">fp-mab-411_singapore_1000</span> — never mono</td></tr>
+<tr><td class="fp-td fp-td--strong">UI body</td><td class="fp-td fp-td--mono">--text-body</td><td class="fp-td fp-td--mono">14 / 400</td><td class="fp-td">Geist</td><td class="fp-td">Nav items, tabs, menu items, picker rows, empty-state sentence</td></tr>
+<tr><td class="fp-td fp-td--strong">UI emphasis</td><td class="fp-td fp-td--mono">--text-body</td><td class="fp-td fp-td--mono">14 / 500</td><td class="fp-td">Geist</td><td class="fp-td">Panel titles, active tab, buttons, active nav, dialog/menu headings</td></tr>
+<tr><td class="fp-td fp-td--strong">Caption</td><td class="fp-td fp-td--mono">--text-caption</td><td class="fp-td fp-td--mono">12 / 400–500</td><td class="fp-td">Geist</td><td class="fp-td">Fact row, meta labels, chips, presets, panel footnote, event labels, group headers</td></tr>
+<tr><td class="fp-td fp-td--strong">Mono run</td><td class="fp-td fp-td--mono">--text-mono</td><td class="fp-td fp-td--mono">13 / 400, tabular</td><td class="fp-td">JetBrains Mono</td><td class="fp-td">Timestamps, durations, hover-card values, tab counts, program &amp; organism codes</td></tr>
+<tr><td class="fp-td fp-td--strong">Mono caption</td><td class="fp-td fp-td--mono">--text-caption</td><td class="fp-td fp-td--mono">12 / 400, tabular</td><td class="fp-td">JetBrains Mono</td><td class="fp-td">Units in panel titles and chips, axis tick labels, counts inside sentences</td></tr>
+</tbody>
+</table>
+<p class="note" style="margin-top:8px">Units live in the panel title (and, in tables, the header) — never repeated per cell. pH and RQ carry no unit and show none. Sentence case everywhere; no ALL-CAPS tracking.</p>
+
+<h2>Spacing<span>4px base grid</span></h2>
+<div class="two">
+<table>
+<thead><tr><th class="fp-th">Slot</th><th class="fp-th fp-th--numeric">px</th></tr></thead>
+<tbody>
+<tr><td class="fp-td">Page padding (≥1024)</td><td class="fp-td fp-td--numeric">20 top / 24 sides / 24 bottom</td></tr>
+<tr><td class="fp-td">Page padding (375)</td><td class="fp-td fp-td--numeric">20 / 16 / 24</td></tr>
+<tr><td class="fp-td">Title → fact row</td><td class="fp-td fp-td--numeric">7</td></tr>
+<tr><td class="fp-td">Fact row → Started/Ended/Duration</td><td class="fp-td fp-td--numeric">13</td></tr>
+<tr><td class="fp-td">Header → tabs</td><td class="fp-td fp-td--numeric">16</td></tr>
+<tr><td class="fp-td">Tabs → chip bar</td><td class="fp-td fp-td--numeric">16</td></tr>
+</tbody>
+</table>
+<table>
+<thead><tr><th class="fp-th">Slot</th><th class="fp-th fp-th--numeric">px</th></tr></thead>
+<tbody>
+<tr><td class="fp-td">Chip bar → control row</td><td class="fp-td fp-td--numeric">12</td></tr>
+<tr><td class="fp-td">Control row → panel grid</td><td class="fp-td fp-td--numeric">16</td></tr>
+<tr><td class="fp-td">Panel grid gap (row and column)</td><td class="fp-td fp-td--numeric">16</td></tr>
+<tr><td class="fp-td">Grid → axis footnote</td><td class="fp-td fp-td--numeric">12</td></tr>
+<tr><td class="fp-td">Fact-row separator gap</td><td class="fp-td fp-td--numeric">8</td></tr>
+<tr><td class="fp-td">Meta column gap</td><td class="fp-td fp-td--numeric">26</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Panel geometry<span>3 columns at 1440 · 2 at 1024 · 1 at 375</span></h2>
+<table>
+<thead><tr><th class="fp-th">Width</th><th class="fp-th">Chrome</th><th class="fp-th fp-th--numeric">Content</th><th class="fp-th fp-th--numeric">Cols</th><th class="fp-th fp-th--numeric">Panel</th><th class="fp-th fp-th--numeric">Plot</th><th class="fp-th fp-th--numeric">Panel height</th></tr></thead>
+<tbody>
+<tr><td class="fp-td fp-td--mono">1440</td><td class="fp-td">Sidebar 240</td><td class="fp-td fp-td--numeric">1152</td><td class="fp-td fp-td--numeric">3</td><td class="fp-td fp-td--numeric">373</td><td class="fp-td fp-td--numeric">313 × 150</td><td class="fp-td fp-td--numeric">245</td></tr>
+<tr><td class="fp-td fp-td--mono">1024</td><td class="fp-td">Icon rail 56</td><td class="fp-td fp-td--numeric">920</td><td class="fp-td fp-td--numeric">2</td><td class="fp-td fp-td--numeric">452</td><td class="fp-td fp-td--numeric">392 × 150</td><td class="fp-td fp-td--numeric">245</td></tr>
+<tr><td class="fp-td fp-td--mono">375</td><td class="fp-td">Off-canvas sheet</td><td class="fp-td fp-td--numeric">343</td><td class="fp-td fp-td--numeric">1</td><td class="fp-td fp-td--numeric">343</td><td class="fp-td fp-td--numeric">283 × 150</td><td class="fp-td fp-td--numeric">245</td></tr>
+</tbody>
+</table>
+<div class="two" style="margin-top:16px">
+<table>
+<thead><tr><th class="fp-th">Panel part</th><th class="fp-th fp-th--numeric">px</th></tr></thead>
+<tbody>
+<tr><td class="fp-td">Card padding</td><td class="fp-td fp-td--numeric">10 / 12</td></tr>
+<tr><td class="fp-td">Header row height</td><td class="fp-td fp-td--numeric">24</td></tr>
+<tr><td class="fp-td">Swatch (title + chip + hover card)</td><td class="fp-td fp-td--numeric">12 × 3, r 2</td></tr>
+<tr><td class="fp-td">Y-axis gutter</td><td class="fp-td fp-td--numeric">34</td></tr>
+<tr><td class="fp-td">Plot height / x-axis band</td><td class="fp-td fp-td--numeric">150 / 18</td></tr>
+<tr><td class="fp-td">Series stroke / grid / axis line</td><td class="fp-td fp-td--numeric">1.5 / 1 / 1</td></tr>
+<tr><td class="fp-td">Assay marker (good / suspect)</td><td class="fp-td fp-td--numeric">r 2.6 filled / r 3.2 hollow</td></tr>
+<tr><td class="fp-td">Cursor line / dot / t-chip</td><td class="fp-td fp-td--numeric">1 / r 3 / 42 × 15</td></tr>
+<tr><td class="fp-td">Per-panel menu button</td><td class="fp-td fp-td--numeric">24 × 24</td></tr>
+</tbody>
+</table>
+<table>
+<thead><tr><th class="fp-th">Control</th><th class="fp-th fp-th--numeric">px</th></tr></thead>
+<tbody>
+<tr><td class="fp-td">Metric chip</td><td class="fp-td fp-td--numeric">h 26 · pad 0 4 0 8 · gap 6 · r 4</td></tr>
+<tr><td class="fp-td">Chip remove (×)</td><td class="fp-td fp-td--numeric">18 × 18 · r 3 · icon 12</td></tr>
+<tr><td class="fp-td">Add metric (dashed)</td><td class="fp-td fp-td--numeric">h 26 · pad 0 8 · r 4</td></tr>
+<tr><td class="fp-td">Segmented (presets, x-axis, layout)</td><td class="fp-td fp-td--numeric">h 30 outer · 24 inner · pad 2 · r 6/4</td></tr>
+<tr><td class="fp-td">Buttons</td><td class="fp-td fp-td--numeric">sm 28 · md 32 (header) · lg 36</td></tr>
+<tr><td class="fp-td">Top bar / nav item / rail item</td><td class="fp-td fp-td--numeric">44 / 30 / 32</td></tr>
+<tr><td class="fp-td">Metric picker</td><td class="fp-td fp-td--numeric">w 344 · list max-h 296 · row 28</td></tr>
+<tr><td class="fp-td">Hover card</td><td class="fp-td fp-td--numeric">w 304 · row 21 · pad 7 9 8</td></tr>
+<tr><td class="fp-td">Overflow menu / archive form</td><td class="fp-td fp-td--numeric">w 196 / 312 · item 30</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note" style="margin-top:8px">Panel and skeleton heights are identical, so nothing reflows when data arrives. At 375 the run name breaks at the underscore rather than shrinking below the type scale; the chip bar and the tab list scroll inside their own containers — the page never scrolls horizontally.</p>
+
+<h2>Tokens by element</h2>
+<table>
+<thead><tr><th class="fp-th">Element</th><th class="fp-th">Tokens</th></tr></thead>
+<tbody>
+<tr><td class="fp-td fp-td--strong">App background / page canvas</td><td class="fp-td fp-td--mono">--background</td></tr>
+<tr><td class="fp-td fp-td--strong">Sidebar / rail</td><td class="fp-td fp-td--mono">--sidebar, --sidebar-border, --sidebar-foreground; active item --sidebar-accent + --sidebar-accent-foreground</td></tr>
+<tr><td class="fp-td fp-td--strong">Top bar</td><td class="fp-td fp-td--mono">--card bg, --border bottom; search field --input border on --background; ⌘K hint --muted-foreground</td></tr>
+<tr><td class="fp-td fp-td--strong">Run name / status chip</td><td class="fp-td fp-td--mono">--foreground; Badge variant="completed" → --success on --success-bg, border --success 40%</td></tr>
+<tr><td class="fp-td fp-td--strong">Fact row, meta labels, footnotes</td><td class="fp-td fp-td--mono">--muted-foreground; separators --muted-foreground 55%</td></tr>
+<tr><td class="fp-td fp-td--strong">Compare (primary)</td><td class="fp-td fp-td--mono">--primary / --primary-foreground; hover mix 86% --foreground; press 78%</td></tr>
+<tr><td class="fp-td fp-td--strong">Export bundle (secondary)</td><td class="fp-td fp-td--mono">--secondary / --secondary-foreground, border --border</td></tr>
+<tr><td class="fp-td fp-td--strong">Overflow trigger / icon buttons</td><td class="fp-td fp-td--mono">ghost: transparent → --accent / --accent-foreground on hover</td></tr>
+<tr><td class="fp-td fp-td--strong">Archive confirm</td><td class="fp-td fp-td--mono">Input --input/--ring; confirm button --primary / --primary-foreground — archiving is reversible, so it is not destructive</td></tr>
+<tr><td class="fp-td fp-td--strong">Tabs</td><td class="fp-td fp-td--mono">rail --border; rest --muted-foreground; active --foreground + 2px --primary underline; counts mono --muted-foreground</td></tr>
+<tr><td class="fp-td fp-td--strong">Metric chip</td><td class="fp-td fp-td--mono">--card on --border, label --foreground, unit --muted-foreground, swatch --chart-1…8</td></tr>
+<tr><td class="fp-td fp-td--strong">Add metric (dashed = opt-in/add)</td><td class="fp-td fp-td--mono">border dashed --border → --primary on hover; label --primary; hover bg --accent</td></tr>
+<tr><td class="fp-td fp-td--strong">Segmented controls</td><td class="fp-td fp-td--mono">--card on --border; selected --accent / --accent-foreground</td></tr>
+<tr><td class="fp-td fp-td--strong">Checkbox “Show all 23 metrics”</td><td class="fp-td fp-td--mono">--input border, checked --primary + --primary-foreground glyph</td></tr>
+<tr><td class="fp-td fp-td--strong">Panel card</td><td class="fp-td fp-td--mono">--card, 1px --border, --radius-lg (8)</td></tr>
+<tr><td class="fp-td fp-td--strong">Grid lines / axis rule / tick labels</td><td class="fp-td fp-td--mono">--chart-grid / --border / --chart-axis</td></tr>
+<tr><td class="fp-td fp-td--strong">Series (by plot order in that chart)</td><td class="fp-td fp-td--mono"><span class="sw" style="background:var(--chart-1)"></span>--chart-1 <span class="sw" style="background:var(--chart-2)"></span>--chart-2 <span class="sw" style="background:var(--chart-3)"></span>--chart-3 <span class="sw" style="background:var(--chart-4)"></span>--chart-4 … 8 — never tied to run identity</td></tr>
+<tr><td class="fp-td fp-td--strong">Event rules + labels</td><td class="fp-td fp-td--mono">--event (1px solid, label 12px sans, rotated 90°)</td></tr>
+<tr><td class="fp-td fp-td--strong">Phase band</td><td class="fp-td fp-td--mono">production only, --event 4% — the batch phase 0–72 h stays --card</td></tr>
+<tr><td class="fp-td fp-td--strong">Linked cursor + t chip</td><td class="fp-td fp-td--mono">--primary line and chip, --primary-foreground text, dot ringed --card</td></tr>
+<tr><td class="fp-td fp-td--strong">Hover card</td><td class="fp-td fp-td--mono">--popover / --popover-foreground, --border, shadow --foreground 12%, --radius-md</td></tr>
+<tr><td class="fp-td fp-td--strong">Quality glyphs</td><td class="fp-td fp-td--mono">✓ --quality-good · ! --quality-suspect · ✕ --quality-bad (mono 700, glyph + label, never colour alone)</td></tr>
+<tr><td class="fp-td fp-td--strong">Popovers, menus, picker</td><td class="fp-td fp-td--mono">--popover, --border, shadow --foreground 18%, --radius-lg; item hover --accent</td></tr>
+<tr><td class="fp-td fp-td--strong">Skeleton blocks</td><td class="fp-td fp-td--mono">--muted, r 4 (plot block --muted 62%) — static, no pulse</td></tr>
+<tr><td class="fp-td fp-td--strong">Empty state</td><td class="fp-td fp-td--mono">--card, dashed --border, icon + sentence --muted-foreground, primary action --primary</td></tr>
+<tr><td class="fp-td fp-td--strong">Failure banner / failed panel</td><td class="fp-td fp-td--mono">--error on --error-bg, border --error 40%; retry = secondary button</td></tr>
+<tr><td class="fp-td fp-td--strong">Focus (all interactive)</td><td class="fp-td fp-td--mono">2px --ring outline, offset 2 (fields: 2px --ring 25% ring shadow)</td></tr>
+<tr><td class="fp-td fp-td--strong">Motion</td><td class="fp-td fp-td--mono">120ms ease on background/border/colour only</td></tr>
+</tbody>
+</table>
+<p class="note" style="margin-top:8px">Orange budget on this screen: event rules, event labels, phase bands. Nothing else — the header has no orange, and the one reserved <span class="m">--cta</span> is deliberately unspent, since Compare is chrome, not a campaign.</p>
+
+<h2>Parts<span>what an engineer builds each thing from</span></h2>
+<table>
+<thead><tr><th class="fp-th">Screen element</th><th class="fp-th">Part</th></tr></thead>
+<tbody>
+<tr><td class="fp-td">Sidebar, icon rail, 375 off-canvas nav</td><td class="fp-td fp-td--mono">shadcn Sidebar (Radix Collapsible for Analytics; Radix Dialog-based Sheet at 375)</td></tr>
+<tr><td class="fp-td">Breadcrumb, ⌘K search</td><td class="fp-td fp-td--mono">shadcn Breadcrumb · shadcn Command (cmdk) in Radix Dialog</td></tr>
+<tr><td class="fp-td">Status chip, quality chips</td><td class="fp-td fp-td--mono">DS Badge (variants completed / good / suspect / bad)</td></tr>
+<tr><td class="fp-td">Compare, Export bundle, Retry, Upload</td><td class="fp-td fp-td--mono">DS Button (primary / secondary / ghost)</td></tr>
+<tr><td class="fp-td">Overflow → Rename / Archive + inline reason</td><td class="fp-td fp-td--mono">Radix DropdownMenu.Root/Trigger/Content/Item; the archive step swaps Content for a form (DS Input + primary Button) — no nested Dialog</td></tr>
+<tr><td class="fp-td">Section tabs</td><td class="fp-td fp-td--mono">Radix Tabs.Root/List/Trigger (DS Tabs, underline, mono counts)</td></tr>
+<tr><td class="fp-td">Preset / x-axis / Panels–Overlay switches</td><td class="fp-td fp-td--mono">Radix ToggleGroup (single)</td></tr>
+<tr><td class="fp-td">“Show all 23 metrics”</td><td class="fp-td fp-td--mono">DS Checkbox (Radix Checkbox)</td></tr>
+<tr><td class="fp-td">Add metric picker</td><td class="fp-td fp-td--mono">Radix Popover.Content + shadcn Command (CommandInput / CommandGroup per family / CommandItem) + DS Checkbox; DS Input for search</td></tr>
+<tr><td class="fp-td">Panel</td><td class="fp-td fp-td--mono">shadcn Card + ECharts grid (one instance per panel, shared axisPointer group for the linked cursor)</td></tr>
+<tr><td class="fp-td">Per-panel menu (Export PNG, View as table)</td><td class="fp-td fp-td--mono">Radix DropdownMenu; “View as table” opens a Sheet with TanStack Table on a semantic &lt;table&gt; (DS Th/Td)</td></tr>
+<tr><td class="fp-td">Hover card</td><td class="fp-td fp-td--mono">ECharts tooltip formatter rendering the DS hover-card markup (Radix HoverCard for the keyboard path)</td></tr>
+<tr><td class="fp-td">Provenance on a point (sha, lot, mapping)</td><td class="fp-td fp-td--mono">DS Tooltip; longer provenance in DS Sheet</td></tr>
+<tr><td class="fp-td">Icons</td><td class="fp-td fp-td--mono">@tabler/icons-react, inline SVG, stroke 1.75–2</td></tr>
+</tbody>
+</table>
+
+<h2>Behaviour the screens assert</h2>
+<div class="two">
+<div>
+<ul>
+<li><b>Default view</b> — Growth preset, 4 panels: viable cell density, viability, titer, IVCD. “Show all 23 metrics” is opt-in and never the default.</li>
+<li><b>Shared x</b> — elapsed hours from inoculation, <span class="m">0–312 h</span>, identical domain on every panel; Clock time is a label swap, not a second axis.</li>
+<li><b>Linked cursor</b> — one <span class="m">t</span> for all panels (<span class="m">186.0 h</span> shown), with a mono t chip on each x-axis and one hover card, not four.</li>
+<li><b>Downsampling is disclosed</b> — “showing 800 of 5,214 points · extrema preserved” per online panel; assay panels say “offline, no downsampling”.</li>
+</ul>
+</div>
+<div>
+<ul>
+<li><b>Overlay</b> — one axis group, two y-axes maximum, and the footnote names the metrics that stay behind in Panels view.</li>
+<li><b>Loading</b> — skeleton reuses the exact panel grid; no motion.</li>
+<li><b>Partial failure</b> — failed panel keeps its frame, states the cause, offers Retry panel; a banner at the top counts the failures. Working panels keep rendering.</li>
+<li><b>Archive</b> — reason required, asked inline in the menu, naming the run; the run is never deleted.</li>
+</ul>
+</div>
+</div>
+
+<h2>Tabs, not a right inspector</h2>
+<p>Tabs win here. The signature of this product is the chart frame, and a 320–400px inspector costs the panel grid a whole column at 1440 (three panels become two) and all of it at 1024 — the run’s secondary information (assays, quality, mappings, events) is <em>read in bursts</em>, not held open while plotting. So: Overview · Data · Analysis · Assays · Quality · Mappings · Events as tabs, with counts in mono so the tab bar itself reports 26 assays, 3 quality flags, 23 mappings, 4 events without being opened. The inspector idea is kept for the one case it is genuinely better — a single object needs provenance while you keep working — where a right <b>Sheet</b> opens over the grid: “View as table” for one panel, and the assay-point detail (value, unit, quality, lot, mapping, file sha). At 375 the same Sheet is the pattern for navigation.</p>
+</div>
+</body>
+</html>

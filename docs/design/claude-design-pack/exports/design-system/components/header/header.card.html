@@ -1,0 +1,21 @@
+<!-- @dsCard group="Components" viewport="900x220" name="Page header" subtitle="Run title · status chip · fact row · Started/Ended/Duration · actions — no orange" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>body{padding:20px 24px;background:var(--background)}</style>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const {PageHeader,Badge,Button}=window.FermPlotDesignSystem_1d2a06;
+const DOTS=<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>;
+const Overflow=()=>{const [h,setH]=React.useState(false);
+  return <button type="button" aria-label="Run actions" title="Rename · Archive run…" onMouseEnter={()=>setH(true)} onMouseLeave={()=>setH(false)}
+    style={{width:32,height:32,display:'inline-flex',alignItems:'center',justifyContent:'center',border:'1px solid var(--border)',borderRadius:'var(--radius-md,6px)',background:h?'var(--accent)':'transparent',color:h?'var(--accent-foreground)':'var(--muted-foreground)',cursor:'pointer',transition:'background-color .12s ease,color .12s ease'}}>{DOTS}</button>;};
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <PageHeader title="fp-mab-411_singapore_1000" status={<Badge variant="completed"/>}
+    facts={["Process scale-up study",{label:"FP-MAB-411",mono:true},"Singapore MSAT",{label:"2 L",mono:true},{label:"CHO-DG44",mono:true}]}
+    meta={[{label:"Started",value:"19 Feb 2025, 20:00 SGT"},{label:"Ended",value:"4 Mar 2025, 20:00 SGT"},{label:"Duration",value:"13 d 0 h · 312 h"}]}
+    actions={<React.Fragment><Button variant="primary" size="md">Compare</Button><Button variant="secondary" size="md">Export bundle</Button><Overflow/></React.Fragment>}/>
+);
+</script></body></html>

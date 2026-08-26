@@ -1,0 +1,25 @@
+<!-- @dsCard group="Guidelines" viewport="700x400" name="How to use" subtitle="One-page token & rules reference" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../styles.css"><style>
+body{padding:14px 16px;font-family:var(--font-sans);color:var(--foreground);background:var(--background);font-size:11px;line-height:1.5}
+h2{font-size:11px;font-weight:600;margin:0 0 3px;color:var(--foreground)}
+.cols{column-count:3;column-gap:18px}
+section{break-inside:avoid;margin-bottom:10px}
+code{font-family:var(--font-mono);font-size:10px;color:var(--accent-foreground);background:none;padding:0}
+p{margin:0 0 3px;color:var(--muted-foreground)}
+.rules{border-top:1px solid var(--border);margin-top:4px;padding-top:8px;font-size:11px;color:var(--foreground)}
+.rules b{font-weight:600}
+</style></head><body>
+<div class="cols">
+<section><h2>Interactive (teal = all chrome)</h2><p><code>--primary --primary-foreground --ring --accent --accent-foreground --secondary --secondary-foreground --border --input --brand</code></p></section>
+<section><h2>Surfaces & text</h2><p><code>--background --foreground --card --card-foreground --popover --popover-foreground --muted --muted-foreground</code></p></section>
+<section><h2>Sidebar</h2><p><code>--sidebar --sidebar-foreground --sidebar-primary --sidebar-primary-foreground --sidebar-accent --sidebar-accent-foreground --sidebar-border --sidebar-ring</code></p></section>
+<section><h2>Reserved orange</h2><p><code>--event --cta --cta-foreground</code></p><p>Run events, phase markers, ONE cta per screen. Never a warning, never a chart series.</p></section>
+<section><h2>Semantic</h2><p><code>--success --success-bg --warning --warning-bg --error --error-bg --info --info-bg --destructive --destructive-foreground</code></p></section>
+<section><h2>Run status</h2><p><code>--status-running --status-running-bg --status-aborted --status-aborted-bg --status-neutral --status-neutral-bg</code></p><p>draft=neutral+dashed · pending=warning · running · completed=success · failed=error · aborted=brick · archived=neutral solid</p></section>
+<section><h2>Data quality</h2><p><code>--quality-good --quality-good-bg --quality-suspect --quality-suspect-bg --quality-bad --quality-bad-bg</code></p><p>Always glyph + label: ✓ good, ! suspect, ✕ bad.</p></section>
+<section><h2>Charts</h2><p><code>--chart-1 --chart-2 --chart-3 --chart-4 --chart-5 --chart-6 --chart-7 --chart-8 --chart-axis --chart-grid</code></p><p>Slots by plot order within a chart, never by run identity. Direct labels or legend mandatory.</p></section>
+<section><h2>Type</h2><p><code>--font-sans --font-mono --text-hero --text-body --text-mono --text-caption --weight-regular --weight-medium --weight-display</code></p><p>Geist UI 400/500, display 600. JetBrains Mono for hashes, lot numbers, units, numeric entry — always at --text-mono 13 (optical match for sans 14). Run names are Geist 500, never mono. Tabular numerals on every numeric column. Scale: 12 / 13 (mono only) / 14 / 30.</p></section>
+<section><h2>Radius</h2><p><code>--radius --radius-sm --radius-md --radius-lg --radius-xl</code></p><p>Base 0.5rem. Buttons/inputs md, cards lg, chips sm.</p></section>
+</div>
+<div class="rules"><b>Rules.</b> Teal <code>--primary</code> is every piece of interactive chrome. Neutrals are navy-biased, never pure grey. Borders carry structure; shadows only on floating layers; no gradients. Icons: Tabler, always inline SVG — never a webfont, never another set. Both themes shipped; default follows the OS (<code>.light</code>/<code>.dark</code> class overrides). Dialog interrupts, Sheet accompanies. Units live in table headers, in mono.</div>
+</body></html>

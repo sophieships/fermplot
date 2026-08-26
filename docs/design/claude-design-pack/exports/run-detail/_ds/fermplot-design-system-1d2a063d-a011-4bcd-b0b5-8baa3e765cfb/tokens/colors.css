@@ -1,0 +1,162 @@
+/* fermPlot — Direction C "Hybrid Instrument". Source of truth: uploads/hybrid-instrument-theme.css (validated 2026-08-25).
+   Policy: --primary (teal) = ALL interactive chrome. --event / --cta (orange) are reserved for
+   run events, phase markers, and the single primary CTA per screen. Orange is never a warning;
+   warning is --warning (yellow-amber). Accent colours never appear as chart series.
+   Chart slots are assigned BY PLOT ORDER within one chart, never by run identity;
+   direct labels or a legend are mandatory (chart-4 is 3.2:1 on white). */
+:root {
+  --background: #f2f6f7;
+  --foreground: #283749;
+  --card: #ffffff;
+  --card-foreground: #283749;
+  --popover: #ffffff;
+  --popover-foreground: #283749;
+  --primary: #1d6b62;
+  --primary-foreground: #ffffff;
+  --secondary: #e7edee;
+  --secondary-foreground: #283749;
+  --muted: #e8eef0;
+  --muted-foreground: #57646f;
+  --accent: #e3efed;
+  --accent-foreground: #155a50;
+  --destructive: #c03434;
+  --destructive-foreground: #ffffff;
+  --border: #dbe3e7;
+  --input: #dbe3e7;
+  --ring: #1d6b62;
+  --brand: var(--primary);   /* the product mark (#562) reads --brand; C recolours it teal */
+
+  --sidebar: #eef3f4;
+  --sidebar-foreground: #283749;
+  --sidebar-primary: #1d6b62;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e3efed;
+  --sidebar-accent-foreground: #155a50;
+  --sidebar-border: #dbe3e7;
+  --sidebar-ring: #1d6b62;
+
+  /* Reserved orange — events/phase markers (3:1 graphical) and the one CTA (AA text) */
+  --event: #db7028;
+  --cta: #b45114;
+  --cta-foreground: #ffffff;
+
+  /* Status — text color on its tint (all >= 4.5:1) */
+  --success: #1e7a43;
+  --success-bg: #e0f4e7;
+  --warning: #8a6210;          /* yellow-amber, never orange */
+  --warning-bg: #fbf3dd;
+  --error: #c03434;
+  --error-bg: #fce8e8;
+  --info: #1d5fa8;
+  --info-bg: #e3eefb;
+
+  /* Run statuses beyond the semantic four */
+  --status-running: #1e63b4;
+  --status-running-bg: #e1edfb;
+  --status-aborted: #9a3412;
+  --status-aborted-bg: #f9e9e1;
+  --status-neutral: #57646f;   /* draft (dashed border) + archived (solid) */
+  --status-neutral-bg: #e8eef0;
+
+  /* Data quality — always icon + label, never color alone */
+  --quality-good: #1e7a43;
+  --quality-good-bg: #e0f4e7;
+  --quality-suspect: #8a6210;
+  --quality-suspect-bg: #fbf3dd;
+  --quality-bad: #c03434;
+  --quality-bad-bg: #fce8e8;
+
+  /* Charts — 8 categorical slots, assigned BY SLOT ORDER within one chart (first plotted
+     series = chart-1). Validated 2026-08-25 with the dataviz validator, adjacent-pair mode:
+       validate_palette.py "#2a78d6,#3a8f00,#d6409f,#b8860b,#7c4dff,#8a6a00,#00879e,#e34948" --mode light --surface "#ffffff"  → ALL CHECKS PASS
+       (chart-4 is 3.2:1 on white / 2.99:1 on the canvas — direct labels or a legend are mandatory)
+     The original "4 families × 2 tints" set failed CVD separation in both themes and was replaced.
+     No 8-colour set passes all-pairs, so colour is never tied to a global run identity. */
+  --chart-1: #2a78d6;
+  --chart-2: #3a8f00;
+  --chart-3: #d6409f;
+  --chart-4: #b8860b;
+  --chart-5: #7c4dff;
+  --chart-6: #8a6a00;
+  --chart-7: #00879e;
+  --chart-8: #e34948;
+  --chart-axis: #64707a;
+  --chart-grid: #e3eaec;
+
+  --radius: 0.5rem;
+}
+/* Explicit dark theme (class) */
+.dark {
+  --background: #0f1720;
+  --foreground: #dce5ea;
+  --card: #16212c;
+  --card-foreground: #dce5ea;
+  --popover: #16212c;
+  --popover-foreground: #dce5ea;
+  --primary: #4fb3a0;
+  --primary-foreground: #0f1720;
+  --secondary: #1f2b36;
+  --secondary-foreground: #dce5ea;
+  --muted: #1c2731;
+  --muted-foreground: #8fa0ad;
+  --accent: #17332f;
+  --accent-foreground: #79c9b8;
+  --destructive: #f08c8c;
+  --destructive-foreground: #0f1720;
+  --border: #24313d;
+  --input: #24313d;
+  --ring: #4fb3a0;
+  --brand: var(--primary);
+
+  --sidebar: #0d141c;
+  --sidebar-foreground: #dce5ea;
+  --sidebar-primary: #4fb3a0;
+  --sidebar-primary-foreground: #0f1720;
+  --sidebar-accent: #17332f;
+  --sidebar-accent-foreground: #79c9b8;
+  --sidebar-border: #24313d;
+  --sidebar-ring: #4fb3a0;
+
+  --event: #dd7733;
+  --cta: #e08a48;
+  --cta-foreground: #0f1720;
+
+  --success: #6fce93;
+  --success-bg: #143022;
+  --warning: #dfc06a;
+  --warning-bg: #322a12;
+  --error: #f08c8c;
+  --error-bg: #3a1a1a;
+  --info: #7cb5f0;
+  --info-bg: #152a44;
+
+  --status-running: #7cb5f0;
+  --status-running-bg: #152a44;
+  --status-aborted: #e89a6e;
+  --status-aborted-bg: #341f12;
+  --status-neutral: #8fa0ad;
+  --status-neutral-bg: #1f2b36;
+
+  --quality-good: #6fce93;
+  --quality-good-bg: #143022;
+  --quality-suspect: #dfc06a;
+  --quality-suspect-bg: #322a12;
+  --quality-bad: #f08c8c;
+  --quality-bad-bg: #3a1a1a;
+
+  /* Dark charts — validated: validate_palette.py "#3a84dc,#44a828,#d0529f,#b98c0c,#8b73ec,#9c7d16,#189bb6,#dd5252" --mode dark --surface "#16212c" → ALL CHECKS PASS */
+  --chart-1: #3a84dc;
+  --chart-2: #44a828;
+  --chart-3: #d0529f;
+  --chart-4: #b98c0c;
+  --chart-5: #8b73ec;
+  --chart-6: #9c7d16;
+  --chart-7: #189bb6;
+  --chart-8: #dd5252;
+  --chart-axis: #8fa0ad;
+  --chart-grid: #212d38;
+}
+/* Default is system: a consuming page follows the OS unless it sets .light/.dark.
+   Implemented without duplicating token declarations (the :root/.dark blocks above are the
+   only token scopes): this tiny inline-safe snippet is shipped in tokens/theme-default.js,
+   and styles.css consumers who cannot run JS can simply set class="dark" themselves. */

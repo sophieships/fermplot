@@ -1,0 +1,42 @@
+<!-- @dsCard group="Components" viewport="820x620" name="Chart frame, metric panel & hover card" subtitle="Axis/grid geometry, unit-in-title, event + phase, linked cursor, footnote vs failure" -->
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>body{padding:14px 16px;background:var(--background)}.grid{display:grid;grid-template-columns:373px 373px;gap:16px;align-items:start}.lbl{font-size:11px;color:var(--muted-foreground);margin:0 0 6px}</style>
+</head><body><div id="root"></div>
+<script type="text/babel">
+const {ChartFrame,MetricPanel,HoverCard}=window.FermPlotDesignSystem_1d2a06;
+const vcd=Array.from({length:53},(_,i)=>{const t=i*6;return [t,0.5+21.5/(1+Math.exp(-(t-120)/34))-(t>250?(t-250)*0.03:0)];});
+const assay=[[24,1.1,"good"],[72,3.7,"good"],[120,10.2,"good"],[168,17.9,"suspect"],[216,20.8,"good"],[264,21.6,"good"],[300,20.9,"good"]];
+ReactDOM.createRoot(document.getElementById('root')).render(<div>
+<div className="grid">
+  <div><p className="lbl">online panel · event rule + production phase band + linked cursor (t chip on the axis band) · downsampling footnote</p>
+  <MetricPanel title="viable cell density" unit="10⁶ cells/mL" swatch="var(--chart-1)" onMenu={()=>{}}
+    footnote="showing 800 of 5,214 points · extrema preserved">
+    <ChartFrame width={313} xDomain={[0,312]} yDomain={[0,26]}
+      xTicks={[{v:0},{v:72},{v:144},{v:216},{v:288}]} yTicks={[{v:0},{v:8},{v:16},{v:24}]}
+      series={[{points:vcd,label:"viable cell density",slot:1}]}
+      events={[{x:72,label:"feed start"}]} phases={[{from:72,to:312,label:"production"}]}
+      cursor={{x:186,label:"186 h",dots:[{y:0.5+21.5/(1+Math.exp(-(186-120)/34))}]}}/>
+  </MetricPanel></div>
+  <div><p className="lbl">assay panel · offline markers (good filled r2.6 / suspect hollow r3.2), never downsampled</p>
+  <MetricPanel title="titer" unit="g/L" swatch="var(--chart-3)" onMenu={()=>{}} footnote="offline, no downsampling">
+    <ChartFrame width={313} xDomain={[0,312]} yDomain={[0,24]}
+      xTicks={[{v:0},{v:72},{v:144},{v:216},{v:288}]} yTicks={[{v:0},{v:8},{v:16}]}
+      markers={assay.map(([x,y,q])=>({x,y,quality:q,slot:3}))}
+      series={[]} phases={[{from:72,to:312}]}/>
+  </MetricPanel></div>
+  <div><p className="lbl">partial failure · frame kept, cause stated, retry offered, footnote kept — siblings keep rendering</p>
+  <MetricPanel title="IVCD" unit="10⁶ cells·h/mL" swatch="var(--chart-4)" error="Query timed out after 30 s" onRetry={()=>{}} footnote="no data rendered · last good load 4 min ago"/></div>
+  <div><p className="lbl">one hover card for ALL panels at the shared t — mono values, unit in muted 12, flag explained in the footer</p>
+  <HoverCard title="t = 186.0 h" meta="27 Feb 2025, 14:00 SGT" rows={[
+    {slot:1,label:"viable cell density",value:"21.4",unit:"10⁶ cells/mL"},
+    {slot:2,label:"viability",value:"96.8",unit:"%",quality:"suspect"},
+    {slot:3,label:"titer",value:"3.42",unit:"g/L",quality:"good"},
+    {slot:4,label:"IVCD",value:"2,481",unit:"10⁶ cells·h/mL"}]}
+    footer={<React.Fragment><span style={{fontFamily:'var(--font-mono)',fontWeight:700,color:'var(--quality-good)'}}>✓</span> good · <span style={{fontFamily:'var(--font-mono)',fontWeight:700,color:'var(--quality-suspect)'}}>!</span> suspect — viability point flagged by range rule</React.Fragment>}/></div>
+</div>
+</div>);
+</script></body></html>
