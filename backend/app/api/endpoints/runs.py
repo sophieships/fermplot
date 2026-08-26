@@ -243,14 +243,20 @@ def _run_discovery_filters(
             normalized_statuses.append(normalized_status)
     after_bound = _parse_started_bound(started_after, "started_after")
     before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
+    # `>=`, not `>`: the upper bound is exclusive, and a date-only one has already been
+    # advanced to the following midnight, so equal bounds are an empty window rather than
+    # a narrow one. `after=2026-08-24&before=2026-08-23` — inverted by a day — landed on
+    # exactly that equality and answered 200 with no runs, which reads as "the workspace
+    # has none" rather than "that window is backwards". Same-day
+    # `after=X&before=X` still asks for X's 24 hours, because the upper bound is X+1.
     if (
         after_bound is not None
         and before_bound is not None
-        and after_bound > before_bound
+        and after_bound >= before_bound
     ):
         raise HTTPException(
             status_code=422,
-            detail="started_after must be less than or equal to started_before",
+            detail="started_after must be earlier than started_before",
         )
     normalized_tags: list[str] = []
     for raw_tag in tag or []:

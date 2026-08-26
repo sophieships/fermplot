@@ -188,9 +188,25 @@ def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
         _bounds(value, None)
 
 
+# `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper
+# bound advances to 2026-08-24 before the comparison — so the old `>` check saw two equal
+# instants, let the window through, and the exclusive `<` returned nothing. A reader saw
+# "no runs match these filters" where the honest answer was that the dates are backwards.
+def test_discovery_rejects_a_window_inverted_by_a_single_day():
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+        _bounds("2026-08-24", "2026-08-23")
+
+
+# The same equality, reached by an instant rather than by the day's rounding: a window
+# with no width cannot hold a run either.
+def test_discovery_rejects_identical_instant_bounds():
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
+        _bounds("2026-08-24T10:00:00Z", "2026-08-24T10:00:00Z")
+
+
 def test_discovery_rejects_an_inverted_started_window():
     """An empty-by-construction window is a client bug, not an empty list."""
-    with pytest.raises(HTTPException, match="started_after must be less than"):
+    with pytest.raises(HTTPException, match="started_after must be earlier than"):
         _run_discovery_filters(
             status=None,
             started_after="2025-07-01",
