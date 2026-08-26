@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
-import { defaultAxisAssignment } from '../run-time-series-layout';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
@@ -56,6 +56,18 @@ describe('runEventMarkers', () => {
     expect(
       runEventMarkers(fourUnitRun, [event({ id: 'e3', event_ts_utc: null })], RUN_START)
     ).toEqual([]);
+  });
+
+  // The span is read with a single pass, not `Math.min(...times)`: a spread past ~125k
+  // arguments throws RangeError, and this call sits above the per-panel boundary.
+  it('finds the plotted span of a run too long to spread onto the stack', () => {
+    const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
+    const longRun = { ...fourUnitRun, unified_time, variables: [] };
+
+    expect(runEventMarkers(longRun, EVENTS, RUN_START)).toEqual([
+      { hours: 0, label: 'Inoculation' },
+      { hours: 2, label: 'Feed start' },
+    ]);
   });
 
   // A marker outside the plotted span would rescale the whole chart to reach it,

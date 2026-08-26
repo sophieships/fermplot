@@ -2,6 +2,7 @@ import type {
   MetricPanelAssayPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
+import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type {
@@ -54,8 +55,7 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
     data.unified_time.length > 0
       ? data.unified_time
       : data.variables.flatMap((variable) => variable.times);
-  if (times.length === 0) return null;
-  return [Math.min(...times), Math.max(...times)];
+  return numericExtent(times);
 }
 
 /**

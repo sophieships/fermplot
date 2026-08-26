@@ -57,6 +57,18 @@ describe('sharedXDomain', () => {
   it('is null for a run with no plottable point at all', () => {
     expect(sharedXDomain(response({ unified_time: [], variables: [] }))).toBeNull();
   });
+
+  // This used to be `Math.min(...times)`, which throws RangeError past ~125k arguments --
+  // above the per-panel boundary, so the whole tab went, for exactly the runs with the
+  // most data in them.
+  it('reads the domain of a run too long to spread onto the stack', () => {
+    const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
+
+    expect(sharedXDomain(response({ unified_time, variables: [] }))).toEqual([
+      0,
+      199_999 * 0.01,
+    ]);
+  });
 });
 
 describe('panelFootnote', () => {

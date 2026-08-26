@@ -1,5 +1,6 @@
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
+import { numericExtent } from '@/lib/numeric-extent';
 import { humanizeCode } from '@/lib/status';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 
@@ -30,8 +31,7 @@ export interface RunEventMarker {
 function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =
     data.unified_time.length > 0 ? data.unified_time : data.variables.flatMap((v) => v.times);
-  if (times.length === 0) return null;
-  return [Math.min(...times), Math.max(...times)];
+  return numericExtent(times);
 }
 
 /**
