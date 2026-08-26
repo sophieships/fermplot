@@ -342,6 +342,11 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisLabel: {
         ...labelStyle,
         hideOverlap: true,
+        // The domain end is a hard `max`, so ECharts draws its label *and* the last round
+        // tick, and at 313px they collide into `60 64`. The design labels neither the max
+        // nor anything past the last round hour; the min stays, because `0 h` is where
+        // every panel of the row starts and the shared axis is read from it.
+        showMaxLabel: false,
         formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.runStartMs),
       },
       // The cursor, declared on the axis rather than under `tooltip`: a pointer configured

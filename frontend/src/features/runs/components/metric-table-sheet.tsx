@@ -75,7 +75,10 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
       helper.columns([
       helper.accessor('hours', {
         id: 't',
-        header: 't h',
+        // Mono, per the type scale: `t h` is a symbol and its unit, and the spec puts
+        // units in JetBrains Mono wherever they appear -- panel titles, chips, and a
+        // table's header. It also sits directly above a mono column of numbers.
+        header: () => <span className="font-mono">t h</span>,
         cell: ({ getValue }) => getValue().toFixed(1),
       }),
       ...(runStartMs !== null
@@ -89,7 +92,14 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
         : []),
       helper.accessor('value', {
         id: 'value',
-        header: unit ? `${panel?.name ?? 'Value'} ${unit}` : (panel?.name ?? 'Value'),
+        // The name in the UI face, the unit in mono beside it -- the same two slots the
+        // panel header uses, so the sheet and the card it opened from read alike.
+        header: () => (
+          <>
+            {panel?.name ?? 'Value'}
+            {unit && <span className="ml-1 font-mono font-normal">{unit}</span>}
+          </>
+        ),
         cell: ({ getValue }) => formatMeasurementValue(getValue()),
       }),
       ...(showQuality

@@ -119,7 +119,10 @@ export function MetricPicker({ metrics, selected, onApply }: MetricPickerProps) 
                     />
                     <span className="truncate">{metric.name}</span>
                     <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                      {unit ?? '—'}
+                      {/* Empty, not a dash: pH and OD are dimensionless by nature, which
+                          is not the same as a unit nobody recorded. The chip and the panel
+                          title print nothing for them, and this row is read beside both. */}
+                      {unit}
                     </span>
                   </label>
                 );

@@ -325,6 +325,18 @@ describe('buildMetricPanelOption', () => {
     expect(labels[1].x).toBeLessThan(rules[1]);
   });
 
+  // `max` is hard, so ECharts labels the domain end as well as the last round hour, and
+  // at 313px they touch: `60 64`. The design labels neither.
+  it('does not label the domain end, and keeps the one at t = 0', () => {
+    const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 64] })));
+    const ticks = [...svg.matchAll(/font-family: monospace;[^>]*>([^<]+)</g)].map(
+      (match) => match[1]
+    );
+
+    expect(ticks).toContain('0');
+    expect(ticks).not.toContain('64');
+  });
+
   it('keeps every tick inside the panel it is drawn in', () => {
     const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
     const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"/g)].map((match) => Number(match[1]));
