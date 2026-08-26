@@ -254,6 +254,9 @@ export function CohortPanelGrid({
             hours={cursorHours}
             runStartMs={runStartMs}
             xMode={xMode}
+            // The subtitle below names the metric and its unit; a row is a run, and
+            // repeating the unit on each of them says the same thing six times.
+            showRowUnits={false}
             subtitle={
               <>
                 {hovered.name}

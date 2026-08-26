@@ -47,6 +47,14 @@ interface MetricHoverCardProps {
    * on Run detail each row already carries its own metric name and this stays empty.
    */
   subtitle?: React.ReactNode;
+  /**
+   * Whether each row repeats its own unit beside the value.
+   *
+   * On Run detail a row *is* a metric, and `g/L` belongs to the number next to it. On a
+   * cohort panel every row is a run of the one metric the subtitle already names in mono,
+   * so six rows reading `1.427 g/L` print one fact six more times.
+   */
+  showRowUnits?: boolean;
 }
 
 /**
@@ -68,6 +76,7 @@ export function MetricHoverCard({
   position,
   xMode = 'relative',
   subtitle,
+  showRowUnits = true,
 }: MetricHoverCardProps) {
   // Narrowed by the predicate, so the footer can name each row's *own* quality: a card
   // holding one suspect and one bad reading used to take the first one's word for both.
@@ -101,7 +110,7 @@ export function MetricHoverCard({
         </div>
       )}
       {rows.map((row) => {
-        const unit = formatUnitSymbol(row.unit);
+        const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
         const quality = row.quality ? QUALITY_META[row.quality] : null;
         return (
           <div
