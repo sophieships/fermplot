@@ -13,7 +13,7 @@ import * as echarts from 'echarts/core';
 import type { ECharts } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,7 +85,11 @@ export function MetricPanel({
   const theme = useChartTheme();
   const instanceRef = useRef<ECharts | null>(null);
   const unit = formatUnitSymbol(chart.unit);
-  const option = buildMetricPanelOption({ ...chart, theme });
+  // Memoised, and the caller keeps `chart` stable across a hover: `echarts-for-react`
+  // deep-compares `option` and calls `setOption(notMerge)` when it differs, which costs
+  // the reader their zoom. Formatters are functions, so a rebuilt option never compares
+  // equal — the memo is what makes "unchanged" possible at all.
+  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
 
   const onChartReady = useCallback(
     (instance: ECharts) => {
@@ -98,16 +102,26 @@ export function MetricPanel({
     [groupId]
   );
 
-  const events = {
-    updateAxisPointer: (event: UpdateAxisPointerEvent) => {
-      const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
-      // Reported from whichever panel the pointer moved over *and* from the panels the
-      // group forwarded it to — every one of them carries the same t, so the grid can take
-      // the first to arrive without asking which panel it came from.
-      onCursorChange?.(x ? Number(x.value) : null);
-    },
-    globalout: () => onCursorChange?.(null),
-  };
+  // Through a ref, so the object below never changes identity. `echarts-for-react`
+  // disposes and re-creates the whole instance when `onEvents` is not deep-equal to the
+  // previous one (`lib/core.js:39-45`), and two closures never are — so an inline handler
+  // rebuilt the chart on every mousemove, which is why the axis pointer never survived
+  // long enough to be seen.
+  const cursorRef = useRef(onCursorChange);
+  cursorRef.current = onCursorChange;
+  const events = useMemo(
+    () => ({
+      updateAxisPointer: (event: UpdateAxisPointerEvent) => {
+        const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
+        // Reported from whichever panel the pointer moved over *and* from the panels the
+        // group forwarded it to — every one of them carries the same t, so the grid can
+        // take the first to arrive without asking which panel it came from.
+        cursorRef.current?.(x ? Number(x.value) : null);
+      },
+      globalout: () => cursorRef.current?.(null),
+    }),
+    []
+  );
 
   return (
     <section

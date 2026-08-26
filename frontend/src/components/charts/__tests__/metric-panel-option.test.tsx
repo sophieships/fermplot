@@ -225,18 +225,25 @@ describe('buildMetricPanelOption', () => {
     expect(option.tooltip).toMatchObject({ trigger: 'axis', showContent: false });
   });
 
-  it('paints the cursor and its chip in --primary', () => {
+  it('paints the cursor and its chip in --primary, on the axis itself', () => {
+    // On the x axis and not under `tooltip`: a pointer configured through the tooltip is
+    // collected only while that tooltip is a live component, and this one shows no
+    // content at all.
     const option = buildMetricPanelOption(input());
     const pointer = (
-      option.tooltip as unknown as {
+      option.xAxis as unknown as {
         axisPointer: {
-          lineStyle: { color: string };
+          show: boolean;
+          lineStyle: { color: string; type: string };
           label: { backgroundColor: string; color: string };
         };
       }
     ).axisPointer;
 
+    expect(pointer.show).toBe(true);
     expect(pointer.lineStyle.color).toBe(TEST_CHART_THEME.primary);
+    // Solid: ECharts' own default is dashed, which at panel size reads as a gapped series.
+    expect(pointer.lineStyle.type).toBe('solid');
     expect(pointer.label.backgroundColor).toBe(TEST_CHART_THEME.primary);
     expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
   });

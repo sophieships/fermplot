@@ -128,7 +128,7 @@ export function MetricPicker({ metrics, selected, onApply }: MetricPickerProps) 
           ))}
         </div>
         <div className="flex items-center gap-2 border-t px-2.5 py-2">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs whitespace-nowrap text-muted-foreground">
             <span className="font-mono tabular-nums">{draft.length}</span> of{' '}
             <span className="font-mono tabular-nums">{metrics.length}</span> plotted · max{' '}
             <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span>

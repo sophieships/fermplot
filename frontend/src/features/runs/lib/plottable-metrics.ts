@@ -1,3 +1,4 @@
+import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 
 /**
@@ -73,4 +74,24 @@ export function filterMetrics(
     (metric) =>
       metric.name.toLowerCase().includes(needle) || metric.code.toLowerCase().includes(needle)
   );
+}
+
+/**
+ * A metric's name with a trailing copy of its own unit removed.
+ *
+ * Display names are written by the ingest, not by the catalog, and many of them carry the
+ * unit the column header carried: `Product Concentration (g/L)`. The panel header, the
+ * chip and the table put the unit in their own mono slot beside the name, so the raw name
+ * reads `Product Concentration (g/L) g/L` — one fact, twice, in two typefaces.
+ *
+ * Only an exact match is dropped, compared after `formatUnitSymbol` so `(C)` and `°C` are
+ * the same unit. `Optical Density (600nm)` keeps its parenthesis, because `600nm` is not
+ * what that metric is measured in — it is part of what the metric *is*.
+ */
+export function metricNameWithoutUnit(name: string, unit: string | null): string {
+  const symbol = formatUnitSymbol(unit);
+  if (!symbol) return name;
+  const trailing = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(name);
+  if (!trailing) return name;
+  return formatUnitSymbol(trailing[2]) === symbol ? trailing[1] : name;
 }

@@ -111,6 +111,10 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
 
   const band = useMemo(() => productionBand(phases, runStartMs), [phases, runStartMs]);
 
+  // Memoised because it reaches the panels: a fresh tuple on every render would rebuild
+  // every ECharts option under the cursor.
+  const domain = useMemo(() => (data ? sharedXDomain(data) : null), [data]);
+
   const panels: MetricPanelSpec[] = useMemo(() => {
     if (!data) return [];
     return selectedMetrics.map((metric) => {
@@ -131,7 +135,6 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
   const exportPanel = useCallback(
     async (slot: number) => {
       const panel = panels[slot];
-      const domain = data ? sharedXDomain(data) : null;
       if (!panel || !domain) return;
       try {
         setExportError(null);
@@ -164,7 +167,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
         );
       }
     },
-    [panels, data, runId, markers, band, plot.xMode, runStartMs]
+    [panels, data, domain, runId, markers, band, plot.xMode, runStartMs]
   );
 
   if (loading) return <DataTabSkeleton />;
@@ -186,7 +189,6 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
     );
   }
 
-  const domain = sharedXDomain(data);
   if (!domain) {
     return <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />;
   }

@@ -9,6 +9,7 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import { type RunEventMarker, runEventMarkLine, RUN_EVENT_SERIES_ID } from './run-event-markers';
 
@@ -38,8 +39,21 @@ export type MetricPanelOption = ComposeOption<
 export const PANEL_PLOT_HEIGHT_PX = 150;
 /** Band below the plot for the x tick labels and the cursor chip. */
 export const PANEL_X_AXIS_BAND_PX = 18;
-/** Gutter left of the plot for the y tick labels. */
-export const PANEL_Y_GUTTER_PX = 34;
+/**
+ * Gutter left of the plot for the y tick labels.
+ *
+ * The design says 34, sized to its four example metrics — all of them with round ranges
+ * and two-digit ticks. Real fermPlot data does not oblige: a controlled variable is a
+ * *flat* series, and `scale: true` on a flat series gives ECharts a degenerate extent
+ * which it nices into `36.98 / 37.00 / 37.02`. Five glyphs of mono at 12px do not fit in
+ * 34px, and `containLabel: false` clips rather than shrinks — a temperature axis read
+ * `6.98`, which is not a wrong layout, it is a wrong number.
+ *
+ * 44 fits five glyphs. Fixed rather than measured, because a gutter that varied per panel
+ * would put each panel's `0 h` at a different screen x and the row would stop reading
+ * across.
+ */
+export const PANEL_Y_GUTTER_PX = 44;
 /** Room above the plot, so a rotated event label is not clipped by the canvas edge. */
 const PANEL_TOP_PX = 8;
 const PANEL_RIGHT_PX = 8;
@@ -170,7 +184,12 @@ function panelAnnotationSeries(
     // 1px solid rather than the comparison chart's dashed 1.5: at 313x150 a dashed rule
     // reads as a dotted series, and there are four of them on every panel of the grid.
     ...(markLine
-      ? { markLine: { ...markLine, lineStyle: { ...markLine.lineStyle, type: 'solid', width: 1 } } }
+      ? {
+          markLine: {
+            ...markLine,
+            lineStyle: { ...markLine.lineStyle, type: 'solid', width: 1 },
+          },
+        }
       : {}),
     ...(markArea ? { markArea } : {}),
   };
@@ -242,22 +261,6 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     tooltip: {
       trigger: 'axis',
       showContent: false,
-      axisPointer: {
-        type: 'line',
-        lineStyle: { color: theme.primary, width: 1 },
-        label: {
-          show: true,
-          backgroundColor: theme.primary,
-          color: theme.primaryForeground,
-          fontFamily: theme.mono,
-          fontSize: PANEL_LABEL_SIZE_PX,
-          padding: [2, 4],
-          formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.runStartMs)}${
-              input.xMode === 'relative' ? ' h' : ''
-            }`,
-        },
-      },
     },
     // Zoom on one panel reaches the others through the connected group. Shift-scroll, not
     // scroll: a wheel over a grid of panels is the reader scrolling the page.
@@ -287,6 +290,30 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         hideOverlap: true,
         formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.runStartMs),
       },
+      // The cursor, declared on the axis rather than under `tooltip`: a pointer configured
+      // through the tooltip is only collected while that tooltip is a live component, and
+      // this one has no content to show. On the axis it is the axis's own pointer, and the
+      // group forwards it to every sibling panel.
+      axisPointer: {
+        show: true,
+        type: 'line',
+        snap: true,
+        // Solid, per the design. ECharts' own default is dashed, which on a panel this
+        // size is hard to tell from a series drawn with a gap.
+        lineStyle: { color: theme.primary, width: 1, type: 'solid' },
+        label: {
+          show: true,
+          backgroundColor: theme.primary,
+          color: theme.primaryForeground,
+          fontFamily: theme.mono,
+          fontSize: PANEL_LABEL_SIZE_PX,
+          padding: [2, 4],
+          formatter: ({ value }: { value: string | number | Date }) =>
+            `${panelXAxisLabel(Number(value), input.xMode, input.runStartMs)}${
+              input.xMode === 'relative' ? ' h' : ''
+            }`,
+        },
+      },
     },
     yAxis: {
       // Rule 2: the extent is the metric's own. pH lives in 6.6-7.2 and a zero anchor
@@ -296,7 +323,16 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       splitLine: { lineStyle: { color: theme.grid } },
       axisTick: { show: false },
       axisLine: { show: false },
-      axisLabel: { ...labelStyle, showMinLabel: false },
+      axisLabel: {
+        ...labelStyle,
+        showMinLabel: false,
+        // Rule 3: four significant figures, so a raw float never reaches an axis. A label
+        // that still will not fit truncates visibly rather than being sliced by the canvas
+        // edge into a different number.
+        formatter: (value: number) => formatMeasurementValue(value),
+        width: PANEL_Y_GUTTER_PX - 8,
+        overflow: 'truncate',
+      },
       // One chip, on the axis the cursor is read against.
       axisPointer: { show: false },
     },
@@ -306,9 +342,12 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         name: input.metricName,
         type: 'line',
         data: input.points.map(([hours, value]) => [hours, value]),
-        // A panel is 313px wide and a decimated series still holds hundreds of samples;
-        // markers would be a band, not points.
+        // A panel is ~313px wide and a decimated series still holds hundreds of samples;
+        // markers would be a band, not points. The one under the cursor is still drawn —
+        // that is the dot the design puts on the linked cursor — so it is sized here.
         showSymbol: false,
+        symbol: 'circle',
+        symbolSize: 6,
         lineStyle: { width: 1.5 },
         itemStyle: { color },
         emphasis: {

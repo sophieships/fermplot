@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { Skeleton } from '@/components/ui/skeleton';
+import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { overlayAxisGroup } from '@/features/runs/lib/run-panel-data';
 import { formatUnitSymbol } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -78,7 +79,9 @@ export function RunOverlayChart({
               className="h-[3px] w-3 rounded-[2px]"
               style={{ backgroundColor: slotColor(plotted.indexOf(group[0])) }}
             />
-            {group.map((variable) => variable.variable_display_name).join(', ')}
+            {group
+              .map((variable) => metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null))
+              .join(', ')}
             {group[0]?.unit && (
               <span className="font-mono text-muted-foreground">
                 {formatUnitSymbol(group[0].unit)}
@@ -101,7 +104,11 @@ export function RunOverlayChart({
         {leftBehind.length > 0 && (
           <>
             {' '}
-            {leftBehind.map((variable) => variable.variable_display_name).join(', ')}{' '}
+            {leftBehind
+              .map((variable) =>
+                metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)
+              )
+              .join(', ')}{' '}
             {leftBehind.length === 1 ? 'stays' : 'stay'} in Panels view.
           </>
         )}

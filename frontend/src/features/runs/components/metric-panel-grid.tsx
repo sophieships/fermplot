@@ -1,7 +1,7 @@
 'use client';
 
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
@@ -100,6 +100,26 @@ export function MetricPanelGrid({
   // Only panels still on screen: removing a chip must not leave its failure in the count.
   const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
 
+  // One object per panel, rebuilt only when the figure changes. Moving the cursor
+  // re-renders this grid, and a fresh `chart` prop each time would rebuild every panel's
+  // ECharts option — and, through `onEvents`, the instance itself.
+  const charts = useMemo(
+    () =>
+      panels.map((panel, slot) => ({
+        metricName: panel.name,
+        unit: panel.unit,
+        points: panel.points,
+        assayPoints: panel.assayPoints,
+        events,
+        productionBand,
+        xDomain,
+        xMode,
+        runStartMs,
+        slot,
+      })),
+    [panels, events, productionBand, xDomain, xMode, runStartMs]
+  );
+
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
@@ -182,18 +202,7 @@ export function MetricPanelGrid({
               <MetricPanel
                 groupId={groupId}
                 footnote={panel.footnote}
-                chart={{
-                  metricName: panel.name,
-                  unit: panel.unit,
-                  points: panel.points,
-                  assayPoints: panel.assayPoints,
-                  events,
-                  productionBand,
-                  xDomain,
-                  xMode,
-                  runStartMs,
-                  slot,
-                }}
+                chart={charts[slot]}
                 onCursorChange={setCursorHours}
                 onExportPng={() => onExportPanel(slot)}
                 onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}

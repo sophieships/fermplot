@@ -10,7 +10,7 @@ import type {
   RunDataVariable,
 } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import type { PlottableMetric } from './plottable-metrics';
+import { metricNameWithoutUnit, type PlottableMetric } from './plottable-metrics';
 
 /**
  * The pure part of the Data tab: what the run delivered, turned into what a panel needs.
@@ -36,7 +36,7 @@ export function plottableMetrics(
   );
   return variables.map((variable) => ({
     code: variable.variable_name,
-    name: variable.variable_display_name,
+    name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
     unit: variable.unit ?? null,
     category: categoryByCode.get(variable.variable_name) ?? null,
   }));

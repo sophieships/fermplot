@@ -4,8 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { logError } from '@/lib/error-utils';
 
-/** One page is the whole catalog: the reference is a few dozen metrics, not a data set. */
-const CATALOG_PAGE_SIZE = 500;
+/**
+ * One page is the whole catalog: the reference is a few dozen metrics, not a data set.
+ *
+ * 200 is the endpoint's own ceiling (`Query(50, ge=1, le=200)`,
+ * `backend/app/api/endpoints/metrics.py`); asking for more is a 422, not a bigger page.
+ */
+const CATALOG_PAGE_SIZE = 200;
 
 /**
  * The metrics reference, for the one thing the run's own response cannot say: which

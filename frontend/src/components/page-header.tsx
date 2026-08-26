@@ -80,7 +80,12 @@ export function PageHeader({
       )}
       {...props}
     >
-      <div className="min-w-0 flex-1">
+      {/* `basis-64` is what makes the row wrap instead of squeezing: flex-wrap decides on
+          hypothetical main sizes, so a title column with `flex-1 min-w-0` and no basis
+          shrinks to nothing beside the actions rather than pushing them onto their own
+          line. At 375 that rendered a run name one character wide, down the page. It
+          grows past 16rem on every width where the actions do fit. */}
+      <div className="min-w-0 flex-1 basis-64">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {/* Run names are long, arbitrary and hyphen-free, so the title wraps inside its
               column instead of pushing the actions off the right edge. */}
