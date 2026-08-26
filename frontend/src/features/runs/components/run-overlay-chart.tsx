@@ -50,17 +50,20 @@ export function RunOverlayChart({
   slotColor,
 }: RunOverlayChartProps) {
   const { axes, leftBehind } = overlayAxisGroup(variables);
-  const plotted = axes.flat();
-  // Filtered and re-ordered, so the chart's own slot assignment (index within `variables`)
-  // is the chip order the reader is looking at.
-  const plottedData: RunDataResponse = { ...data, variables: plotted };
+  // Every selected variable stays in `data.variables`, in chip order, because that index
+  // *is* the colour slot (`seriesColorFor`). Handing the chart `axes.flat()` instead --
+  // the same variables grouped by unit -- renumbered them, so OD 600 wore its chip's green
+  // on the chip bar and Dry Cell Weight's pink on the curve. The axis group is expressed
+  // in the layout, which references variables by name and does not need them reordered,
+  // and the ones it could not take are hidden rather than dropped.
+  const plottedData: RunDataResponse = { ...data, variables: [...variables] };
   const layout: PlotLayout = {
     axes: axes.map((group, index) => ({
       id: (index + 1) as 1 | 2,
       unit: group[0]?.unit ?? null,
       variables: group.map((variable) => variable.variable_name),
     })),
-    hidden: [],
+    hidden: leftBehind.map((variable) => variable.variable_name),
   };
 
   return (
@@ -77,7 +80,7 @@ export function RunOverlayChart({
             <span
               aria-hidden="true"
               className="h-[3px] w-3 rounded-[2px]"
-              style={{ backgroundColor: slotColor(plotted.indexOf(group[0])) }}
+              style={{ backgroundColor: slotColor(variables.indexOf(group[0])) }}
             />
             {group
               .map((variable) => metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null))
