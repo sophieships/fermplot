@@ -33,7 +33,7 @@ import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
-import { NARROW_CONTAINER_WIDTH } from './lib/narrow-container';
+import { FLOATING_BAR_MIN_COLUMN_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
@@ -411,7 +411,7 @@ function RunsViewContent() {
   // beside the footer's two halves, and docks under the table where it does not. Asked of
   // the column itself, for the same reason the table asks its scrollport.
   const columnRef = useRef<HTMLDivElement>(null);
-  const narrowColumn = useNarrowContainer(columnRef, NARROW_CONTAINER_WIDTH);
+  const narrowColumn = useNarrowContainer(columnRef, FLOATING_BAR_MIN_COLUMN_WIDTH);
 
   // The picker offers the whole metrics reference: a column can name a metric no run on
   // *this page* carries, and those cells honestly read as an em dash.
