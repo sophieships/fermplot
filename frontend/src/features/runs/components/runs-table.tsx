@@ -4,6 +4,7 @@ import {
   IconArrowsSort,
   IconSortAscending,
   IconSortDescending,
+  IconX,
 } from '@tabler/icons-react';
 import {
   type ColumnSort,
@@ -48,6 +49,8 @@ interface RunsColumnMeta {
   fullLabel?: string;
   /** Dropped first when the container narrows. */
   droppable?: boolean;
+  /** Present on the columns a reader added, and the one click that takes them away. */
+  onRemove?: () => void;
 }
 
 // Only what this table uses. No sorted, filtered, grouped or paginated row model is
@@ -224,6 +227,48 @@ function buildColumns(options: {
       },
     }),
   ]);
+}
+
+/**
+ * The one or two lines a column header is made of.
+ *
+ * A metric column says three things — name, unit and aggregation — and the spec gives it
+ * two lines inside 46px to say them in. Laid out as a single wrapping row they took three
+ * lines and pushed the header row to 73 (#570), so the lines are explicit here: name and
+ * mono unit on the first, `· aggregation` and the sort glyph on the second. Every other
+ * column has nothing to put on a second line and keeps its glyph on the first.
+ */
+function headerLines(
+  label: React.ReactNode,
+  meta: RunsColumnMeta | undefined,
+  sortGlyph: React.ReactNode
+) {
+  const right = meta?.align === 'right';
+  return (
+    <>
+      <span className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}>
+        {/* Truncated rather than wrapped, with the untruncated label in `title`: a metric
+            called "Product Concentration" is wider than any column the spec allows. */}
+        <span className="min-w-0 truncate" title={meta?.fullLabel}>
+          {label}
+        </span>
+        {meta?.unit ? (
+          <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
+            {meta.unit}
+          </span>
+        ) : null}
+        {meta?.aggregation ? null : sortGlyph}
+      </span>
+      {meta?.aggregation ? (
+        <span className="flex w-full min-w-0 items-center justify-end gap-1 leading-4">
+          <span className="text-muted-foreground/80 truncate text-xs font-normal">
+            {`\u00b7 ${meta.aggregation}`}
+          </span>
+          {sortGlyph}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 const DENSITY_ROW_CLASS = {
@@ -474,7 +519,7 @@ export function RunsTable({
                         column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
                       }
                       className={cn(
-                        'bg-card sticky top-0 z-2 px-2.5 pt-2 pb-2 align-bottom text-xs font-medium',
+                        'bg-card group/th sticky top-0 z-2 h-[46px] px-2.5 pt-0 pb-2 align-bottom text-xs font-medium',
                         // A collapsed border would be lost under a sticky cell, so the
                         // header draws its own rule inside itself.
                         'shadow-[inset_0_-1px_0_var(--border)]',
@@ -502,57 +547,45 @@ export function RunsTable({
                           type="button"
                           onClick={column.getToggleSortingHandler()}
                           className={cn(
-                            'flex w-full min-w-0 items-center gap-1 rounded-sm outline-none',
-                            'hover:text-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px]',
-                            meta?.align === 'right' && 'flex-wrap justify-end'
+                            'flex w-full min-w-0 flex-col rounded-sm outline-none',
+                            'hover:text-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px]'
                           )}
                         >
-                          {/* Truncated rather than wrapped: a metric named "Product
-                              Concentration" in a 120px column would otherwise push the
-                              46px header row to four lines and shift every other one. */}
-                          <span className="min-w-0 truncate" title={meta?.fullLabel}>
-                            <table.FlexRender header={header} />
-                          </span>
-                          {meta?.unit ? (
-                            <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
-                              {meta.unit}
-                            </span>
-                          ) : null}
-                          <SortIcon
-                            aria-hidden="true"
-                            className={cn(
-                              'size-3.5 shrink-0',
-                              sorted ? 'text-foreground' : 'text-muted-foreground/50'
-                            )}
-                          />
-                          {meta?.aggregation ? (
-                            <span className="text-muted-foreground/80 mt-px w-full basis-full text-right text-xs font-normal">
-                              {meta.aggregation}
-                            </span>
-                          ) : null}
+                          {headerLines(
+                            <table.FlexRender header={header} />,
+                            meta,
+                            <SortIcon
+                              aria-hidden="true"
+                              className={cn(
+                                'size-3.5 shrink-0',
+                                sorted ? 'text-foreground' : 'text-muted-foreground/50'
+                              )}
+                            />
+                          )}
                         </button>
                       ) : (
-                        <span
-                          className={cn(
-                            'flex w-full min-w-0 items-center gap-1',
-                            meta?.align === 'right' && 'flex-wrap justify-end'
-                          )}
-                        >
-                          <span className="min-w-0 truncate" title={meta?.fullLabel}>
-                            <table.FlexRender header={header} />
-                          </span>
-                          {meta?.unit ? (
-                            <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
-                              {meta.unit}
-                            </span>
-                          ) : null}
-                          {meta?.aggregation ? (
-                            <span className="text-muted-foreground/80 mt-px w-full basis-full text-right text-xs font-normal">
-                              {meta.aggregation}
-                            </span>
-                          ) : null}
+                        <span className="flex w-full min-w-0 flex-col">
+                          {/* No glyph: a display column has no server sort field, and an
+                              arrow on a header that cannot be clicked is an offer the
+                              table does not keep. The slot it would occupy is still in
+                              the column's width, as breathing room. */}
+                          {headerLines(<table.FlexRender header={header} />, meta, null)}
                         </span>
                       )}
+                      {meta?.onRemove ? (
+                        // Over the cell's right edge rather than beside the label: the
+                        // spec's 96px column has no room to spare, and this is the same
+                        // reveal the row actions use — hover *and* focus-within, so a
+                        // keyboard reader is shown it too.
+                        <button
+                          type="button"
+                          onClick={meta.onRemove}
+                          aria-label={`Remove the ${meta.fullLabel ?? 'metric'} column`}
+                          className="bg-card hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute top-1.5 right-1 flex size-4 items-center justify-center rounded-[3px] opacity-0 outline-none group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
+                        >
+                          <IconX aria-hidden="true" className="size-3" />
+                        </button>
+                      ) : null}
                     </th>
                   );
                 })}

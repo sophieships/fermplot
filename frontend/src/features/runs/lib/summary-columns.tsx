@@ -7,6 +7,7 @@ import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
 import { metricColumnKey } from './metric-columns';
+import { metricColumnWidth } from './metric-column-width';
 import { RunStatus } from '../types';
 import type { GroupedRow } from './grouping';
 import type { runsTableFeatures } from '../components/runs-table';
@@ -23,6 +24,8 @@ export interface SummaryColumnOptions {
   byRun: ReadonlyMap<string, RunSummaryEntry>;
   loading: boolean;
   metricColumns: readonly MetricColumn[];
+  /** Absent where a column set is not the reader's to change — then no header carries an ×. */
+  onRemoveColumn?: (column: MetricColumn) => void;
 }
 
 /**
@@ -34,7 +37,7 @@ export interface SummaryColumnOptions {
  * paint) simply has four fewer columns rather than four columns of placeholders.
  */
 export function buildSummaryColumns(options: SummaryColumnOptions) {
-  const { summary, byRun, loading, metricColumns } = options;
+  const { summary, byRun, loading, metricColumns, onRemoveColumn } = options;
   const headline = summary?.sparkline_metric;
 
   const quality = helper.display({
@@ -92,17 +95,24 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
       .map((entry) => valueFor(entry, column))
       .filter((value): value is number => typeof value === 'number');
     const decimals = decimalsForColumn(values);
+    const name = shortMetricName(resolved?.name ?? humanizeCode(column.code));
+    const unit = formatUnitSymbol(resolved?.unit ?? null) ?? undefined;
+    const aggregation = AGGREGATION_LABEL[column.aggregation];
+    // Not a fixed width: `Titer g/L · last` and `VCD 10⁶ cells/mL · max` are the spec's
+    // own examples and they differ by 68px, so the column is as wide as its header needs.
+    const width = metricColumnWidth({ name, unit, aggregation });
     return helper.display({
       id: `metric:${metricColumnKey(column)}`,
-      size: 120,
+      size: width,
       meta: {
-        width: 120,
+        width,
         align: 'right' as const,
-        unit: formatUnitSymbol(resolved?.unit ?? null) ?? undefined,
-        aggregation: AGGREGATION_LABEL[column.aggregation],
-        fullLabel: `${resolved?.name ?? humanizeCode(column.code)} · ${AGGREGATION_LABEL[column.aggregation]}`,
+        unit,
+        aggregation,
+        fullLabel: `${resolved?.name ?? humanizeCode(column.code)} · ${aggregation}`,
+        onRemove: onRemoveColumn ? () => onRemoveColumn(column) : undefined,
       },
-      header: () => shortMetricName(resolved?.name ?? humanizeCode(column.code)),
+      header: () => name,
       cell: ({ row }: { row: SummaryRow }) => {
         const run = row.original.data;
         if (!run) return null;
