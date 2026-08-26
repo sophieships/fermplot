@@ -353,6 +353,7 @@ describe('DataTab empty states', () => {
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
     expect(screen.getByText(/produced no mapped columns/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Upload run data' })).toBeInTheDocument();
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
@@ -366,7 +367,13 @@ describe('DataTab empty states', () => {
     renderTab();
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
-    expect(screen.getByText(/none of them carried a numeric value/)).toBeInTheDocument();
+    expect(screen.getByText(/no measurement rows carrying a numeric value/)).toBeInTheDocument();
+    // One action, not three: this run's next step is the mapping review, and an empty
+    // state that offers a menu makes the reader decide before they have seen anything.
+    expect(screen.getByRole('link', { name: 'Review column mapping' })).toHaveAttribute(
+      'href',
+      `/runs/${RUN_ID}?tab=mappings`
+    );
   });
 });
 
@@ -480,5 +487,17 @@ describe('DataTab phase bands', () => {
 
     expect(await screen.findAllByTestId('metric-panel')).toHaveLength(5);
     expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
+  });
+});
+
+describe('DataTab loading state', () => {
+  it('reserves the grid it is about to fill', async () => {
+    // The skeleton reuses the grid's own class and the panel's own height, so nothing on
+    // the page moves when the response lands.
+    vi.mocked(runsAPI.getData).mockReturnValue(new Promise(() => {}) as never);
+    renderTab();
+
+    expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
+    expect(screen.getAllByTestId('metric-panel-skeleton')).toHaveLength(4);
   });
 });

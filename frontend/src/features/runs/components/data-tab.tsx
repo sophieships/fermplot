@@ -5,13 +5,14 @@ import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { DataTabControls } from '@/features/runs/components/data-tab-controls';
+import { DataTabSkeleton } from '@/features/runs/components/data-tab-skeleton';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import {
   MetricPanelGrid,
   type MetricPanelSpec,
 } from '@/features/runs/components/metric-panel-grid';
+import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet';
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
@@ -60,6 +61,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
   const phases = useRunPhases(runId);
   const plot = useRunPlotParams(runId);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [tableSlot, setTableSlot] = useState<number | null>(null);
 
   const metrics = useMemo(
     () => plottableMetrics(data?.variables ?? [], catalog.data),
@@ -165,7 +167,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
     [panels, data, runId, markers, band, plot.xMode, runStartMs]
   );
 
-  if (loading) return <Skeleton className="h-[400px] w-full" />;
+  if (loading) return <DataTabSkeleton />;
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">
@@ -262,6 +264,7 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
             productionBand={band}
             slotColor={slotColor}
             onExportPanel={(slot) => void exportPanel(slot)}
+            onViewAsTable={setTableSlot}
           />
         )}
 
@@ -284,6 +287,11 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
             {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
           </p>
         )}
+        <MetricTableSheet
+          panel={tableSlot === null ? null : (panels[tableSlot] ?? null)}
+          runStartMs={runStartMs}
+          onOpenChange={(open) => !open && setTableSlot(null)}
+        />
       </div>
     </FeatureErrorBoundary>
   );

@@ -15,6 +15,17 @@ import {
 interface ErrorBoundaryProps {
   children: React.ReactNode;
   fallback?: React.ComponentType<{ error: Error; reset: () => void }>;
+  /**
+   * Told what this boundary is holding: the error when it catches one, null when it is
+   * reset.
+   *
+   * For a caller that has to report the failure somewhere other than the fallback — a
+   * grid of panels counting how many of them are down. Reported from here rather than
+   * from an effect inside the fallback, because a `fallback` prop written inline is a new
+   * component type on every parent render, and a fallback with an effect would therefore
+   * unmount and remount every time the parent re-rendered in response to it.
+   */
+  onError?: (error: Error | null) => void;
 }
 
 interface ErrorBoundaryState {
@@ -35,10 +46,18 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('Error caught by boundary:', error, errorInfo);
     // TODO: Integrate with error tracking service (e.g., Sentry)
+    this.props.onError?.(error);
+  }
+
+  componentWillUnmount() {
+    // A boundary that goes away is no longer holding anything, and a caller counting
+    // failures must not keep counting one it can no longer see.
+    if (this.state.hasError) this.props.onError?.(null);
   }
 
   reset = () => {
     this.setState({ hasError: false, error: null });
+    this.props.onError?.(null);
   };
 
   render() {

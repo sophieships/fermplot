@@ -1,5 +1,6 @@
 'use client';
 
+import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useRef, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
@@ -8,10 +9,12 @@ import type {
   RunTimeAxisMode,
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
+import { Button } from '@/components/ui/button';
 import {
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
+import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { valueAtHours } from '@/features/runs/lib/run-panel-data';
 
 /** One panel's worth of data, already resolved from the run's response. */
@@ -54,7 +57,8 @@ const HOVER_CARD_OFFSET_PX = 12;
  *
  * The stops are the design's content widths: 1152 → 3 columns, 920 → 2, 343 → 1.
  */
-const GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
+export const PANEL_GRID_CLASS =
+  'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
 
 /**
  * The panel grid, and the one cursor that runs across all of it.
@@ -78,6 +82,23 @@ export function MetricPanelGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
+  // Which panels are currently showing their failure, so the banner above the grid can
+  // count them. A Set, because a panel can recover and the count has to fall.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [retryToken, setRetryToken] = useState(0);
+
+  const markFailed = useCallback((code: string, isFailed: boolean) => {
+    setFailed((current) => {
+      if (current.has(code) === isFailed) return current;
+      const next = new Set(current);
+      if (isFailed) next.add(code);
+      else next.delete(code);
+      return next;
+    });
+  }, []);
+
+  // Only panels still on screen: removing a chip must not leave its failure in the count.
+  const failedCount = panels.filter((panel) => failed.has(panel.code)).length;
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
@@ -123,28 +144,61 @@ export function MetricPanelGrid({
         onMouseLeave={clear}
         data-testid="metric-panel-grid"
       >
-        <div className={GRID_CLASS}>
+        {failedCount > 0 && (
+          <div
+            className="mb-4 flex items-center gap-2 rounded-md border border-error/40 bg-error-bg px-2.5 py-2 text-sm text-error"
+            data-testid="panel-failure-banner"
+          >
+            <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+            <span>
+              <b className="font-medium">
+                {failedCount} of {panels.length}{' '}
+                {panels.length === 1 ? 'panel' : 'panels'} failed to draw.
+              </b>{' '}
+              The rest are current.
+            </span>
+            <span className="flex-1" />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-error"
+              onClick={() => setRetryToken((token) => token + 1)}
+            >
+              <IconRefresh aria-hidden="true" />
+              Retry {failedCount === 1 ? 'failed panel' : 'failed panels'}
+            </Button>
+          </div>
+        )}
+        <div className={PANEL_GRID_CLASS}>
           {panels.map((panel, slot) => (
-            <MetricPanel
-              key={panel.code}
-              groupId={groupId}
-              footnote={panel.footnote}
-              chart={{
-                metricName: panel.name,
-                unit: panel.unit,
-                points: panel.points,
-                assayPoints: panel.assayPoints,
-                events,
-                productionBand,
-                xDomain,
-                xMode,
-                runStartMs,
-                slot,
-              }}
-              onCursorChange={setCursorHours}
-              onExportPng={() => onExportPanel(slot)}
-              onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
-            />
+            <MetricPanelBoundary
+              // The token is in the key so a retry remounts the boundary: an error boundary
+              // that has caught keeps its state until it is reset or replaced, and replacing
+              // it is also what gives the panel a fresh chart instance.
+              key={`${panel.code}-${retryToken}`}
+              metricName={panel.name}
+              onErrorChange={(error) => markFailed(panel.code, error !== null)}
+            >
+              <MetricPanel
+                groupId={groupId}
+                footnote={panel.footnote}
+                chart={{
+                  metricName: panel.name,
+                  unit: panel.unit,
+                  points: panel.points,
+                  assayPoints: panel.assayPoints,
+                  events,
+                  productionBand,
+                  xDomain,
+                  xMode,
+                  runStartMs,
+                  slot,
+                }}
+                onCursorChange={setCursorHours}
+                onExportPng={() => onExportPanel(slot)}
+                onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
+              />
+            </MetricPanelBoundary>
           ))}
         </div>
         {cursorHours !== null && pointer && rows.length > 0 && (
