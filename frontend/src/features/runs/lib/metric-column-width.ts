@@ -49,11 +49,9 @@ interface MetricColumnWidthOptions {
   /**
    * Measure the header's text off a canvas, rather than sizing it by character advance.
    *
-   * Off by default — on the server, and on the client until the page's fonts have loaded:
-   * a canvas measures whichever face is drawing at the time, and a width read off the
-   * fallback face before the web font arrived would be cached for the session. Off, the
-   * width is the same arithmetic the server did, so a column hydrates at the width it was
-   * served at and only moves once the browser can measure the real face.
+   * Off by default: a canvas measures whichever face is drawing at the time, and a width
+   * read off the fallback face before the web font arrived was cached for the session.
+   * The caller turns it on once the fonts have loaded — see `useFontGeneration`.
    */
   measure?: boolean;
 }

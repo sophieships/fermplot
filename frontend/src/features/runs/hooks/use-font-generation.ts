@@ -4,17 +4,16 @@ import { useEffect, useState } from 'react';
 import { clearMetricColumnWidthCache } from '../lib/metric-column-width';
 
 /**
- * When the metric column widths may be measured off a canvas, as a generation count.
+ * How many times the page's fonts have finished loading, for keying measurements on.
  *
- * 0 on the server and through hydration, so both sides size the columns by the same
- * character arithmetic and the `<col>` widths the page was served at are the ones it
- * hydrates with. It becomes 1 once `document.fonts` reports the page's faces loaded, and
- * climbs again after each later `loadingdone` — with the width cache emptied first, since
- * every width in it was measured against whichever face was drawing at the time, which
- * before the web font arrived was the fallback (#570). A caller keys its column model on
- * the count, so a change re-measures.
+ * 0 until `document.fonts.ready` first resolves, then climbing with every later
+ * `loadingdone`. A canvas measures whichever face is drawing at the time, so a header
+ * width read before the web font arrived is the fallback face's — and `metricColumnWidth`
+ * caches what it measures. Each step here empties that cache first, and a column model
+ * keyed on the count rebuilds against the faces now on screen. Nothing is measured while
+ * the count is 0; the character arithmetic the server uses answers instead.
  */
-export function useMeasuredColumnWidths(): number {
+export function useFontGeneration(): number {
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {

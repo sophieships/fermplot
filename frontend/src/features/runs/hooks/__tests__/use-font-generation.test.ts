@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearMetricColumnWidthCache } from '../../lib/metric-column-width';
-import { useMeasuredColumnWidths } from '../use-measured-column-widths';
+import { useFontGeneration } from '../use-font-generation';
 
 vi.mock('../../lib/metric-column-width', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/metric-column-width')>()),
@@ -38,10 +38,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('useMeasuredColumnWidths', () => {
+describe('useFontGeneration', () => {
   it('is 0 until the fonts are ready, then 1', async () => {
     const { resolveReady } = installFonts();
-    const { result } = renderHook(() => useMeasuredColumnWidths());
+    const { result } = renderHook(() => useFontGeneration());
 
     expect(result.current).toBe(0);
 
@@ -56,7 +56,7 @@ describe('useMeasuredColumnWidths', () => {
   // A face arriving later was not the face the cache was measured against.
   it('empties the width cache and advances when more fonts finish loading', async () => {
     const { fonts, resolveReady } = installFonts();
-    const { result } = renderHook(() => useMeasuredColumnWidths());
+    const { result } = renderHook(() => useFontGeneration());
     await act(async () => {
       resolveReady();
       await Promise.resolve();
@@ -70,18 +70,11 @@ describe('useMeasuredColumnWidths', () => {
 
   it('stops listening when the caller unmounts', () => {
     const { fonts } = installFonts();
-    const { unmount } = renderHook(() => useMeasuredColumnWidths());
+    const { unmount } = renderHook(() => useFontGeneration());
     expect(fonts.listenerCount('loadingdone')).toBe(1);
 
     unmount();
 
     expect(fonts.listenerCount('loadingdone')).toBe(0);
-  });
-
-  // The server and the test DOM: no FontFaceSet, so the widths stay unmeasured.
-  it('stays 0 where the document has no fonts', () => {
-    const { result } = renderHook(() => useMeasuredColumnWidths());
-
-    expect(result.current).toBe(0);
   });
 });

@@ -25,7 +25,7 @@ import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
 import { AddColumnPicker } from './components/add-column-picker';
 import { useExperimentNames } from './hooks/use-experiment-names';
-import { useMeasuredColumnWidths } from './hooks/use-measured-column-widths';
+import { useFontGeneration } from './hooks/use-font-generation';
 import { useMetricsCatalog } from './hooks/use-metrics-catalog';
 import { useNarrowContainer } from './hooks/use-narrow-container';
 import { useRunsSummary } from './hooks/use-runs-summary';
@@ -386,7 +386,7 @@ function RunsViewContent() {
   const summary = useRunsSummary(runIds, metricColumns);
   // Widths are measured only once the fonts are in, and again whenever they change; the
   // generation is what makes the column model rebuild when they do.
-  const fontGeneration = useMeasuredColumnWidths();
+  const fontGeneration = useFontGeneration();
   const summaryColumns = useMemo(
     () =>
       buildSummaryColumns({

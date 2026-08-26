@@ -28,7 +28,7 @@ export interface SummaryColumnOptions {
   onRemoveColumn?: (column: MetricColumn) => void;
   /**
    * Size the metric columns by measuring their headers, rather than by character count.
-   * Only once the page's fonts are loaded — see `useMeasuredColumnWidths`.
+   * Only once the page's fonts are loaded — see `useFontGeneration`.
    */
   measureWidths?: boolean;
 }
