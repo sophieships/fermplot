@@ -542,7 +542,10 @@ export function RunsTable({
                       key={header.id}
                       scope="col"
                       // On the cell, so the untruncated label is offered wherever the
-                      // reader rests in it, not only over the clipped span.
+                      // reader rests in it, not only over the clipped span. A `title`
+                      // here is also the header's accessible description, which repeats
+                      // the name whenever nothing is truncated; accepted over a tooltip
+                      // that would come and go with the column's width.
                       title={meta?.fullLabel}
                       aria-sort={
                         column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
