@@ -84,7 +84,12 @@ export function openedAgo(openedAt: number, now = Date.now()): string {
   return `opened ${weeks} week${weeks === 1 ? '' : 's'} ago`;
 }
 
-/** What a saved cohort is called: its runs' shared experiment, or how many there are. */
+/**
+ * What a saved cohort is called: the name its runs share.
+ *
+ * Just the name — the row prints the run count beside it, and a label that also carried
+ * one read "run_100 · 6 runs   6 runs".
+ */
 export function cohortLabel(runNames: readonly string[]): string {
   if (runNames.length === 0) return 'Empty cohort';
   if (runNames.length === 1) return runNames[0];
@@ -99,5 +104,5 @@ export function cohortLabel(runNames: readonly string[]): string {
     shared = shared.slice(0, index);
   }
   const trimmed = shared.replace(/[^a-z0-9]+$/i, '');
-  return trimmed.length >= 4 ? `${trimmed} · ${runNames.length} runs` : `${runNames.length} runs`;
+  return trimmed.length >= 4 ? trimmed : `${runNames.length} runs`;
 }

@@ -109,7 +109,7 @@ export function CohortTableSheet({
 
   return (
     <Sheet open={panel !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="cohort-table-sheet">
+      <SheetContent className="w-full gap-0 sm:max-w-3xl" data-testid="cohort-table-sheet">
         <SheetHeader>
           <SheetTitle>
             {panel?.name}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { APIError } from '@/lib/api/errors';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortPanelCsv } from '../lib/compare-export';
 import {
@@ -9,6 +10,7 @@ import {
   parseCompareColumns,
   serializeCompareColumns,
 } from '../lib/compare-summary';
+import { formatComparisonError } from '../lib/comparison-errors';
 import { cohortLabel, openedAgo } from '../lib/recent-cohorts';
 
 const SAMPLES = [
@@ -168,8 +170,9 @@ describe('cohortPanelCsv', () => {
 
 describe('recent cohorts', () => {
   it('names a cohort after the experiment its runs share', () => {
+    // The count is the row's, not the label's, or a row reads "… · 2 runs   2 runs".
     expect(cohortLabel(['fp-mab-411_singapore_1000', 'fp-mab-411_singapore_1001'])).toBe(
-      'fp-mab-411_singapore_100 · 2 runs'
+      'fp-mab-411_singapore_100'
     );
   });
 
@@ -182,5 +185,37 @@ describe('recent cohorts', () => {
     expect(openedAgo(now - 2 * 86_400_000, now)).toBe('opened 2 days ago');
     expect(openedAgo(now - 3 * 3_600_000, now)).toBe('opened 3 hours ago');
     expect(openedAgo(now - 30 * 86_400_000, now)).toBe('opened 4 weeks ago');
+  });
+});
+
+describe('formatComparisonError', () => {
+  const apiError = (status: number, body: unknown) => new APIError(status, 'Not Found', body);
+
+  // A 404 for an unreadable run carries `{code}` and no message. Falling through to the
+  // strict-compat default told the reader their units disagreed when the run was simply
+  // not there.
+  it('humanises a bare code rather than claiming a compatibility failure', () => {
+    expect(
+      formatComparisonError(apiError(404, { detail: { code: 'comparison_runs_not_found' } }))
+    ).toBe('Comparison runs not found');
+  });
+
+  it('keeps the strict payload’s own message and its warnings', () => {
+    expect(
+      formatComparisonError(
+        apiError(422, {
+          detail: {
+            message: 'Comparison compatibility check failed',
+            warnings: [{ code: 'unit_mismatch', message: "Metric 'titer' has multiple units" }],
+          },
+        })
+      )
+    ).toBe(
+      "Comparison compatibility check failed: unit_mismatch: Metric 'titer' has multiple units"
+    );
+  });
+
+  it('falls back to the exception’s own words when there is no detail to read', () => {
+    expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
   });
 });

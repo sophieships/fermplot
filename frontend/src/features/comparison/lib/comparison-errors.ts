@@ -1,4 +1,5 @@
 import { isAPIError } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
 
 /**
  * What a failed `POST /runs/compare` says to a reader.
@@ -41,12 +42,14 @@ export function formatStrictComparisonError(err: unknown): string | null {
   if (!isAPIError(err) || !isRecord(err.body)) return null;
   const detail = err.body.detail;
 
-  // Object detail: the structured strict-mode payload {message, warnings: [...]}.
+  // Object detail: the structured strict-mode payload {message, warnings: [...]}, or a
+  // bare {code} — which is what a 404 for an unreadable run carries. Falling through to
+  // the compatibility message told the reader their units disagreed when the run was
+  // simply not there; the code is humanised instead, because it is the only fact sent.
   if (isRecord(detail)) {
-    const message =
-      typeof detail.message === 'string' && detail.message
-        ? detail.message
-        : DEFAULT_STRICT_COMPATIBILITY_MESSAGE;
+    const stated = typeof detail.message === 'string' && detail.message ? detail.message : null;
+    const code = typeof detail.code === 'string' && detail.code ? humanizeCode(detail.code) : null;
+    const message = stated ?? code ?? DEFAULT_STRICT_COMPATIBILITY_MESSAGE;
     const warnings = Array.isArray(detail.warnings) ? collectDetailEntries(detail.warnings) : [];
     return warnings.length > 0 ? `${message}: ${warnings.join('; ')}` : message;
   }
