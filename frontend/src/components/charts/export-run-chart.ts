@@ -11,9 +11,9 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
-import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 

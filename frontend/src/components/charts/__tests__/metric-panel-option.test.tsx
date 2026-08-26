@@ -11,7 +11,6 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../metric-panel';
-import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -23,6 +22,7 @@ import {
   panelSlotColor,
   panelXAxisLabel,
 } from '../metric-panel-option';
+import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 
 // SVG rather than canvas because happy-dom cannot paint a 2d context. As elsewhere in this
@@ -193,9 +193,12 @@ describe('buildMetricPanelOption', () => {
     );
     const markArea = annotationSeries(option)?.markArea;
 
-    expect(markArea?.data).toEqual([[{ xAxis: 12 }, { xAxis: 48 }]]);
-    // `--event` at 4%, as rgba: the canvas renderer cannot parse `color-mix()`.
-    expect(markArea?.itemStyle?.color).toBe('rgba(219, 112, 40, 0.04)');
+    // The style rides on the datum, not on the component: one markArea now carries both
+    // this band and Compare's cohort event bands, which are drawn at a different alpha.
+    expect(markArea?.data).toEqual([
+      // `--event` at 4%, as rgba: the canvas renderer cannot parse `color-mix()`.
+      [{ xAxis: 12, itemStyle: { color: 'rgba(219, 112, 40, 0.04)' } }, { xAxis: 48 }],
+    ]);
   });
 
   it('still draws rules and the band on a panel with no line', () => {
@@ -388,5 +391,106 @@ describe('panelXAxisLabel', () => {
     // Most runs arrive as a CSV of elapsed hours; there is no origin to convert against,
     // and a guessed one would put every event at the wrong time of day.
     expect(panelXAxisLabel(24, 'clock', null)).toBe('24');
+  });
+});
+
+describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
+  const cohort: MetricPanelInput['series'] = [
+    {
+      key: 'run-a',
+      name: 'run_1001_clean',
+      slot: 0,
+      points: [
+        [0, 1],
+        [24, 3],
+      ],
+    },
+    {
+      key: 'run-b',
+      name: 'run_1002_do_probe_spike',
+      slot: 1,
+      points: [
+        [0, 2],
+        [24, 9],
+      ],
+    },
+    // Slot 8 wraps to `--chart-1`, which is why it is drawn dashed: twelve runs share
+    // eight colours, and a repeated colour has to be told apart by something.
+    { key: 'run-c', name: 'run_1003_ph_probe_flatline', slot: 8, dashed: true, points: [[0, 4]] },
+  ];
+
+  it("draws one line per run, each in the run's own slot colour", () => {
+    const option = buildMetricPanelOption(input({ points: [], series: cohort }));
+    const lines = seriesOf(option).filter(
+      (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
+    );
+
+    expect(lines.map((line) => line.name)).toEqual([
+      'run_1001_clean',
+      'run_1002_do_probe_spike',
+      'run_1003_ph_probe_flatline',
+    ]);
+    expect(lines.map((line) => line.itemStyle?.color)).toEqual([
+      panelSlotColor(0, TEST_CHART_THEME),
+      panelSlotColor(1, TEST_CHART_THEME),
+      panelSlotColor(8, TEST_CHART_THEME),
+    ]);
+  });
+
+  it('dashes the runs past the eighth, which are reusing a colour', () => {
+    const option = buildMetricPanelOption(input({ points: [], series: cohort }));
+    const lines = seriesOf(option).filter(
+      (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
+    ) as LineSeriesOption[];
+
+    expect(lines[0].lineStyle?.type).toBeUndefined();
+    expect(lines[2].lineStyle?.type).toEqual([6, 3]);
+  });
+
+  it('holds the shared y extent so a panel reads run to run', () => {
+    const option = buildMetricPanelOption(input({ points: [], series: cohort, yDomain: [0, 10] }));
+
+    expect(option.yAxis).toMatchObject({ min: 0, max: 10 });
+  });
+
+  it('lets a metric keep its own extent when no cohort domain is given', () => {
+    const option = buildMetricPanelOption(input());
+
+    expect(option.yAxis).not.toHaveProperty('min');
+    expect(option.yAxis).toMatchObject({ scale: true });
+  });
+
+  it('bands an event across the cohort instead of ruling it once per run', () => {
+    const option = buildMetricPanelOption(
+      input({
+        theme: { ...TEST_CHART_THEME, event: '#db7028' },
+        events: [],
+        productionBand: null,
+        eventBands: [{ label: 'Induction', from: 8, to: 14 }],
+      })
+    );
+    const annotation = annotationSeries(option);
+
+    // 6%, two points above the phase band: it is the only band on Compare.
+    expect(annotation?.markArea?.data).toEqual([
+      [{ xAxis: 8, itemStyle: { color: 'rgba(219, 112, 40, 0.06)' } }, { xAxis: 14 }],
+    ]);
+    // One label, on the leading edge — where the earliest run in the cohort did it.
+    expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 8, name: 'Induction' }]);
+  });
+
+  it('collapses a band the cohort agrees on to a single rule', () => {
+    // Aligning to induction re-zeroes every run at its own, so min and max meet at 0.
+    const option = buildMetricPanelOption(
+      input({
+        events: [],
+        productionBand: null,
+        eventBands: [{ label: 'Induction', from: 0, to: 0 }],
+      })
+    );
+    const annotation = annotationSeries(option);
+
+    expect(annotation?.markArea).toBeUndefined();
+    expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 0, name: 'Induction' }]);
   });
 });

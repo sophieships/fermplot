@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -101,9 +101,9 @@ describe('runEventMarkLine', () => {
 });
 
 /** Every series in the option, whatever kind, as a plain record. */
-function seriesOf(option: ReturnType<typeof buildRunTimeSeriesOption>): Array<
-  Record<string, unknown>
-> {
+function seriesOf(
+  option: ReturnType<typeof buildRunTimeSeriesOption>
+): Array<Record<string, unknown>> {
   return option.series as Array<Record<string, unknown>>;
 }
 

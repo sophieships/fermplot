@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   buildRunAssayScatterSeries,
   buildRunTimeSeriesSeries,
   hasRunTimeSeriesPoints,
 } from '../run-time-series-options';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
