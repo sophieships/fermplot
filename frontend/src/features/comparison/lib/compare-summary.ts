@@ -1,3 +1,4 @@
+import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 
 /**
@@ -55,9 +56,14 @@ export function aggregateSamples(
     case 'last':
       return values[values.length - 1];
     case 'max':
-      return Math.max(...values);
-    case 'min':
-      return Math.min(...values);
+    case 'min': {
+      // Not `Math.max(...values)`: the spread passes every reading as an *argument*, and a
+      // long run logged at ten-second resolution clears the engine's argument cap — the
+      // throw `numericExtent` exists to avoid, here over a whole cohort's series.
+      const extent = numericExtent(values);
+      if (!extent) return null;
+      return column.aggregation === 'max' ? extent[1] : extent[0];
+    }
     case 'mean':
       return values.reduce((total, value) => total + value, 0) / values.length;
     case 'at_t': {
