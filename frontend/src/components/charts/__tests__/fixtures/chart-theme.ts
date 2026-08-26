@@ -18,9 +18,7 @@ export const TEST_CHART_THEME: ChartTheme = {
   card: 'white',
   mutedForeground: 'dimgray',
   border: 'lightgray',
-  // Hex, unlike the rest: the phase band is this token at 4%, and `withAlpha` only
-  // re-expresses colours a stylesheet actually produces.
-  primary: '#1d6b62',
+  primary: 'darkcyan',
   primaryForeground: 'white',
   mono: 'monospace',
 };
@@ -44,7 +42,7 @@ export const TEST_DARK_CHART_THEME: ChartTheme = {
   card: 'black',
   mutedForeground: 'silver',
   border: 'dimgray',
-  primary: '#4fb3a0',
+  primary: 'mediumturquoise',
   primaryForeground: 'black',
   mono: 'monospace',
 };

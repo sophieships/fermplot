@@ -108,9 +108,9 @@ export const MAX_AXES = 4;
  * Slot order within the chart, cycled past the last token (rule 4 of
  * `lib/chart-rules.ts`): the index is over *all* the run's variables, not the
  * drawn ones, so hiding a variable leaves every other curve the colour it
- * already had. It lives in this pure module rather than beside the option
- * builder because the plot builder (`features/runs/components/plot-builder.tsx`)
- * paints a swatch per axis and has to land on the same colour the curve does.
+ * already had. It is a pure module of its own because the swatches beside a
+ * chart -- the run-detail chip bar, the Overlay header -- have to land on the
+ * same colour the curve does.
  */
 export function seriesColorFor(variableIndex: number, theme: ChartTheme): string {
   return theme.series[variableIndex % theme.series.length];
