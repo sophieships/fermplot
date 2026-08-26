@@ -2,7 +2,7 @@
 
 import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -137,11 +137,20 @@ export default function CompareView() {
   // server render, and reading it in the body would make the first paint differ.
   useEffect(() => setRecent(readRecentCohorts()), []);
 
+  // The label describes a cohort; it does not identify one. Names arrive with the runs and
+  // can arrive again from the run library, and re-running the effect below for each of
+  // those would keep re-writing the entry and bumping the recent list's order around. A
+  // ref, synced in its own effect declared first, keeps the current label out of the
+  // identity while still handing the effect the current one.
+  const cohortNameRef = useRef(cohortName);
+  useEffect(() => {
+    cohortNameRef.current = cohortName;
+  }, [cohortName]);
+
   // A cohort is remembered once it has actually drawn something, not on every keystroke
   // of the URL: a half-typed `?runs=` is not a cohort anyone will want back. The deps are
-  // the cohort's own, not its names — a name arriving from a later response is not a new
-  // cohort, and re-writing the entry for it would keep bumping the list's order around.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  // the cohort's own — `useComparisonParams` memoises both arrays on the raw query
+  // strings, so their identity changes exactly when `?runs=` or `?metrics=` does.
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
@@ -151,11 +160,10 @@ export default function CompareView() {
         preset,
         alignment,
         openedAt: Date.now(),
-        label: cohortName,
+        label: cohortNameRef.current,
       })
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [comparison, selectedRunIds.join(','), selectedMetrics?.join(','), preset, alignment]);
+  }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
 
   const { exportPanel, exportCsv, exportBundle, exportError } = useCompareExports({
     panels,
