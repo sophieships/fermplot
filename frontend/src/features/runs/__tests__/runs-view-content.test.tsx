@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -332,6 +332,48 @@ describe('RunsViewContent bulk archive', () => {
 
     expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
     expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
+  });
+
+  // Where the content column is too narrow for the bar to float beside the footer's two
+  // halves, the bar docks under the table instead of sitting on the way to the next page.
+  it('docks the selection bar under the table in a narrow column', async () => {
+    const callbacks: ((entries: { contentRect: { width: number } }[]) => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
+      'data-placement',
+      'floating'
+    );
+
+    act(() => {
+      for (const callback of callbacks) callback([{ contentRect: { width: 471 } }]);
+    });
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
+      'data-placement',
+      'docked'
+    );
+
+    act(() => {
+      for (const callback of callbacks) callback([{ contentRect: { width: 1128 } }]);
+    });
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveAttribute(
+      'data-placement',
+      'floating'
+    );
+    vi.unstubAllGlobals();
   });
 
   it('keeps the confirm disabled until a reason is given', async () => {

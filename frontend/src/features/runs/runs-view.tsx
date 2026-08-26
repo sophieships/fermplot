@@ -14,6 +14,8 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
+import { useContainerWidth } from '@/hooks/use-container-width';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
@@ -31,6 +33,7 @@ import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { exportRuns } from './lib/export';
+import { isNarrowContainer } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
@@ -393,6 +396,14 @@ function RunsViewContent() {
     [metricColumns, removeMetricColumn, summary.byRun, summary.loading, summary.response]
   );
 
+  // The selection bar floats over the content column where the column has room for it
+  // beside the footer's two halves, and docks under the table where it does not. Asked of
+  // the column itself, for the same reason the table asks its scrollport.
+  const columnRef = useRef<HTMLDivElement>(null);
+  const columnWidth = useContainerWidth(columnRef);
+  const viewportNarrow = useIsMobile();
+  const narrowColumn = isNarrowContainer(columnWidth, viewportNarrow);
+
   // The picker offers the whole metrics reference: a column can name a metric no run on
   // *this page* carries, and those cells honestly read as an em dash.
   const catalog = useMetricsCatalog();
@@ -455,7 +466,7 @@ function RunsViewContent() {
     //
     // `relative`, because the selection bar pins to this content column rather than to
     // the viewport -- a fixed overlay would sit over the sidebar and over any dialog.
-    <div className="relative flex min-h-0 flex-1 flex-col gap-4">
+    <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
         className="shrink-0"
         title="Runs"
@@ -576,17 +587,6 @@ function RunsViewContent() {
             />
           </div>
 
-          <SelectionToolbar
-            selectedCount={selectionCount}
-            compareLimit={MAX_COMPARISON_RUNS}
-            onClearSelection={clearSelection}
-            onExport={handleExport}
-            onCompare={handleCompare}
-            // Absent, not disabled, for everyone below admin: the reason a scientist
-            // cannot archive is not something they can act on from this bar.
-            onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
-          />
-
           <ArchiveRunsDialog
             open={archiveOpen}
             onOpenChange={setArchiveOpen}
@@ -625,6 +625,20 @@ function RunsViewContent() {
               }
             />
           </div>
+
+          {/* After the table in the flow, so that docked it lands under the table and in
+              the tab order after the rows it acts on. Floating, the order is only that. */}
+          <SelectionToolbar
+            selectedCount={selectionCount}
+            compareLimit={MAX_COMPARISON_RUNS}
+            docked={narrowColumn}
+            onClearSelection={clearSelection}
+            onExport={handleExport}
+            onCompare={handleCompare}
+            // Absent, not disabled, for everyone below admin: the reason a scientist
+            // cannot archive is not something they can act on from this bar.
+            onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
+          />
         </>
       )}
     </div>
