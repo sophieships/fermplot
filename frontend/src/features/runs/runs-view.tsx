@@ -401,9 +401,10 @@ function RunsViewContent() {
     [metricColumns, setMetricColumns]
   );
 
-  if (loading && !hasLoaded) {
-    return <RunsSkeleton />;
-  }
+  // The first load, before there is anything to show. The header still renders: the route
+  // knows its own name, and a title that appears a beat after the page did is a page that
+  // looks broken.
+  const firstLoad = loading && !hasLoaded;
 
   // No runs at all, and nothing filtering them out: an onboarding problem, not a search
   // one. The table, the filters and the density control are all absent — there is nothing
@@ -441,7 +442,11 @@ function RunsViewContent() {
         }
       >
         <p className="text-muted-foreground mt-[7px] flex flex-wrap items-baseline gap-x-2 text-xs">
-          {onboarding ? (
+          {firstLoad && workspaceTotal === undefined ? (
+            // A count nobody has yet is worse than no count: "0 runs in this workspace"
+            // would be wrong for a beat on every load.
+            <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
+          ) : onboarding ? (
             <span>No runs yet in this workspace</span>
           ) : (
             <>
@@ -483,7 +488,9 @@ function RunsViewContent() {
         </Alert>
       ) : null}
 
-      {onboarding ? (
+      {firstLoad ? (
+        <RunsSkeleton />
+      ) : onboarding ? (
         <RunsOnboarding />
       ) : (
         <>

@@ -62,6 +62,13 @@ export function RunsTableSkeleton({ rows = 12 }: { rows?: number }) {
   );
 }
 
+/**
+ * The chrome and the grid, with their text taken out.
+ *
+ * Rendered under the real page header rather than instead of it: the route knows its own
+ * name before any request answers, and a title that appears a beat after the page did is
+ * a page that looks broken.
+ */
 export function RunsSkeleton() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4" data-testid="runs-skeleton">
