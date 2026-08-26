@@ -43,7 +43,12 @@ interface SelectionToolbarProps {
  * controls out on one unbreakable line is 601px wide with three runs selected, which at
  * 375 gave the *page* a horizontal scrollbar the moment a checkbox was ticked (#570) --
  * so the width is capped rather than left to the contents, and the height is a minimum
- * rather than a fixed 46 so the second row has somewhere to go.
+ * rather than a fixed 46 so a second row has somewhere to go.
+ *
+ * Centred with `inset-x-0 mx-auto`, not `left-1/2` and a transform: an absolutely
+ * positioned box shrinks to fit the space from its `left` to the container's right edge,
+ * so `left:50%` halved the width it was allowed to wrap into and stacked the bar four
+ * rows high at 375. The transform is paint-time and never gave the width back.
  */
 export function SelectionToolbar({
   selectedCount,
@@ -67,7 +72,7 @@ export function SelectionToolbar({
       aria-label="Selection actions"
       data-testid="runs-selection-toolbar"
       className={cn(
-        'bg-popover text-popover-foreground pointer-events-auto absolute bottom-[22px] left-1/2 z-25 flex max-w-full min-h-[46px] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
+        'bg-popover text-popover-foreground pointer-events-auto absolute inset-x-0 bottom-[22px] z-25 mx-auto flex max-w-full min-h-[46px] w-fit flex-wrap items-center justify-center gap-2 rounded-lg border py-1.5 pr-2 pl-3.5 shadow-[0_8px_24px_color-mix(in_srgb,var(--foreground)_18%,transparent)]',
         className
       )}
     >
