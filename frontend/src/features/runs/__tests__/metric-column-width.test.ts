@@ -55,9 +55,9 @@ describe('metricColumnWidth', () => {
   });
 });
 
-// The canvas is opt-in. Until the page's fonts are loaded a measurement reads the fallback
-// face, and the server has no canvas at all; both size a column by character advance, so
-// the `<col>` the page was served with is the one it hydrates with.
+// The canvas is opt-in. Until the page's fonts are loaded a measurement would read the
+// fallback face and be cached for the session, so a column is sized by character advance
+// until the caller says the faces are in.
 describe('metricColumnWidth measuring', () => {
   const parts = { name: 'Titer', unit: 'g/L', aggregation: 'last' };
   let measured = 0;

@@ -56,6 +56,19 @@ describe('useNarrowContainer', () => {
     expect(result.current).toBe(true);
   });
 
+  // The seed: a laid-out element answers on the first committed render, before any
+  // observer notification, so a column is never painted and then dropped.
+  it('answers from the element’s own width on the first render', () => {
+    viewport(1440);
+    const element = document.createElement('div');
+    Object.defineProperty(element, 'clientWidth', { value: 471 });
+    const ref = { current: element };
+    const { result } = renderHook(() => useNarrowContainer(ref, 640));
+
+    expect(result.current).toBe(true);
+    expect(callbacks.length).toBeGreaterThan(0);
+  });
+
   it('answers from the container once measured, whatever the viewport says', () => {
     viewport(1440);
     const ref = { current: document.createElement('div') };
