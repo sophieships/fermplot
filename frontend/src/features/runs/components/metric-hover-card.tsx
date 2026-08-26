@@ -1,5 +1,6 @@
 'use client';
 
+import { Fragment } from 'react';
 import { clockLabel } from '@/components/charts/metric-panel-option';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
@@ -51,7 +52,12 @@ export function MetricHoverCard({
   slotColor,
   position,
 }: MetricHoverCardProps) {
-  const flagged = rows.filter((row) => row.quality !== undefined && row.quality !== 'good');
+  // Narrowed by the predicate, so the footer can name each row's *own* quality: a card
+  // holding one suspect and one bad reading used to take the first one's word for both.
+  const flagged = rows.filter(
+    (row): row is MetricHoverRow & { quality: Exclude<Quality, 'good'> } =>
+      row.quality !== undefined && row.quality !== 'good'
+  );
 
   return (
     <div
@@ -106,8 +112,21 @@ export function MetricHoverCard({
       })}
       {flagged.length > 0 && (
         <p className="mt-[5px] border-t pt-[5px] text-xs text-muted-foreground">
-          {QUALITY_META.good.glyph} good · {flagged.map((row) => row.name).join(', ')} flagged{' '}
-          {flagged[0].quality === 'bad' ? 'bad' : 'suspect'} by a quality rule
+          <span aria-hidden="true">{QUALITY_META.good.glyph}</span> good ·{' '}
+          {flagged.map((row, index) => {
+            const meta = QUALITY_META[row.quality];
+            return (
+              <Fragment key={row.code}>
+                {index > 0 && ', '}
+                <span aria-hidden="true" className={meta.textClass}>
+                  {meta.glyph}
+                </span>
+                {/* The word, for a reader who gets no glyph and no colour. */}
+                <span className="sr-only">{meta.label}:</span> {row.name}
+              </Fragment>
+            );
+          })}{' '}
+          flagged by a quality rule
         </p>
       )}
     </div>

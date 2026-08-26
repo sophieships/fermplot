@@ -13,6 +13,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
   },
 }));
 
+import { MetricHoverCard } from '../metric-hover-card';
 import { MetricPanelGrid, type MetricPanelSpec } from '../metric-panel-grid';
 import { MetricTableSheet } from '../metric-table-sheet';
 
@@ -41,7 +42,9 @@ function renderGrid(panels: MetricPanelSpec[]) {
       runStartMs={null}
       events={[]}
       productionBand={null}
-      slotColor={(slot) => `slot-${slot}`}
+      // A real colour per slot: an invalid value is dropped from the style attribute,
+      // and a swatch that is never painted cannot be asserted on.
+      slotColor={(slot) => `rgb(${slot}, 0, 0)`}
       onExportPanel={vi.fn()}
     />
   );
@@ -84,6 +87,19 @@ describe('MetricPanelGrid partial failure', () => {
     );
   });
 
+  // The design's failed panel keeps a loaded panel's header row and changes only the
+  // body. Without the swatch and the unit, the reader has to find the missing reading by
+  // elimination against the chip bar.
+  it('keeps the swatch and the unit a loaded panel would have shown', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')]);
+
+    const failed = await screen.findByTestId('metric-panel-failed');
+    expect(failed).toHaveTextContent('g/L');
+    // Slot 1: the failure must not renumber the colours the surviving panels wear.
+    expect(failed.querySelector('[style*="rgb(1, 0, 0)"]')).not.toBeNull();
+  });
+
   it('has no banner when every panel drew', () => {
     renderGrid([panel('Glucose'), panel('Titer')]);
 
@@ -101,6 +117,40 @@ describe('MetricPanelGrid partial failure', () => {
 
     expect(await screen.findAllByTestId('metric-panel')).toHaveLength(2);
     expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
+  });
+});
+
+describe('MetricHoverCard', () => {
+  function renderCard(rows: React.ComponentProps<typeof MetricHoverCard>['rows']) {
+    return render(
+      <MetricHoverCard
+        hours={6}
+        runStartMs={null}
+        rows={rows}
+        slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+        position={{ left: 0, top: 0 }}
+      />
+    );
+  }
+
+  // The footer used to take the first flagged row's word for the whole list, so a suspect
+  // reading beside a bad one was reported as two suspects.
+  it('gives each flagged reading its own quality, not the first one’s', () => {
+    renderCard([
+      { code: 'ph', name: 'Acidity', unit: null, value: 7, slot: 0, quality: 'suspect' },
+      { code: 'titer', name: 'Titer', unit: 'g/L', value: 2, slot: 1, quality: 'bad' },
+    ]);
+
+    const footer = screen.getByTestId('metric-hover-card').lastElementChild;
+    expect(footer).toHaveTextContent('Suspect: Acidity');
+    expect(footer).toHaveTextContent('Bad: Titer');
+    expect(footer).toHaveTextContent('flagged by a quality rule');
+  });
+
+  it('says nothing about quality when nothing is flagged', () => {
+    renderCard([{ code: 'ph', name: 'Acidity', unit: null, value: 7, slot: 0 }]);
+
+    expect(screen.queryByText(/flagged by a quality rule/)).not.toBeInTheDocument();
   });
 });
 
