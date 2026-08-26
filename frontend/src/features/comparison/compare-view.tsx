@@ -305,7 +305,11 @@ export default function CompareView() {
               </Button>
             </div>
           ) : (loading || metricsLoading) && !comparison ? (
-            <CompareSkeleton />
+            // The resolved count as soon as the catalog has one, so the grid does not
+            // change shape under the reader when the response lands.
+            <CompareSkeleton
+              panelCount={plottedCodes.length > 0 ? plottedCodes.length : undefined}
+            />
           ) : panels.length === 0 || !xDomain ? (
             // Named, not "no data": the reasons a cohort comes back empty are the
             // reader's own controls as often as they are the runs, and the state says

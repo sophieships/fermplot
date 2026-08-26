@@ -9,12 +9,25 @@ import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-ske
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
 /**
- * The panels the skeleton reserves. The design's Growth preset is four.
+ * The panels the skeleton reserves before anything says how many there will be.
  *
- * Named rather than counted, because a placeholder has no identity of its own and an
- * array index is the one key React asks callers not to use.
+ * Four is the design's Growth preset. On a corpus where Growth resolves to three, a fixed
+ * four meant one block vanished the instant the real grid arrived — a skeleton that lies
+ * about the shape it is holding is worse than one that is a beat late, so the caller
+ * passes the resolved count as soon as the metric catalog knows it.
  */
-const SKELETON_PANEL_KEYS = ['first', 'second', 'third', 'fourth'] as const;
+const DEFAULT_SKELETON_PANELS = 4;
+
+/**
+ * Placeholder keys.
+ *
+ * Index-derived, which is the one key React asks callers not to use — permissible only
+ * because these are identical placeholders in a list that never reorders and only ever
+ * changes length at its end.
+ */
+function skeletonPanelKeys(count: number): string[] {
+  return Array.from({ length: Math.max(1, count) }, (_, index) => `panel-${index}`);
+}
 
 /**
  * The cohort's shape, before its data.
@@ -24,7 +37,7 @@ const SKELETON_PANEL_KEYS = ['first', 'second', 'third', 'fourth'] as const;
  * page moves when the response arrives. Static, never a pulse: four pulsing rectangles is
  * a page that looks broken, and this is the state a slow cohort is looked at for longest.
  */
-export function CompareSkeleton() {
+export function CompareSkeleton({ panelCount }: { panelCount?: number } = {}) {
   return (
     <div aria-hidden="true" className="space-y-3" data-testid="compare-skeleton">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -48,7 +61,7 @@ export function CompareSkeleton() {
       </div>
       <div className="@container">
         <div className={COHORT_GRID_CLASS}>
-          {SKELETON_PANEL_KEYS.map((key) => (
+          {skeletonPanelKeys(panelCount ?? DEFAULT_SKELETON_PANELS).map((key) => (
             <MetricPanelSkeleton key={key} />
           ))}
         </div>
