@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortPanelCsv } from '../lib/compare-export';
@@ -10,8 +10,14 @@ import {
   parseCompareColumns,
   serializeCompareColumns,
 } from '../lib/compare-summary';
-import { formatComparisonError } from '../lib/comparison-errors';
-import { cohortLabel, openedAgo } from '../lib/recent-cohorts';
+import { formatComparisonError, formatStrictComparisonError } from '../lib/comparison-errors';
+import {
+  cohortLabel,
+  MAX_RECENT_COHORTS,
+  openedAgo,
+  readRecentCohorts,
+  rememberCohort,
+} from '../lib/recent-cohorts';
 
 const SAMPLES = [
   { hours: 0, value: 1 },
@@ -283,6 +289,67 @@ describe('recent cohorts', () => {
   });
 });
 
+describe('recent cohorts in storage', () => {
+  const STORAGE_KEY = 'fermplot.compare.recent-cohorts';
+  const entry = (runIds: string[], openedAt = 1) => ({
+    runIds,
+    metrics: null,
+    preset: 'growth',
+    alignment: 'inoculation' as const,
+    openedAt,
+    label: runIds.join('+'),
+  });
+
+  // The shared setup replaces `localStorage` with stubs that store nothing — fine for a
+  // component that only has to not crash, useless for the module whose whole job is
+  // persistence. This block gets a real one.
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) => store.get(key) ?? null);
+    vi.spyOn(window.localStorage, 'setItem').mockImplementation((key, value) => {
+      store.set(key, String(value));
+    });
+    vi.spyOn(window.localStorage, 'clear').mockImplementation(() => store.clear());
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('puts the newest first and caps the list at five', () => {
+    for (let index = 0; index < 7; index += 1) rememberCohort(entry([`run-${index}`, 'run-x']));
+
+    const stored = readRecentCohorts();
+    expect(stored).toHaveLength(MAX_RECENT_COHORTS);
+    expect(stored[0].runIds).toEqual(['run-6', 'run-x']);
+    expect(stored.at(-1)?.runIds).toEqual(['run-2', 'run-x']);
+  });
+
+  // The same runs reopened is the same row, whatever order they were added in — otherwise
+  // one cohort visited twice fills the list on its own.
+  it('treats the same run set as one row, however it is ordered', () => {
+    rememberCohort(entry(['a', 'b']));
+    rememberCohort(entry(['b', 'a']));
+
+    expect(readRecentCohorts()).toHaveLength(1);
+  });
+
+  // The list is a convenience, so every read is total: a corrupt or foreign value is
+  // dropped rather than repaired, and the empty state simply shows no recent cohorts.
+  it('drops a stored value it cannot read rather than throwing', () => {
+    window.localStorage.setItem(STORAGE_KEY, 'not json at all');
+    expect(readRecentCohorts()).toEqual([]);
+
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{ runIds: [], label: 42 }]));
+    expect(readRecentCohorts()).toEqual([]);
+
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ nope: true }));
+    expect(readRecentCohorts()).toEqual([]);
+  });
+
+  it('answers with the list as it now stands, so a caller need not read it back', () => {
+    expect(rememberCohort(entry(['a', 'b']))[0].runIds).toEqual(['a', 'b']);
+  });
+});
+
 describe('formatComparisonError', () => {
   const apiError = (status: number, body: unknown) => new APIError(status, 'Not Found', body);
 
@@ -310,7 +377,50 @@ describe('formatComparisonError', () => {
     );
   });
 
+  // FastAPI's request validation answers with an *array* of errors, which is not the
+  // strict-compat check — so the prefix says the request was wrong, not the units.
+  it('names a validation array as a bad request, not a compatibility failure', () => {
+    expect(
+      formatComparisonError(
+        apiError(422, {
+          detail: [
+            {
+              loc: ['body', 'run_ids'],
+              msg: 'List should have at least 2 items',
+              type: 'too_short',
+            },
+            { code: 'max_points_per_series', msg: 'Input should be less than 20000' },
+          ],
+        })
+      )
+    ).toBe(
+      'Invalid comparison request: List should have at least 2 items; ' +
+        'max_points_per_series: Input should be less than 20000'
+    );
+  });
+
+  it('reads an array of bare strings, which FastAPI also sends', () => {
+    expect(formatComparisonError(apiError(422, { detail: ['run_ids is required'] }))).toBe(
+      'Invalid comparison request: run_ids is required'
+    );
+  });
+
+  // An array of things none of which say anything is not a message; the caller falls back
+  // to the exception rather than printing an empty prefix.
+  it('declines an array it cannot read a single word out of', () => {
+    expect(
+      formatStrictComparisonError(apiError(422, { detail: [{ loc: ['body'] }, 42, null] }))
+    ).toBeNull();
+  });
+
+  it('passes a plain HTTPException string straight through', () => {
+    expect(formatComparisonError(apiError(400, { detail: 'Runs must share a workspace' }))).toBe(
+      'Runs must share a workspace'
+    );
+  });
+
   it('falls back to the exception’s own words when there is no detail to read', () => {
     expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
+    expect(formatComparisonError(apiError(500, { detail: null }))).toBe('API Error: 500 Not Found');
   });
 });
