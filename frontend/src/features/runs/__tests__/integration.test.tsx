@@ -118,7 +118,7 @@ describe('Integration Tests', () => {
       await user.click(screen.getByRole('button', { name: 'No Grouping' }));
       await user.click(runCheckbox('BPR-2024-001'));
       await user.click(runCheckbox('BPR-2024-005'));
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 runs selected');
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
 
       // 5. Export exports the selection, not the page.
       await user.click(screen.getByRole('button', { name: /export csv/i }));
@@ -327,7 +327,7 @@ describe('Integration Tests', () => {
         { initialTheme: 'dark' }
       );
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 run selected');
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
       expect(dataRows()).toHaveLength(3);
     });
   });

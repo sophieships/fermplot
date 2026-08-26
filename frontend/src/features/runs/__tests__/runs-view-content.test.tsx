@@ -180,7 +180,7 @@ describe('RunsViewContent', () => {
       expect.objectContaining({ limit: 50, offset: 50 }),
       expect.anything()
     );
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 runs selected');
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
     expect(screen.getByRole('table').parentElement?.parentElement).toHaveTextContent(
       'Showing 51–51 of 51 runs'
     );
@@ -299,7 +299,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
     // The failures stay selected so they can be retried without being hunted down again.
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 run selected');
+    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
   });
 
   it('names every distinct failure cause instead of blaming the first', async () => {

@@ -282,13 +282,15 @@ describe('Selection Functionality', () => {
     it('should display correct selection count', () => {
       renderToolbar();
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('3 runs selected');
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('3 of 12 selected');
     });
 
-    it('should display singular form for single selection', () => {
+    // The count is one sentence with the cap in it, at every size: two spans cost 110px
+    // the phone does not have, and a bar that outgrows its column scrolls the page.
+    it('should say how many the cap allows even for a single selection', () => {
       renderToolbar({ selectedCount: 1 });
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 run selected');
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
     });
 
     it('should not render when no items are selected', () => {
@@ -301,9 +303,8 @@ describe('Selection Functionality', () => {
     it('says how much of the compare cohort the selection has spent', () => {
       renderToolbar({ selectedCount: 4 });
 
-      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent(
-        'of 12 Compare allows'
-      );
+      expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('4 of 12 selected');
+      expect(screen.getByTitle('Compare takes at most 12 runs.')).toBeInTheDocument();
     });
 
     it('should call clear selection when clear button is clicked', async () => {
@@ -323,7 +324,7 @@ describe('Selection Functionality', () => {
       const compare = screen.getByTestId('compare-runs-button');
       expect(compare).toBeDisabled();
       expect(
-        screen.getByText('Compare takes at most 12 runs; 13 are selected.')
+        screen.getByText('Compare takes at most 12 runs. 13 are selected.')
       ).toBeInTheDocument();
     });
 
