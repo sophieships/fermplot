@@ -5,12 +5,12 @@ from __future__ import annotations
 import random
 from collections.abc import Iterator
 from contextlib import contextmanager
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.runs import _parse_summary_columns
@@ -450,6 +450,60 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert empty["mappings_to_review"] == 2
         assert empty["sparkline"] is None
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
+
+
+@pytest.mark.integration
+def test_run_summary_counts_a_legacy_row_without_a_type(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+    legacy_last = 987.65
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            # This disposable clone recreates a legacy row without weakening the
+            # current production schema's type-id requirement.
+            db.execute(
+                text(
+                    "ALTER TABLE measurements "
+                    "ALTER COLUMN measurement_type_id DROP NOT NULL"
+                )
+            )
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=UUID(ids["visible"]),
+                    measurement_type_id=None,
+                    measurement_metadata={"variable_name": "summary_vcd"},
+                    time_hours=float(SERIES_POINTS + 1),
+                    quality="good",
+                    value_numeric=legacy_last,
+                )
+            )
+            db.commit()
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", ids["visible"]),
+                ("columns", "metric:summary_vcd:last"),
+                ("sparkline", "summary_vcd"),
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    run = response.json()["runs"][0]
+    assert run["metrics"][0]["value"] == pytest.approx(legacy_last)
+    assert run["sparkline"]["original_point_count"] == SERIES_POINTS + 1
 
 
 @pytest.mark.integration
