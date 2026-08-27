@@ -1,9 +1,10 @@
-.PHONY: help acceptance ci ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
+.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow):"
 	@echo "                             backend unit+style+docs, frontend, Sphinx, integration, security"
+	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
@@ -36,6 +37,15 @@ help:
 # a session is an integration session by looking for TEST_DATABASE_URL, so the
 # unit lane must never see it (see ci-backend-unit).
 ci: ci-backend ci-frontend ci-docs ci-integration ci-security
+
+BASE_REF ?= origin/main
+ci-changed:
+	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
+	if [ -z "$$targets" ]; then \
+		echo "No CI lane owns this documentation-only diff."; \
+	else \
+		$(MAKE) $$targets; \
+	fi
 
 # What `ci` was before the integration and security lanes joined it: everything
 # that runs without a database or the network.

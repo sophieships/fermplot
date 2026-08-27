@@ -17,6 +17,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | Next.js production build |
 | Frontend Biome check | `frontend` | `bun run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | The whole gate, same lanes as `ci.yml`: backend unit/style/doc checks, frontend checks, docs build, Postgres integration lane, dependency audit |
+| Changed-lane CI | repo root | `make ci-changed BASE_REF=origin/main` | Run the same path-owned lanes as hosted CI; unknown paths or an unresolvable/empty diff fail open to the full gate |
 | Local CI, no services | repo root | `make ci-fast` | The subset of `make ci` that needs neither a database nor the network |
 | Local integration CI | repo root | `make ci-integration` | Create the test database if absent, migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
 | Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
@@ -57,6 +58,7 @@ that default:
 
 ```bash
 make ci                                   # the whole gate
+make ci-changed BASE_REF=origin/main      # only diff-owned lanes; fails open
 make ci-integration                       # just the Postgres lane, default DSNs
 make ci-integration CI_INTEGRATION_WORKERS=4  # override the two-worker default
 make coverage                             # explicit unit + integration coverage report
