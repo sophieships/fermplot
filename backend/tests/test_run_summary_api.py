@@ -11,9 +11,9 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
-from app.api.endpoints.runs import _parse_summary_columns
+from app.api.endpoints.runs import _parse_summary_columns, _summary_quality_counts
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -26,6 +26,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
 from app.services.downsample import downsample_series
 
@@ -384,6 +385,66 @@ def _read_statements(statements: list[str]) -> list[str]:
         for statement in statements
         if statement.lstrip().upper().startswith(("SELECT", "WITH"))
     ]
+
+
+@pytest.mark.integration
+def test_run_summary_quality_counts_are_index_only(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The grouped quality count is covered by the run-quality index."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+    engine = create_engine(guarded_database.database_url)
+    queries: list[Query] = []
+
+    class CapturingQuery(Query):
+        def all(self) -> list:
+            queries.append(self)
+            return []
+
+    access = WorkspaceAccess(
+        id=DEVELOPMENT_SANDBOX_ID,
+        slug="development-sandbox",
+        name="Development Sandbox",
+        role="viewer",
+    )
+    actor = Principal(
+        id=UUID("00000000-0000-0000-0000-000000000301"),
+        display_name="Summary Viewer",
+        principal_type="user",
+        roles=[],
+        workspaces=[access],
+        active_workspace=access,
+    )
+
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+            connection.exec_driver_sql("VACUUM (ANALYZE) measurements")
+
+        with Session(engine, query_cls=CapturingQuery) as db:
+            _summary_quality_counts(db, actor, [UUID(ids["visible"])])
+            assert len(queries) == 1
+            compiled = queries[0].statement.compile(
+                bind=db.get_bind(),
+                compile_kwargs={"literal_binds": True},
+            )
+            db.execute(text("SET LOCAL enable_seqscan = off"))
+            document = db.execute(text(f"EXPLAIN (FORMAT JSON) {compiled}")).scalar_one()
+    finally:
+        engine.dispose()
+
+    nodes = [document[0]["Plan"]]
+    while nodes:
+        node = nodes.pop()
+        if node.get("Node Type") == "Index Only Scan" and node.get("Index Name") == (
+            "idx_measurements_run_quality"
+        ):
+            break
+        nodes.extend(node.get("Plans", []))
+    else:
+        pytest.fail(f"quality-count plan did not use the covering index: {document}")
 
 
 @pytest.mark.integration
