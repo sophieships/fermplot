@@ -551,10 +551,11 @@ of the database — a few seconds of `/health` 503 from the backend, no data los
 data directory is the EBS bind mount). To back the setting out, remove the
 `command:` line and `up -d db` again.
 
-**One-time step, 2026-08-27 rollout.** The 2026-08-26 mitigation was
+**Done once, 2026-08-27 rollout.** The 2026-08-26 mitigation was
 `ALTER SYSTEM SET random_page_cost = 1.1`, which lives in `postgresql.auto.conf` inside
-the data directory and shadows the command line (`source` reads `configuration file`
-until it is cleared). Once the command-line value is in force:
+the data directory. A command-line option outranks it, so it was inert once the
+container was recreated — but it is hidden state that would survive removing the
+`command:` line, so it was cleared:
 
 ```bash
 docker exec fermplot-db psql -U fermplot -d fermplot -c "ALTER SYSTEM RESET random_page_cost"
