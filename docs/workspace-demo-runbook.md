@@ -246,9 +246,10 @@ adjacent directories.
 
 ## Baseline Rebuild, Not Downgrade
 
-The rolling pre-user baseline cannot be downgraded. A stale local schema fails with
-an instruction to run `make dev-db-rebuild`. Inventory or back up any state worth
-keeping, then use that guarded command to recreate and reload the explicit local
+The frozen baseline cannot be downgraded. A local database behind head migrates
+forward with `uv run alembic upgrade head`; one stamped with a revision the checkout
+does not know is refused. To start over, inventory or back up any state worth keeping,
+then use the guarded `make dev-db-rebuild` to recreate and reload the explicit local
 development target. Never use it against a shared or irreplaceable database.
 
 ## Full-Corpus Manual Gate

@@ -268,10 +268,10 @@ open http://localhost:8000/redoc
 
 ### 4. Database Management
 
-FermPlot currently builds from the single mutable rolling pre-user baseline,
-`0001_pre_user_baseline.py` (revision `pre_user_20260823_01`). Schema changes update
-that file and bump its revision ID. Local databases at an older ID fail loudly and
-must be rebuilt, reseeded, and reingested rather than migrated forward in place.
+FermPlot builds from the frozen baseline `0001_pre_user_baseline.py` (revision
+`pre_user_20260827_01`, replaying `alembic/baseline/*.sql`) plus every revision
+appended since. Schema changes are new revision files that migrate existing data in
+place; the baseline files are hash-pinned and never edited.
 
 See [`docs/DATABASE.md`](docs/DATABASE.md#rolling-pre-user-migration-baseline) and
 [`../docs/pre-v0-1-migration-policy.md`](../docs/pre-v0-1-migration-policy.md).
@@ -288,7 +288,7 @@ make test-db-reset && make test-db-migrate
 # workspace enforcement, DATABASE_URL, and MIGRATION_DATABASE_URL explicitly.
 make dev-db-rebuild
 
-# Downgrade is intentionally unsupported. Use the guarded rebuild command.
+# Downgrading the baseline is refused; a disposable local database uses the rebuild.
 # Verify with `make ci`; validate end-to-end with `make acceptance`.
 ```
 
@@ -433,5 +433,5 @@ logger = logging.getLogger(__name__)
 2. Write tests for new endpoints and functions
 3. Update API documentation for changes
 4. Test with multiple CSV file formats
-5. Update and bump the single rolling baseline, then run `make dev-db-rebuild`
+5. Ship schema changes as a new Alembic revision that preserves existing rows
 6. Follow the commit conventions in the project README

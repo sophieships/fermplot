@@ -10,7 +10,7 @@ This directory is intentionally small.
 - `workspace-demo-runbook.md` - Guarded local acceptance, demo rebuild, persona review,
   orphan recovery, and baseline rebuild.
 - `v0-2-comparison-grid.md` - Overlay and small-multiples comparison views and their verification.
-- `pre-v0-1-migration-policy.md` - Rolling pre-user schema policy and the freeze trigger that ends it.
+- `pre-v0-1-migration-policy.md` - Schema migration policy: the frozen baseline and the append-only revisions after it.
 - `ops/deploy-production.md` - The deployment authority for `beta.fermplot.com`: topology,
   host prep, image publishing, first and routine deploys, TLS, rollback, backups, cost checklist.
 - `ops/audit-partitions.md` - Audit partition maintenance: current shape and operational procedures.
@@ -28,7 +28,7 @@ This directory is intentionally small.
 - `../frontend/README.md` - Frontend setup, commands, and current frontend surface.
 - `../backend/README.md` - Backend setup, commands, database policy, and API examples.
 - `../backend/docs/API.md` - Backend API documentation.
-- `../backend/docs/DATABASE.md` - Database schema overview and the rolling pre-user baseline.
+- `../backend/docs/DATABASE.md` - Database schema overview and the migration workflow.
 - `../docker/README.md` - Local Docker operations (development and prod-like); points at `ops/deploy-production.md` for the deploy host.
 
 When in doubt, prefer current source and `bash scripts/discover.sh` over historical notes.
