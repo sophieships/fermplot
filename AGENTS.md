@@ -37,15 +37,15 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   never leak existence (`backend/app/core/authorization.py:39-56`).
 - Insufficient permission on a *visible* object is `403 workspace_permission_denied`.
   Ladder: viewer < technician < scientist < admin (`authorization.py:19-24`).
-- Direct-owner columns are NON-NULL in the rolling pre-user baseline:
+- Direct-owner columns are NON-NULL since the frozen schema baseline:
   experiments, runs, uploaded_files, data_sources, measurements, analysis_runs,
   curation_actions. A new writer without a workspace fails at insert.
 - Same-workspace lineage is enforced in the database (composite FKs + deferrable
   constraint triggers). App-level checks improve messages; they are never the only
   enforcement.
-- The repository has one mutable pre-user Alembic revision. A schema change updates
-  that baseline and bumps its revision ID. Stale databases fail and must be rebuilt;
-  downgrade is intentionally refused.
+- Migration history is append-only from the frozen baseline `pre_user_20260827_01`.
+  A schema change is a new revision file that preserves existing rows; the baseline
+  files are hash-pinned and never edited, and the baseline refuses to downgrade.
 - Every OpenAPI operation must be classified in `workspace-route-permissions.json`;
   a contract test fails when a route is added or removed without updating it.
 
@@ -63,15 +63,19 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 - Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
   lane at a product database.
 
-## Pre-user database mode
+## Schema changes are append-only migrations
 
-**PRE-USER DATABASE MODE:** development databases are disposable. Do not add
-compatibility backfills or preserve local schema states. Update the rolling current
-schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
-Keep exactly one revision file and bump its revision ID for every schema change, then
-run `python -m app.db.current_schema.fingerprint --write` from `backend/` to re-pin
-the schema fingerprint (a unit test fails otherwise).
-Stop and change this policy before external users or irreplaceable data exist.
+The baseline froze on 2026-08-27: `backend/alembic/versions/0001_pre_user_baseline.py`
+replays `backend/alembic/baseline/{schema,structural_rows}.sql` (git tag
+`schema-baseline-pre_user_20260827_01`) and `tests/test_schema_baseline.py` pins both
+files' hashes. Beta holds real accounts, so a schema change is a new Alembic revision
+that revises the current head, keeps existing rows valid (backfill in the same revision
+when a new column needs values), and passes `make ci-integration`, which upgrades the
+frozen baseline through every revision and runs `alembic check`. Never edit the
+baseline files or a merged revision, and never hand-edit `alembic_version` on a durable
+database. `make dev-db-rebuild` still resets a disposable local database; a pull that
+adds a revision only needs `uv run alembic upgrade head`. Policy and how-to:
+`docs/pre-v0-1-migration-policy.md`.
 
 ## Contracts are locked
 

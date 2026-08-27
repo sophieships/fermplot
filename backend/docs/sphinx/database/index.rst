@@ -83,7 +83,9 @@ Key Design Principles
 Schema Baseline
 ---------------
 
-The current pre-user schema is built by one mutable rolling Alembic baseline.
-Models own ordinary relational objects and ``app/db/current_schema/`` owns the
-narrow PostgreSQL-specific surface. Stale local databases are rebuilt rather than
-upgraded or downgraded until the onboarding freeze.
+The schema is built by the frozen Alembic baseline ``pre_user_20260827_01``, which
+replays ``alembic/baseline/schema.sql`` and ``structural_rows.sql`` exactly as beta ran
+them on 2026-08-27, followed by every revision appended since. Models own ordinary
+relational objects; the PostgreSQL-only surface (audit partitions, functions,
+triggers, column-list foreign keys) lives in the baseline and later revisions. See
+``docs/pre-v0-1-migration-policy.md``.

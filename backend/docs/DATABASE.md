@@ -171,29 +171,27 @@ uploaded_files (1) ←--→ (∞) measurements
 
 ## Development Workflow
 
-> **PRE-USER DATABASE MODE:** Development databases are disposable. Do not add
-> compatibility backfills or preserve local schema states. Update the rolling current
-> schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
-> Stop and change this policy before external users or irreplaceable data exist.
+### Frozen Baseline and Append-only Migrations
 
-### Rolling Pre-user Migration Baseline
+New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`, revision
+`pre_user_20260827_01`, which replays `backend/alembic/baseline/schema.sql` and
+`structural_rows.sql` — the schema beta was running when the baseline froze on
+2026-08-27, including the audit partitions, functions, triggers, and column-list
+foreign keys that SQLAlchemy cannot emit. Those two files are hash-pinned by
+`tests/test_schema_baseline.py` and are never edited.
 
-New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`,
-revision `pre_user_20260827_01`. Models own ordinary relational schema;
-`app/db/current_schema/` owns partitioning, functions, triggers, specialized
-foreign keys, and structural rows that SQLAlchemy cannot accurately emit.
-
-While the project remains pre-user, every schema change updates this one baseline
-and bumps its revision ID. A stale database is deliberately incompatible: run
-`make dev-db-rebuild` to recreate, seed, and reload it. Downgrade is unsupported.
-See `docs/pre-v0-1-migration-policy.md` for the freeze trigger.
+Every schema change since is a new revision that revises the current head and keeps
+existing rows valid. Downgrading the baseline is refused. Policy and rules:
+`docs/pre-v0-1-migration-policy.md`.
 
 ### Adding New Models
 
 1. **Create model** with comprehensive docstring
-2. **Update the rolling baseline** and bump its revision ID
-3. **Verify modeled drift**: `alembic check`
-4. **Rebuild development state**: `make dev-db-rebuild`
+2. **Generate the revision**: `uv run alembic revision --autogenerate -m "..."`, then read
+   and trim it; add `op.execute` for functions, triggers, or partitions
+3. **Apply it**: `uv run alembic upgrade head` (or `make dev-db-rebuild` for a clean local state)
+4. **Verify**: `alembic check` reports no drift; `make ci-integration` replays the frozen
+   baseline through every revision
 5. **Rebuild docs**: `make html` (or let CI/CD handle it)
 
 ### Documentation Best Practices

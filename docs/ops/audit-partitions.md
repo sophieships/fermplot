@@ -2,9 +2,10 @@
 
 Audit rows are partitioned by `event_time` so verification and export queries can
 scan bounded ranges without letting the table grow without structure. The
-partition DDL lives in `backend/app/db/current_schema/audit_schema.sql`, which
-the rolling baseline renders; operational guidance for adding future partitions
-belongs here rather than in that generated SQL.
+partition DDL is part of the frozen baseline (`backend/alembic/baseline/schema.sql`,
+partitions through 2026-08 plus the default). Partitions for later months are added
+by an appended Alembic revision running the SQL below, so a fresh database gets them
+too; on a live box the same statement can run ahead of the deploy.
 
 ## Current Shape
 

@@ -7,7 +7,6 @@ import re
 from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -52,7 +51,6 @@ from app.services.audit_context import AuditContext
 import psycopg
 import psycopg.sql
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 requires_guarded_postgres = pytest.mark.integration
 
 
@@ -258,9 +256,7 @@ def _temporary_app_role(audit_db: AuditDbHarness):
         with psycopg.connect(owner_dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    psycopg.sql.SQL("DROP OWNED BY {}").format(
-                        psycopg.sql.Identifier(role_name)
-                    )
+                    psycopg.sql.SQL("DROP OWNED BY {}").format(psycopg.sql.Identifier(role_name))
                 )
                 cur.execute(
                     psycopg.sql.SQL("DROP ROLE IF EXISTS {}").format(
@@ -861,34 +857,40 @@ def test_audit_action_rejects_invalid_values():
         AuditAction("bogus")
 
 
-def test_audit_action_check_matches_enum_values():
-    """Should keep the canonical action CHECK aligned with AuditAction."""
-    schema = (
-        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
-    ).read_text()
-    match = re.search(
-        r"CONSTRAINT audit_logs_action_check CHECK .*?ARRAY\[(.*?)\]",
-        schema,
-        flags=re.DOTALL,
-    )
-    assert match is not None
-    check_values = set(re.findall(r"'([^']+)'::character varying", match.group(1)))
-    assert check_values == {action.value for action in AuditAction}
+def _check_constraint_values(database_url: str, constraint: str) -> set[str]:
+    """Read the varchar members of one CHECK constraint on the audit_logs parent."""
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            definition = connection.execute(
+                text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    "WHERE conname = :name AND conrelid = 'public.audit_logs'::regclass"
+                ),
+                {"name": constraint},
+            ).scalar_one()
+    finally:
+        engine.dispose()
+    return set(re.findall(r"'([^']+)'::character varying", definition))
 
 
-def test_audit_target_type_check_matches_enum_values():
-    """Should keep the canonical target CHECK aligned with TargetType."""
-    schema = (
-        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
-    ).read_text()
-    match = re.search(
-        r"CONSTRAINT audit_logs_target_type_check CHECK .*?ARRAY\[(.*?)\]",
-        schema,
-        flags=re.DOTALL,
-    )
-    assert match is not None
-    check_values = set(re.findall(r"'([^']+)'::character varying", match.group(1)))
-    assert check_values == {target.value for target in TargetType}
+@pytest.mark.integration
+def test_audit_action_check_matches_enum_values(guarded_database):
+    """The database CHECK at head must admit exactly the AuditAction members.
+
+    Read from the migrated database rather than the frozen baseline file, so an
+    appended revision that widens the constraint is compared against the enum it
+    ships with instead of against the immutable 2026-08-27 definition.
+    """
+    values = _check_constraint_values(guarded_database.database_url, "audit_logs_action_check")
+    assert values == {action.value for action in AuditAction}
+
+
+@pytest.mark.integration
+def test_audit_target_type_check_matches_enum_values(guarded_database):
+    """The database CHECK at head must admit exactly the TargetType members."""
+    values = _check_constraint_values(guarded_database.database_url, "audit_logs_target_type_check")
+    assert values == {target.value for target in TargetType}
 
 
 def test_get_audit_logs_rejects_invalid_action_over_http():
@@ -1040,8 +1042,7 @@ def test_verify_returns_500_when_verification_query_fails():
     class BrokenSession:
         def execute(self, *args, **kwargs):
             raise SQLAlchemyError(
-                "function audit_log_compute_hash_v2(timestamp with time zone) "
-                "does not exist"
+                "function audit_log_compute_hash_v2(timestamp with time zone) does not exist"
             )
 
     with pytest.raises(HTTPException) as exc_info:
@@ -1056,7 +1057,7 @@ def test_verify_returns_500_when_verification_query_fails():
     assert exc_info.value.status_code == 500
     assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
     assert "audit_log_compute_hash_v2" in exc_info.value.detail
-    assert "make dev-db-rebuild" in exc_info.value.detail
+    assert "alembic upgrade head" in exc_info.value.detail
 
 
 def test_verification_error_detail_generic_fallback():

@@ -131,13 +131,13 @@ Demo reset preserves workspace, identity, membership, platform role, and audit
 records. It deletes workspace content and durable files in the documented
 dependency order after a dry-run inventory.
 
-The rolling pre-user baseline has no downgrade. `downgrade()` refuses and
-directs the operator to `make dev-db-rebuild`, which recreates the explicit
-local development target from scratch. Undoing workspace ownership on an
-existing database is a guarded rebuild, never a reversal.
+The frozen baseline has no downgrade. `downgrade()` refuses; a disposable local
+database is recreated with `make dev-db-rebuild`, and a durable one is restored
+from backup. Undoing workspace ownership on an existing database is a rebuild or
+a restore, never a reversal.
 
-All constraints and duties here are installed by rolling baseline
-`pre_user_20260824_01`; see `docs/pre-v0-1-migration-policy.md`.
+All constraints and duties here are installed by the frozen baseline
+`pre_user_20260827_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Metric Identity Amendment
 

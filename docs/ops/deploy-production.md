@@ -567,33 +567,28 @@ transaction and `ALTER SYSTEM` refuses to run inside one.
 
 ---
 
-### Adopting an index-only baseline bump in place (done once, 2026-08-27)
+### Schema changes on beta
 
-The pre-user policy is "bump the revision, rebuild the database". Beta is not
-disposable any more in practice — it holds real accounts and access requests and a
-6 M-row corpus that takes hours to reload — so a revision whose *only* schema change
-is an index swap was adopted in place instead of by rebuild, and this is the recipe
-if that ever has to happen again. It is safe only when the new revision's DDL differs
-from the running database by indexes alone; anything else is a rebuild.
+Migration history is append-only from the frozen baseline `pre_user_20260827_01`
+(`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
+deploys with the same four commands: the backend entrypoint runs `alembic upgrade
+head` against the existing data before the API starts. Before that deploy:
+
+1. Take a backup (i). It is the only reversal of a migration.
+2. Read the revision for anything that locks `measurements` for long — a plain
+   `CREATE INDEX` on the 6 M-row table blocks writes for minutes. Build such indexes
+   with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
+3. After `up -d`, confirm the stamp and the health checks in (d)(5):
 
 ```bash
-ssh fermPlot_11.29.23
-cd /srv/fermplot/deploy
-P="docker exec fermplot-db psql -U fermplot -d fermplot"
-# 1. Build the new index without blocking writes, using the exact definition the
-#    model declares (backend/app/models/domain.py, Measurement.__table_args__).
-$P -c "CREATE INDEX CONCURRENTLY idx_measurements_run_quality ON measurements (run_id, quality) INCLUDE (workspace_id)"
-# 2. Drop the one it replaces.
-$P -c "DROP INDEX CONCURRENTLY idx_measurements_run_quality_time"
-# 3. Stamp the revision the code now expects, so the entrypoint's `alembic upgrade
-#    head` is a no-op instead of a refused downgrade.
-$P -c "UPDATE alembic_version SET version_num = 'pre_user_20260827_01'"
-# 4. Deploy as usual (section (g)); then prove the index set matches a fresh build:
-$P -Atc "select indexdef from pg_indexes where tablename = 'measurements' order by 1"
+ssh fermPlot_11.29.23 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
 ```
 
-Compare the last listing with `make dev-db-rebuild` + the same query on the Mac; any
-difference means the box is not on the baseline it claims and must be rebuilt.
+The frozen baseline is the schema beta ran on 2026-08-27: its `alembic_version` was
+stamped to `pre_user_20260827_01` in place that day (index swap only, backup
+`beta/2026-08-27.sql.gz`) and the repository froze that revision as the root of the
+history. Never edit `alembic_version` by hand again; a database stamped with a
+revision the deployed image does not know is refused at startup with the history rule.
 
 ---
 
@@ -894,20 +889,16 @@ not retire an older unused one; setting the password does. In the SES sandbox
 the reset mail, like the invite, only reaches `@fermplot.com` addresses.
 
 An invite's printed expiry is not a promise that its account still exists. A
-pre-user database rebuild discards the user ID named by every outstanding invite
-and password-reset token, so those links stop working immediately. After a
-rebuild, bootstrap the durable platform administrator first, then ask any tester
-whose account was discarded to request access again and approve the new request.
-For an account that still exists, `/forgot-password` is the recovery path for an
-expired, used, or superseded invite.
+backup restore (i) discards every account created after the backup, and with it
+the user ID named by each outstanding invite and password-reset token, so those
+links stop working immediately. After a restore, ask any tester whose account was
+lost to request access again and approve the new request. For an account that
+still exists, `/forgot-password` is the recovery path for an expired, used, or
+superseded invite.
 
-Nothing here changes the rollback or backup story. The `access_requests` table
-arrived with a baseline bump (`pre_user_20260823_01`), so the first deploy that
-carries it is not a plain `pull && up -d`: a database stamped with the previous
-revision id fails `alembic upgrade head` (the old id no longer exists). Take a
-backup (i), stop the stack, move `/srv/fermplot/pgdata` aside, `up -d` to build
-the new baseline, then re-run (e) — bootstrap admin and demo corpus — since the
-data is reproducible by construction while the pre-user policy holds.
+Schema changes no longer touch accounts: since the baseline froze, a revision is
+applied to the existing data by the entrypoint's `alembic upgrade head` during a
+routine deploy (g), never by rebuilding the database.
 
 ---
 

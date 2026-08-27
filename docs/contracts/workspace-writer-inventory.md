@@ -72,8 +72,8 @@ command is the only supported full-corpus loader.
   and cross-workspace negative coverage. A new writer earns its place here the
   same way.
 
-All constraints and duties here are installed by rolling baseline
-`pre_user_20260824_01`; see `docs/pre-v0-1-migration-policy.md`.
+All constraints and duties here are installed by the frozen baseline
+`pre_user_20260827_01`; see `docs/pre-v0-1-migration-policy.md`.
 
 ## Run rename and archive amendment (2026-08-17)
 
@@ -132,7 +132,7 @@ How these sit with the "Required Writer Rules" that stay in force:
   workspace and refuses omission. These writers create no product data, so there
   is no direct-owner column for a request body to choose.
 - **Global catalog creation is never a side effect.** The role vocabulary is
-  installed by the schema baseline (`current_schema/structural_seed.sql`). None
+  installed by the schema baseline (`alembic/baseline/structural_rows.sql`). None
   of these writers creates a role row; `bootstrap_admin` refuses and says the
   database was never migrated.
 - **Revocation is deactivation.** `workspace_memberships.is_active` is what

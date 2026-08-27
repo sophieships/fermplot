@@ -13,7 +13,7 @@ def test_identity_baseline_runs_cleanly(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should apply the rolling baseline with identity tables."""
+    """Should apply the frozen baseline with identity tables."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -37,7 +37,7 @@ def test_identity_roles_seeded_by_baseline(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should seed the locked identity roles during the rolling baseline."""
+    """Should seed the locked identity roles during the frozen baseline."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
