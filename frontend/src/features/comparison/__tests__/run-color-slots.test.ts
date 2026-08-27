@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
-import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
+import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
@@ -142,6 +142,7 @@ describe('comparison colours follow the run, not the panel', () => {
       events: [],
       productionBand: null,
       xDomain: [0, 1],
+      plotWidthPx: PANEL_WIDTH,
       xMode: 'relative',
       runStartMs: null,
       theme: TEST_CHART_THEME,

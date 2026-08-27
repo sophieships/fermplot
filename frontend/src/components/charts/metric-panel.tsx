@@ -26,6 +26,7 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   PANEL_CHART_HEIGHT_PX,
+  PANEL_WIDTH,
   panelSlotColor,
 } from './metric-panel-option';
 
@@ -42,7 +43,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   /** Everything the option builder needs; the panel adds only its chrome. */
-  chart: Omit<MetricPanelInput, 'theme'>;
+  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
   /**
    * The `echarts.connect` group every panel in one grid shares.
    *
@@ -108,7 +109,10 @@ export function MetricPanel({
   // deep-compares `option` and calls `setOption(notMerge)` when it differs, which costs
   // the reader their zoom. Formatters are functions, so a rebuilt option never compares
   // equal — the memo is what makes "unchanged" possible at all.
-  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
+  const option = useMemo(
+    () => buildMetricPanelOption({ ...chart, theme, plotWidthPx: PANEL_WIDTH }),
+    [chart, theme]
+  );
 
   const onChartReady = useCallback(
     (instance: ECharts) => {
