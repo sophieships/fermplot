@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { APIClient, filenameFromContentDisposition } from '../client';
-import { APIError, NetworkError, ValidationError } from '../errors';
+import { APIError, isTimeoutError, NetworkError, ValidationError } from '../errors';
 
 // Mock fetch
 global.fetch = vi.fn();
@@ -128,7 +128,10 @@ describe('APIClient', () => {
       await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
       client.cancelWorkspaceRequests(workspaceA);
 
-      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(pendingRequest).rejects.toMatchObject({
+        name: 'AbortError',
+        message: 'Workspace changed',
+      });
       const signal = mockFetch.mock.calls[0][1]?.signal;
       expect(signal?.aborted).toBe(true);
     });
@@ -172,11 +175,21 @@ describe('APIClient', () => {
           })
       );
 
-      const pendingRequest = client.get('/runs', { signal: controller.signal });
+      const pendingRequest = client.get('/runs', {
+        signal: controller.signal,
+        timeout: 10_000,
+        retry: { times: 1 },
+      });
       await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
       controller.abort();
 
-      await expect(pendingRequest).rejects.toMatchObject({ name: 'AbortError' });
+      try {
+        await pendingRequest;
+        expect.fail('Should have rejected after the caller aborts');
+      } catch (error) {
+        expect(error).toMatchObject({ name: 'AbortError' });
+        expect(isTimeoutError(error)).toBe(false);
+      }
     });
 
     it('retains the captured workspace across retries', async () => {
@@ -261,6 +274,85 @@ describe('APIClient', () => {
   });
 
   describe('error handling', () => {
+    it('rejects with a TimeoutError when fetch honours the abort', async () => {
+      mockFetch.mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+              once: true,
+            });
+          })
+      );
+
+      try {
+        await client.get('/runs', { timeout: 20, retry: { times: 1 } });
+        expect.fail('Should have timed out');
+      } catch (error) {
+        expect(error).toMatchObject({
+          name: 'TimeoutError',
+          message: 'Request timed out after 20ms',
+          timeout: 20,
+        });
+        expect(isTimeoutError(error)).toBe(true);
+      }
+    });
+
+    it('rejects with a TimeoutError when fetch ignores the signal', async () => {
+      mockFetch.mockImplementationOnce(() => new Promise(() => undefined));
+
+      try {
+        await client.get('/runs', { timeout: 20, retry: { times: 1 } });
+        expect.fail('Should have timed out');
+      } catch (error) {
+        expect(error).toMatchObject({
+          name: 'TimeoutError',
+          message: 'Request timed out after 20ms',
+          timeout: 20,
+        });
+        expect(isTimeoutError(error)).toBe(true);
+      }
+    });
+
+    it('clears its timer after a successful response', async () => {
+      vi.useFakeTimers();
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'test' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      try {
+        await client.get('/runs', { retry: { times: 1 } });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('retries a timed-out attempt under the default policy', async () => {
+      mockFetch
+        .mockImplementationOnce(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
+                once: true,
+              });
+            })
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ data: 'retry succeeded' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+
+      await expect(
+        client.get('/runs', { timeout: 20, retry: { times: 2, delay: 1 } })
+      ).resolves.toEqual({ data: 'retry succeeded' });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('should throw APIError for non-ok responses', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ error: 'Not found' }), {

@@ -168,8 +168,10 @@ class APIClient {
     let timeoutId: ReturnType<typeof setTimeout>;
     const promise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {
-        controller.abort();
-        reject(new TimeoutError(`Request timed out after ${timeout}ms`, timeout));
+        const error = new TimeoutError(`Request timed out after ${timeout}ms`, timeout);
+        // Fetch rejects with the signal reason, so both race branches must receive this error.
+        controller.abort(error);
+        reject(error);
       }, timeout);
     });
 
