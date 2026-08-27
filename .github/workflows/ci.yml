@@ -302,7 +302,7 @@ jobs:
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
       - name: Run integration tests
-        run: uv run python -m app.db.test_database run -- uv run pytest tests -m integration
+        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=load --durations=20 tests -m integration
 
       - name: Audit dependencies
         # Independent of the test lanes, as it was when it lived in its own job:

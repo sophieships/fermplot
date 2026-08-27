@@ -99,12 +99,17 @@ export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # the application URLs alias the test one, and the two tightest limits are
 # raised so the suite's deliberately bursty upload/verify cases do not 429.
 INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
+# Two workers match the hosted runner and avoid turning PostgreSQL I/O into the
+# bottleneck on smaller developer machines. A faster host can override this after
+# measuring: `make ci-integration CI_INTEGRATION_WORKERS=4`.
+CI_INTEGRATION_WORKERS ?= 2
+INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=load --durations=20
 
 ci-integration: test-db-check
 	cd backend && uv sync --locked --no-dev --group test
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m integration
 
 # Coverage is useful engineering evidence, but tracing every test and rendering HTML
 # are not merge-gate correctness checks. Keep the report explicit so routine local and
@@ -115,7 +120,7 @@ coverage: test-db-check
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m integration
 
 test-db-check:
 	cd backend && uv run python -m app.db.test_database check

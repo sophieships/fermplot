@@ -58,6 +58,7 @@ that default:
 ```bash
 make ci                                   # the whole gate
 make ci-integration                       # just the Postgres lane, default DSNs
+make ci-integration CI_INTEGRATION_WORKERS=4  # override the two-worker default
 make coverage                             # explicit unit + integration coverage report
 TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
   make ci-integration                     # a private test database (name must start with test/fermplot_test)
@@ -66,6 +67,10 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
 The target database name must begin with `test` or `fermplot_test` and contain
 only safe lowercase alphanumeric suffixes. Pytest derives worker-private names
 such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
+The integration lane defaults to two xdist workers, matching the hosted runner and
+keeping PostgreSQL I/O bounded on developer machines. Set `CI_INTEGRATION_WORKERS`
+only after measuring the target host; every worker owns both its working database and
+its migrated template.
 `make test-db-reset` drops and recreates that validated target.
 `make dev-db-rebuild` is the destructive intent for a local pre-user development
 database. It fails before connecting unless `ENV=development`, workspace
