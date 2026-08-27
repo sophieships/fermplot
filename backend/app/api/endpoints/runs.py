@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
+from collections.abc import Iterable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -42,6 +43,7 @@ from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
     metric_filter,
+    resolve_metric_type_ids,
     split_measurement_type_row,
 )
 from app.core.quality import parse_quality_filter
@@ -1105,7 +1107,13 @@ def _parse_summary_columns(
     return parsed
 
 
-def _summary_measurement_query(db: Session, actor: Principal, run_ids: list, codes: list[str]):
+def _summary_measurement_query(
+    db: Session,
+    actor: Principal,
+    run_ids: list,
+    codes: list[str],
+    type_ids: Iterable[UUID],
+):
     """Base query over the curated measurements of some runs, for some metric codes."""
     return (
         scope_workspace_query(
@@ -1113,8 +1121,10 @@ def _summary_measurement_query(db: Session, actor: Principal, run_ids: list, cod
             Measurement.workspace_id,
             actor,
         )
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(Measurement.run_id.in_(run_ids), metric_filter(codes))
+        .filter(
+            Measurement.run_id.in_(run_ids),
+            metric_filter(codes, type_ids),
+        )
     )
 
 
@@ -1167,6 +1177,7 @@ def _summary_metric_aggregates(
     actor: Principal,
     run_ids: list,
     codes: list[str],
+    measurement_type_ids: Iterable[UUID],
 ) -> dict:
     """Every requested aggregation of every requested metric, in one grouped scan.
 
@@ -1177,7 +1188,8 @@ def _summary_metric_aggregates(
         return {}
     code = metric_code_expression().label("code")
     rows = (
-        _summary_measurement_query(db, actor, run_ids, codes)
+        _summary_measurement_query(db, actor, run_ids, codes, measurement_type_ids)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .add_columns(
             code,
             func.min(Measurement.value_numeric).label("min"),
@@ -1223,14 +1235,17 @@ def _summary_metric_aggregates(
     return aggregates
 
 
-def _summary_metric_reference(db: Session, codes: list[str]) -> dict:
-    """Display names for the requested metric codes, from the global metrics reference."""
+def _summary_metric_reference(db: Session, codes: list[str]) -> tuple[dict, dict]:
+    """Type ids and display names for requested codes, in one reference query."""
     if not codes:
-        return {}
-    rows = db.query(MeasurementType.code, MeasurementType.name).filter(
+        return {}, {}
+    rows = db.query(MeasurementType.code, MeasurementType.id, MeasurementType.name).filter(
         MeasurementType.code.in_(codes)
+    ).all()
+    return (
+        {row.code: row.id for row in rows},
+        {row.code: row.name for row in rows},
     )
-    return {row.code: row.name for row in rows}
 
 
 def _summary_sparklines(
@@ -1238,10 +1253,11 @@ def _summary_sparklines(
     actor: Principal,
     run_ids: list,
     code: str,
+    measurement_type_ids: Iterable[UUID],
 ) -> dict:
     """Load SQL-decimated headline series for a page of runs in one statement."""
     usable = (
-        _summary_measurement_query(db, actor, run_ids, [code])
+        _summary_measurement_query(db, actor, run_ids, [code], measurement_type_ids)
         .add_columns(
             Measurement.id.label("measurement_id"),
             Measurement.time_hours.label("time_hours"),
@@ -1384,14 +1400,18 @@ def get_run_summaries(
     quality = _summary_quality_counts(db, actor, visible)
     mappings = _summary_mappings_to_review(db, actor, visible)
     codes = sorted({code for code, _ in requested} | set(candidates))
-    aggregates = _summary_metric_aggregates(db, actor, visible, codes)
+    type_ids, names = _summary_metric_reference(db, codes)
+    aggregates = _summary_metric_aggregates(db, actor, visible, codes, type_ids.values())
     present_codes = {code for _, code in aggregates}
     # Page-level selection keeps one honest column header even when runs carry
     # different candidates.
     headline = next((code for code in candidates if code in present_codes), None)
-    names = _summary_metric_reference(db, codes)
-
-    sparklines = _summary_sparklines(db, actor, visible, headline) if headline else {}
+    headline_type_ids = [type_ids[headline]] if headline in type_ids else []
+    sparklines = (
+        _summary_sparklines(db, actor, visible, headline, headline_type_ids)
+        if headline
+        else {}
+    )
 
     entries: list[RunSummaryEntry] = []
     for run_id in visible:
@@ -1535,7 +1555,8 @@ def compare_runs(
     if comparison.quality is not None:
         filters.append(Measurement.quality.in_(comparison.quality))
     if comparison.metrics is not None:
-        filters.append(metric_filter(comparison.metrics))
+        type_ids = resolve_metric_type_ids(db, comparison.metrics)
+        filters.append(metric_filter(comparison.metrics, type_ids.values()))
 
     rows = (
         scope_workspace_query(

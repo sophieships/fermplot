@@ -1,8 +1,11 @@
 """Helpers for reading curated measurements through metric identity."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+from uuid import UUID
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
 
 from app.models.domain import Measurement, MeasurementType
 
@@ -63,12 +66,27 @@ def metric_code_expression():
     )
 
 
-def metric_filter(metric_codes: list[str]):
-    """Filter by joined metric code, falling back only when the join is absent."""
+def resolve_metric_type_ids(db: Session, metric_codes: list[str]) -> dict[str, UUID]:
+    """Resolve the known metric codes to ids in one catalog query."""
+    statement = select(MeasurementType.id, MeasurementType.code).where(
+        MeasurementType.code.in_(metric_codes)
+    )
+    return {row.code: row.id for row in db.execute(statement)}
+
+
+def metric_filter(metric_codes: list[str], measurement_type_ids: Iterable[UUID]):
+    """Match measurements by metric, as a predicate on the measurement row itself.
+
+    The predicate is on `measurement_type_id`, not on the joined type's code, so the
+    planner can put the metric into the run/type/time index condition instead of reading
+    every row of the run and filtering after the join (#594). Under FK integrity an id in
+    the resolved set is exactly a type whose code was asked for; a row with no type is
+    identified by its metadata, per the metric-identity contract.
+    """
     return or_(
-        MeasurementType.code.in_(metric_codes),
+        Measurement.measurement_type_id.in_(measurement_type_ids),
         and_(
-            MeasurementType.id.is_(None),
+            Measurement.measurement_type_id.is_(None),
             Measurement.measurement_metadata["variable_name"].astext.in_(metric_codes),
         ),
     )
