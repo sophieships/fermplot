@@ -98,10 +98,10 @@ ci-docs:
 # database, so the default cannot reach the development data.
 #
 # The lane starts from a dropped-and-recreated test database, the way the
-# workflow's service container starts empty: the rolling baseline refuses a
-# database stamped with a superseded revision id, so a test database left over
-# from before a schema bump would fail `alembic upgrade head` instead of being
-# rebuilt. The target is disposable by definition (test-named, validated).
+# workflow's service container starts empty, so every run migrates the frozen
+# baseline through every appended revision rather than trusting whatever a
+# previous run left behind. The target is disposable by definition (test-named,
+# validated).
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL

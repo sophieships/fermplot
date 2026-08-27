@@ -864,7 +864,7 @@ def test_audit_action_rejects_invalid_values():
 def test_audit_action_check_matches_enum_values():
     """Should keep the canonical action CHECK aligned with AuditAction."""
     schema = (
-        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
+        BACKEND_ROOT / "alembic" / "baseline" / "schema.sql"
     ).read_text()
     match = re.search(
         r"CONSTRAINT audit_logs_action_check CHECK .*?ARRAY\[(.*?)\]",
@@ -879,7 +879,7 @@ def test_audit_action_check_matches_enum_values():
 def test_audit_target_type_check_matches_enum_values():
     """Should keep the canonical target CHECK aligned with TargetType."""
     schema = (
-        BACKEND_ROOT / "app" / "db" / "current_schema" / "audit_schema.sql"
+        BACKEND_ROOT / "alembic" / "baseline" / "schema.sql"
     ).read_text()
     match = re.search(
         r"CONSTRAINT audit_logs_target_type_check CHECK .*?ARRAY\[(.*?)\]",

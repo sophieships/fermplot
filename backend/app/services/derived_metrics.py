@@ -160,7 +160,8 @@ class _SelectedVariablesCache:
     The id is the metric row's own ``analysis_run_id`` FK and only a unit label is read
     from it, so this deliberately does not re-scope by workspace: a derived metric whose
     analysis run crosses runs or workspaces is rejected in the database by
-    ``fermplot_check_derived_metric_workspace`` (``app/db/current_schema/functions.sql``).
+    ``fermplot_check_derived_metric_workspace`` (defined in the frozen baseline,
+    ``alembic/baseline/schema.sql``, until a later revision replaces it).
     """
 
     def __init__(self, db: Session):

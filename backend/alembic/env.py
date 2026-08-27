@@ -58,22 +58,26 @@ def _include_modeled_object(object_, name, type_, reflected, compare_to):
     )
 
 
-def _reject_stale_pre_user_revision(connection) -> None:
-    """Give stale disposable databases an actionable failure before Alembic resolves."""
+def _reject_unknown_revision(connection) -> None:
+    """Fail before Alembic resolves when the database names a revision we do not have.
+
+    Migration history is append-only from the frozen baseline, so an unknown revision
+    means either a newer checkout already migrated this database or its history was
+    rewritten. Neither is something this checkout can migrate; Alembic's own error for
+    the case is a KeyError deep in the revision map.
+    """
     if not inspect(connection).has_table("alembic_version"):
         return
-    installed = set(
-        connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
-    )
-    known = {
-        revision.revision
-        for revision in ScriptDirectory.from_config(config).walk_revisions()
-    }
+    installed = set(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
+    known = {revision.revision for revision in ScriptDirectory.from_config(config).walk_revisions()}
     unknown = installed - known
     if unknown:
         raise RuntimeError(
-            "Database contains a stale pre-user schema revision "
-            f"{sorted(unknown)}; run `make dev-db-rebuild` from the repository root."
+            f"Database is stamped with a revision this checkout does not know: "
+            f"{sorted(unknown)}. History is append-only from the frozen baseline: "
+            "check out a revision of the repository that includes it, or restore the "
+            "database from a backup. A disposable local development database can be "
+            "recreated with `make dev-db-rebuild`."
         )
 
 
@@ -101,7 +105,7 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        _reject_stale_pre_user_revision(connection)
+        _reject_unknown_revision(connection)
         connection.commit()
         context.configure(
             connection=connection,
