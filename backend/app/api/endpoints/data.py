@@ -148,7 +148,7 @@ def _get_file_data_impl(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_normalized_data(
+def get_normalized_data(
     request: Request,
     run_id: str = Query(...),
     quality: str | None = Query(None, description="Comma-separated quality values."),
@@ -227,7 +227,7 @@ async def get_normalized_data(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_file_data(
+def get_file_data(
     request: Request,
     file_id: str,
     quality: str | None = Query(None, description="Comma-separated quality values."),

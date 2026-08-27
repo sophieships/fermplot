@@ -212,9 +212,8 @@ def test_reserved_seed_id_drift_fails_closed(
     assert getattr(record, natural_field.key) != natural_value
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("dependency", [require_auth, get_current_actor])
-async def test_auth_dependencies_resolve_the_same_seeded_persona(
+def test_auth_dependencies_resolve_the_same_seeded_persona(
     monkeypatch: pytest.MonkeyPatch,
     dependency,
 ):
@@ -228,7 +227,7 @@ async def test_auth_dependencies_resolve_the_same_seeded_persona(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
-    principal = await dependency(
+    principal = dependency(
         request=_request("company-scientist"),
         x_api_key=None,
         authorization=None,
@@ -241,8 +240,7 @@ async def test_auth_dependencies_resolve_the_same_seeded_persona(
     assert principal.principal_type == "user"
 
 
-@pytest.mark.asyncio
-async def test_disabled_auth_defaults_to_developer_persona(
+def test_disabled_auth_defaults_to_developer_persona(
     monkeypatch: pytest.MonkeyPatch,
 ):
     user = User(
@@ -255,7 +253,7 @@ async def test_disabled_auth_defaults_to_developer_persona(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_request(),
         x_api_key=None,
         authorization=None,
@@ -265,14 +263,13 @@ async def test_disabled_auth_defaults_to_developer_persona(
     assert principal.id == DEVELOPER_USER_ID
 
 
-@pytest.mark.asyncio
-async def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
+def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_request("not-a-persona"),
             x_api_key=None,
             authorization=None,
@@ -674,9 +671,8 @@ def test_development_seed_preflights_all_reserved_membership_ids(
         engine.dispose()
 
 
-@pytest.mark.asyncio
 @pytest.mark.integration
-async def test_session_token_resolves_a_persona_with_roles_and_workspaces(
+def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -692,7 +688,7 @@ async def test_session_token_resolves_a_persona_with_roles_and_workspaces(
             db.commit()
 
             token = issue_access_token(WORKSPACE_ADMIN_USER_ID)
-            principal = await require_auth(
+            principal = require_auth(
                 request=_request(cookies={JWT_ACCESS_COOKIE: token}),
                 x_api_key=None,
                 authorization=None,

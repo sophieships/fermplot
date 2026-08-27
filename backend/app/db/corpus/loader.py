@@ -1052,10 +1052,8 @@ def _create_samples_and_assays(
                 result_metadata={"synthetic": True, "column_name": record["column_name"]},
             )
         )
-    if sample_by_time:
-        insert_models_in_batches(db, list(sample_by_time.values()))
-    if assay_results:
-        insert_models_in_batches(db, assay_results)
+    insert_models_in_batches(db, list(sample_by_time.values()))
+    insert_models_in_batches(db, assay_results)
 
 
 def _assay_metrics(truth: dict[str, Any]) -> set[str]:

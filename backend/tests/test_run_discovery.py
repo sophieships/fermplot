@@ -319,8 +319,7 @@ def _count_statements(engine) -> Iterator[list[str]]:
 
 @pytest.mark.acceptance
 @pytest.mark.integration
-@pytest.mark.asyncio
-async def test_discovery_is_workspace_local_for_every_role(
+def test_discovery_is_workspace_local_for_every_role(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -367,7 +366,7 @@ async def test_discovery_is_workspace_local_for_every_role(
             ):
                 for role in ("viewer", "technician", "scientist", "admin"):
                     actor = _actor(workspace, role=role)
-                    first_page = await list_runs(
+                    first_page = list_runs(
                         request=request,
                         filters=_filters(),
                         limit=50,
@@ -375,7 +374,7 @@ async def test_discovery_is_workspace_local_for_every_role(
                         actor=actor,
                         db=db,
                     )
-                    second_page = await list_runs(
+                    second_page = list_runs(
                         request=request,
                         filters=_filters(),
                         limit=50,
@@ -383,7 +382,7 @@ async def test_discovery_is_workspace_local_for_every_role(
                         actor=actor,
                         db=db,
                     )
-                    facets = await list_run_facets(
+                    facets = list_run_facets(
                         request=request,
                         filters=_filters(),
                         actor=actor,
@@ -422,8 +421,7 @@ async def test_discovery_is_workspace_local_for_every_role(
 
 
 @pytest.mark.integration
-@pytest.mark.asyncio
-async def test_discovery_contract_is_workspace_local_and_bounded(
+def test_discovery_contract_is_workspace_local_and_bounded(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -506,7 +504,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             request = MagicMock(spec=Request)
 
             with _count_statements(engine) as statements:
-                first_page = await list_runs(
+                first_page = list_runs(
                     request=request,
                     filters=_filters(),
                     limit=50,
@@ -529,7 +527,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 reverse=True,
             )
 
-            second_page = await list_runs(
+            second_page = list_runs(
                 request=request,
                 filters=_filters(),
                 limit=50,
@@ -569,7 +567,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 not run.name.startswith(("Sandbox", "Quarantine")) for run in first_page.runs
             )
 
-            needle = await list_runs(
+            needle = list_runs(
                 request=request,
                 filters=_filters(search="Needle % Run"),
                 limit=50,
@@ -580,7 +578,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert [run.name for run in needle.runs] == ["Discovery Needle % Run 001"]
             assert needle.runs[0].seed == 900_001
 
-            program_zero = await list_runs(
+            program_zero = list_runs(
                 request=request,
                 filters=_filters(program="Program 0"),
                 limit=200,
@@ -605,7 +603,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 "seed": 900_023,
             }
             for field, value in scalar_filters.items():
-                response = await list_runs(
+                response = list_runs(
                     request=request,
                     filters=_filters(**{field: value}),
                     limit=200,
@@ -627,7 +625,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                     for run in response.runs
                 ), field
 
-            bounded_scale = await list_runs(
+            bounded_scale = list_runs(
                 request=request,
                 filters=_filters(scale_l_min=15.0, scale_l_max=250.0),
                 limit=200,
@@ -637,7 +635,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             )
             assert {run.scale_l for run in bounded_scale.runs} == {15.0, 250.0}
 
-            tagged = await list_runs(
+            tagged = list_runs(
                 request=request,
                 filters=_filters(tags=("company_history", "cohort_2")),
                 limit=200,
@@ -652,7 +650,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             assert all(
                 {"company_history", "cohort_2"}.issubset(run.tags or []) for run in tagged.runs
             )
-            company_history = await list_runs(
+            company_history = list_runs(
                 request=request,
                 filters=_filters(tags=("company_history",)),
                 limit=200,
@@ -661,7 +659,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 db=db,
             )
             assert company_history.total == 53
-            combined = await list_runs(
+            combined = list_runs(
                 request=request,
                 filters=_filters(
                     program="Program 0",
@@ -681,7 +679,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
             )
 
             with _count_statements(engine) as statements:
-                facets = await list_run_facets(
+                facets = list_run_facets(
                     request=request,
                     filters=_filters(),
                     actor=actor,
@@ -711,7 +709,7 @@ async def test_discovery_contract_is_workspace_local_and_bounded(
                 ordering = [(-bucket["count"], bucket["value"]) for bucket in facet["buckets"]]
                 assert ordering == sorted(ordering)
 
-            filtered_facets = await list_run_facets(
+            filtered_facets = list_run_facets(
                 request=request,
                 filters=_filters(program="Program 0"),
                 actor=actor,

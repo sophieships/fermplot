@@ -121,6 +121,11 @@ from app.services.run_export import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+# PostgreSQL sorts NaN as a value, while summary numerics require real-number semantics.
+SUMMARY_USABLE_NUMERIC_VALUE = and_(
+    Measurement.value_numeric.isnot(None),
+    Measurement.value_numeric != cast(literal("NaN"), Float),
+)
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,
@@ -943,7 +948,7 @@ def _get_scoped_run_or_404(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_runs(
+def list_runs(
     request: Request,
     filters: RunDiscoveryFilters = Depends(_run_discovery_filters),
     sort: RunSortField = DEFAULT_RUN_SORT,
@@ -1007,7 +1012,7 @@ async def list_runs(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_facets(
+def list_run_facets(
     request: Request,
     filters: RunDiscoveryFilters = Depends(_run_discovery_filters),
     actor: Principal = Depends(require_workspace_viewer),
@@ -1195,7 +1200,7 @@ def _summary_metric_aggregates(
             func.count().label("value_rows"),
         )
         .outerjoin(Unit, Measurement.unit_id == Unit.id)
-        .filter(Measurement.value_numeric.isnot(None))
+        .filter(SUMMARY_USABLE_NUMERIC_VALUE)
         .group_by(Measurement.run_id, code)
         .all()
     )
@@ -1228,68 +1233,100 @@ def _summary_metric_reference(db: Session, codes: list[str]) -> dict:
     return {row.code: row.name for row in rows}
 
 
-def _resolve_sparkline_metric(
-    db: Session,
-    actor: Principal,
-    run_ids: list,
-    candidates: list[str],
-) -> str | None:
-    """Pick one headline metric for the whole page: the first candidate any run carries.
-
-    Page-level rather than per-run, because the column has one header. A column titled
-    "VCD trend" whose rows each drew a different metric would be a lie told 50 times.
-    """
-    if not candidates:
-        return None
-    code = metric_code_expression().label("code")
-    present = {
-        row.code
-        for row in _summary_measurement_query(db, actor, run_ids, candidates)
-        # `with_entities`, not `add_columns`: the shared base selects `run_id`, and this
-        # query groups by metric alone.
-        .with_entities(code)
-        .filter(Measurement.value_numeric.isnot(None))
-        .group_by(code)
-        .all()
-    }
-    return next((candidate for candidate in candidates if candidate in present), None)
-
-
 def _summary_sparklines(
     db: Session,
     actor: Principal,
     run_ids: list,
     code: str,
 ) -> dict:
-    """One decimated series per run for the headline metric, from a single ordered scan."""
-    rows = (
+    """Load SQL-decimated headline series for a page of runs in one statement."""
+    usable = (
         _summary_measurement_query(db, actor, run_ids, [code])
         .add_columns(
+            Measurement.id.label("measurement_id"),
             Measurement.time_hours.label("time_hours"),
             Measurement.value_numeric.label("value"),
         )
-        .filter(Measurement.value_numeric.isnot(None))
-        .order_by(Measurement.run_id, Measurement.time_hours)
-        .all()
+        .filter(SUMMARY_USABLE_NUMERIC_VALUE)
+        .statement.cte("sparkline_usable")
     )
-    series: dict[str, tuple[list[float], list[float]]] = {}
-    for row in rows:
-        times, values = series.setdefault(str(row.run_id), ([], []))
-        times.append(row.time_hours)
-        values.append(row.value)
+    ordered = select(
+        usable,
+        func.row_number()
+        .over(
+            partition_by=usable.c.run_id,
+            order_by=(usable.c.time_hours, usable.c.measurement_id),
+        )
+        .label("rn"),
+        func.count().over(partition_by=usable.c.run_id).label("original_point_count"),
+    ).cte("sparkline_ordered")
+    interior_count = ordered.c.original_point_count - 2
+    bucket_count = (SPARKLINE_MAX_POINTS - 2) // 2
+    bucket_numerator = (ordered.c.rn - 1) * bucket_count + interior_count - 1
+    bucket = (bucket_numerator // interior_count - 1).label("bucket")
+    bucketed = (
+        select(ordered, bucket)
+        .where(
+            ordered.c.original_point_count > SPARKLINE_MAX_POINTS,
+            ordered.c.rn > 1,
+            ordered.c.rn < ordered.c.original_point_count,
+        )
+        .cte("sparkline_bucketed")
+    )
+    ranked = select(
+        bucketed,
+        func.row_number()
+        .over(
+            partition_by=(bucketed.c.run_id, bucketed.c.bucket),
+            order_by=(bucketed.c.value, bucketed.c.rn),
+        )
+        .label("min_rank"),
+        func.row_number()
+        .over(
+            partition_by=(bucketed.c.run_id, bucketed.c.bucket),
+            order_by=(bucketed.c.value.desc(), bucketed.c.rn),
+        )
+        .label("max_rank"),
+    ).cte("sparkline_ranked")
+    point_columns = (
+        "run_id",
+        "measurement_id",
+        "time_hours",
+        "value",
+        "original_point_count",
+    )
+    points = union_all(
+        select(*(ordered.c[name] for name in point_columns)).where(
+            ordered.c.original_point_count <= SPARKLINE_MAX_POINTS
+        ),
+        select(*(ordered.c[name] for name in point_columns)).where(
+            ordered.c.original_point_count > SPARKLINE_MAX_POINTS,
+            or_(ordered.c.rn == 1, ordered.c.rn == ordered.c.original_point_count),
+        ),
+        select(*(ranked.c[name] for name in point_columns)).where(
+            or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
+        ),
+    ).cte("sparkline_points")
+    rows = db.execute(
+        select(
+            points.c.run_id,
+            points.c.time_hours,
+            points.c.value,
+            points.c.original_point_count,
+        ).order_by(points.c.run_id, points.c.time_hours, points.c.measurement_id)
+    ).all()
 
     sparklines: dict[str, RunSummarySparkline] = {}
-    for run_id, (times, values) in series.items():
-        kept_times, kept_values, original_count = downsample_series(
-            times, values, SPARKLINE_MAX_POINTS
-        )
-        if not kept_times:
-            continue
-        sparklines[run_id] = RunSummarySparkline(
-            times=kept_times,
-            values=kept_values,
-            original_point_count=original_count,
-        )
+    for row in rows:
+        run_id = str(row.run_id)
+        sparkline = sparklines.get(run_id)
+        if sparkline is None:
+            sparkline = RunSummarySparkline(
+                times=[], values=[], original_point_count=row.original_point_count
+            )
+            sparklines[run_id] = sparkline
+        sparkline.times.append(row.time_hours)
+        sparkline.values.append(row.value)
     return sparklines
 
 
@@ -1299,7 +1336,7 @@ def _summary_sparklines(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_run_summaries(
+def get_run_summaries(
     request: Request,
     ids: list[UUID] = Query(..., description="Run ids on the current page."),
     columns: list[str] | None = Query(
@@ -1317,10 +1354,9 @@ async def get_run_summaries(
     The query count is bounded by construction: at most fifty runs and six metric columns
     per call, and one grouped scan per aggregation family rather than one query per run.
 
-    The *rows* those scans read still grow with the corpus. The sparkline scan is the one
-    that reads raw measurements — one metric's series for the page, decimated to forty
-    points in Python by the shared helper — so it is the first thing to move into SQL
-    bucketing if a page of dense runs ever gets slow.
+    The headline scan uses deterministic extrema-preserving SQL buckets, so it returns
+    no more than the configured point limit per run without loading raw series into
+    Python. Its metric is chosen from the aggregate scan rather than a separate query.
 
     Runs the caller cannot see are omitted from the response rather than reported. A
     hidden run and a run that does not exist have to be indistinguishable, and a per-run
@@ -1347,13 +1383,13 @@ async def get_run_summaries(
 
     quality = _summary_quality_counts(db, actor, visible)
     mappings = _summary_mappings_to_review(db, actor, visible)
-    headline = _resolve_sparkline_metric(db, actor, visible, candidates)
-    # The headline joins the aggregation scan rather than getting one of its own: the
-    # trend column's header needs its unit, and it is one more code in a query that is
-    # already grouped by metric.
-    codes = sorted({code for code, _ in requested} | ({headline} if headline else set()))
+    codes = sorted({code for code, _ in requested} | set(candidates))
     aggregates = _summary_metric_aggregates(db, actor, visible, codes)
-    names = _summary_metric_reference(db, sorted(set(codes) | set(candidates)))
+    present_codes = {code for _, code in aggregates}
+    # Page-level selection keeps one honest column header even when runs carry
+    # different candidates.
+    headline = next((code for code in candidates if code in present_codes), None)
+    names = _summary_metric_reference(db, codes)
 
     sparklines = _summary_sparklines(db, actor, visible, headline) if headline else {}
 
@@ -1425,7 +1461,7 @@ async def get_run_summaries(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def compare_runs(
+def compare_runs(
     request: Request,
     comparison: RunComparisonRequest,
     actor: Principal = Depends(require_workspace_viewer),
@@ -1852,7 +1888,7 @@ async def compare_runs(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_run(
+def get_run(
     request: Request,
     run_id: str,
     actor: Principal = Depends(require_workspace_viewer),
@@ -1870,7 +1906,7 @@ async def get_run(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_run(
+def update_run(
     request: Request,
     run_id: str,
     run_update: RunUpdate,
@@ -1926,7 +1962,7 @@ async def update_run(
     dependencies=[Depends(require_workspace_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def archive_run(
+def archive_run(
     request: Request,
     run_id: str,
     reason: str | None = Query(
@@ -1986,7 +2022,7 @@ async def archive_run(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_run_data(
+def get_run_data(
     request: Request,
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
@@ -2100,7 +2136,7 @@ async def get_run_data(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def export_run_bundle(
+def export_run_bundle(
     request: Request,
     run_id: str,
     include: str = Query(
@@ -2142,7 +2178,7 @@ async def export_run_bundle(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_run_events(
+def get_run_events(
     request: Request,
     run_id: str,
     actor: Principal = Depends(require_workspace_viewer),
@@ -2182,7 +2218,7 @@ async def get_run_events(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def create_run_event(
+def create_run_event(
     request: Request,
     run_id: str,
     event: RunEventCreate,
@@ -2239,7 +2275,7 @@ async def create_run_event(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_phases(
+def list_run_phases(
     request: Request,
     run_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
@@ -2274,7 +2310,7 @@ async def list_run_phases(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def create_run_phase(
+def create_run_phase(
     request: Request,
     run_id: UUID,
     phase: ProcessPhaseCreate,
@@ -2322,7 +2358,7 @@ async def create_run_phase(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_run_phase(
+def update_run_phase(
     request: Request,
     run_id: UUID,
     phase_id: UUID,

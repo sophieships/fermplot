@@ -126,7 +126,7 @@ def untrusted_origin_reason(request: Request) -> str | None:
     return f"cross-origin request from origin {origin}"
 
 
-async def require_trusted_origin(request: Request) -> None:
+def require_trusted_origin(request: Request) -> None:
     """Refuse a cross-origin browser request as an explicit route dependency.
 
     ``TrustedOriginMiddleware`` already makes this decision for every unsafe

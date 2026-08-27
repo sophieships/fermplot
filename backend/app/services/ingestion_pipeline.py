@@ -61,16 +61,6 @@ class IngestionPipeline:
     def __init__(self, db: Session):
         self._db = db
 
-    def _insert_models_in_batches(self, rows: list[Any]) -> None:
-        """Insert transient ORM rows using bounded batched executions.
-
-        IDs are assigned by the application before this method is called, so later
-        ingestion stages retain exact lineage without asking PostgreSQL to return one
-        generated ID per row. Core inserts still execute every database constraint,
-        trigger, and transaction rollback used by regular ORM inserts.
-        """
-        insert_models_in_batches(self._db, rows)
-
     def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
         """Build the audit payload for one ingestion job state."""
         return job_snapshot(job)
@@ -742,7 +732,7 @@ class IngestionPipeline:
                 )
             )
 
-        self._insert_models_in_batches(raw_batch)
+        insert_models_in_batches(self._db, raw_batch)
         self._record_step(
             job,
             step,
@@ -913,7 +903,7 @@ class IngestionPipeline:
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
-        self._insert_models_in_batches(normalized_batch)
+        insert_models_in_batches(self._db, normalized_batch)
         unresolved_columns = sorted(
             column_name
             for column_name, mapping in mapping_cache.items()
@@ -1081,7 +1071,7 @@ class IngestionPipeline:
             )
 
         curated_count = len(curated_batch)
-        self._insert_models_in_batches(curated_batch)
+        insert_models_in_batches(self._db, curated_batch)
         run = self._db.get(Run, run_id)
         if run is None:
             logger.error(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import uuid4
@@ -26,6 +27,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
+from app.services.downsample import downsample_series
 
 # How many points each seeded run carries for the headline metric. Comfortably past
 # SPARKLINE_MAX_POINTS, so the decimation is actually exercised.
@@ -244,6 +246,123 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
         engine.dispose()
 
 
+def _seed_sparkline_rows(
+    database_url: str,
+    values: list[float],
+    *,
+    text_rows: int = 0,
+    nan_rows: int = 0,
+) -> tuple[str, str]:
+    """Seed one run whose headline series has caller-provided numeric values."""
+    engine = create_engine(database_url)
+    code = "summary_decimation"
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(),
+                code=code,
+                name="Summary Decimation",
+                current_version=1,
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Summary Decimation Run",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=index * 0.5,
+                    quality="good",
+                    value_numeric=value,
+                )
+                for index, value in enumerate(values)
+            )
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=(len(values) + index) * 0.5,
+                    quality="good",
+                    value_text=f"text-{index}",
+                )
+                for index in range(text_rows)
+            )
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=(len(values) + text_rows + index) * 0.5,
+                    quality="good",
+                    value_numeric=float("nan"),
+                )
+                for index in range(nan_rows)
+            )
+            db.commit()
+            return str(run.id), code
+    finally:
+        engine.dispose()
+
+
+def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
+    """Seed a NaN-only candidate followed by one with usable numeric rows."""
+    engine = create_engine(database_url)
+    nan_code = "summary_nan_only"
+    real_code = "summary_real_candidate"
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            nan_metric = MeasurementType(
+                id=uuid4(), code=nan_code, name="NaN Only", current_version=1
+            )
+            real_metric = MeasurementType(
+                id=uuid4(), code=real_code, name="Real Candidate", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Summary NaN Candidate Run",
+                status="completed",
+            )
+            db.add_all([nan_metric, real_metric, run])
+            db.flush()
+            for metric, values in (
+                (nan_metric, [float("nan")] * 3),
+                (real_metric, [2.0, 4.0, 8.0]),
+            ):
+                db.add_all(
+                    Measurement(
+                        id=uuid4(),
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=index * 0.5,
+                        quality="good",
+                        value_numeric=value,
+                    )
+                    for index, value in enumerate(values)
+                )
+            db.commit()
+            return str(run.id), nan_code, real_code
+    finally:
+        engine.dispose()
+
+
 @contextmanager
 def _count_statements(engine) -> Iterator[list[str]]:
     statements: list[str] = []
@@ -256,6 +375,15 @@ def _count_statements(engine) -> Iterator[list[str]]:
         yield statements
     finally:
         event.remove(engine, "before_cursor_execute", record)
+
+
+def _read_statements(statements: list[str]) -> list[str]:
+    """Keep SELECT statements, including those introduced by a CTE."""
+    return [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith(("SELECT", "WITH"))
+    ]
 
 
 @pytest.mark.integration
@@ -322,6 +450,362 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert empty["mappings_to_review"] == 2
         assert empty["sparkline"] is None
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("n", [41, 57, 100, 240])
+def test_summary_sparkline_matches_the_python_decimator(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    n: int,
+):
+    """SQL buckets retain exactly the samples selected by the shared helper."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    rng = random.Random(n)
+    values = [rng.uniform(0, 100) for _ in range(n)]
+    values[n // 3] = 1000.0
+    values[2 * n // 3] = -5.0
+    times = [index * 0.5 for index in range(n)]
+    expected_times, expected_values, expected_count = downsample_series(
+        times, values, SPARKLINE_MAX_POINTS
+    )
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[("ids", run_id), ("sparkline", code)],
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == expected_times
+    assert sparkline["values"] == expected_values
+    assert sparkline["original_point_count"] == expected_count
+    assert 1000.0 in sparkline["values"]
+    assert -5.0 in sparkline["values"]
+    assert len(sparkline["values"]) <= SPARKLINE_MAX_POINTS
+    assert sparkline["values"][0] == values[0]
+    assert sparkline["values"][-1] == values[-1]
+
+
+@pytest.mark.integration
+def test_summary_sparkline_uses_hand_computed_41_point_buckets(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Thirty-nine interiors form eighteen 2-row buckets and one 3-row bucket.
+
+    Interior starts are 0, 2, 4, ..., 36. Equal values make the earliest row both
+    extrema, yielding full-series indices 0, 1, 3, 5, ..., 37, 40.
+    """
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    values = [1.0, *([5.0] * 39), 9.0]
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == [
+        0.0,
+        0.5,
+        1.5,
+        2.5,
+        3.5,
+        4.5,
+        5.5,
+        6.5,
+        7.5,
+        8.5,
+        9.5,
+        10.5,
+        11.5,
+        12.5,
+        13.5,
+        14.5,
+        15.5,
+        16.5,
+        17.5,
+        18.5,
+        20.0,
+    ]
+    assert len(sparkline["times"]) == 21
+    assert sparkline["original_point_count"] == 41
+
+
+@pytest.mark.integration
+def test_summary_sparkline_uses_hand_computed_57_point_buckets(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Equal interiors use boundaries 0,2,5,8,11,14,17,20,23,26,28,31,34,
+    37,40,43,46,49,52,55.
+
+    The bucket sizes are 2, then eight 3s, then 2, then nine 3s. Earliest ties
+    therefore yield full-series indices 0,1,3,6,...,50,53,56.
+    """
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    run_id, code = _seed_sparkline_rows(
+        guarded_database.database_url,
+        [5.0] * 57,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == [
+        0.0,
+        0.5,
+        1.5,
+        3.0,
+        4.5,
+        6.0,
+        7.5,
+        9.0,
+        10.5,
+        12.0,
+        13.5,
+        14.5,
+        16.0,
+        17.5,
+        19.0,
+        20.5,
+        22.0,
+        23.5,
+        25.0,
+        26.5,
+        28.0,
+    ]
+    assert [int(time * 2) for time in sparkline["times"]] == [
+        0,
+        1,
+        3,
+        6,
+        9,
+        12,
+        15,
+        18,
+        21,
+        24,
+        27,
+        29,
+        32,
+        35,
+        38,
+        41,
+        44,
+        47,
+        50,
+        53,
+        56,
+    ]
+    assert sparkline["original_point_count"] == 57
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "expected_times",
+    [
+        [0.0, 0.5],
+        [
+            0.0,
+            0.5,
+            1.0,
+            1.5,
+            2.0,
+            2.5,
+            3.0,
+            3.5,
+            4.0,
+            4.5,
+            5.0,
+            5.5,
+            6.0,
+            6.5,
+            7.0,
+            7.5,
+            8.0,
+            8.5,
+            9.0,
+            9.5,
+            10.0,
+            10.5,
+            11.0,
+            11.5,
+            12.0,
+            12.5,
+            13.0,
+            13.5,
+            14.0,
+            14.5,
+            15.0,
+            15.5,
+            16.0,
+            16.5,
+            17.0,
+            17.5,
+            18.0,
+            18.5,
+            19.0,
+            19.5,
+        ],
+    ],
+)
+def test_summary_sparkline_keeps_hand_computed_uncapped_series(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    expected_times: list[float],
+):
+    """Two rows and exactly the point cap bypass buckets, retaining every index."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    run_id, code = _seed_sparkline_rows(
+        guarded_database.database_url,
+        expected_times,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == expected_times
+    assert sparkline["values"] == expected_times
+    assert sparkline["original_point_count"] == len(expected_times)
+
+
+@pytest.mark.integration
+def test_summary_sparkline_breaks_bucket_maximum_ties_early(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The final 3-row bucket spans indices 37-39 with maxima tied at 38 and 39.
+
+    Its minimum is index 37 and its earlier maximum is 38, so index 39 is omitted.
+    """
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    values = [5.0] * 41
+    values[0] = values[-1] = 0.0
+    values[37] = -5.0
+    values[38] = values[39] = 1000.0
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == [
+        0.0,
+        0.5,
+        1.5,
+        2.5,
+        3.5,
+        4.5,
+        5.5,
+        6.5,
+        7.5,
+        8.5,
+        9.5,
+        10.5,
+        11.5,
+        12.5,
+        13.5,
+        14.5,
+        15.5,
+        16.5,
+        17.5,
+        18.5,
+        19.0,
+        20.0,
+    ]
+    assert sparkline["original_point_count"] == 41
+    assert 19.0 in sparkline["times"]
+    assert 19.5 not in sparkline["times"]
+
+
+@pytest.mark.integration
+def test_summary_sparkline_keeps_a_short_series_whole(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A series under the point cap is returned intact and in order."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    values = [float(index * index) for index in range(12)]
+    times = [index * 0.5 for index in range(len(values))]
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[("ids", run_id), ("sparkline", code)],
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline == {
+        "times": times,
+        "values": values,
+        "original_point_count": len(values),
+    }
+
+
+@pytest.mark.integration
+def test_summary_sparkline_ignores_rows_without_a_number(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Text-only measurements do not enter counts or extrema buckets."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    rng = random.Random(45)
+    values = [rng.uniform(0, 100) for _ in range(45)]
+    times = [index * 0.5 for index in range(len(values))]
+    expected_times, expected_values, expected_count = downsample_series(
+        times, values, SPARKLINE_MAX_POINTS
+    )
+    run_id, code = _seed_sparkline_rows(
+        guarded_database.database_url,
+        values,
+        text_rows=3,
+        nan_rows=1,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[("ids", run_id), ("sparkline", code)],
+        )
+
+    assert response.status_code == 200, response.text
+    sparkline = response.json()["runs"][0]["sparkline"]
+    assert sparkline["times"] == expected_times
+    assert sparkline["values"] == expected_values
+    assert sparkline["original_point_count"] == expected_count == 45
 
 
 # Two symbols under one metric is a mapping problem, and so is half the rows carrying
@@ -391,6 +875,60 @@ def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
 
 
 @pytest.mark.integration
+def test_summary_headline_comes_from_the_aggregate_scan(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The first candidate represented in aggregate keys becomes the headline."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", ids["visible"]),
+                ("sparkline", "absent_code,summary_vcd"),
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sparkline_metric"]["code"] == "summary_vcd"
+
+
+@pytest.mark.integration
+def test_summary_headline_skips_a_nan_only_candidate(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """NaN-only rows neither establish presence nor produce aggregate values."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    run_id, nan_code, real_code = _seed_nan_headline_rows(
+        guarded_database.database_url
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", run_id),
+                ("columns", f"metric:{nan_code}:max"),
+                ("sparkline", f"{nan_code},{real_code}"),
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["sparkline_metric"]["code"] == real_code
+    assert payload["runs"][0]["metrics"][0]["value"] is None
+    assert payload["runs"][0]["sparkline"]["values"] == [2.0, 4.0, 8.0]
+
+
+@pytest.mark.integration
 def test_run_summary_omits_runs_the_caller_cannot_see(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
@@ -442,24 +980,21 @@ def test_run_summary_cost_does_not_scale_with_the_page(
     params = [
         ("columns", "metric:summary_titer:last"),
         ("columns", "metric:summary_vcd:max"),
-        ("sparkline", "summary_vcd"),
+        ("sparkline", "absent_code,summary_vcd"),
     ]
     with TestClient(app) as client:
         with _count_statements(app_engine) as one_run:
             client.get("/api/runs/summary", params=[("ids", ids["visible"]), *params])
-        one_run_selects = [
-            statement for statement in one_run if statement.lstrip().upper().startswith("SELECT")
-        ]
+        one_run_selects = _read_statements(one_run)
 
         with _count_statements(app_engine) as two_runs:
             client.get(
                 "/api/runs/summary",
                 params=[("ids", ids["visible"]), ("ids", ids["empty"]), *params],
             )
-        two_run_selects = [
-            statement for statement in two_runs if statement.lstrip().upper().startswith("SELECT")
-        ]
+        two_run_selects = _read_statements(two_runs)
 
+    assert len(one_run_selects) == 9
     assert len(two_run_selects) == len(one_run_selects)
 
 

@@ -181,7 +181,7 @@ def _assay_results_response(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_samples(
+def list_run_samples(
     request: Request,
     run_id: UUID,
     limit: int = Query(100, ge=1, le=500),
@@ -239,7 +239,7 @@ async def list_run_samples(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def create_run_sample(
+def create_run_sample(
     request: Request,
     run_id: UUID,
     payload: SampleCreateRequest,
@@ -288,7 +288,7 @@ async def create_run_sample(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_sample(
+def get_sample(
     request: Request,
     sample_id: UUID,
     principal: Principal = Depends(require_workspace_viewer),
@@ -304,7 +304,7 @@ async def get_sample(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_assay_results(
+def list_run_assay_results(
     request: Request,
     run_id: UUID,
     sample_id: UUID | None = Query(None),
@@ -370,7 +370,7 @@ async def list_run_assay_results(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_sample_assay_results(
+def list_sample_assay_results(
     request: Request,
     sample_id: UUID,
     limit: int = Query(100, ge=1, le=500),
@@ -397,7 +397,7 @@ async def list_sample_assay_results(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def create_assay_result(
+def create_assay_result(
     request: Request,
     sample_id: UUID,
     payload: AssayResultCreateRequest,

@@ -118,8 +118,7 @@ def _event(run_id, event_type="induction", event_ts_utc=None):
     )
 
 
-@pytest.mark.asyncio
-async def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
+def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     """Phase create endpoint should persist explicit interval anchors."""
     run = _run()
     start_event = _event(run.id, event_type="feed_start")
@@ -127,7 +126,7 @@ async def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     audit_calls = []
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
 
-    result = await runs.create_run_phase(
+    result = runs.create_run_phase(
         request=_request(f"/api/runs/{run.id}/phases"),
         run_id=run.id,
         phase=ProcessPhaseCreate(
@@ -149,8 +148,7 @@ async def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     assert audit_calls[0]["target_type"] == "process_phase"
 
 
-@pytest.mark.asyncio
-async def test_list_run_phases_returns_intervals_in_run_scope():
+def test_list_run_phases_returns_intervals_in_run_scope():
     """Phase list endpoint should return phases for the requested run."""
     run = _run()
     now = datetime.now(timezone.utc)
@@ -165,7 +163,7 @@ async def test_list_run_phases_returns_intervals_in_run_scope():
     )
     db = FakePhaseDB(run, phases=[phase])
 
-    result = await runs.list_run_phases(
+    result = runs.list_run_phases(
         request=_request(f"/api/runs/{run.id}/phases"),
         run_id=run.id,
         actor=_principal(),
@@ -177,9 +175,8 @@ async def test_list_run_phases_returns_intervals_in_run_scope():
     assert result.phases[0].phase_type == "production"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("event_exists", (True, False))
-async def test_update_run_phase_hides_foreign_event_existence(
+def test_update_run_phase_hides_foreign_event_existence(
     monkeypatch,
     event_exists,
 ):
@@ -200,7 +197,7 @@ async def test_update_run_phase_hides_foreign_event_existence(
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: None)
 
     with pytest.raises(HTTPException) as exc_info:
-        await runs.update_run_phase(
+        runs.update_run_phase(
             request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
             run_id=run.id,
             phase_id=phase.id,
@@ -213,8 +210,7 @@ async def test_update_run_phase_hides_foreign_event_existence(
     assert exc_info.value.detail == "start_event_id not found"
 
 
-@pytest.mark.asyncio
-async def test_update_run_phase_audits_description_and_metadata(monkeypatch):
+def test_update_run_phase_audits_description_and_metadata(monkeypatch):
     """Phase update audit payloads should include descriptive fields."""
     run = _run()
     now = datetime.now(timezone.utc)
@@ -232,7 +228,7 @@ async def test_update_run_phase_audits_description_and_metadata(monkeypatch):
     audit_calls = []
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
 
-    result = await runs.update_run_phase(
+    result = runs.update_run_phase(
         request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
         run_id=run.id,
         phase_id=phase.id,

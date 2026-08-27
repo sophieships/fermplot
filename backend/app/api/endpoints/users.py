@@ -103,7 +103,7 @@ def _load_user_or_404(db: Session, user_id: UUID) -> User:
 
 @router.get("/users", response_model=UserListResponse)
 @limiter.limit(DATA_LIMIT)
-async def list_users(
+def list_users(
     request: Request,
     db: Session = Depends(get_db),
 ) -> UserListResponse:
@@ -114,7 +114,7 @@ async def list_users(
 
 @router.post("/users", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 @limiter.limit(WRITE_LIMIT)
-async def create_user_account(
+def create_user_account(
     request: Request,
     payload: UserCreateRequest,
     db: Session = Depends(get_db),
@@ -162,7 +162,7 @@ async def create_user_account(
 
 @router.patch("/users/{user_id}", response_model=UserRead)
 @limiter.limit(WRITE_LIMIT)
-async def update_user_account(
+def update_user_account(
     request: Request,
     user_id: UUID,
     payload: UserUpdateRequest,
@@ -209,7 +209,7 @@ async def update_user_account(
 
 @router.post("/users/{user_id}/invite", response_model=InviteIssued)
 @limiter.limit(WRITE_LIMIT)
-async def invite_user(
+def invite_user(
     request: Request,
     user_id: UUID,
     background_tasks: BackgroundTasks,
@@ -247,7 +247,7 @@ async def invite_user(
 
 @router.post("/users/{user_id}/memberships", response_model=UserRead)
 @limiter.limit(WRITE_LIMIT)
-async def assign_user_membership(
+def assign_user_membership(
     request: Request,
     user_id: UUID,
     payload: MembershipAssignRequest,
@@ -293,7 +293,7 @@ async def assign_user_membership(
 
 @router.delete("/users/{user_id}/memberships/{workspace_id}", response_model=UserRead)
 @limiter.limit(WRITE_LIMIT)
-async def revoke_user_membership(
+def revoke_user_membership(
     request: Request,
     user_id: UUID,
     workspace_id: UUID,

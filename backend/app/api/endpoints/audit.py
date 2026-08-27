@@ -97,7 +97,7 @@ def _serialize_csv(logs: list[AuditLog]) -> str:
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_audit_logs(
+def get_audit_logs(
     request: Request,
     actor_filter: str | None = Query(None, alias="actor"),
     action: AuditAction | None = Query(None),
@@ -153,7 +153,7 @@ async def get_audit_logs(
     dependencies=[Depends(require_workspace_admin)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_workspace_audit_logs(
+def get_workspace_audit_logs(
     request: Request,
     actor_filter: str | None = Query(None, alias="actor"),
     action: AuditAction | None = Query(None),
@@ -206,7 +206,7 @@ async def get_workspace_audit_logs(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(VERIFY_LIMIT)
-async def verify_audit_logs(
+def verify_audit_logs(
     request: Request,
     from_id: int | None = Query(None, ge=1),
     limit: int = Query(1000, ge=1, le=10000),

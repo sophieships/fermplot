@@ -250,7 +250,7 @@ def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> No
 
 @router.get("/auth/me", response_model=Principal)
 @limiter.limit(AUTH_LIMIT)
-async def get_current_principal(
+def get_current_principal(
     request: Request,
     current_principal: Principal = Depends(get_principal_context),
 ) -> Principal:
@@ -263,7 +263,7 @@ async def get_current_principal(
     response_model=Principal,
 )
 @limiter.limit(LOGIN_LIMIT)
-async def login(
+def login(
     request: Request,
     response: Response,
     credentials: LoginRequest,
@@ -333,7 +333,7 @@ async def login(
     response_class=Response,
 )
 @limiter.limit(AUTH_LIMIT)
-async def logout(request: Request, db: Session = Depends(get_db)) -> Response:
+def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     """Clear both session cookies and revoke the refresh-token family behind them.
 
     Succeeds whether or not the caller held a session, and in every
@@ -369,7 +369,7 @@ async def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     response_model=Principal,
 )
 @limiter.limit(AUTH_LIMIT)
-async def refresh_session(
+def refresh_session(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
@@ -442,7 +442,7 @@ async def refresh_session(
     status_code=status.HTTP_202_ACCEPTED,
 )
 @limiter.limit(ACCESS_REQUEST_LIMIT)
-async def request_access(
+def request_access(
     request: Request,
     payload: AccessRequestSubmit,
     background_tasks: BackgroundTasks,
@@ -500,7 +500,7 @@ async def request_access(
 
 @router.get("/auth/invite", response_model=InvitePreview)
 @limiter.limit(AUTH_LIMIT)
-async def preview_invite(
+def preview_invite(
     request: Request,
     token: str = Query(..., min_length=1, max_length=4096),
     db: Session = Depends(get_db),
@@ -528,7 +528,7 @@ async def preview_invite(
     response_model=Principal,
 )
 @limiter.limit(LOGIN_LIMIT)
-async def accept_invite(
+def accept_invite(
     request: Request,
     response: Response,
     payload: AcceptInviteRequest,
@@ -577,7 +577,7 @@ async def accept_invite(
     status_code=status.HTTP_202_ACCEPTED,
 )
 @limiter.limit(PASSWORD_RESET_LIMIT)
-async def forgot_password(
+def forgot_password(
     request: Request,
     payload: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
@@ -627,7 +627,7 @@ async def forgot_password(
 
 @router.get("/auth/password-reset", response_model=PasswordResetPreview)
 @limiter.limit(AUTH_LIMIT)
-async def preview_password_reset(
+def preview_password_reset(
     request: Request,
     token: str = Query(..., min_length=1, max_length=4096),
     db: Session = Depends(get_db),
@@ -655,7 +655,7 @@ async def preview_password_reset(
     response_model=Principal,
 )
 @limiter.limit(LOGIN_LIMIT)
-async def reset_password(
+def reset_password(
     request: Request,
     response: Response,
     payload: PasswordResetRequest,

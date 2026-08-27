@@ -95,7 +95,7 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
 
 @router.get("/units", response_model=list[UnitResponse])
 @limiter.limit(DATA_LIMIT)
-async def list_units(
+def list_units(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -108,7 +108,7 @@ async def list_units(
 
 @router.get("/units/{unit_id}", response_model=UnitDetailResponse)
 @limiter.limit(DATA_LIMIT)
-async def get_unit(
+def get_unit(
     request: Request,
     unit_id: UUID,
     actor: Principal = Depends(require_auth),
@@ -125,7 +125,7 @@ async def get_unit(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_unit(
+def update_unit(
     request: Request,
     unit_id: UUID,
     update: UnitUpdate,

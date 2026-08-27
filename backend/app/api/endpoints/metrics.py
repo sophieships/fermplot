@@ -302,7 +302,7 @@ def _build_metric_response(db: Session, metric: MeasurementType) -> MetricRespon
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_metrics(
+def list_metrics(
     request: Request,
     category: Optional[str] = Query(None, alias="measurement_category"),
     search: Optional[str] = Query(None),
@@ -348,7 +348,7 @@ async def list_metrics(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_metric(
+def get_metric(
     request: Request,
     code: str,
     db: Session = Depends(get_db),
@@ -364,7 +364,7 @@ async def get_metric(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_metric_history(
+def get_metric_history(
     request: Request,
     code: str,
     page: int = Query(1, ge=1),
@@ -387,7 +387,7 @@ async def get_metric_history(
 
 @router.get("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
 @limiter.limit(DATA_LIMIT)
-async def get_metric_quality_rules(
+def get_metric_quality_rules(
     request: Request,
     metric_id: UUID,
     actor: Principal = Depends(require_auth),
@@ -404,7 +404,7 @@ async def get_metric_quality_rules(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_metric_quality_rules(
+def update_metric_quality_rules(
     request: Request,
     metric_id: UUID,
     payload: QualityRuleConfigList,
@@ -440,7 +440,7 @@ async def update_metric_quality_rules(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def create_metric(
+def create_metric(
     request: Request,
     metric_data: MetricCreate,
     actor: Principal = Depends(require_auth),
@@ -520,7 +520,7 @@ async def create_metric(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_metric(
+def update_metric(
     request: Request,
     code: str,
     metric_data: MetricUpdate,
@@ -594,7 +594,7 @@ async def update_metric(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def delete_metric(
+def delete_metric(
     request: Request,
     code: str,
     actor: Principal = Depends(require_auth),
@@ -626,7 +626,7 @@ async def delete_metric(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def review_metric(
+def review_metric(
     request: Request,
     code: str,
     actor: Principal = Depends(require_auth),
@@ -659,7 +659,7 @@ async def review_metric(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(QUERY_LIMIT)
-async def resolve_metrics(
+def resolve_metrics(
     request: Request,
     resolve_request: MetricResolveRequest,
     db: Session = Depends(get_db),

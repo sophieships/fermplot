@@ -30,7 +30,7 @@ class SettingUpdate(BaseModel):
 
 @router.get("/settings/{key}", response_model=SettingResponse)
 @limiter.limit(DATA_LIMIT)
-async def get_setting(
+def get_setting(
     request: Request,
     key: str,
     actor: Principal = Depends(require_auth),
@@ -45,7 +45,7 @@ async def get_setting(
 
 @router.get("/settings", response_model=list[SettingResponse])
 @limiter.limit(DATA_LIMIT)
-async def list_settings(
+def list_settings(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -61,7 +61,7 @@ async def list_settings(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def update_setting(
+def update_setting(
     request: Request,
     key: str,
     update: SettingUpdate,
@@ -82,7 +82,7 @@ async def update_setting(
 
 @router.get("/settings/timezone/default")
 @limiter.limit(DATA_LIMIT)
-async def get_default_timezone(
+def get_default_timezone(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),

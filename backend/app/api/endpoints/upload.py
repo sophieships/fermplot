@@ -573,7 +573,7 @@ class UploadLimits(BaseModel):
 
 @router.get("/upload/limits", response_model=UploadLimits)
 @limiter.limit(DATA_LIMIT)
-async def get_upload_limits(
+def get_upload_limits(
     request: Request,
     actor: Principal = Depends(require_auth),
 ) -> UploadLimits:
@@ -592,7 +592,7 @@ async def get_upload_limits(
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(UPLOAD_LIMIT)
-async def upload_file(
+def upload_file(
     request: Request,
     response: Response,
     file: UploadFile = File(...),

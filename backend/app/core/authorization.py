@@ -25,7 +25,7 @@ WORKSPACE_ROLE_LEVEL = {
 ModelT = TypeVar("ModelT")
 
 
-async def get_authorization_context(
+def get_authorization_context(
     x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -62,7 +62,7 @@ def require_workspace_role(
     """Build a dependency enforcing the minimum hierarchical workspace role."""
     required_level = WORKSPACE_ROLE_LEVEL[minimum_role]
 
-    async def dependency(
+    def dependency(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
         if not workspace_enforcement_enabled():
@@ -86,7 +86,7 @@ require_workspace_scientist = require_workspace_role("scientist")
 require_workspace_admin = require_workspace_role("admin")
 
 
-async def require_platform_admin(
+def require_platform_admin(
     principal: Principal = Depends(require_auth),
 ) -> Principal:
     """Require the platform-admin role once staged enforcement is active."""
@@ -100,7 +100,7 @@ async def require_platform_admin(
     return principal
 
 
-async def require_platform_admin_strict(
+def require_platform_admin_strict(
     principal: Principal = Depends(require_platform_admin),
 ) -> Principal:
     """Require the platform-admin role whatever the rollout flag says.
