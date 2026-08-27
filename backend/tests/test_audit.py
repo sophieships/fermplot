@@ -739,12 +739,11 @@ def test_verify_response_rejects_zero_row_ids(field_name: str):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_requires_admin_role(audit_db):
+def test_get_audit_logs_requires_admin_role(audit_db):
     """Should reject non-admin callers."""
     with audit_db() as db:
         with pytest.raises(HTTPException) as exc_info:
-            await get_audit_logs(
+            get_audit_logs(
                 request=_make_request(),
                 actor_filter=None,
                 action=None,
@@ -763,8 +762,7 @@ async def test_get_audit_logs_requires_admin_role(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_returns_paginated_results(audit_db):
+def test_get_audit_logs_returns_paginated_results(audit_db):
     """Should return ordered results with pagination metadata."""
     base_time = datetime.now(timezone.utc).replace(day=10, hour=8, minute=0, second=0)
 
@@ -783,7 +781,7 @@ async def test_get_audit_logs_returns_paginated_results(audit_db):
             target_id="3",
         )
 
-        result = await get_audit_logs(
+        result = get_audit_logs(
             request=_make_request(),
             actor_filter=None,
             action=None,
@@ -805,14 +803,13 @@ async def test_get_audit_logs_returns_paginated_results(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_filters_by_actor(audit_db):
+def test_get_audit_logs_filters_by_actor(audit_db):
     """Should filter rows by exact actor match."""
     with audit_db() as db:
         _insert_audit_log(db, actor="filter-me", target_id="1")
         _insert_audit_log(db, actor="someone-else", target_id="2")
 
-        result = await get_audit_logs(
+        result = get_audit_logs(
             request=_make_request(),
             actor_filter="filter-me",
             action=None,
@@ -832,14 +829,13 @@ async def test_get_audit_logs_filters_by_actor(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_filters_by_action(audit_db):
+def test_get_audit_logs_filters_by_action(audit_db):
     """Should filter rows by exact action match."""
     with audit_db() as db:
         _insert_audit_log(db, action="create", target_id="1")
         _insert_audit_log(db, action="update", target_id="2")
 
-        result = await get_audit_logs(
+        result = get_audit_logs(
             request=_make_request(),
             actor_filter=None,
             action="update",
@@ -912,14 +908,13 @@ def test_get_audit_logs_rejects_invalid_target_type_over_http():
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_filters_by_target_type(audit_db):
+def test_get_audit_logs_filters_by_target_type(audit_db):
     """Should filter rows by exact target type match."""
     with audit_db() as db:
         _insert_audit_log(db, target_type="metric", target_id="1")
         _insert_audit_log(db, target_type="upload", target_id="2")
 
-        result = await get_audit_logs(
+        result = get_audit_logs(
             request=_make_request(),
             actor_filter=None,
             action=None,
@@ -939,8 +934,7 @@ async def test_get_audit_logs_filters_by_target_type(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_get_audit_logs_filters_by_date_range(audit_db):
+def test_get_audit_logs_filters_by_date_range(audit_db):
     """Should return only rows inside the requested datetime window."""
     base_time = datetime.now(timezone.utc).replace(day=12, hour=9, minute=0, second=0)
 
@@ -948,7 +942,7 @@ async def test_get_audit_logs_filters_by_date_range(audit_db):
         _insert_audit_log(db, target_id="1", event_time=base_time)
         _insert_audit_log(db, target_id="2", event_time=base_time + timedelta(hours=2))
 
-        result = await get_audit_logs(
+        result = get_audit_logs(
             request=_make_request(),
             actor_filter=None,
             action=None,
@@ -980,7 +974,7 @@ async def test_get_audit_logs_csv_export(audit_db):
             target_id="upload-1",
         )
 
-        response = await get_audit_logs(
+        response = get_audit_logs(
             request=_make_request(),
             actor_filter=None,
             action=None,
@@ -1002,14 +996,13 @@ async def test_get_audit_logs_csv_export(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_verify_returns_valid_for_untampered_chain(audit_db):
+def test_verify_returns_valid_for_untampered_chain(audit_db):
     """Should validate a healthy hash chain."""
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
 
-        result = await verify_audit_logs(
+        result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.11"),
             from_id=None,
             limit=1000,
@@ -1024,11 +1017,10 @@ async def test_verify_returns_valid_for_untampered_chain(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_verify_returns_valid_for_empty_table(audit_db):
+def test_verify_returns_valid_for_empty_table(audit_db):
     """Should treat an empty audit table as a valid chain."""
     with audit_db() as db:
-        result = await verify_audit_logs(
+        result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
             from_id=None,
             limit=1000,
@@ -1042,8 +1034,7 @@ async def test_verify_returns_valid_for_empty_table(audit_db):
     assert result.last_id is None
 
 
-@pytest.mark.asyncio
-async def test_verify_returns_500_when_verification_query_fails():
+def test_verify_returns_500_when_verification_query_fails():
     """Should surface verification infrastructure failures as HTTP 500 errors."""
 
     class BrokenSession:
@@ -1054,7 +1045,7 @@ async def test_verify_returns_500_when_verification_query_fails():
             )
 
     with pytest.raises(HTTPException) as exc_info:
-        await verify_audit_logs(
+        verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
             from_id=None,
             limit=1000,
@@ -1079,8 +1070,7 @@ def test_verification_error_detail_generic_fallback():
 
 @requires_guarded_postgres
 @pytest.mark.acceptance
-@pytest.mark.asyncio
-async def test_verify_detects_tampered_payload(audit_db):
+def test_verify_detects_tampered_payload(audit_db):
     """Should detect row payload updates that invalidate the stored hash."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1", after_json={"status": "a"})
@@ -1099,7 +1089,7 @@ async def test_verify_detects_tampered_payload(audit_db):
         )
         db.commit()
 
-        result = await verify_audit_logs(
+        result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
             from_id=None,
             limit=1000,
@@ -1113,8 +1103,7 @@ async def test_verify_detects_tampered_payload(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_verify_detects_broken_prev_hash_link(audit_db):
+def test_verify_detects_broken_prev_hash_link(audit_db):
     """Should detect when a row points at the wrong previous hash."""
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
@@ -1133,7 +1122,7 @@ async def test_verify_detects_broken_prev_hash_link(audit_db):
         )
         db.commit()
 
-        result = await verify_audit_logs(
+        result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.15"),
             from_id=None,
             limit=1000,
@@ -1147,15 +1136,14 @@ async def test_verify_detects_broken_prev_hash_link(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_verify_supports_from_id(audit_db):
+def test_verify_supports_from_id(audit_db):
     """Should verify a bounded suffix while checking the prior anchor hash."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
         third = _insert_audit_log(db, target_id="3")
 
-        result = await verify_audit_logs(
+        result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.16"),
             from_id=second.id,
             limit=1000,
@@ -1170,14 +1158,13 @@ async def test_verify_supports_from_id(audit_db):
 
 
 @requires_guarded_postgres
-@pytest.mark.asyncio
-async def test_verify_requires_admin_role(audit_db):
+def test_verify_requires_admin_role(audit_db):
     """Should reject non-admin callers for verification."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
 
         with pytest.raises(HTTPException) as exc_info:
-            await verify_audit_logs(
+            verify_audit_logs(
                 request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.17"),
                 from_id=None,
                 limit=1000,

@@ -90,10 +90,9 @@ def _dependency_calls(route: APIRoute) -> set[object]:
 
 
 @pytest.mark.acceptance
-@pytest.mark.asyncio
 @pytest.mark.parametrize("actual_role", ROLE_LEVEL)
 @pytest.mark.parametrize("required_role", ROLE_LEVEL)
-async def test_workspace_role_hierarchy(
+def test_workspace_role_hierarchy(
     monkeypatch: pytest.MonkeyPatch,
     actual_role: str,
     required_role: str,
@@ -102,17 +101,16 @@ async def test_workspace_role_hierarchy(
     dependency = ROLE_DEPENDENCIES[required_role]
 
     if ROLE_LEVEL[actual_role] >= ROLE_LEVEL[required_role]:
-        result = await dependency(principal=_principal(actual_role))
+        result = dependency(principal=_principal(actual_role))
         assert result.active_workspace is not None
     else:
         with pytest.raises(HTTPException) as exc_info:
-            await dependency(principal=_principal(actual_role))
+            dependency(principal=_principal(actual_role))
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
 
 @pytest.mark.acceptance
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("principal", "expected_status", "expected_code"),
     [
@@ -125,7 +123,7 @@ async def test_workspace_role_hierarchy(
         (_principal(None, registered=False), 404, "workspace_not_found"),
     ],
 )
-async def test_workspace_context_failures_are_stable(
+def test_workspace_context_failures_are_stable(
     monkeypatch: pytest.MonkeyPatch,
     principal: Principal,
     expected_status: int,
@@ -134,38 +132,36 @@ async def test_workspace_context_failures_are_stable(
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_workspace_viewer(principal=principal)
+        require_workspace_viewer(principal=principal)
 
     assert exc_info.value.status_code == expected_status
     assert exc_info.value.detail == {"code": expected_code}
 
 
-@pytest.mark.asyncio
-async def test_workspace_gate_is_dormant_before_rollout(
+def test_workspace_gate_is_dormant_before_rollout(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     legacy_principal = _principal(None, registered=False)
 
-    result = await require_workspace_admin(principal=legacy_principal)
+    result = require_workspace_admin(principal=legacy_principal)
 
     assert result is legacy_principal
 
 
-@pytest.mark.asyncio
-async def test_platform_admin_does_not_follow_workspace_admin_role(
+def test_platform_admin_does_not_follow_workspace_admin_role(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_platform_admin(principal=_principal("admin"))
+        require_platform_admin(principal=_principal("admin"))
 
     assert exc_info.value.status_code == 403
     assert exc_info.value.detail == {"code": "platform_admin_required"}
 
     platform_admin = _principal("viewer", platform_roles=["admin"])
-    assert await require_platform_admin(principal=platform_admin) is platform_admin
+    assert require_platform_admin(principal=platform_admin) is platform_admin
 
 
 def test_every_route_is_wired_to_its_contract_permission():

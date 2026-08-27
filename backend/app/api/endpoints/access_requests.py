@@ -79,7 +79,7 @@ def _load_request_or_404(db: Session, request_id: UUID) -> AccessRequest:
 
 @router.get("/access-requests", response_model=AccessRequestListResponse)
 @limiter.limit(DATA_LIMIT)
-async def list_requests(
+def list_requests(
     request: Request,
     status_filter: Literal["pending", "approved", "declined", "all"] = Query(
         "pending", alias="status"
@@ -94,7 +94,7 @@ async def list_requests(
 
 @router.post("/access-requests/{request_id}/approve", response_model=AccessRequestApproved)
 @limiter.limit(WRITE_LIMIT)
-async def approve_request(
+def approve_request(
     request: Request,
     request_id: UUID,
     background_tasks: BackgroundTasks,
@@ -198,7 +198,7 @@ async def approve_request(
 
 @router.post("/access-requests/{request_id}/decline", response_model=AccessRequestDecided)
 @limiter.limit(WRITE_LIMIT)
-async def decline_request(
+def decline_request(
     request: Request,
     request_id: UUID,
     db: Session = Depends(get_db),

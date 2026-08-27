@@ -60,7 +60,7 @@ def _sanitize_build_output(output: str) -> str:
 
 @router.get("/schema", summary="Get live database schema information")
 @limiter.limit(DATA_LIMIT)
-async def get_database_schema(
+def get_database_schema(
     request: Request,
     actor: Principal = Depends(require_auth),
 ):
@@ -130,7 +130,7 @@ async def get_database_schema(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_table_summary(
+def get_table_summary(
     request: Request,
     actor: Principal = Depends(require_auth),
 ):
@@ -165,7 +165,7 @@ async def get_table_summary(
 @router.get("/database", response_class=HTMLResponse, summary="Serve database documentation")
 @router.get("/database/", response_class=HTMLResponse, summary="Serve database documentation")
 @limiter.limit(DATA_LIMIT)
-async def get_database_docs(
+def get_database_docs(
     request: Request,
     actor: Principal = Depends(require_auth),
 ):
@@ -201,7 +201,7 @@ make html
 
 @router.get("/database/{path:path}", summary="Serve database documentation assets")
 @limiter.limit(DATA_LIMIT)
-async def get_database_docs_assets(
+def get_database_docs_assets(
     request: Request,
     path: str,
     actor: Principal = Depends(require_auth),
@@ -225,7 +225,7 @@ async def get_database_docs_assets(
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def build_documentation(
+def build_documentation(
     request: Request,
     actor: Principal = Depends(require_auth),
 ):

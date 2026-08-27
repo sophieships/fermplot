@@ -167,7 +167,7 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
     "/analyze/{file_id}",
 )
 @limiter.limit(QUERY_LIMIT)
-async def analyze_data(
+def analyze_data(
     request: Request,
     file_id: str,
     quality: str | None = Query(None, description="Comma-separated quality values."),
@@ -196,7 +196,7 @@ async def analyze_data(
     response_model=AnalysisRunRead,
 )
 @limiter.limit(QUERY_LIMIT)
-async def create_analysis_run(
+def create_analysis_run(
     request: Request,
     payload: AnalysisRunCreate,
     actor: Principal = Depends(require_workspace_scientist),
@@ -235,7 +235,7 @@ async def create_analysis_run(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_analysis_runs(
+def list_analysis_runs(
     request: Request,
     file_id: UUID | None = Query(None),
     run_id: UUID | None = Query(None),
@@ -271,7 +271,7 @@ async def list_analysis_runs(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_analysis_run(
+def get_analysis_run(
     request: Request,
     analysis_run_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
@@ -302,7 +302,7 @@ async def get_analysis_run(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_derived_metrics(
+def list_run_derived_metrics(
     request: Request,
     run_id: UUID,
     quality: str | None = Query(None, description="Comma-separated quality values."),
@@ -363,7 +363,7 @@ async def list_run_derived_metrics(
     response_model=DerivedMetricRecomputeResponse,
 )
 @limiter.limit(QUERY_LIMIT)
-async def recompute_run_derived_metrics(
+def recompute_run_derived_metrics(
     request: Request,
     run_id: UUID,
     payload: DerivedMetricRecomputeRequest | None = None,

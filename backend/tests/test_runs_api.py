@@ -751,8 +751,7 @@ class TestRunEndpointsWithMocks:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(require_auth, None)
 
-    @pytest.mark.asyncio
-    async def test_list_runs_returns_runs(self):
+    def test_list_runs_returns_runs(self):
         """Should return runs from list endpoint."""
         from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
 
@@ -767,7 +766,7 @@ class TestRunEndpointsWithMocks:
         ]
         mock_db.query.return_value = mock_query
 
-        result = await list_runs(
+        result = list_runs(
             request=make_mock_request(),
             filters=RunDiscoveryFilters(
                 statuses=(),
@@ -838,8 +837,7 @@ class TestRunEndpointsWithMocks:
             for criterion in criteria
         ]
 
-    @pytest.mark.asyncio
-    async def test_list_runs_defaults_to_newest_first(self):
+    def test_list_runs_defaults_to_newest_first(self):
         """Omitting sort and order should reproduce the list's historical ordering."""
         from app.api.endpoints.runs import list_runs
 
@@ -847,7 +845,7 @@ class TestRunEndpointsWithMocks:
         mock_query = self._list_runs_query([self._create_mock_run()])
         mock_db.query.return_value = mock_query
 
-        await list_runs(
+        list_runs(
             request=make_mock_request(),
             filters=self._no_filters(),
             limit=50,
@@ -858,8 +856,7 @@ class TestRunEndpointsWithMocks:
         ordering = self._compiled(mock_query.order_by.call_args.args)
         assert ordering == ["runs.created_at DESC NULLS LAST", "runs.id DESC"]
 
-    @pytest.mark.asyncio
-    async def test_list_runs_orders_by_the_requested_field(self):
+    def test_list_runs_orders_by_the_requested_field(self):
         """An explicit sort and order should reach the query, id still breaking ties."""
         from app.api.endpoints.runs import list_runs
 
@@ -867,7 +864,7 @@ class TestRunEndpointsWithMocks:
         mock_query = self._list_runs_query([self._create_mock_run()])
         mock_db.query.return_value = mock_query
 
-        await list_runs(
+        list_runs(
             request=make_mock_request(),
             filters=self._no_filters(),
             sort="name",
@@ -932,8 +929,7 @@ class TestRunEndpointsWithMocks:
 
         assert response.status_code == 422
 
-    @pytest.mark.asyncio
-    async def test_get_run_not_found(self):
+    def test_get_run_not_found(self):
         """Should return 404 when run is missing."""
         from app.api.endpoints.runs import get_run
 
@@ -943,12 +939,11 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
-            await get_run(request=make_mock_request(), run_id=str(uuid4()), db=mock_db)
+            get_run(request=make_mock_request(), run_id=str(uuid4()), db=mock_db)
 
         assert exc.value.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_get_run_returns_detail(self):
+    def test_get_run_returns_detail(self):
         """Should return run details when found."""
         from app.api.endpoints.runs import get_run
 
@@ -958,13 +953,12 @@ class TestRunEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
-        result = await get_run(request=make_mock_request(), run_id=str(mock_run.id), db=mock_db)
+        result = get_run(request=make_mock_request(), run_id=str(mock_run.id), db=mock_db)
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
 
-    @pytest.mark.asyncio
-    async def test_get_run_data_aggregates_variables(self):
+    def test_get_run_data_aggregates_variables(self):
         """Should return aggregated time series data."""
         from app.api.endpoints.runs import get_run_data
 
@@ -1022,7 +1016,7 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await get_run_data(
+        result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
             max_points=1000,
@@ -1042,8 +1036,7 @@ class TestRunEndpointsWithMocks:
         assert result.downsampled is False
         assert result.downsample_method is None
 
-    @pytest.mark.asyncio
-    async def test_get_run_data_downsamples_variables_with_unified_time(self):
+    def test_get_run_data_downsamples_variables_with_unified_time(self):
         """Should downsample per-variable data to match truncated unified_time."""
         from app.api.endpoints.runs import get_run_data
 
@@ -1070,7 +1063,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await get_run_data(
+        result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
             max_points=10,
@@ -1086,8 +1079,7 @@ class TestRunEndpointsWithMocks:
         # All returned times should be in the unified_time set
         assert set(od_var.times) == set(result.unified_time)
 
-    @pytest.mark.asyncio
-    async def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
+    def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
         """A sparse variable keeps every point even next to a 1 Hz probe."""
         from app.api.endpoints.runs import get_run_data
 
@@ -1119,7 +1111,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await get_run_data(
+        result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
             max_points=100,
@@ -1149,8 +1141,7 @@ class TestRunEndpointsWithMocks:
         # exceed max_points.
         assert set(result.unified_time) == set(dense.times) | set(sparse.times)
 
-    @pytest.mark.asyncio
-    async def test_get_run_data_filters_by_quality(self):
+    def test_get_run_data_filters_by_quality(self):
         """Should exclude non-matching quality rows from curated run data."""
         from app.api.endpoints.runs import get_run_data
 
@@ -1178,7 +1169,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(filtered_measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await get_run_data(
+        result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
             max_points=1000,
@@ -1231,8 +1222,7 @@ class TestRunEndpointsWithMocks:
             "quality must be one of: good, suspect, bad (got 'questionable')"
         )
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_returns_sparse_real_measurements(self):
+    def test_compare_runs_returns_sparse_real_measurements(self):
         """Comparison should return persisted sparse series without dense alignment."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1303,7 +1293,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID, RUN_B_ID],
@@ -1334,8 +1324,7 @@ class TestRunEndpointsWithMocks:
             }
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_when_absolute_timestamps_are_missing(self):
+    def test_compare_runs_warns_when_absolute_timestamps_are_missing(self):
         """Absolute comparison should not synthesize timestamps for hours-only data."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1362,7 +1351,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1379,8 +1368,7 @@ class TestRunEndpointsWithMocks:
             (warning.code, warning.run_id, warning.variable_name) for warning in result.warnings
         ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_downsamples_each_series_and_warns(self):
+    def test_compare_runs_downsamples_each_series_and_warns(self):
         """Comparison downsampling should be explicit per run/metric series."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1406,7 +1394,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1438,8 +1426,7 @@ class TestRunEndpointsWithMocks:
             ("series_downsampled", "OD600")
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_absolute_warning_uses_sampled_rows(self):
+    def test_compare_runs_absolute_warning_uses_sampled_rows(self):
         """Dropped rows should not produce timestamp warnings after downsampling."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1468,7 +1455,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1482,8 +1469,7 @@ class TestRunEndpointsWithMocks:
 
         assert "missing_absolute_timestamps" not in {warning.code for warning in result.warnings}
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
+    def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
         """Comparison should surface skipped rows and unit conflicts."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1535,7 +1521,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(run_ids=[RUN_A_ID, RUN_B_ID]),
             actor="test",
@@ -1548,8 +1534,7 @@ class TestRunEndpointsWithMocks:
             "unit_mismatch",
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_for_method_basis_and_requested_unit(self):
+    def test_compare_runs_warns_for_method_basis_and_requested_unit(self):
         """Comparison should surface method, basis, and unit compatibility warnings."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1589,7 +1574,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID, RUN_B_ID],
@@ -1605,8 +1590,7 @@ class TestRunEndpointsWithMocks:
             "basis_mismatch",
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_for_requested_unit_without_observed_units(self):
+    def test_compare_runs_warns_for_requested_unit_without_observed_units(self):
         """Requested units should warn when observed metric units are absent."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1632,7 +1616,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1645,8 +1629,7 @@ class TestRunEndpointsWithMocks:
         assert [warning.code for warning in result.warnings] == ["unsafe_conversion"]
         assert result.warnings[0].detail["units"] == []
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_returns_missing_series_for_empty_measurements(self):
+    def test_compare_runs_returns_missing_series_for_empty_measurements(self):
         """Requested metrics with no rows should be explicit in missing_series."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1662,7 +1645,7 @@ class TestRunEndpointsWithMocks:
             self._curated_count_query([(RUN_A_ID, 4)]),
         ]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(run_ids=[RUN_A_ID], metrics=["OD600"]),
             actor="test",
@@ -1681,8 +1664,7 @@ class TestRunEndpointsWithMocks:
             }
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_when_a_run_has_no_curated_measurements(self):
+    def test_compare_runs_warns_when_a_run_has_no_curated_measurements(self):
         """An empty comparison must say the run was never ingested, not stay silent."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1698,7 +1680,7 @@ class TestRunEndpointsWithMocks:
             self._unresolved_mapping_query([(RUN_A_ID, 17)]),
         ]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
             actor="test",
@@ -1712,8 +1694,7 @@ class TestRunEndpointsWithMocks:
         assert warning.detail["unresolved_mapping_count"] == 17
         assert "no curated measurements" in warning.message
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):
+    def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):
         """Comparison should disclose rows that fall back to metadata identity."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1735,7 +1716,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query([(measurement, None)])
         mock_db.query.side_effect = [run_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
             actor="test",
@@ -1747,8 +1728,7 @@ class TestRunEndpointsWithMocks:
             ("legacy_metric_identity", "legacy_od600")
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_event_anchor_shifts_relative_time(self):
+    def test_compare_runs_event_anchor_shifts_relative_time(self):
         """Event anchoring should position points relative to the resolved event."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1779,7 +1759,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query([measurement])
         mock_db.query.side_effect = [run_query, event_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1793,8 +1773,7 @@ class TestRunEndpointsWithMocks:
         assert result.series[0].points[0].time_hours == 2.0
         assert result.warnings == []
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_warns_when_anchor_shift_falls_back_to_relative_time(self):
+    def test_compare_runs_warns_when_anchor_shift_falls_back_to_relative_time(self):
         """Event anchoring should warn when sampled points lack absolute timestamps."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1827,7 +1806,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, event_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1843,8 +1822,7 @@ class TestRunEndpointsWithMocks:
             ("missing_absolute_timestamps", "inoculation")
         ]
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_strict_mode_fails_for_missing_phase(self):
+    def test_compare_runs_strict_mode_fails_for_missing_phase(self):
         """Strict compatibility mode should fail on missing phase context."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1858,7 +1836,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.side_effect = [run_query, phase_query, measurement_query]
 
         with pytest.raises(HTTPException) as exc:
-            await compare_runs(
+            compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(
                     run_ids=[RUN_A_ID],
@@ -1873,8 +1851,7 @@ class TestRunEndpointsWithMocks:
         assert exc.value.status_code == 422
         assert exc.value.detail["warnings"][0]["code"] == "missing_phase"
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_filters_measurements_to_phase_interval(self):
+    def test_compare_runs_filters_measurements_to_phase_interval(self):
         """Phase filters should keep only measurements inside ProcessPhase bounds."""
         from app.api.endpoints.runs import compare_runs
 
@@ -1911,7 +1888,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, phase_query, measurement_query]
 
-        result = await compare_runs(
+        result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
@@ -1925,8 +1902,7 @@ class TestRunEndpointsWithMocks:
         assert [point.time_hours for point in result.series[0].points] == [1.5]
         assert result.warnings == []
 
-    @pytest.mark.asyncio
-    async def test_compare_runs_preserves_legacy_missing_run_detail(
+    def test_compare_runs_preserves_legacy_missing_run_detail(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ):
@@ -1940,7 +1916,7 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = run_query
 
         with pytest.raises(HTTPException) as exc:
-            await compare_runs(
+            compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(run_ids=[RUN_A_ID, RUN_MISSING_ID]),
                 actor="test",
@@ -1967,8 +1943,7 @@ class TestRunEndpointsWithMocks:
 
         assert response.status_code == 422
 
-    @pytest.mark.asyncio
-    async def test_get_run_events_returns_events(self):
+    def test_get_run_events_returns_events(self):
         """Should return events for a run."""
         from app.api.endpoints.runs import get_run_events
 
@@ -1988,7 +1963,7 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, event_query]
 
-        result = await get_run_events(
+        result = get_run_events(
             request=make_mock_request(), run_id=str(mock_run.id), db=mock_db
         )
 
@@ -2125,9 +2100,9 @@ def _route_role_dependencies(method):
     }
 
 
-async def _patch_run(db, actor, run_id, run_update):
+def _patch_run(db, actor, run_id, run_update):
     handler = inspect.unwrap(update_run)
-    return await handler(
+    return handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
         run_update=run_update,
@@ -2136,9 +2111,9 @@ async def _patch_run(db, actor, run_id, run_update):
     )
 
 
-async def _read_run(db, actor, run_id):
+def _read_run(db, actor, run_id):
     handler = inspect.unwrap(get_run)
-    return await handler(
+    return handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
         actor=actor,
@@ -2146,12 +2121,12 @@ async def _read_run(db, actor, run_id):
     )
 
 
-async def _delete_run(db, actor, run_id, reason=None):
+def _delete_run(db, actor, run_id, reason=None):
     handler = inspect.unwrap(archive_run)
     # ``reason`` is passed explicitly even when it is None: unwrapping the route
     # skips FastAPI's parameter resolution, so relying on the signature default
     # would hand the handler the ``Query(...)`` object itself and audit it.
-    return await handler(
+    return handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
         reason=reason,
@@ -2168,7 +2143,7 @@ def workspace_enforcement(monkeypatch):
 class TestRunRenameAndArchive:
     """Tests for the run rename and archive writers added for #473."""
 
-    async def test_rename_applies_fields_and_writes_an_update_audit_row(
+    def test_rename_applies_fields_and_writes_an_update_audit_row(
         self,
         workspace_enforcement,
     ):
@@ -2176,7 +2151,7 @@ class TestRunRenameAndArchive:
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        detail = await _patch_run(
+        detail = _patch_run(
             db,
             _workspace_actor(run.workspace_id, "scientist"),
             run.id,
@@ -2209,12 +2184,12 @@ class TestRunRenameAndArchive:
             "status": "completed",
         }
 
-    async def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):
+    def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):
         """A name-only patch should not blank the description."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        await _patch_run(
+        _patch_run(
             db,
             _workspace_actor(run.workspace_id, "scientist"),
             run.id,
@@ -2223,12 +2198,12 @@ class TestRunRenameAndArchive:
 
         assert run.description == "Original description"
 
-    async def test_patch_restores_an_archived_run(self, workspace_enforcement):
+    def test_patch_restores_an_archived_run(self, workspace_enforcement):
         """A status patch should move an archived run to a live status and audit it."""
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
-        detail = await _patch_run(
+        detail = _patch_run(
             db,
             _workspace_actor(run.workspace_id, "scientist"),
             run.id,
@@ -2241,7 +2216,7 @@ class TestRunRenameAndArchive:
         assert audit["before_json"]["status"] == "archived"
         assert audit["after_json"]["status"] == "completed"
 
-    async def test_archive_soft_deletes_and_writes_a_delete_audit_row(
+    def test_archive_soft_deletes_and_writes_a_delete_audit_row(
         self,
         workspace_enforcement,
     ):
@@ -2249,7 +2224,7 @@ class TestRunRenameAndArchive:
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        result = await _delete_run(
+        result = _delete_run(
             db,
             _workspace_actor(run.workspace_id, "admin"),
             run.id,
@@ -2272,7 +2247,7 @@ class TestRunRenameAndArchive:
         assert audit["before_json"]["archive_reason"] is None
         assert audit["after_json"]["archive_reason"] is None
 
-    async def test_archive_records_the_archivers_reason_on_the_audit_event(
+    def test_archive_records_the_archivers_reason_on_the_audit_event(
         self,
         workspace_enforcement,
     ):
@@ -2280,7 +2255,7 @@ class TestRunRenameAndArchive:
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        await _delete_run(
+        _delete_run(
             db,
             _workspace_actor(run.workspace_id, "admin"),
             run.id,
@@ -2294,7 +2269,7 @@ class TestRunRenameAndArchive:
         assert audit["before_json"]["archive_reason"] is None
         assert not hasattr(run, "archive_reason")
 
-    async def test_archive_is_idempotent_without_a_second_audit_row(
+    def test_archive_is_idempotent_without_a_second_audit_row(
         self,
         workspace_enforcement,
     ):
@@ -2302,7 +2277,7 @@ class TestRunRenameAndArchive:
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
-        result = await _delete_run(
+        result = _delete_run(
             db,
             _workspace_actor(run.workspace_id, "admin"),
             run.id,
@@ -2314,7 +2289,7 @@ class TestRunRenameAndArchive:
         assert db.committed is False
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    async def test_a_run_outside_the_workspace_is_a_generic_404_with_no_write(
+    def test_a_run_outside_the_workspace_is_a_generic_404_with_no_write(
         self,
         workspace_enforcement,
         mutate,
@@ -2325,9 +2300,9 @@ class TestRunRenameAndArchive:
 
         with pytest.raises(HTTPException) as exc_info:
             if mutate == "patch":
-                await _patch_run(db, actor, uuid4(), RunUpdate(name="Probe"))
+                _patch_run(db, actor, uuid4(), RunUpdate(name="Probe"))
             else:
-                await _delete_run(db, actor, uuid4())
+                _delete_run(db, actor, uuid4())
 
         assert exc_info.value.status_code == 404
         assert exc_info.value.detail == {"code": "not_found"}
@@ -2335,7 +2310,7 @@ class TestRunRenameAndArchive:
         assert db.committed is False
         assert db.query_object.filter_calls == 2
 
-    async def test_a_rename_that_changes_nothing_is_not_audited(
+    def test_a_rename_that_changes_nothing_is_not_audited(
         self,
         workspace_enforcement,
     ):
@@ -2343,7 +2318,7 @@ class TestRunRenameAndArchive:
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        detail = await _patch_run(
+        detail = _patch_run(
             db,
             _workspace_actor(run.workspace_id, "scientist"),
             run.id,
@@ -2358,7 +2333,7 @@ class TestRunRenameAndArchive:
         assert db.flushes == 0
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    async def test_run_mutations_scope_the_lookup_to_the_active_workspace(
+    def test_run_mutations_scope_the_lookup_to_the_active_workspace(
         self,
         workspace_enforcement,
         mutate,
@@ -2369,16 +2344,16 @@ class TestRunRenameAndArchive:
         actor = _workspace_actor(run.workspace_id, "admin")
 
         if mutate == "patch":
-            await _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
+            _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
         else:
-            await _delete_run(db, actor, run.id)
+            _delete_run(db, actor, run.id)
 
         predicates = _compiled_predicates(db.query_object.criteria)
         assert f"runs.workspace_id = '{actor.active_workspace.id}'" in predicates
         assert f"runs.id = '{run.id}'" in predicates
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    async def test_run_mutations_lock_the_row_they_are_about_to_change(
+    def test_run_mutations_lock_the_row_they_are_about_to_change(
         self,
         workspace_enforcement,
         mutate,
@@ -2389,23 +2364,23 @@ class TestRunRenameAndArchive:
         actor = _workspace_actor(run.workspace_id, "admin")
 
         if mutate == "patch":
-            await _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
+            _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
         else:
-            await _delete_run(db, actor, run.id)
+            _delete_run(db, actor, run.id)
 
         assert db.query_object.locked is True
 
-    async def test_reading_a_run_takes_no_row_lock(self, workspace_enforcement):
+    def test_reading_a_run_takes_no_row_lock(self, workspace_enforcement):
         """Only the writers lock; run detail stays a plain read."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
-        await _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
+        _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
 
         assert db.query_object.locked is False
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    async def test_a_malformed_run_id_is_the_same_generic_404(
+    def test_a_malformed_run_id_is_the_same_generic_404(
         self,
         workspace_enforcement,
         mutate,
@@ -2416,9 +2391,9 @@ class TestRunRenameAndArchive:
 
         with pytest.raises(HTTPException) as exc_info:
             if mutate == "patch":
-                await _patch_run(db, actor, "not-a-uuid", RunUpdate(name="Probe"))
+                _patch_run(db, actor, "not-a-uuid", RunUpdate(name="Probe"))
             else:
-                await _delete_run(db, actor, "not-a-uuid")
+                _delete_run(db, actor, "not-a-uuid")
 
         assert exc_info.value.status_code == 404
         assert exc_info.value.detail == {"code": "not_found"}
@@ -2433,7 +2408,7 @@ class TestRunRenameAndArchive:
             ("DELETE", "scientist", "admin"),
         ],
     )
-    async def test_run_mutations_enforce_their_permission_gate(
+    def test_run_mutations_enforce_their_permission_gate(
         self,
         workspace_enforcement,
         method,
@@ -2447,10 +2422,10 @@ class TestRunRenameAndArchive:
         assert dependency.__name__ == f"require_workspace_{allowed_role}"
 
         with pytest.raises(HTTPException) as exc_info:
-            await dependency(principal=_workspace_actor(uuid4(), denied_role))
+            dependency(principal=_workspace_actor(uuid4(), denied_role))
 
         assert exc_info.value.status_code == 403
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
         allowed = _workspace_actor(uuid4(), allowed_role)
-        assert await dependency(principal=allowed) is allowed
+        assert dependency(principal=allowed) is allowed

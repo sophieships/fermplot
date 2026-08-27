@@ -263,15 +263,14 @@ class FakeDB:
         raise AssertionError(f"Unexpected query for {model!r}")
 
 
-@pytest.mark.asyncio
-async def test_list_run_curation_actions_returns_action_summaries():
+def test_list_run_curation_actions_returns_action_summaries():
     """Run-scoped curation list should return action status and affected counts."""
     run_id = uuid4()
     measurement_id = uuid4()
     action = _action(affected_measurement_ids=[str(measurement_id)])
     db = FakeDB(run_id, action)
 
-    result = await list_run_curation_actions(
+    result = list_run_curation_actions(
         request=_request(path=f"/api/runs/{run_id}/curation-actions"),
         run_id=run_id,
         limit=50,

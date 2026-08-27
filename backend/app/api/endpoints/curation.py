@@ -76,7 +76,7 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def mark_measurements_invalid(
+def mark_measurements_invalid(
     request: Request,
     payload: MeasurementSelectionRequest,
     actor: Principal = Depends(require_workspace_scientist),
@@ -104,7 +104,7 @@ async def mark_measurements_invalid(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def mark_measurements_suspect(
+def mark_measurements_suspect(
     request: Request,
     payload: MeasurementSelectionRequest,
     actor: Principal = Depends(require_workspace_scientist),
@@ -132,7 +132,7 @@ async def mark_measurements_suspect(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def restore_measurement_quality(
+def restore_measurement_quality(
     request: Request,
     payload: MeasurementSelectionRequest,
     actor: Principal = Depends(require_workspace_scientist),
@@ -160,7 +160,7 @@ async def restore_measurement_quality(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def add_deviation_note(
+def add_deviation_note(
     request: Request,
     payload: DeviationNoteRequest,
     actor: Principal = Depends(require_workspace_scientist),
@@ -189,7 +189,7 @@ async def add_deviation_note(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def edit_measurement_value(
+def edit_measurement_value(
     request: Request,
     measurement_id: UUID,
     payload: EditValueRequest,
@@ -220,7 +220,7 @@ async def edit_measurement_value(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def remap_metric_mapping(
+def remap_metric_mapping(
     request: Request,
     mapping_id: UUID,
     payload: MetricRemapRequest,
@@ -256,7 +256,7 @@ async def remap_metric_mapping(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def remap_data_source_column_metric(
+def remap_data_source_column_metric(
     request: Request,
     data_source_id: UUID,
     payload: DataSourceColumnMetricRemapRequest,
@@ -293,7 +293,7 @@ async def remap_data_source_column_metric(
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
-async def reverse_curation_action(
+def reverse_curation_action(
     request: Request,
     action_id: UUID,
     payload: ReverseActionRequest,
@@ -324,7 +324,7 @@ async def reverse_curation_action(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_run_curation_actions(
+def list_run_curation_actions(
     request: Request,
     run_id: UUID,
     limit: int = Query(50, ge=1, le=200),

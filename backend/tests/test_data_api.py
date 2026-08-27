@@ -36,8 +36,7 @@ def measurement_rows_query(rows):
     return query
 
 
-@pytest.mark.asyncio
-async def test_get_file_data_filters_by_quality():
+def test_get_file_data_filters_by_quality():
     """Curated data reads should honor comma-separated quality filters."""
     file_record = SimpleNamespace(
         id="file-1",
@@ -79,7 +78,7 @@ async def test_get_file_data_filters_by_quality():
     db = MagicMock()
     db.query.side_effect = [file_query, measurement_query]
 
-    result = await get_file_data(
+    result = get_file_data(
         request=make_request(path="/api/data/file-1?quality=good"),
         file_id="file-1",
         quality="good",
@@ -91,8 +90,7 @@ async def test_get_file_data_filters_by_quality():
     assert result.variables[0].values == [1.0]
 
 
-@pytest.mark.asyncio
-async def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
+def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
     """Normalized diagnostics should return structured flags from the authoritative layer."""
     run = SimpleNamespace(id="run-1")
     normalized_rows = [
@@ -153,7 +151,7 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     db = MagicMock()
     db.query.side_effect = [run_query, normalized_query]
 
-    result = await get_normalized_data(
+    result = get_normalized_data(
         request=make_request(path="/api/data/normalized?run_id=run-1&quality=suspect"),
         run_id="run-1",
         quality="suspect",
@@ -172,13 +170,12 @@ async def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
     assert flag.params == {"value": 7.5, "max": 5.0}
 
 
-@pytest.mark.asyncio
-async def test_get_normalized_data_rejects_invalid_quality_filter():
+def test_get_normalized_data_rejects_invalid_quality_filter():
     """Normalized diagnostics should reject legacy quality vocabulary."""
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:
-        await get_normalized_data(
+        get_normalized_data(
             request=make_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="run-1",
             quality="questionable",

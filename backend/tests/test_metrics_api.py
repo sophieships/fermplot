@@ -223,8 +223,7 @@ class TestMetricsEndpointsWithMocks:
         metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
         return metric
 
-    @pytest.mark.asyncio
-    async def test_list_metrics_returns_paginated(self):
+    def test_list_metrics_returns_paginated(self):
         """Should return paginated list of metrics."""
         from app.api.endpoints.metrics import list_metrics
 
@@ -243,7 +242,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         # Pass explicit values to bypass FastAPI Query defaults
-        result = await list_metrics(
+        result = list_metrics(
             request=make_request(),
             category=None,
             search=None,
@@ -257,8 +256,7 @@ class TestMetricsEndpointsWithMocks:
         assert result.total == 2
         assert len(result.metrics) == 2
 
-    @pytest.mark.asyncio
-    async def test_list_metrics_includes_unreviewed_by_default(self):
+    def test_list_metrics_includes_unreviewed_by_default(self):
         """Should avoid filtering out unreviewed metrics when include_unreviewed=True."""
         from app.api.endpoints.metrics import list_metrics
 
@@ -275,7 +273,7 @@ class TestMetricsEndpointsWithMocks:
         paged_query.all.return_value = mock_metrics
         mock_db.query.return_value = mock_query
 
-        await list_metrics(
+        list_metrics(
             request=make_request(),
             category=None,
             search=None,
@@ -288,8 +286,7 @@ class TestMetricsEndpointsWithMocks:
 
         assert mock_query.filter.call_count == 1
 
-    @pytest.mark.asyncio
-    async def test_list_metrics_allows_unreviewed_filter(self):
+    def test_list_metrics_allows_unreviewed_filter(self):
         """Should allow listing with unreviewed metrics included."""
         from app.api.endpoints.metrics import list_metrics
 
@@ -305,7 +302,7 @@ class TestMetricsEndpointsWithMocks:
         )
         mock_db.query.return_value = mock_query
 
-        result = await list_metrics(
+        result = list_metrics(
             request=make_request(),
             category=None,
             search=None,
@@ -397,8 +394,7 @@ class TestMetricsEndpointsWithMocks:
         assert "display_name" in update_fields
         assert "name" not in update_fields
 
-    @pytest.mark.asyncio
-    async def test_get_metric_not_found_returns_404(self):
+    def test_get_metric_not_found_returns_404(self):
         """Should return 404 when metric code not found."""
         from app.api.endpoints.metrics import get_metric
         from fastapi import HTTPException
@@ -409,7 +405,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc_info:
-            await get_metric(
+            get_metric(
                 request=make_request(),
                 code="nonexistent",
                 db=mock_db,
@@ -417,8 +413,7 @@ class TestMetricsEndpointsWithMocks:
 
         assert exc_info.value.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_create_metric_accepts_actor(self):
+    def test_create_metric_accepts_actor(self):
         """Should accept create when actor is provided."""
         from app.api.endpoints.metrics import create_metric
 
@@ -438,15 +433,14 @@ class TestMetricsEndpointsWithMocks:
 
         mock_db.add.side_effect = capture_add
 
-        await create_metric(
+        create_metric(
             request=make_request(),
             metric_data=metric_data,
             actor="api_key:test",
             db=mock_db,
         )
 
-    @pytest.mark.asyncio
-    async def test_create_metric_generates_code(self):
+    def test_create_metric_generates_code(self):
         """Should auto-generate code from display_name."""
         from app.api.endpoints.metrics import create_metric
 
@@ -475,7 +469,7 @@ class TestMetricsEndpointsWithMocks:
 
         mock_db.add.side_effect = capture_add
 
-        await create_metric(
+        create_metric(
             request=make_request(),
             metric_data=metric_data,
             actor=TEST_ACTOR,
@@ -485,8 +479,7 @@ class TestMetricsEndpointsWithMocks:
         assert added_metric is not None
         assert added_metric.code == "new_metric_type"
 
-    @pytest.mark.asyncio
-    async def test_create_metric_persists_qualifiers(self):
+    def test_create_metric_persists_qualifiers(self):
         """Should persist qualifier fields and expose them in the response."""
         from app.api.endpoints.metrics import create_metric
 
@@ -512,7 +505,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.add.side_effect = capture_add
 
         with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
-            result = await create_metric(
+            result = create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(
                     display_name="Glucose",
@@ -538,8 +531,7 @@ class TestMetricsEndpointsWithMocks:
         assert result.wavelength == 600.0
         assert result.assay_type == "offline"
 
-    @pytest.mark.asyncio
-    async def test_create_metric_same_name_different_qualifiers_stay_distinct(self):
+    def test_create_metric_same_name_different_qualifiers_stay_distinct(self):
         """Should generate distinct codes for same-name qualifier variants."""
         from app.api.endpoints.metrics import create_metric
 
@@ -564,13 +556,13 @@ class TestMetricsEndpointsWithMocks:
         mock_db.add.side_effect = capture_add
 
         with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="HPLC"),
                 actor=TEST_ACTOR,
                 db=mock_db,
             )
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=MetricCreate(display_name="Glucose", method="enzymatic"),
                 actor=TEST_ACTOR,
@@ -582,8 +574,7 @@ class TestMetricsEndpointsWithMocks:
             "glucose_method_enzymatic",
         ]
 
-    @pytest.mark.asyncio
-    async def test_create_metric_duplicate_returns_409(self):
+    def test_create_metric_duplicate_returns_409(self):
         """Should return 409 when metric code already exists."""
         from app.api.endpoints.metrics import create_metric
         from fastapi import HTTPException
@@ -597,7 +588,7 @@ class TestMetricsEndpointsWithMocks:
         metric_data = MetricCreate(display_name="Test Metric")
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=metric_data,
                 actor=TEST_ACTOR,
@@ -606,8 +597,7 @@ class TestMetricsEndpointsWithMocks:
 
         assert exc_info.value.status_code == 409
 
-    @pytest.mark.asyncio
-    async def test_get_metric_response_includes_qualifiers(self):
+    def test_get_metric_response_includes_qualifiers(self):
         """Should include qualifier fields when reading a metric."""
         from app.api.endpoints.metrics import get_metric
 
@@ -625,7 +615,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
-            result = await get_metric(
+            result = get_metric(
                 request=make_request(method="GET"),
                 code="glucose_method_hplc",
                 db=mock_db,
@@ -636,8 +626,7 @@ class TestMetricsEndpointsWithMocks:
         assert result.wavelength == 600.0
         assert result.assay_type == "offline"
 
-    @pytest.mark.asyncio
-    async def test_delete_metric_soft_deletes(self):
+    def test_delete_metric_soft_deletes(self):
         """Should set is_active=False instead of hard delete."""
         from app.api.endpoints.metrics import delete_metric
 
@@ -647,7 +636,7 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await delete_metric(
+        delete_metric(
             request=make_request(method="DELETE"),
             code="test_metric",
             actor=TEST_ACTOR,
@@ -657,8 +646,7 @@ class TestMetricsEndpointsWithMocks:
         assert mock_metric.is_active is False
         mock_db.commit.assert_called_once()
 
-    @pytest.mark.asyncio
-    async def test_review_metric_sets_flag(self):
+    def test_review_metric_sets_flag(self):
         """Should set is_reviewed=True."""
         from app.api.endpoints.metrics import review_metric
 
@@ -668,7 +656,7 @@ class TestMetricsEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await review_metric(
+        review_metric(
             request=make_request(),
             code="test_metric",
             actor=TEST_ACTOR,
@@ -678,8 +666,7 @@ class TestMetricsEndpointsWithMocks:
         assert mock_metric.is_reviewed is True
         mock_db.commit.assert_called_once()
 
-    @pytest.mark.asyncio
-    async def test_update_metric_creates_pre_change_revision_snapshot(self):
+    def test_update_metric_creates_pre_change_revision_snapshot(self):
         """Should capture a pre-change snapshot and bump the metric version."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.auth import Principal
@@ -722,7 +709,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.add.side_effect = capture_add
 
         with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
-            response = await update_metric(
+            response = update_metric(
                 request=make_request(method="PUT"),
                 code="glucose",
                 metric_data=MetricUpdate(
@@ -744,8 +731,7 @@ class TestMetricsEndpointsWithMocks:
         assert metric.description == "Updated description"
         assert response.version == 2
 
-    @pytest.mark.asyncio
-    async def test_quality_rule_endpoints_round_trip_config(self):
+    def test_quality_rule_endpoints_round_trip_config(self):
         """Quality-rule endpoints should read, replace, audit, and version config."""
         from app.api.endpoints.metrics import (
             get_metric_quality_rules,
@@ -774,7 +760,7 @@ class TestMetricsEndpointsWithMocks:
         mock_db.query.return_value = metric_query
         mock_db.is_modified.return_value = True
 
-        empty_response = await get_metric_quality_rules(
+        empty_response = get_metric_quality_rules(
             request=make_request(method="GET"),
             metric_id=metric.id,
             actor=actor,
@@ -791,7 +777,7 @@ class TestMetricsEndpointsWithMocks:
                 }
             ]
         )
-        response = await update_metric_quality_rules(
+        response = update_metric_quality_rules(
             request=make_request(method="PUT"),
             metric_id=metric.id,
             payload=payload,
@@ -880,8 +866,7 @@ class TestMetricsEndpointsWithMocks:
         assert response.status_code == 422
         assert "spike rule does not accept params: windwo" in response.text
 
-    @pytest.mark.asyncio
-    async def test_get_metric_history_returns_descending_versions(self):
+    def test_get_metric_history_returns_descending_versions(self):
         """Should return paginated revisions ordered by version descending."""
         from app.api.endpoints.metrics import get_metric_history
 
@@ -918,7 +903,7 @@ class TestMetricsEndpointsWithMocks:
         paged_revision_query.all.return_value = revisions
         mock_db.query.side_effect = [metric_query, revision_query]
 
-        result = await get_metric_history(
+        result = get_metric_history(
             request=make_request(method="GET"),
             code="glucose",
             page=1,
@@ -962,8 +947,7 @@ class TestResolveMetricsEndpoint:
         metric.updated_at = kwargs.get("updated_at", datetime.now(timezone.utc))
         return metric
 
-    @pytest.mark.asyncio
-    async def test_resolve_metrics_with_known_columns(self):
+    def test_resolve_metrics_with_known_columns(self):
         """Should return resolved metrics for known column names."""
         from app.api.endpoints.metrics import resolve_metrics
         from app.schemas.metrics import MetricResolveRequest
@@ -980,7 +964,7 @@ class TestResolveMetricsEndpoint:
             MockResolver.return_value = mock_resolver
 
             request = MetricResolveRequest(column_names=["pH"])
-            result = await resolve_metrics(
+            result = resolve_metrics(
                 request=make_request(),
                 resolve_request=request,
                 db=mock_db,
@@ -989,8 +973,7 @@ class TestResolveMetricsEndpoint:
             assert "pH" in result.resolved
             assert result.resolved["pH"].code == "ph_online"
 
-    @pytest.mark.asyncio
-    async def test_resolve_metrics_with_unknown_columns(self):
+    def test_resolve_metrics_with_unknown_columns(self):
         """Should return unresolved for unknown column names."""
         from app.api.endpoints.metrics import resolve_metrics
         from app.schemas.metrics import MetricResolveRequest
@@ -1006,7 +989,7 @@ class TestResolveMetricsEndpoint:
             MockResolver.return_value = mock_resolver
 
             request = MetricResolveRequest(column_names=["unknown_column"])
-            result = await resolve_metrics(
+            result = resolve_metrics(
                 request=make_request(),
                 resolve_request=request,
                 db=mock_db,
@@ -1015,8 +998,7 @@ class TestResolveMetricsEndpoint:
             assert "unknown_column" in result.unresolved
             assert len(result.resolved) == 0
 
-    @pytest.mark.asyncio
-    async def test_update_metric_updates_display_name(self):
+    def test_update_metric_updates_display_name(self):
         """Should map display_name to the model name field."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
@@ -1031,7 +1013,7 @@ class TestResolveMetricsEndpoint:
             display_name="Updated Name",
         )
 
-        await update_metric(
+        update_metric(
             actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
@@ -1041,8 +1023,7 @@ class TestResolveMetricsEndpoint:
 
         assert mock_metric.name == "Updated Name"
 
-    @pytest.mark.asyncio
-    async def test_update_metric_applies_all_supported_fields(self):
+    def test_update_metric_applies_all_supported_fields(self):
         """Should persist all update schema fields that map to model columns."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
@@ -1068,7 +1049,7 @@ class TestResolveMetricsEndpoint:
             validation_max=100.0,
         )
 
-        await update_metric(
+        update_metric(
             actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
@@ -1087,8 +1068,7 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.valid_range_min == 0.0
         assert mock_metric.valid_range_max == 100.0
 
-    @pytest.mark.asyncio
-    async def test_update_metric_can_clear_qualifiers(self):
+    def test_update_metric_can_clear_qualifiers(self):
         """Should allow qualifier fields to be explicitly cleared."""
         from app.api.endpoints.metrics import update_metric
 
@@ -1103,7 +1083,7 @@ class TestResolveMetricsEndpoint:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        await update_metric(
+        update_metric(
             request=make_request(method="PUT"),
             code="test_metric",
             metric_data=MetricUpdate(
@@ -1121,8 +1101,7 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.wavelength is None
         assert mock_metric.assay_type is None
 
-    @pytest.mark.asyncio
-    async def test_update_metric_partial_update(self):
+    def test_update_metric_partial_update(self):
         """Should only update specified fields."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
@@ -1138,7 +1117,7 @@ class TestResolveMetricsEndpoint:
         # Only update display_name
         update_data = MetricUpdate(display_name="New Name")
 
-        await update_metric(
+        update_metric(
             actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="test_metric",
@@ -1150,8 +1129,7 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.description == "Original description"
         assert mock_metric.is_timeseries is True
 
-    @pytest.mark.asyncio
-    async def test_update_metric_ignores_protected_fields(self):
+    def test_update_metric_ignores_protected_fields(self):
         """Should silently skip protected fields like code and is_active."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
@@ -1166,7 +1144,7 @@ class TestResolveMetricsEndpoint:
         # Manually construct update_data that includes protected fields
         update_data = MetricUpdate(display_name="New Name")
 
-        await update_metric(
+        update_metric(
             actor=TEST_ACTOR,
             request=make_request(method="PUT"),
             code="original_code",
@@ -1294,8 +1272,7 @@ class TestSubMetricsEndpoints:
             parent_filtered_query.filter.call_args.args[0]
         )
 
-    @pytest.mark.asyncio
-    async def test_create_metric_with_self_reference_returns_422(self):
+    def test_create_metric_with_self_reference_returns_422(self):
         """Should reject sub_metrics containing the parent's own code."""
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
@@ -1322,7 +1299,7 @@ class TestSubMetricsEndpoints:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=metric_data,
                 actor=TEST_ACTOR,
@@ -1332,8 +1309,7 @@ class TestSubMetricsEndpoints:
         assert exc_info.value.status_code == 422
         assert "own sub-metric" in exc_info.value.detail
 
-    @pytest.mark.asyncio
-    async def test_create_metric_with_unknown_sub_metric_returns_422(self):
+    def test_create_metric_with_unknown_sub_metric_returns_422(self):
         """Should reject sub_metrics referencing non-existent metric codes."""
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
@@ -1367,7 +1343,7 @@ class TestSubMetricsEndpoints:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=metric_data,
                 actor=TEST_ACTOR,
@@ -1377,8 +1353,7 @@ class TestSubMetricsEndpoints:
         assert exc_info.value.status_code == 422
         assert "Unknown or inactive sub-metric codes" in exc_info.value.detail
 
-    @pytest.mark.asyncio
-    async def test_create_metric_with_inactive_sub_metric_returns_422(self):
+    def test_create_metric_with_inactive_sub_metric_returns_422(self):
         """Should reject sub_metrics referencing inactive metric codes.
 
         The DB query filters is_active=True, so inactive metrics are excluded
@@ -1415,7 +1390,7 @@ class TestSubMetricsEndpoints:
         )
 
         with pytest.raises(HTTPException) as exc_info:
-            await create_metric(
+            create_metric(
                 request=make_request(),
                 metric_data=metric_data,
                 actor=TEST_ACTOR,

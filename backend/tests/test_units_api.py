@@ -56,8 +56,7 @@ def _make_unit(symbol: str, **overrides) -> Unit:
     return unit
 
 
-@pytest.mark.asyncio
-async def test_list_units_returns_conversion_metadata():
+def test_list_units_returns_conversion_metadata():
     celsius = _make_unit("°C", name="Celsius")
     fahrenheit = _make_unit(
         "°F",
@@ -71,7 +70,7 @@ async def test_list_units_returns_conversion_metadata():
     db = MagicMock()
     db.query.return_value.order_by.return_value.all.return_value = [celsius, fahrenheit]
 
-    response = await units.list_units(
+    response = units.list_units(
         request=make_request(),
         actor=make_principal(),
         db=db,
@@ -82,8 +81,7 @@ async def test_list_units_returns_conversion_metadata():
     assert response[1].conversion_offset == pytest.approx(-17.777778)
 
 
-@pytest.mark.asyncio
-async def test_get_unit_returns_base_unit_chain():
+def test_get_unit_returns_base_unit_chain():
     celsius = _make_unit("°C", name="Celsius")
     fahrenheit = _make_unit(
         "°F",
@@ -97,7 +95,7 @@ async def test_get_unit_returns_base_unit_chain():
     db = MagicMock()
     db.get.return_value = fahrenheit
 
-    response = await units.get_unit(
+    response = units.get_unit(
         request=make_request(path=f"/api/units/{fahrenheit.id}"),
         unit_id=fahrenheit.id,
         actor=make_principal(),
@@ -108,8 +106,7 @@ async def test_get_unit_returns_base_unit_chain():
     assert [item.symbol for item in response.base_unit_chain] == ["°C"]
 
 
-@pytest.mark.asyncio
-async def test_update_unit_updates_conversion_fields():
+def test_update_unit_updates_conversion_fields():
     celsius = _make_unit("°C", name="Celsius")
     fahrenheit = _make_unit("°F", name="Fahrenheit")
 
@@ -124,7 +121,7 @@ async def test_update_unit_updates_conversion_fields():
 
     db.get.side_effect = get_side_effect
 
-    response = await units.update_unit(
+    response = units.update_unit(
         request=make_request(method="PUT", path=f"/api/units/{fahrenheit.id}"),
         unit_id=fahrenheit.id,
         update=UnitUpdate(
@@ -145,8 +142,8 @@ async def test_update_unit_updates_conversion_fields():
     assert [item.symbol for item in response.base_unit_chain] == ["°C"]
 
 
-async def _call_update_unit(unit: Unit, db: MagicMock, update: UnitUpdate):
-    return await units.update_unit(
+def _call_update_unit(unit: Unit, db: MagicMock, update: UnitUpdate):
+    return units.update_unit(
         request=make_request(method="PUT", path=f"/api/units/{unit.id}"),
         unit_id=unit.id,
         update=update,
@@ -155,15 +152,14 @@ async def _call_update_unit(unit: Unit, db: MagicMock, update: UnitUpdate):
     )
 
 
-@pytest.mark.asyncio
-async def test_update_unit_rejects_self_reference_base_unit():
+def test_update_unit_rejects_self_reference_base_unit():
     unit = _make_unit("°C", name="Celsius")
 
     db = MagicMock()
     db.get.return_value = unit
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             unit,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=unit.id),
@@ -174,8 +170,7 @@ async def test_update_unit_rejects_self_reference_base_unit():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_rejects_cross_type_base_unit_chain():
+def test_update_unit_rejects_cross_type_base_unit_chain():
     grams = _make_unit("g", name="Grams", unit_type="mass")
     celsius = _make_unit("°C", name="Celsius", unit_type="temperature")
 
@@ -191,7 +186,7 @@ async def test_update_unit_rejects_cross_type_base_unit_chain():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             grams,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=celsius.id),
@@ -202,8 +197,7 @@ async def test_update_unit_rejects_cross_type_base_unit_chain():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_rejects_indirect_cycle_through_chain():
+def test_update_unit_rejects_indirect_cycle_through_chain():
     # unit -> middle -> unit would form a cycle once the new edge is added.
     unit = _make_unit("A", name="A")
     middle = _make_unit("B", name="B", base_unit_id=unit.id, base_unit=unit)
@@ -220,7 +214,7 @@ async def test_update_unit_rejects_indirect_cycle_through_chain():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             unit,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=middle.id),
@@ -231,8 +225,7 @@ async def test_update_unit_rejects_indirect_cycle_through_chain():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_rejects_preexisting_cycle_in_base_chain():
+def test_update_unit_rejects_preexisting_cycle_in_base_chain():
     # X <-> Y already loop and do not pass through the edited unit Z, so the
     # `seen` guard (not the "would create a cycle" guard) must trip first.
     edited = _make_unit("Z", name="Z")
@@ -253,7 +246,7 @@ async def test_update_unit_rejects_preexisting_cycle_in_base_chain():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             edited,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=x.id),
@@ -264,8 +257,7 @@ async def test_update_unit_rejects_preexisting_cycle_in_base_chain():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_rejects_orphaned_base_unit_in_chain():
+def test_update_unit_rejects_orphaned_base_unit_in_chain():
     target = _make_unit("A", name="A")
     # base_unit_id is set on the chain link, but the related row is missing.
     broken = _make_unit("B", name="B", base_unit_id=uuid4())
@@ -283,7 +275,7 @@ async def test_update_unit_rejects_orphaned_base_unit_in_chain():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             target,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=broken.id),
@@ -294,8 +286,7 @@ async def test_update_unit_rejects_orphaned_base_unit_in_chain():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_returns_404_for_missing_base_unit():
+def test_update_unit_returns_404_for_missing_base_unit():
     unit = _make_unit("°C", name="Celsius")
     missing_id = uuid4()
 
@@ -309,7 +300,7 @@ async def test_update_unit_returns_404_for_missing_base_unit():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             unit,
             db,
             UnitUpdate(conversion_factor=1.0, base_unit_id=missing_id),
@@ -319,8 +310,7 @@ async def test_update_unit_returns_404_for_missing_base_unit():
     db.commit.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_update_unit_requires_factor_when_base_unit_set():
+def test_update_unit_requires_factor_when_base_unit_set():
     base = _make_unit("°C", name="Celsius")
     # Pre-existing base_unit_id with conversion_factor cleared to None must 422.
     unit = _make_unit("°F", name="Fahrenheit", base_unit_id=base.id, base_unit=base)
@@ -337,7 +327,7 @@ async def test_update_unit_requires_factor_when_base_unit_set():
     db.get.side_effect = get_side_effect
 
     with pytest.raises(HTTPException) as exc_info:
-        await _call_update_unit(
+        _call_update_unit(
             unit,
             db,
             UnitUpdate(conversion_offset=1.0),

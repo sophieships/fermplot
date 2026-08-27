@@ -433,7 +433,7 @@ def resolve_workspace_context(
     )
 
 
-async def require_auth(
+def require_auth(
     request: Request,
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None),
@@ -550,7 +550,7 @@ async def require_auth(
     )
 
 
-async def get_current_actor(
+def get_current_actor(
     request: Request,
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None),
@@ -622,7 +622,7 @@ async def get_current_actor(
     return _build_anonymous_principal()
 
 
-async def get_principal_context(
+def get_principal_context(
     x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
     principal: Principal = Depends(require_auth),
     db: Session = Depends(get_db),

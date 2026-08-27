@@ -98,8 +98,7 @@ def auth_client():
     app.dependency_overrides.clear()
 
 
-@pytest.mark.asyncio
-async def test_require_auth_returns_service_principal(monkeypatch: pytest.MonkeyPatch):
+def test_require_auth_returns_service_principal(monkeypatch: pytest.MonkeyPatch):
     """Should resolve a registered service principal and its roles."""
     api_key = "service-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -114,7 +113,7 @@ async def test_require_auth_returns_service_principal(monkeypatch: pytest.Monkey
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(),
         x_api_key=api_key,
         authorization=None,
@@ -127,8 +126,7 @@ async def test_require_auth_returns_service_principal(monkeypatch: pytest.Monkey
     assert principal.roles == ["admin", "viewer"]
 
 
-@pytest.mark.asyncio
-async def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch):
+def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch):
     """Should authenticate API keys passed via Authorization bearer header."""
     api_key = "service-key"
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
@@ -143,7 +141,7 @@ async def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(),
         x_api_key=None,
         authorization=f"Bearer {api_key}",
@@ -154,8 +152,7 @@ async def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch
     assert principal.roles == ["viewer"]
 
 
-@pytest.mark.asyncio
-async def test_require_auth_returns_synthetic_principal_without_record(
+def test_require_auth_returns_synthetic_principal_without_record(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should fall back to the legacy API-key principal when no record exists."""
@@ -166,7 +163,7 @@ async def test_require_auth_returns_synthetic_principal_without_record(
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(),
         x_api_key=api_key,
         authorization=None,
@@ -178,8 +175,7 @@ async def test_require_auth_returns_synthetic_principal_without_record(
     assert principal.roles == []
 
 
-@pytest.mark.asyncio
-async def test_require_auth_returns_503_on_principal_lookup_db_error(
+def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -196,7 +192,7 @@ async def test_require_auth_returns_503_on_principal_lookup_db_error(
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     with caplog.at_level("ERROR"), pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key=api_key,
             authorization=None,
@@ -236,15 +232,14 @@ def test_resolve_service_principal_returns_503_on_role_lookup_db_error(
     assert "Failed to resolve roles for service principal" in caplog.text
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_invalid_key(monkeypatch: pytest.MonkeyPatch):
+def test_require_auth_rejects_invalid_key(monkeypatch: pytest.MonkeyPatch):
     """Should reject an invalid API key with 401."""
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key="wrong-key",
             authorization=None,
@@ -255,8 +250,7 @@ async def test_require_auth_rejects_invalid_key(monkeypatch: pytest.MonkeyPatch)
     assert exc_info.value.detail == "Invalid API key"
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_inactive_service_principal(
+def test_require_auth_rejects_inactive_service_principal(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should reject API keys tied to inactive service principals."""
@@ -274,7 +268,7 @@ async def test_require_auth_rejects_inactive_service_principal(
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key=api_key,
             authorization=None,
@@ -285,15 +279,14 @@ async def test_require_auth_rejects_inactive_service_principal(
     assert exc_info.value.detail == "Principal deactivated"
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_missing_key(monkeypatch: pytest.MonkeyPatch):
+def test_require_auth_rejects_missing_key(monkeypatch: pytest.MonkeyPatch):
     """Should reject missing credentials with 401."""
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key=None,
             authorization=None,
@@ -304,8 +297,7 @@ async def test_require_auth_rejects_missing_key(monkeypatch: pytest.MonkeyPatch)
     assert exc_info.value.detail == "Missing API key"
 
 
-@pytest.mark.asyncio
-async def test_require_auth_returns_dev_principal_when_disabled(
+def test_require_auth_returns_dev_principal_when_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should return the fixed dev principal when auth is disabled."""
@@ -315,7 +307,7 @@ async def test_require_auth_returns_dev_principal_when_disabled(
     # WORKSPACE_ENFORCEMENT_ENABLED cannot decide which branch this exercises.
     monkeypatch.delenv("WORKSPACE_ENFORCEMENT_ENABLED", raising=False)
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(),
         x_api_key=None,
         authorization=None,
@@ -327,8 +319,7 @@ async def test_require_auth_returns_dev_principal_when_disabled(
     assert principal.roles == ["admin"]
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_returns_anonymous_when_unauthenticated(
+def test_get_current_actor_returns_anonymous_when_unauthenticated(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should return the fixed anonymous principal without credentials."""
@@ -336,7 +327,7 @@ async def test_get_current_actor_returns_anonymous_when_unauthenticated(
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
 
-    principal = await get_current_actor(
+    principal = get_current_actor(
         request=_make_request(),
         x_api_key=None,
         authorization=None,
@@ -348,8 +339,7 @@ async def test_get_current_actor_returns_anonymous_when_unauthenticated(
     assert principal.roles == []
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_returns_authenticated_principal(
+def test_get_current_actor_returns_authenticated_principal(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should resolve the authenticated principal for valid credentials."""
@@ -366,7 +356,7 @@ async def test_get_current_actor_returns_authenticated_principal(
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
-    principal = await get_current_actor(
+    principal = get_current_actor(
         request=_make_request(),
         x_api_key=api_key,
         authorization=None,
@@ -378,8 +368,7 @@ async def test_get_current_actor_returns_authenticated_principal(
     assert principal.roles == ["viewer"]
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
+def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -389,7 +378,7 @@ async def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
 
     with caplog.at_level("WARNING"):
-        principal = await get_current_actor(
+        principal = get_current_actor(
             request=_make_request(),
             x_api_key="wrong-key",
             authorization=None,
@@ -400,8 +389,7 @@ async def test_get_current_actor_warns_and_returns_anonymous_for_invalid_key(
     assert "Authentication downgraded to anonymous: invalid API key" in caplog.text
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_rejects_inactive_service_principal(
+def test_get_current_actor_rejects_inactive_service_principal(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Should reject inactive principals instead of downgrading to anonymous."""
@@ -419,7 +407,7 @@ async def test_get_current_actor_rejects_inactive_service_principal(
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
 
     with pytest.raises(HTTPException) as exc_info:
-        await get_current_actor(
+        get_current_actor(
             request=_make_request(),
             x_api_key=api_key,
             authorization=None,
@@ -430,8 +418,7 @@ async def test_get_current_actor_rejects_inactive_service_principal(
     assert exc_info.value.detail == "Principal deactivated"
 
 
-@pytest.mark.asyncio
-async def test_require_auth_logs_dev_api_key_fallback(
+def test_require_auth_logs_dev_api_key_fallback(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ):
@@ -444,7 +431,7 @@ async def test_require_auth_logs_dev_api_key_fallback(
     monkeypatch.setenv("DEV_API_KEY", api_key)
 
     with caplog.at_level("WARNING"):
-        principal = await require_auth(
+        principal = require_auth(
             request=_make_request(),
             x_api_key=api_key,
             authorization=None,
@@ -634,12 +621,11 @@ def _current_refresh_token(session: UserSession, *, ttl: timedelta | None = None
     )
 
 
-@pytest.mark.asyncio
-async def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
+def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
     """Should resolve the user a session cookie names, with platform roles."""
     user = _make_user()
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
         x_api_key=None,
         authorization=None,
@@ -653,12 +639,11 @@ async def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode
     assert principal.registered is True
 
 
-@pytest.mark.asyncio
-async def test_require_auth_accepts_a_bearer_session_token(jwt_mode):
+def test_require_auth_accepts_a_bearer_session_token(jwt_mode):
     """Should accept a session token from Bearer auth for non-browser clients."""
     user = _make_user()
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(),
         x_api_key=None,
         authorization=f"Bearer {issue_access_token(user.id)}",
@@ -668,12 +653,11 @@ async def test_require_auth_accepts_a_bearer_session_token(jwt_mode):
     assert principal.id == user.id
 
 
-@pytest.mark.asyncio
-async def test_require_auth_prefers_the_cookie_over_the_bearer_header(jwt_mode):
+def test_require_auth_prefers_the_cookie_over_the_bearer_header(jwt_mode):
     """Should read the cookie first so a stale header cannot shadow the session."""
     user = _make_user()
 
-    principal = await require_auth(
+    principal = require_auth(
         request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
         x_api_key=None,
         authorization=f"Bearer {issue_access_token(uuid4())}",
@@ -683,11 +667,10 @@ async def test_require_auth_prefers_the_cookie_over_the_bearer_header(jwt_mode):
     assert principal.id == user.id
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_a_missing_session_token(jwt_mode):
+def test_require_auth_rejects_a_missing_session_token(jwt_mode):
     """Should challenge a request that carries no session token."""
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key=None,
             authorization=None,
@@ -699,13 +682,12 @@ async def test_require_auth_rejects_a_missing_session_token(jwt_mode):
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_an_expired_session_token(jwt_mode):
+def test_require_auth_rejects_an_expired_session_token(jwt_mode):
     """Should refuse a token whose lifetime has run out."""
     expired = issue_access_token(uuid4(), ttl=timedelta(seconds=-1))
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: expired}),
             x_api_key=None,
             authorization=None,
@@ -717,11 +699,10 @@ async def test_require_auth_rejects_an_expired_session_token(jwt_mode):
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_a_refresh_token_as_an_access_token(jwt_mode):
+def test_require_auth_rejects_a_refresh_token_as_an_access_token(jwt_mode):
     """Should refuse a refresh token presented where an access token belongs."""
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_refresh_token(uuid4(), session_id=uuid4())}),
             x_api_key=None,
             authorization=None,
@@ -732,11 +713,10 @@ async def test_require_auth_rejects_a_refresh_token_as_an_access_token(jwt_mode)
     assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
+def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
     """Should refuse a validly signed token whose subject has no user row."""
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             x_api_key=None,
             authorization=None,
@@ -747,13 +727,12 @@ async def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode):
     assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_a_deactivated_user(jwt_mode):
+def test_require_auth_rejects_a_deactivated_user(jwt_mode):
     """Should refuse a session token belonging to a deactivated account."""
     user = _make_user(is_active=False)
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
             x_api_key=None,
             authorization=None,
@@ -765,14 +744,13 @@ async def test_require_auth_rejects_a_deactivated_user(jwt_mode):
     assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-@pytest.mark.asyncio
-async def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
+def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
     """Should surface a database failure as 503 rather than a failed sign-in."""
     db = MagicMock()
     db.query.side_effect = SQLAlchemyError("connection lost")
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             x_api_key=None,
             authorization=None,
@@ -782,12 +760,11 @@ async def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
     assert exc_info.value.status_code == 503
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_resolves_a_session_token(jwt_mode):
+def test_get_current_actor_resolves_a_session_token(jwt_mode):
     """Should return the token's principal instead of downgrading to anonymous."""
     user = _make_user()
 
-    principal = await get_current_actor(
+    principal = get_current_actor(
         request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
         x_api_key=None,
         authorization=None,
@@ -798,10 +775,9 @@ async def test_get_current_actor_resolves_a_session_token(jwt_mode):
     assert principal.roles == ["viewer"]
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
+def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
     """Should fall back to anonymous when the optional token cannot be trusted."""
-    principal = await get_current_actor(
+    principal = get_current_actor(
         request=_make_request(cookies={JWT_ACCESS_COOKIE: "not-a-token"}),
         x_api_key=None,
         authorization=None,
@@ -811,10 +787,9 @@ async def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
     assert principal.id == ANONYMOUS_PRINCIPAL_ID
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_is_anonymous_without_a_session_token(jwt_mode):
+def test_get_current_actor_is_anonymous_without_a_session_token(jwt_mode):
     """Should stay anonymous when a JWT-mode request carries no token."""
-    principal = await get_current_actor(
+    principal = get_current_actor(
         request=_make_request(),
         x_api_key=None,
         authorization=None,
@@ -824,13 +799,12 @@ async def test_get_current_actor_is_anonymous_without_a_session_token(jwt_mode):
     assert principal.id == ANONYMOUS_PRINCIPAL_ID
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
+def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
     """Should refuse a deactivated account rather than treating it as anonymous."""
     user = _make_user(is_active=False)
 
     with pytest.raises(HTTPException) as exc_info:
-        await get_current_actor(
+        get_current_actor(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
             x_api_key=None,
             authorization=None,
@@ -841,8 +815,7 @@ async def test_get_current_actor_rejects_a_deactivated_user(jwt_mode):
     assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
 
 
-@pytest.mark.asyncio
-async def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
+def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
     """Should raise 503 rather than serving anonymous traffic on a database fault.
 
     The downgrade to anonymous is for credentials that cannot be trusted, not
@@ -852,7 +825,7 @@ async def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
     db.query.side_effect = SQLAlchemyError("connection lost")
 
     with pytest.raises(HTTPException) as exc_info:
-        await get_current_actor(
+        get_current_actor(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             x_api_key=None,
             authorization=None,
@@ -862,8 +835,7 @@ async def test_get_current_actor_reports_an_unreadable_identity_store(jwt_mode):
     assert exc_info.value.status_code == 503
 
 
-@pytest.mark.asyncio
-async def test_require_auth_rejects_an_unsigned_token(jwt_mode):
+def test_require_auth_rejects_an_unsigned_token(jwt_mode):
     """Should never accept alg=none, whatever a token claims in its header."""
     user = _make_user()
     unsigned = jwt.encode(
@@ -879,7 +851,7 @@ async def test_require_auth_rejects_an_unsigned_token(jwt_mode):
     )
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(cookies={JWT_ACCESS_COOKIE: unsigned}),
             x_api_key=None,
             authorization=None,
@@ -2155,8 +2127,7 @@ def test_a_list_shaped_body_does_not_echo_the_password(auth_client: TestClient, 
     assert secret not in response.text
 
 
-@pytest.mark.asyncio
-async def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch):
+def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch):
     """Should refuse a seeded persona whose account has been deactivated.
 
     The persona lookup filters on `is_active` as well as the ID. Without a test
@@ -2174,7 +2145,7 @@ async def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.Mon
     )
 
     with pytest.raises(HTTPException) as exc_info:
-        await require_auth(
+        require_auth(
             request=_make_request(),
             x_api_key=None,
             authorization=None,

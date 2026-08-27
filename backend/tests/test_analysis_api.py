@@ -35,8 +35,7 @@ def measurement_rows_query(rows):
     return query
 
 
-@pytest.mark.asyncio
-async def test_analyze_data_filters_measurements_by_quality():
+def test_analyze_data_filters_measurements_by_quality():
     """Analysis should ignore rows outside the requested quality set."""
     file_query = MagicMock()
     file_query.filter.return_value.first.return_value = SimpleNamespace(
@@ -63,7 +62,7 @@ async def test_analyze_data_filters_measurements_by_quality():
             }
         ),
     ) as mock_run:
-        result = await analyze_data(
+        result = analyze_data(
             request=make_request(),
             file_id="file-1",
             quality="good",
@@ -76,13 +75,12 @@ async def test_analyze_data_filters_measurements_by_quality():
     assert result["analysis_run_id"] == "analysis-1"
 
 
-@pytest.mark.asyncio
-async def test_analyze_data_rejects_legacy_quality_filter():
+def test_analyze_data_rejects_legacy_quality_filter():
     """Analysis should reject unsupported quality values."""
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:
-        await analyze_data(
+        analyze_data(
             request=make_request(),
             file_id="file-1",
             quality="questionable",

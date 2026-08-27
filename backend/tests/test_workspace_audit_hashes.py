@@ -112,7 +112,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
                 )
 
         with Session(engine) as db:
-            result = await get_workspace_audit_logs(
+            result = get_workspace_audit_logs(
                 request=_request("127.0.0.31"),
                 actor_filter=None,
                 action=None,
@@ -126,7 +126,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
                 actor=_workspace_admin(workspace_a),
                 db=db,
             )
-            export = await get_workspace_audit_logs(
+            export = get_workspace_audit_logs(
                 request=_request("127.0.0.32"),
                 actor_filter=None,
                 action=None,

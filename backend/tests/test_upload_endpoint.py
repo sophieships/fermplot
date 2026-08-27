@@ -252,8 +252,7 @@ def test_resolve_effective_timezone_matrix(
     assert validated_timezones[-1] == expected_timezone
 
 
-@pytest.mark.asyncio
-async def test_upload_rejects_missing_filename():
+def test_upload_rejects_missing_filename():
     upload = UploadFile(
         filename=None,
         file=io.BytesIO(b"Time (h),OD 600\n0,0.1\n"),
@@ -263,7 +262,7 @@ async def test_upload_rejects_missing_filename():
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -278,8 +277,7 @@ async def test_upload_rejects_missing_filename():
     assert caught.value.detail == "Filename is required"
 
 
-@pytest.mark.asyncio
-async def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path):
+def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n"
     upload = UploadFile(
         filename="actor.csv",
@@ -297,7 +295,7 @@ async def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path)
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -313,8 +311,7 @@ async def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path)
     assert list(tmp_path.rglob("*")) == []
 
 
-@pytest.mark.asyncio
-async def test_upload_success_persists_durable_file_and_stores_path(monkeypatch, tmp_path):
+def test_upload_success_persists_durable_file_and_stores_path(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
         filename="success.csv",
@@ -405,7 +402,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(monkeypatch,
     monkeypatch.setattr(upload_endpoint, "_cleanup_upload_file", track_cleanup)
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
-    response = await handler(
+    response = handler(
         request=SimpleNamespace(),
         response=Response(),
         file=upload,
@@ -439,8 +436,7 @@ async def test_upload_success_persists_durable_file_and_stores_path(monkeypatch,
     ) == [f"{data_source.id}/success.csv"]
 
 
-@pytest.mark.asyncio
-async def test_upload_validation_failure_cleans_temporary_file(monkeypatch, tmp_path):
+def test_upload_validation_failure_cleans_temporary_file(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n"
     upload = UploadFile(
         filename="invalid.csv",
@@ -461,7 +457,7 @@ async def test_upload_validation_failure_cleans_temporary_file(monkeypatch, tmp_
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -480,8 +476,7 @@ async def test_upload_validation_failure_cleans_temporary_file(monkeypatch, tmp_
     assert db.committed is False
 
 
-@pytest.mark.asyncio
-async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch, tmp_path):
+def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
         filename="race.csv",
@@ -593,7 +588,7 @@ async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch,
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     response = Response()
-    payload = await handler(
+    payload = handler(
         request=SimpleNamespace(),
         response=response,
         file=upload,
@@ -613,7 +608,6 @@ async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch,
     assert refreshed_run.timezone == "America/Chicago"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("exc", "expected_status", "expected_detail"),
     [
@@ -635,7 +629,7 @@ async def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch,
         (RuntimeError("pipeline blew up"), 500, "Unexpected ingestion pipeline error"),
     ],
 )
-async def test_force_reprocess_maps_expected_exceptions(
+def test_force_reprocess_maps_expected_exceptions(
     monkeypatch, tmp_path, exc, expected_status, expected_detail
 ):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
@@ -693,7 +687,7 @@ async def test_force_reprocess_maps_expected_exceptions(
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -722,8 +716,7 @@ async def test_force_reprocess_maps_expected_exceptions(
         assert logged_messages == []
 
 
-@pytest.mark.asyncio
-async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
+def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     upload = UploadFile(
         filename="pipeline-error.csv",
@@ -780,7 +773,7 @@ async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -798,8 +791,7 @@ async def test_upload_logs_pipeline_run_exception(monkeypatch, tmp_path):
     assert db.rolled_back is True
 
 
-@pytest.mark.asyncio
-async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path):
+def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path):
     content = b"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
     upload = UploadFile(
         filename="assay.csv",
@@ -871,7 +863,7 @@ async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path
     monkeypatch.setattr(upload_endpoint, "IngestionWorker", _FakeWorker)
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
-    response = await handler(
+    response = handler(
         request=SimpleNamespace(),
         response=Response(),
         file=upload,
@@ -895,8 +887,7 @@ async def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path
     assert db_file.upload_metadata["assay_summary"] == {"sample_count": 1, "result_count": 1}
 
 
-@pytest.mark.asyncio
-async def test_upload_assay_row_resolution_error_returns_422(monkeypatch, tmp_path):
+def test_upload_assay_row_resolution_error_returns_422(monkeypatch, tmp_path):
     content = b"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,missing,4.2,g/L\n"
     upload = UploadFile(
         filename="assay.csv",
@@ -942,7 +933,7 @@ async def test_upload_assay_row_resolution_error_returns_422(monkeypatch, tmp_pa
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -958,8 +949,7 @@ async def test_upload_assay_row_resolution_error_returns_422(monkeypatch, tmp_pa
     assert caught.value.detail == "Row 2: unknown analyte code 'missing'"
 
 
-@pytest.mark.asyncio
-async def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
+def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
     content = b"sample_code,value\nS-1,4.2\n"
     upload = UploadFile(
         filename="assay-bad.csv",
@@ -980,7 +970,7 @@ async def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,
@@ -999,8 +989,7 @@ async def test_upload_assay_kind_invalid_csv_returns_400(monkeypatch, tmp_path):
     assert db.rolled_back is True
 
 
-@pytest.mark.asyncio
-async def test_upload_assay_conflicting_sample_metadata_returns_400(monkeypatch, tmp_path):
+def test_upload_assay_conflicting_sample_metadata_returns_400(monkeypatch, tmp_path):
     """Assay prevalidation should reject conflicts before creating upload artifacts."""
     content = (
         b"sample_code,sample_name,sample_time_hours,analyte,value,unit\n"
@@ -1021,7 +1010,7 @@ async def test_upload_assay_conflicting_sample_metadata_returns_400(monkeypatch,
 
     handler = inspect.unwrap(upload_endpoint.upload_file)
     with pytest.raises(HTTPException) as caught:
-        await handler(
+        handler(
             request=SimpleNamespace(),
             response=Response(),
             file=upload,

@@ -69,7 +69,7 @@ def _experiment_read(experiment: Experiment, run_count: int) -> ExperimentRead:
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def list_experiments(
+def list_experiments(
     request: Request,
     status: ExperimentStatusFilter | None = Query(None),
     search: str | None = Query(None, min_length=1),
@@ -122,7 +122,7 @@ async def list_experiments(
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
-async def get_experiment(
+def get_experiment(
     request: Request,
     experiment_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),

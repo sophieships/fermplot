@@ -60,8 +60,7 @@ def set_docs_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 class TestBuildDocumentation:
     """Unit tests for the docs build endpoint."""
 
-    @pytest.mark.asyncio
-    async def test_build_documentation_success_uses_sphinx_build(
+    def test_build_documentation_success_uses_sphinx_build(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
@@ -80,7 +79,7 @@ class TestBuildDocumentation:
                 stderr="",
             ),
         ) as mock_run:
-            response = await docs.build_documentation(
+            response = docs.build_documentation(
                 request=request,
                 actor=make_principal("test"),
             )
@@ -98,8 +97,7 @@ class TestBuildDocumentation:
         assert kwargs["cwd"] == docs.SPHINX_SOURCE_DIR
         assert kwargs["timeout"] == docs.DOCS_BUILD_TIMEOUT_SECONDS
 
-    @pytest.mark.asyncio
-    async def test_build_documentation_sanitizes_and_truncates_output(
+    def test_build_documentation_sanitizes_and_truncates_output(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
@@ -123,7 +121,7 @@ class TestBuildDocumentation:
                 stderr=noisy_output,
             ),
         ):
-            response = await docs.build_documentation(
+            response = docs.build_documentation(
                 request=request,
                 actor=make_principal("test"),
             )
@@ -136,8 +134,7 @@ class TestBuildDocumentation:
         assert "[path]" in response["error"]
         assert response["error"].endswith("...[truncated]")
 
-    @pytest.mark.asyncio
-    async def test_build_documentation_timeout_returns_408(
+    def test_build_documentation_timeout_returns_408(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
@@ -152,7 +149,7 @@ class TestBuildDocumentation:
             side_effect=subprocess.TimeoutExpired(cmd="sphinx-build", timeout=60),
         ):
             with pytest.raises(HTTPException) as exc_info:
-                await docs.build_documentation(
+                docs.build_documentation(
                     request=request,
                     actor=make_principal("test"),
                 )
@@ -171,8 +168,7 @@ def authenticated_client(client):
         app.dependency_overrides.pop(require_auth, None)
 
 
-@pytest.mark.asyncio
-async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
+def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     """Should safely query row counts for table names requiring quoting."""
     table_name = "metrics; DROP TABLE runs--"
     engine = create_engine(
@@ -187,7 +183,7 @@ async def test_get_table_summary_quotes_table_identifiers(monkeypatch):
     monkeypatch.setattr(docs, "engine", engine)
 
     try:
-        result = await docs.get_table_summary(
+        result = docs.get_table_summary(
             request=make_request(method="GET", path="/api/docs/schema/tables"),
             actor=make_principal("test"),
         )
