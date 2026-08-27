@@ -3,11 +3,11 @@ name: CI
 on:
   # No paths filter on pull_request, deliberately: "CI success" is the required
   # status check on main, and a required check only resolves if the workflow
-  # actually runs. A docs-only PR filtered out at the trigger would sit at
-  # "Expected" forever. `detect-changes` classifies paths inside the run, so
-  # every job starts and skips itself; a required check therefore always
-  # resolves.
+  # actually runs. Jobs skip draft PRs below so iteration costs no runner time;
+  # ready_for_review starts the first gate, and synchronize keeps evidence fresh
+  # after later pushes to a ready PR.
   pull_request:
+    types: [ opened, synchronize, reopened, ready_for_review ]
   push:
     branches: [ main ]
     # Paths ARE safe on push: no required status check resolves against a push
@@ -44,6 +44,9 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect changed areas
+    # Draft PR events still create a zero-runner workflow record. No billable job
+    # starts until the PR is ready; push and manual runs are unaffected.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     # Every run pays for this job, and every other job waits on it.
     timeout-minutes: 5
@@ -513,8 +516,11 @@ jobs:
       - docstyle
       - docs-validate
       - docs-build
-    # always() so skipped upstream jobs do not skip the gate itself.
-    if: always()
+    # always() so path-skipped upstream jobs do not skip the gate itself. Mirror
+    # detect-changes' draft guard so a draft update pays for zero hosted jobs.
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
