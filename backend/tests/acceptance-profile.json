@@ -87,6 +87,7 @@
       "requirement": "upload, mutation, claim, and retry isolation",
       "node_ids": [
         "tests/test_workspace_write_scoping.py::test_upload_and_mutation_paths_preserve_workspace_isolation",
+        "tests/test_workspace_write_scoping.py::test_run_rename_and_archive_stay_workspace_local",
         "tests/test_workspace_write_scoping.py::test_claim_and_retry_reuse_the_queued_workspace_snapshot"
       ]
     }

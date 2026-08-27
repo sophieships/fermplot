@@ -1,9 +1,10 @@
-.PHONY: help acceptance ci ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
+.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow):"
 	@echo "                             backend unit+style+docs, frontend, Sphinx, integration, security"
+	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
@@ -14,6 +15,7 @@ help:
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
+	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
 	@echo "  make test-db-create        Create the validated test database"
@@ -36,6 +38,15 @@ help:
 # unit lane must never see it (see ci-backend-unit).
 ci: ci-backend ci-frontend ci-docs ci-integration ci-security
 
+BASE_REF ?= origin/main
+ci-changed:
+	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
+	if [ -z "$$targets" ]; then \
+		echo "No CI lane owns this documentation-only diff."; \
+	else \
+		$(MAKE) $$targets; \
+	fi
+
 # What `ci` was before the integration and security lanes joined it: everything
 # that runs without a database or the network.
 ci-fast: ci-backend ci-frontend ci-docs
@@ -53,7 +64,7 @@ ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 # is what the CI workflow's step ordering protects against).
 ci-backend-unit:
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest tests -m "not integration"
 
 ci-backend-docstyle:
 	cd backend && uvx ruff check app/
@@ -98,12 +109,28 @@ export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # the application URLs alias the test one, and the two tightest limits are
 # raised so the suite's deliberately bursty upload/verify cases do not 429.
 INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
+# Two workers match the hosted runner and avoid turning PostgreSQL I/O into the
+# bottleneck on smaller developer machines. A faster host can override this after
+# measuring: `make ci-integration CI_INTEGRATION_WORKERS=4`.
+CI_INTEGRATION_WORKERS ?= 2
+INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=load --durations=20
 
 ci-integration: test-db-check
 	cd backend && uv sync --locked --no-dev --group test
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m integration
+
+# Coverage is useful engineering evidence, but tracing every test and rendering HTML
+# are not merge-gate correctness checks. Keep the report explicit so routine local and
+# hosted gates pay only for the assertions they enforce.
+coverage: test-db-check
+	cd backend && uv sync --locked --no-dev --group test
+	cd backend && UV_NO_SYNC=1 uv run coverage erase
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m integration
 
 test-db-check:
 	cd backend && uv run python -m app.db.test_database check

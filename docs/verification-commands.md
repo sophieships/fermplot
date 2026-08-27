@@ -17,6 +17,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | Next.js production build |
 | Frontend Biome check | `frontend` | `bun run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | The whole gate, same lanes as `ci.yml`: backend unit/style/doc checks, frontend checks, docs build, Postgres integration lane, dependency audit |
+| Changed-lane CI | repo root | `make ci-changed BASE_REF=origin/main` | Run the same path-owned lanes as hosted CI; unknown paths or an unresolvable/empty diff fail open to the full gate |
 | Local CI, no services | repo root | `make ci-fast` | The subset of `make ci` that needs neither a database nor the network |
 | Local integration CI | repo root | `make ci-integration` | Create the test database if absent, migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case |
 | Local workspace acceptance | repo root | `make acceptance` | Run the guarded backend/frontend persona profile twice and prove exact DB/storage baseline restoration |
@@ -25,6 +26,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
 | Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
+| Backend coverage | repo root | `make coverage` | Run backend unit and PostgreSQL integration tests with coverage and write `backend/htmlcov/` |
 
 `bun run check` currently exits successfully with non-blocking warnings in legacy UI and
 performance-helper files. Treat new Biome errors as blockers; warning cleanup can be
@@ -38,7 +40,7 @@ always-running `CI success` job aggregates them into the one required status che
 
 | `ci.yml` job | Runs when the diff touches | Canonical commands |
 | --- | --- | --- |
-| `Backend (unit, integration, security)` | `backend/**`, `docker/backend/**` | `uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"`, integration pytest with coverage append, `uvx pip-audit` |
+| `Backend (unit, integration, security)` | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
 | `Frontend (lint, typecheck, unit tests, build)` | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
 | `Docstring style (ruff)` | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
 | `Validate Docstring Quality` | `backend/app/models/**` | Inline model docstring validation under `uv run python` |
@@ -56,7 +58,10 @@ that default:
 
 ```bash
 make ci                                   # the whole gate
+make ci-changed BASE_REF=origin/main      # only diff-owned lanes; fails open
 make ci-integration                       # just the Postgres lane, default DSNs
+make ci-integration CI_INTEGRATION_WORKERS=4  # override the two-worker default
+make coverage                             # explicit unit + integration coverage report
 TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
   make ci-integration                     # a private test database (name must start with test/fermplot_test)
 ```
@@ -64,6 +69,10 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
 The target database name must begin with `test` or `fermplot_test` and contain
 only safe lowercase alphanumeric suffixes. Pytest derives worker-private names
 such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
+The integration lane defaults to two xdist workers, matching the hosted runner and
+keeping PostgreSQL I/O bounded on developer machines. Set `CI_INTEGRATION_WORKERS`
+only after measuring the target host; every worker owns both its working database and
+its migrated template.
 `make test-db-reset` drops and recreates that validated target.
 `make dev-db-rebuild` is the destructive intent for a local pre-user development
 database. It fails before connecting unless `ENV=development`, workspace

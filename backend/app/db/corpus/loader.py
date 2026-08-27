@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
+from app.db.bulk import insert_models_in_batches
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
@@ -671,6 +672,7 @@ def _load_entry(
     retained_dir_preexisted = retained_dir.exists()
 
     run = Run(
+        id=uuid4(),
         workspace_id=workspace.id,
         name=entry["run_name"],
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
@@ -679,10 +681,8 @@ def _load_entry(
         run_start_ts_utc=run_start,
         run_metadata=_run_metadata(entry),
     )
-    db.add(run)
-    db.flush()
-
     uploaded = UploadedFile(
+        id=uuid4(),
         workspace_id=workspace.id,
         filename=csv_path.name,
         file_path=None,
@@ -695,9 +695,6 @@ def _load_entry(
             "manifest": entry,
         },
     )
-    db.add(uploaded)
-    db.flush()
-
     source = DataSource(
         id=source_id,
         workspace_id=workspace.id,
@@ -709,6 +706,11 @@ def _load_entry(
         ingested_at=datetime.now(timezone.utc),
         source_metadata={"synthetic": True, "manifest": entry},
     )
+    # Materialize the two independent parents together, then their child. The
+    # composite workspace foreign keys are intentionally not represented as ORM
+    # relationships, so an explicit boundary preserves their database ordering.
+    db.add_all([run, uploaded])
+    db.flush()
     db.add(source)
     db.flush()
 
@@ -946,10 +948,12 @@ def _create_events_and_phases(
     run_start: datetime,
     actor: str,
 ) -> None:
+    events = []
     for event in entry.get("events", []):
         time_h = event.get("time_hours")
-        db.add(
+        events.append(
             RunEvent(
+                id=uuid4(),
                 run_id=run.id,
                 event_type=event["event_type"],
                 event_ts_utc=run_start + timedelta(hours=float(time_h))
@@ -962,13 +966,14 @@ def _create_events_and_phases(
                 created_by=actor,
             )
         )
-    db.flush()
 
+    phases = []
     for phase in entry.get("phases", []):
         start_h = phase.get("start_time_hours")
         end_h = phase.get("end_time_hours")
-        db.add(
+        phases.append(
             ProcessPhase(
+                id=uuid4(),
                 run_id=run.id,
                 phase_type=phase["phase_type"],
                 start_time_hours=start_h,
@@ -983,6 +988,8 @@ def _create_events_and_phases(
                 phase_metadata={"synthetic": True},
             )
         )
+    insert_models_in_batches(db, events)
+    insert_models_in_batches(db, phases)
 
 
 def _create_samples_and_assays(
@@ -1003,7 +1010,12 @@ def _create_samples_and_assays(
         # the run would commit with measurements but no assays. Abort the load.
         raise RuntimeError(f"assay parse failed for {csv_path.name}: {parsed.get('error')}")
     resolver = MetricResolver(db)
+    metric_by_column = {
+        column_name: resolver.resolve(column_name).metric
+        for column_name in sorted(assay_metrics)
+    }
     sample_by_time: dict[float, Sample] = {}
+    assay_results: list[AssayResult] = []
     for record in parsed["raw_records"]:
         if record["column_name"] not in assay_metrics:
             continue
@@ -1011,6 +1023,7 @@ def _create_samples_and_assays(
         sample = sample_by_time.get(time_h)
         if sample is None:
             sample = Sample(
+                id=uuid4(),
                 run_id=run.id,
                 data_source_id=source.id,
                 sample_code=f"{run.name}-T{time_h:.2f}",
@@ -1020,16 +1033,15 @@ def _create_samples_and_assays(
                 source_type="csv_upload",
                 sample_metadata={"synthetic": True, "created_by": actor},
             )
-            db.add(sample)
-            db.flush()
             sample_by_time[time_h] = sample
-        metric = resolver.resolve(record["column_name"]).metric
+        metric = metric_by_column[record["column_name"]]
         if metric is None:
             # Unresolved here means the corpus and seeded metric catalog drifted.
             print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
             continue
-        db.add(
+        assay_results.append(
             AssayResult(
+                id=uuid4(),
                 sample_id=sample.id,
                 run_id=run.id,
                 data_source_id=source.id,
@@ -1040,6 +1052,10 @@ def _create_samples_and_assays(
                 result_metadata={"synthetic": True, "column_name": record["column_name"]},
             )
         )
+    if sample_by_time:
+        insert_models_in_batches(db, list(sample_by_time.values()))
+    if assay_results:
+        insert_models_in_batches(db, assay_results)
 
 
 def _assay_metrics(truth: dict[str, Any]) -> set[str]:
@@ -1047,4 +1063,3 @@ def _assay_metrics(truth: dict[str, Any]) -> set[str]:
         if group.get("name") == "assay":
             return set(group.get("metrics", []))
     return set()
-

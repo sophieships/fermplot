@@ -14,6 +14,9 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   database (`docker compose -f docker-compose.dev.yml up -d db`, port 5532) and
   the network; `make ci-fast` is the no-services subset. A green `make ci` is the
   merge evidence when the hosted run cannot be bought (spending limit).
+- `make ci-changed BASE_REF=origin/main` — the branch-aware gate shared with hosted
+  path classification. Unknown paths and empty or unresolvable diffs run everything.
+  `make ci` remains the unconditional release/merge gate.
 - `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
 - `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
   the Makefile is the contract.
