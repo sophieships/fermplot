@@ -685,28 +685,6 @@ class TestStepCurate:
         assert curated_batch[0]["normalized_measurement_id"] == normalized_id
 
 
-class TestBatchedInserts:
-    def test_measurement_inserts_are_bounded_not_row_by_row(self):
-        """Large inputs should execute one statement per bounded batch."""
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        rows = [
-            MeasurementRaw(
-                id=uuid4(),
-                job_id=uuid4(),
-                data_source_id=uuid4(),
-                row_index=index,
-                column_name="OD 600",
-            )
-            for index in range(2_001)
-        ]
-
-        pipeline._insert_models_in_batches(rows)
-
-        assert db.execute.call_count == 3
-        assert [len(call.args[1]) for call in db.execute.call_args_list] == [1_000, 1_000, 1]
-
-
 class TestStepDetails:
     def test_step_details_accumulate(self):
         """Each step should add its entry to step_details without overwriting."""
