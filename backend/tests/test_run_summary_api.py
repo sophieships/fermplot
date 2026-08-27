@@ -391,6 +391,30 @@ def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
 
 
 @pytest.mark.integration
+def test_summary_headline_comes_from_the_aggregate_scan(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The first candidate represented in aggregate keys becomes the headline."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    ids = _seed_summary_rows(guarded_database.database_url)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", ids["visible"]),
+                ("sparkline", "absent_code,summary_vcd"),
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sparkline_metric"]["code"] == "summary_vcd"
+
+
+@pytest.mark.integration
 def test_run_summary_omits_runs_the_caller_cannot_see(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
@@ -442,7 +466,7 @@ def test_run_summary_cost_does_not_scale_with_the_page(
     params = [
         ("columns", "metric:summary_titer:last"),
         ("columns", "metric:summary_vcd:max"),
-        ("sparkline", "summary_vcd"),
+        ("sparkline", "absent_code,summary_vcd"),
     ]
     with TestClient(app) as client:
         with _count_statements(app_engine) as one_run:
@@ -460,6 +484,7 @@ def test_run_summary_cost_does_not_scale_with_the_page(
             statement for statement in two_runs if statement.lstrip().upper().startswith("SELECT")
         ]
 
+    assert len(one_run_selects) == 9
     assert len(two_run_selects) == len(one_run_selects)
 
 

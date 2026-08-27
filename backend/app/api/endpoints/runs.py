@@ -1228,33 +1228,6 @@ def _summary_metric_reference(db: Session, codes: list[str]) -> dict:
     return {row.code: row.name for row in rows}
 
 
-def _resolve_sparkline_metric(
-    db: Session,
-    actor: Principal,
-    run_ids: list,
-    candidates: list[str],
-) -> str | None:
-    """Pick one headline metric for the whole page: the first candidate any run carries.
-
-    Page-level rather than per-run, because the column has one header. A column titled
-    "VCD trend" whose rows each drew a different metric would be a lie told 50 times.
-    """
-    if not candidates:
-        return None
-    code = metric_code_expression().label("code")
-    present = {
-        row.code
-        for row in _summary_measurement_query(db, actor, run_ids, candidates)
-        # `with_entities`, not `add_columns`: the shared base selects `run_id`, and this
-        # query groups by metric alone.
-        .with_entities(code)
-        .filter(Measurement.value_numeric.isnot(None))
-        .group_by(code)
-        .all()
-    }
-    return next((candidate for candidate in candidates if candidate in present), None)
-
-
 def _summary_sparklines(
     db: Session,
     actor: Principal,
@@ -1347,13 +1320,13 @@ def get_run_summaries(
 
     quality = _summary_quality_counts(db, actor, visible)
     mappings = _summary_mappings_to_review(db, actor, visible)
-    headline = _resolve_sparkline_metric(db, actor, visible, candidates)
-    # The headline joins the aggregation scan rather than getting one of its own: the
-    # trend column's header needs its unit, and it is one more code in a query that is
-    # already grouped by metric.
-    codes = sorted({code for code, _ in requested} | ({headline} if headline else set()))
+    codes = sorted({code for code, _ in requested} | set(candidates))
     aggregates = _summary_metric_aggregates(db, actor, visible, codes)
-    names = _summary_metric_reference(db, sorted(set(codes) | set(candidates)))
+    present_codes = {code for _, code in aggregates}
+    # Page-level selection keeps one honest column header even when runs carry
+    # different candidates.
+    headline = next((code for code in candidates if code in present_codes), None)
+    names = _summary_metric_reference(db, codes)
 
     sparklines = _summary_sparklines(db, actor, visible, headline) if headline else {}
 
