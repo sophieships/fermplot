@@ -17,7 +17,6 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    MeasurementRaw,
     Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -211,16 +210,15 @@ class TestParseToRawIntegration:
 
         pipeline._step_parse(job, file_path, str(uuid4()))
 
-        # Verify 3 MeasurementRaw objects were added
-        assert db.add_all.call_count == 1
-        assert len(db.add_all.call_args[0][0]) == 3
+        # Verify 3 MeasurementRaw rows were sent in one statement.
+        assert db.execute.call_count == 1
+        assert len(db.execute.call_args.args[1]) == 3
 
-        # Check the first added raw record
-        first_raw = db.add_all.call_args[0][0][0]
-        assert isinstance(first_raw, MeasurementRaw)
-        assert first_raw.column_name == "Temperature (°C)"
-        assert first_raw.unit_raw == "°C"
-        assert first_raw.value_numeric is not None
+        # Check the first inserted raw record.
+        first_raw = db.execute.call_args.args[1][0]
+        assert first_raw["column_name"] == "Temperature (°C)"
+        assert first_raw["unit_raw"] == "°C"
+        assert first_raw["value_numeric"] is not None
 
 
 class TestParseCsvProcessorMethod:

@@ -4,10 +4,11 @@ import logging
 import os
 import time
 from datetime import datetime, timezone as tz
-from typing import Any
-from uuid import UUID
+from typing import Any, TypeVar
+from uuid import UUID, uuid4
 
-from sqlalchemy.orm import Session
+from sqlalchemy import insert, inspect
+from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
@@ -43,6 +44,13 @@ from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
 
+ModelT = TypeVar("ModelT", bound=DeclarativeBase)
+
+# Keep well below PostgreSQL's bind-parameter ceiling even for the widest
+# measurement row. Bounded batches also avoid building one enormous statement for
+# large controller exports.
+INSERT_BATCH_SIZE = 1_000
+
 # Error code for a parse that produced rows the metric catalog matched nothing in.
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 # Marks a run this pipeline demoted out of `completed`, so a later rerun that does
@@ -59,6 +67,33 @@ class IngestionPipeline:
 
     def __init__(self, db: Session):
         self._db = db
+
+    def _insert_models_in_batches(self, rows: list[ModelT]) -> None:
+        """Insert transient ORM rows using bounded multi-value statements.
+
+        IDs are assigned by the application before this method is called, so later
+        ingestion stages retain exact lineage without asking PostgreSQL to return one
+        generated ID per row. Core inserts still execute every database constraint,
+        trigger, and transaction rollback used by regular ORM inserts.
+        """
+        if not rows:
+            return
+
+        model = type(rows[0])
+        mapper = inspect(model)
+        table = mapper.local_table
+        mappings: list[dict[str, Any]] = []
+        for row in rows:
+            values: dict[str, Any] = {}
+            for column in table.columns:
+                attribute = mapper.get_property_by_column(column).key
+                value = getattr(row, attribute)
+                if value is not None or column.server_default is None:
+                    values[column.name] = value
+            mappings.append(values)
+
+        for offset in range(0, len(mappings), INSERT_BATCH_SIZE):
+            self._db.execute(insert(table), mappings[offset : offset + INSERT_BATCH_SIZE])
 
     def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
         """Build the audit payload for one ingestion job state."""
@@ -647,6 +682,7 @@ class IngestionPipeline:
         quality = "suspect" if normalization_failed else "good"
 
         return MeasurementNormalized(
+            id=uuid4(),
             raw_measurement_id=raw.id,
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
@@ -716,6 +752,7 @@ class IngestionPipeline:
         for rec in raw_records:
             raw_batch.append(
                 MeasurementRaw(
+                    id=uuid4(),
                     job_id=job.id,
                     data_source_id=data_source_id,
                     row_index=rec["row_index"],
@@ -729,9 +766,7 @@ class IngestionPipeline:
                 )
             )
 
-        if raw_batch:
-            self._db.add_all(raw_batch)
-        self._db.flush()
+        self._insert_models_in_batches(raw_batch)
         self._record_step(
             job,
             step,
@@ -836,6 +871,7 @@ class IngestionPipeline:
                 candidates_json = candidates
 
             mapping = MetricMapping(
+                id=uuid4(),
                 data_source_id=data_source_id,
                 column_name=col_name,
                 measurement_type_id=mt.id if mt is not None else None,
@@ -846,8 +882,11 @@ class IngestionPipeline:
                 is_confirmed=False,
             )
             self._db.add(mapping)
-            self._db.flush()
             mapping_cache[col_name] = mapping
+
+        # Materialize all new mappings in one flush before Core inserts reference
+        # them. Existing mappings are already persistent and are unaffected.
+        self._db.flush()
 
         # Create normalized rows
         measurement_type_ids = {
@@ -898,9 +937,7 @@ class IngestionPipeline:
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
-        if normalized_batch:
-            self._db.add_all(normalized_batch)
-        self._db.flush()
+        self._insert_models_in_batches(normalized_batch)
         unresolved_columns = sorted(
             column_name
             for column_name, mapping in mapping_cache.items()
@@ -1044,6 +1081,7 @@ class IngestionPipeline:
 
             curated_batch.append(
                 Measurement(
+                    id=uuid4(),
                     workspace_id=workspace_id,
                     file_id=file_id,
                     run_id=run_id,
@@ -1067,9 +1105,7 @@ class IngestionPipeline:
             )
 
         curated_count = len(curated_batch)
-        if curated_batch:
-            self._db.add_all(curated_batch)
-        self._db.flush()
+        self._insert_models_in_batches(curated_batch)
         run = self._db.get(Run, run_id)
         if run is None:
             logger.error(

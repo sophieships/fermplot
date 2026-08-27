@@ -124,7 +124,7 @@ class TestStepIntake:
 
 class TestStepParse:
     def test_parse_creates_raw_records(self):
-        """Parse step should batch raw records with add_all()."""
+        """Parse step should batch raw records into one Core statement."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -135,8 +135,9 @@ class TestStepParse:
         pipeline._step_parse(job, file_path, str(uuid4()))
 
         # Two data rows, each with one variable -> 2 raw records
-        assert db.add_all.call_count == 1
-        assert len(db.add_all.call_args[0][0]) == 2
+        assert db.execute.call_count == 1
+        assert len(db.execute.call_args.args[1]) == 2
+        assert all(row["id"] is not None for row in db.execute.call_args.args[1])
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
@@ -611,10 +612,10 @@ class TestStepCurate:
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         refresh_boundaries.assert_called_once_with(db, run, log=ANY)
-        curated_batch = db.add_all.call_args[0][0]
-        assert curated_batch[0].file_id == uploaded_file_id
-        assert curated_batch[0].run_id == str(run_id)
-        assert curated_batch[0].measurement_type_version == 4
+        curated_batch = db.execute.call_args.args[1]
+        assert curated_batch[0]["file_id"] == uploaded_file_id
+        assert curated_batch[0]["run_id"] == str(run_id)
+        assert curated_batch[0]["measurement_type_version"] == 4
         assert job.step_details["curate"]["rows_curated"] == 1
 
     def test_curate_propagates_summary_quality_from_normalized_row(self):
@@ -678,10 +679,32 @@ class TestStepCurate:
         with patch("app.services.ingestion_pipeline.refresh_run_temporal_boundaries"):
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
-        curated_batch = db.add_all.call_args[0][0]
+        curated_batch = db.execute.call_args.args[1]
         assert len(curated_batch) == 1
-        assert curated_batch[0].quality == "suspect"
-        assert curated_batch[0].normalized_measurement_id == normalized_id
+        assert curated_batch[0]["quality"] == "suspect"
+        assert curated_batch[0]["normalized_measurement_id"] == normalized_id
+
+
+class TestBatchedInserts:
+    def test_measurement_inserts_are_bounded_not_row_by_row(self):
+        """Large inputs should execute one statement per bounded batch."""
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+        rows = [
+            MeasurementRaw(
+                id=uuid4(),
+                job_id=uuid4(),
+                data_source_id=uuid4(),
+                row_index=index,
+                column_name="OD 600",
+            )
+            for index in range(2_001)
+        ]
+
+        pipeline._insert_models_in_batches(rows)
+
+        assert db.execute.call_count == 3
+        assert [len(call.args[1]) for call in db.execute.call_args_list] == [1_000, 1_000, 1]
 
 
 class TestStepDetails:
