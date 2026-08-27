@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event as sqlalchemy_event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.corpus.fingerprint import (
@@ -27,12 +29,16 @@ from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
+    AssayResult,
     DataSource,
     Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
+    Sample,
     UploadedFile,
     Workspace,
 )
@@ -694,10 +700,28 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
     """Every measurement, event and phase is anchored to the run's own start."""
     session_factory, engine = _session_factory()
     db = session_factory()
+    insert_counts: Counter[str] = Counter()
+
+    def record_insert(_conn, _cursor, statement, _parameters, _context, _executemany):
+        normalized = statement.lstrip().lower()
+        for table_name in (
+            "measurements_raw",
+            "measurements_normalized",
+            "measurements",
+            "samples",
+            "assay_results",
+            "run_events",
+            "process_phases",
+        ):
+            if normalized.startswith(f"insert into {table_name}"):
+                insert_counts[table_name] += 1
+                break
+
     try:
         workspace = _seed_workspace(db, "absolute-timestamps")
         manifest_path = _one_entry_manifest(tmp_path / "corpus")
         entry = _read_manifest(manifest_path)[0]
+        sqlalchemy_event.listen(engine, "before_cursor_execute", record_insert)
 
         result = load_corpus(
             db,
@@ -706,7 +730,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             actor="acceptance-test",
         )
 
-        assert result.created == 1
+        assert result.created == 1, result.errors
         run = db.query(Run).one()
         assert run.run_start_ts_utc is not None
         assert run.run_end_ts_utc is not None
@@ -734,6 +758,21 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             assert phase.end_ts_utc == run.run_start_ts_utc + timedelta(hours=phase.end_time_hours)
         feed = next(phase for phase in phases if phase.phase_type == "feed")
         assert feed.end_ts_utc > feed.start_ts_utc
+
+        # Insert statements scale with bounded batches, never with source rows.
+        row_counts = {
+            "measurements_raw": db.query(MeasurementRaw).count(),
+            "measurements_normalized": db.query(MeasurementNormalized).count(),
+            "measurements": len(measurements),
+            "samples": db.query(Sample).count(),
+            "assay_results": db.query(AssayResult).count(),
+        }
+        for table_name, row_count in row_counts.items():
+            assert insert_counts[table_name] <= 8 * math.ceil(row_count / 1_000)
+        assert insert_counts["run_events"] <= 1
+        assert insert_counts["process_phases"] <= 1
     finally:
+        if sqlalchemy_event.contains(engine, "before_cursor_execute", record_insert):
+            sqlalchemy_event.remove(engine, "before_cursor_execute", record_insert)
         db.close()
         engine.dispose()

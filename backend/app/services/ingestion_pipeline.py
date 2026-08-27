@@ -4,14 +4,14 @@ import logging
 import os
 import time
 from datetime import datetime, timezone as tz
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import insert, inspect
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
+from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -44,13 +44,6 @@ from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
 
-ModelT = TypeVar("ModelT", bound=DeclarativeBase)
-
-# Keep well below PostgreSQL's bind-parameter ceiling even for the widest
-# measurement row. Bounded batches also avoid building one enormous statement for
-# large controller exports.
-INSERT_BATCH_SIZE = 1_000
-
 # Error code for a parse that produced rows the metric catalog matched nothing in.
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 # Marks a run this pipeline demoted out of `completed`, so a later rerun that does
@@ -68,32 +61,15 @@ class IngestionPipeline:
     def __init__(self, db: Session):
         self._db = db
 
-    def _insert_models_in_batches(self, rows: list[ModelT]) -> None:
-        """Insert transient ORM rows using bounded multi-value statements.
+    def _insert_models_in_batches(self, rows: list[Any]) -> None:
+        """Insert transient ORM rows using bounded batched executions.
 
         IDs are assigned by the application before this method is called, so later
         ingestion stages retain exact lineage without asking PostgreSQL to return one
         generated ID per row. Core inserts still execute every database constraint,
         trigger, and transaction rollback used by regular ORM inserts.
         """
-        if not rows:
-            return
-
-        model = type(rows[0])
-        mapper = inspect(model)
-        table = mapper.local_table
-        mappings: list[dict[str, Any]] = []
-        for row in rows:
-            values: dict[str, Any] = {}
-            for column in table.columns:
-                attribute = mapper.get_property_by_column(column).key
-                value = getattr(row, attribute)
-                if value is not None or column.server_default is None:
-                    values[column.name] = value
-            mappings.append(values)
-
-        for offset in range(0, len(mappings), INSERT_BATCH_SIZE):
-            self._db.execute(insert(table), mappings[offset : offset + INSERT_BATCH_SIZE])
+        insert_models_in_batches(self._db, rows)
 
     def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
         """Build the audit payload for one ingestion job state."""
