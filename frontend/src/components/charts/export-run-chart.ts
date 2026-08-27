@@ -11,9 +11,9 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
-import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
@@ -201,7 +201,7 @@ export const PANEL_EXPORT_HEIGHT_PX = 420;
 
 export interface ExportMetricPanelInput {
   /** The same input the on-screen panel builds its option from, minus the screen's theme. */
-  chart: Omit<MetricPanelInput, 'theme'>;
+  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
   /** Names the downloaded file alongside the metric. */
   runName: string;
 }
@@ -227,7 +227,7 @@ export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInpu
 
   try {
     instance.setOption({
-      ...buildMetricPanelOption({ ...chart, theme }),
+      ...buildMetricPanelOption({ ...chart, theme, plotWidthPx: PANEL_EXPORT_WIDTH_PX }),
       animation: false,
       backgroundColor: theme.card,
       // A wheel binding baked into a published figure is noise.

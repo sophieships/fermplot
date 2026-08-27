@@ -12,13 +12,19 @@ vi.mock('echarts-for-react/lib/core', () => ({
 
 import '../metric-panel';
 import {
+  EVENT_LABEL_PAD_PX,
+  estimatedTextLengthPx,
+  PANEL_LABEL_SIZE_PX,
+  placeEventLabels,
+} from '../event-label-placement';
+import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
+import {
   buildMetricPanelOption,
   type MetricPanelInput,
   PANEL_CHART_HEIGHT_PX,
   PANEL_PLOT_HEIGHT_PX,
+  PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
-  PANEL_Y_GUTTER_PX,
-  panelEventLabelPosition,
   panelSlotColor,
   panelXAxisLabel,
 } from '../metric-panel-option';
@@ -29,8 +35,6 @@ import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme'
 // folder, this only proves anything while vitest gives the file its own module registry --
 // echarts.use() is process-wide.
 echarts.use([SVGRenderer]);
-
-const PANEL_WIDTH = 313;
 
 function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
   return {
@@ -50,6 +54,7 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
     ],
     productionBand: { from: 12, to: 48 },
     xDomain: [0, 48],
+    plotWidthPx: PANEL_WIDTH,
     xMode: 'relative',
     runStartMs: Date.UTC(2026, 7, 17, 2, 0, 0),
     slot: 0,
@@ -76,11 +81,11 @@ function annotationSeries(option: ReturnType<typeof buildMetricPanelOption>) {
 }
 
 /** Render the option through the SVG renderer, which is the only DOM a test can read. */
-function renderSvg(option: ReturnType<typeof buildMetricPanelOption>): string {
+function renderSvg(option: ReturnType<typeof buildMetricPanelOption>, width = PANEL_WIDTH): string {
   const container = document.createElement('div');
   const chart = echarts.init(container, undefined, {
     renderer: 'svg',
-    width: PANEL_WIDTH,
+    width,
     height: PANEL_CHART_HEIGHT_PX,
   });
   try {
@@ -109,9 +114,40 @@ function eventGeometry(svg: string) {
   ].map((match) => Number(match[1]));
   // A rotated label is the only <text> ECharts writes as a matrix; ticks are translates.
   const labels = [
-    ...svg.matchAll(/<text[^>]*transform="matrix\(0,-1,1,0,([\d.]+),[\d.]+\)"[^>]*>([^<]+)</g),
-  ].map((match) => ({ x: Number(match[1]), text: match[2] }));
+    ...svg.matchAll(
+      /<text[^>]*transform="matrix\(0,-1,1,0,(-?[\d.]+),(-?[\d.]+)\)"[^>]*>([^<]+)</g
+    ),
+  ].map((match) => ({ x: Number(match[1]), y: Number(match[2]), text: match[3] }));
   return { rules, labels };
+}
+
+type EventGeometry = ReturnType<typeof eventGeometry>;
+
+function labelBox(label: EventGeometry['labels'][number], ruleX: number) {
+  const bandWidth = PANEL_LABEL_SIZE_PX + 2 * EVENT_LABEL_PAD_PX;
+  const right =
+    label.x > ruleX
+      ? label.x + PANEL_LABEL_SIZE_PX + EVENT_LABEL_PAD_PX
+      : label.x + EVENT_LABEL_PAD_PX;
+  return {
+    left: right - bandWidth,
+    right,
+    top: label.y,
+    bottom: label.y + estimatedTextLengthPx(label.text),
+  };
+}
+
+function expectNoLabelOverlap({ rules, labels }: EventGeometry) {
+  const boxes = labels.map((label, index) => labelBox(label, rules[index]));
+  for (let left = 0; left < boxes.length; left += 1) {
+    for (let right = left + 1; right < boxes.length; right += 1) {
+      const a = boxes[left];
+      const b = boxes[right];
+      expect(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).toBe(
+        false
+      );
+    }
+  }
 }
 
 describe('buildMetricPanelOption', () => {
@@ -328,6 +364,133 @@ describe('buildMetricPanelOption', () => {
     expect(labels[1].x).toBeLessThan(rules[1]);
   });
 
+  it('separates two labels whose rules are 1.5 h apart', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            events: [
+              { hours: 70, label: 'Feed' },
+              { hours: 71.5, label: 'Media' },
+            ],
+          })
+        )
+      )
+    );
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
+    expect(geometry.labels[0].x).toBeGreaterThan(geometry.rules[0]);
+    expect(geometry.labels[1].x).toBeLessThan(geometry.rules[1]);
+    expect(Math.abs(geometry.labels[0].x - geometry.labels[1].x)).toBeGreaterThanOrEqual(
+      PANEL_LABEL_SIZE_PX
+    );
+    expectNoLabelOverlap(geometry);
+  });
+
+  it('stacks a third label when both sides of a cluster are taken', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            events: [
+              { hours: 70, label: 'Feed' },
+              { hours: 71, label: 'Media' },
+              { hours: 72, label: 'Sample' },
+            ],
+          })
+        )
+      )
+    );
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media', 'Sample']);
+    expectNoLabelOverlap(geometry);
+    expect(geometry.labels[2].y - geometry.labels[0].y).toBeGreaterThanOrEqual(
+      estimatedTextLengthPx(geometry.labels[0].text)
+    );
+  });
+
+  it('keeps an adjacent pair off the y-axis gutter', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            events: [
+              { hours: 0, label: 'Inoculation' },
+              { hours: 1.5, label: 'Feed' },
+            ],
+          })
+        )
+      )
+    );
+
+    expect(geometry.labels).toHaveLength(2);
+    expect(geometry.labels.every(({ x }) => x >= PANEL_Y_GUTTER_PX)).toBe(true);
+    expectNoLabelOverlap(geometry);
+  });
+
+  it('keeps an adjacent pair inside the right edge', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            events: [
+              { hours: 94.5, label: 'Feed' },
+              { hours: 96, label: 'Harvest' },
+            ],
+          })
+        )
+      )
+    );
+
+    expect(geometry.labels).toHaveLength(2);
+    expect(
+      geometry.labels.every(
+        (label, index) => labelBox(label, geometry.rules[index]).right <= PANEL_WIDTH
+      )
+    ).toBe(true);
+    expectNoLabelOverlap(geometry);
+  });
+
+  it('holds at a narrow panel', () => {
+    const width = 200;
+    const render = (events: MetricPanelInput['events']) =>
+      eventGeometry(
+        renderSvg(
+          buildMetricPanelOption(
+            input({ xDomain: [0, 96], productionBand: null, events, plotWidthPx: width })
+          ),
+          width
+        )
+      );
+    const middle = render([
+      { hours: 70, label: 'Feed' },
+      { hours: 71.5, label: 'Media' },
+    ]);
+    const start = render([
+      { hours: 0, label: 'Inoculation' },
+      { hours: 1.5, label: 'Feed' },
+    ]);
+
+    expect(middle.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
+    expect(start.labels.map(({ text }) => text)).toEqual(['Inoculation', 'Feed']);
+    expect(middle.labels[0].x).toBeGreaterThan(middle.rules[0]);
+    expect(middle.labels[1].x).toBeLessThan(middle.rules[1]);
+    expect(Math.abs(middle.labels[0].x - middle.labels[1].x)).toBeGreaterThanOrEqual(
+      PANEL_LABEL_SIZE_PX
+    );
+    expect(start.labels.every(({ x }) => x >= PANEL_Y_GUTTER_PX)).toBe(true);
+    expectNoLabelOverlap(middle);
+    expectNoLabelOverlap(start);
+  });
+
   // `max` is hard, so ECharts labels the domain end as well as the last round hour, and
   // at 313px they touch: `60 64`. The design labels neither.
   it('does not label the domain end, and keeps the one at t = 0', () => {
@@ -352,7 +515,7 @@ describe('buildMetricPanelOption', () => {
   });
 });
 
-describe('panelEventLabelPosition', () => {
+describe('placeEventLabels', () => {
   it.each([
     [0, 'insideEndBottom'],
     [60, 'insideEndBottom'],
@@ -360,18 +523,26 @@ describe('panelEventLabelPosition', () => {
     [76, 'insideEndTop'],
     [100, 'insideEndTop'],
   ])('places a rule at t=%i as %s', (hours, position) => {
-    expect(panelEventLabelPosition(hours, [0, 100])).toBe(position);
+    expect(placeEventLabels([{ hours, label: 'Event' }], [0, 100], PANEL_WIDTH)[0].position).toBe(
+      position
+    );
   });
 
   it('reads the fraction of the domain, not the absolute hour', () => {
     // The same hour is early in a long run and late in a short one.
-    expect(panelEventLabelPosition(80, [0, 400])).toBe('insideEndBottom');
-    expect(panelEventLabelPosition(80, [0, 90])).toBe('insideEndTop');
+    expect(
+      placeEventLabels([{ hours: 80, label: 'Event' }], [0, 400], PANEL_WIDTH)[0].position
+    ).toBe('insideEndBottom');
+    expect(
+      placeEventLabels([{ hours: 80, label: 'Event' }], [0, 90], PANEL_WIDTH)[0].position
+    ).toBe('insideEndTop');
   });
 
   it('keeps a label off the gutter when the domain has collapsed to a point', () => {
     // One sample, so every rule is the axis line; left would be over the tick labels.
-    expect(panelEventLabelPosition(12, [12, 12])).toBe('insideEndBottom');
+    expect(
+      placeEventLabels([{ hours: 12, label: 'Event' }], [12, 12], PANEL_WIDTH)[0].position
+    ).toBe('insideEndBottom');
   });
 });
 

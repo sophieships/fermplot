@@ -13,7 +13,7 @@ import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +26,7 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   PANEL_CHART_HEIGHT_PX,
+  PANEL_WIDTH,
   panelSlotColor,
 } from './metric-panel-option';
 
@@ -42,7 +43,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   /** Everything the option builder needs; the panel adds only its chrome. */
-  chart: Omit<MetricPanelInput, 'theme'>;
+  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
   /**
    * The `echarts.connect` group every panel in one grid shares.
    *
@@ -104,11 +105,33 @@ export function MetricPanel({
 }: MetricPanelProps) {
   const theme = useChartTheme();
   const unit = formatUnitSymbol(chart.unit);
+  const plotRef = useRef<HTMLDivElement>(null);
+  // The design width covers the option's first render; the layout effect replaces it with
+  // the same content-box width the ECharts wrapper fills before a measured frame paints.
+  const [plotWidthPx, setPlotWidthPx] = useState(PANEL_WIDTH);
+
+  useLayoutEffect(() => {
+    const element = plotRef.current;
+    if (!element) return;
+    const measure = (width: number) => {
+      if (width > 0) setPlotWidthPx(width);
+    };
+    measure(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   // Memoised, and the caller keeps `chart` stable across a hover: `echarts-for-react`
   // deep-compares `option` and calls `setOption(notMerge)` when it differs, which costs
   // the reader their zoom. Formatters are functions, so a rebuilt option never compares
   // equal — the memo is what makes "unchanged" possible at all.
-  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
+  const option = useMemo(
+    () => buildMetricPanelOption({ ...chart, theme, plotWidthPx }),
+    [chart, plotWidthPx, theme]
+  );
 
   const onChartReady = useCallback(
     (instance: ECharts) => {
@@ -186,6 +209,7 @@ export function MetricPanel({
         </DropdownMenu>
       </header>
       <div
+        ref={plotRef}
         className="mt-1"
         role="img"
         aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}

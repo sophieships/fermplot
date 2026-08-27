@@ -11,7 +11,14 @@ import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
+import {
+  PANEL_LABEL_SIZE_PX,
+  PANEL_RIGHT_PX,
+  PANEL_Y_GUTTER_PX,
+  placeEventLabels,
+} from './event-label-placement';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
+
 
 /**
  * One metric, one y axis, one panel (#568).
@@ -22,8 +29,8 @@ import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './ru
  * axis is the metric's own, the unit is in the card header above this canvas, and the x
  * domain is the grid's, identical on every panel so the row reads as one figure.
  *
- * Pure in `(data, ChartTheme)` like every other builder here (rule 5), so the geometry and
- * the colour assignment are unit-testable without a stylesheet.
+ * Pure in `(data, width, ChartTheme)` like every other builder here (rule 5), so the
+ * geometry and the colour assignment are unit-testable without a stylesheet.
  */
 export type MetricPanelOption = ComposeOption<
   | DataZoomComponentOption
@@ -37,32 +44,15 @@ export type MetricPanelOption = ComposeOption<
 
 /** Plot height, in px. The design's panel geometry is the same at every breakpoint. */
 export const PANEL_PLOT_HEIGHT_PX = 150;
+/** Design desktop width, used until a live panel has measured its own canvas. */
+export const PANEL_WIDTH = 313;
 /** Band below the plot for the x tick labels and the cursor chip. */
 export const PANEL_X_AXIS_BAND_PX = 18;
-/**
- * Gutter left of the plot for the y tick labels.
- *
- * The design says 34, sized to its four example metrics — all of them with round ranges
- * and two-digit ticks. Real fermPlot data does not oblige: a controlled variable is a
- * *flat* series, and `scale: true` on a flat series gives ECharts a degenerate extent
- * which it nices into `36.98 / 37.00 / 37.02`. Five glyphs of mono at 12px do not fit in
- * 34px, and `containLabel: false` clips rather than shrinks — a temperature axis read
- * `6.98`, which is not a wrong layout, it is a wrong number.
- *
- * 44 fits five glyphs. Fixed rather than measured, because a gutter that varied per panel
- * would put each panel's `0 h` at a different screen x and the row would stop reading
- * across.
- */
-export const PANEL_Y_GUTTER_PX = 44;
 /** Room above the plot, so a rotated event label is not clipped by the canvas edge. */
 const PANEL_TOP_PX = 8;
-const PANEL_RIGHT_PX = 8;
 
 /** The canvas a panel gives ECharts. Skeleton and failed panels reserve the same box. */
 export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
-
-/** Tick and cursor-chip type size, in px. */
-const PANEL_LABEL_SIZE_PX = 12;
 
 /** Opacity of the production phase band: `--event` at 4%, and nothing else on the page. */
 const PHASE_BAND_ALPHA = 0.04;
@@ -75,53 +65,6 @@ const PHASE_BAND_ALPHA = 0.04;
  * six curves is not a reading.
  */
 const EVENT_BAND_ALPHA = 0.06;
-
-/**
- * Which side of its rule an event label sits on, in ECharts' markLine vocabulary.
- *
- * A vertical markLine runs bottom-to-top, so ECharts rotates the label a quarter turn and
- * the label's *vertical* alignment becomes its horizontal side: `insideEndBottom` lands it
- * to the right of the rule, `insideEndTop` to the left. The names read backwards here,
- * which is the whole reason they are given words.
- */
-const EVENT_LABEL_RIGHT_OF_RULE = 'insideEndBottom';
-const EVENT_LABEL_LEFT_OF_RULE = 'insideEndTop';
-
-/**
- * How far into the domain a rule has to be before its label flips to the left.
- *
- * The design flips when the rule is within 72px of the plot's right edge (`fp-panel.jsx`,
- * `right = x < pw - 72`). This builder is pure in data and a theme -- it never sees a
- * pixel -- so the honest translation is a fraction of the x domain: 72 of the design's
- * 313px plot is 0.23, and a quarter is the round number nearest it.
- *
- * Two things the proxy cannot see, both benign and both worth naming. A narrower panel
- * needs a *larger* fraction, so at 375 a label just inside the threshold can still sit
- * tighter than 72px to the edge. And the reader's zoom is a `dataZoom` window over this
- * domain, not a new domain, so a rule dragged to the right edge by zooming keeps the side
- * it was given — it is drawn where the *run* says it is, not where the viewport does.
- */
-const EVENT_LABEL_FLIP_FRACTION = 0.75;
-
-/**
- * Where one event's label goes, given the domain the whole grid shares.
- *
- * Right of the rule by default, which is where the design puts it and, more to the point,
- * away from the y tick labels: the rule at t = 0 sits on the axis line, and a label to its
- * left is drawn over the gutter on every panel of the grid at once.
- */
-export function panelEventLabelPosition(
-  hours: number,
-  xDomain: readonly [number, number]
-): typeof EVENT_LABEL_LEFT_OF_RULE | typeof EVENT_LABEL_RIGHT_OF_RULE {
-  const [from, to] = xDomain;
-  const span = to - from;
-  // A degenerate domain is one rule on top of the axis; right is still the safe side.
-  if (!(span > 0)) return EVENT_LABEL_RIGHT_OF_RULE;
-  return (hours - from) / span > EVENT_LABEL_FLIP_FRACTION
-    ? EVENT_LABEL_LEFT_OF_RULE
-    : EVENT_LABEL_RIGHT_OF_RULE;
-}
 
 /** Assay marker radii, from the design: filled for good, hollow for anything flagged. */
 const ASSAY_GOOD_RADIUS_PX = 2.6;
@@ -216,6 +159,8 @@ export interface MetricPanelInput {
   productionBand: MetricPanelPhaseBand | null;
   /** Shared by every panel in the grid, so one t means one place on all of them. */
   xDomain: [number, number];
+  /** Canvas width in px, used to place event labels against the rendered plot edges. */
+  plotWidthPx: number;
   /**
    * The y extent every run on this metric shares, or null for the metric's own.
    *
@@ -340,13 +285,13 @@ function panelAnnotationSeries(
           markLine: {
             ...markLine,
             lineStyle: { ...markLine.lineStyle, type: 'solid', width: 1 },
-            label: { ...markLine.label, position: EVENT_LABEL_RIGHT_OF_RULE },
-            // Per rule, because the side depends on where the rule is: the shared
-            // markLine's one position cannot answer that.
-            data: markLine.data.map((datum) => ({
-              ...datum,
-              label: { position: panelEventLabelPosition(datum.xAxis, input.xDomain) },
-            })),
+            data: placeEventLabels(markers, input.xDomain, input.plotWidthPx).map(
+              ({ hours, label, position, distance }) => ({
+                xAxis: hours,
+                name: label,
+                label: { position, distance },
+              })
+            ),
           },
         }
       : {}),
