@@ -532,17 +532,37 @@ ssh fermPlot_11.29.23 'cd /srv/fermplot/deploy \
 Then the health checks in (d)(5). Re-run the rsync in (d)(2) as well if the merge
 touched `docker-compose.*.yml` or `docker/nginx/*`.
 
-Migrations run themselves: the backend entrypoint executes `alembic upgrade head`
-with `MIGRATION_DATABASE_URL` on every start. The repository keeps exactly one
-mutable pre-user revision whose ID changes on every schema change, so a schema
-change reaches the box as a plain `pull && up -d` **only while the pre-user policy
-holds** — the baseline refuses to downgrade, and a stale database is expected to
-be rebuilt rather than migrated. Before there is data anyone cares about that is
-free; after, `docs/pre-v0-1-migration-policy.md` describes the freeze that ends
-it. Take a backup first (section (i)) on any deploy that carries a revision bump.
+### Planner cost
 
-A frontend change to any `NEXT_PUBLIC_*` value needs `.env.publish` edited on the
-Mac before `make publish-images`; nothing on the box can change a compiled bundle.
+`docker-compose.base.yml` starts PostgreSQL with `-c random_page_cost=1.1`: the
+default of 4 assumes spinning disks, and on this box it priced the `measurements`
+indexes above a full scan (#594). Verify it on any deploy that recreates the
+database container:
+
+```bash
+docker exec fermplot-db psql -U fermplot -d fermplot -Atc \
+  "select setting, source from pg_settings where name = 'random_page_cost'"
+# 1.1|command line
+```
+
+A `command:` change reaches a running container only when the container is
+recreated; `up -d` does that when the service definition changed. It is a restart
+of the database — a few seconds of `/health` 503 from the backend, no data loss (the
+data directory is the EBS bind mount). To back the setting out, remove the
+`command:` line and `up -d db` again.
+
+**One-time step, 2026-08-27 rollout.** The 2026-08-26 mitigation was
+`ALTER SYSTEM SET random_page_cost = 1.1`, which lives in `postgresql.auto.conf` inside
+the data directory and shadows the command line (`source` reads `configuration file`
+until it is cleared). Once the command-line value is in force:
+
+```bash
+docker exec fermplot-db psql -U fermplot -d fermplot -c "ALTER SYSTEM RESET random_page_cost"
+docker exec fermplot-db psql -U fermplot -d fermplot -c "SELECT pg_reload_conf()"
+```
+
+`ALTER SYSTEM` must be its own `psql -c`: a multi-statement `-c` runs in one
+transaction and `ALTER SYSTEM` refuses to run inside one.
 
 ---
 

@@ -2,6 +2,12 @@ services:
   db:
     image: postgres:16-alpine
     container_name: fermplot-db
+    # The planner's default random_page_cost=4 is a spinning-disk assumption. Every
+    # environment this runs in is on flash (EBS gp3, NVMe, Apple SSD), and with the
+    # default the 6M-row measurements table on beta was seq-scanned four times per
+    # /runs page (#594). 1.1 is the common SSD setting; it is here rather than in
+    # postgresql.auto.conf so a fresh volume gets it too.
+    command: ["postgres", "-c", "random_page_cost=1.1"]
     environment:
       - POSTGRES_DB=fermplot
       - POSTGRES_USER=fermplot
