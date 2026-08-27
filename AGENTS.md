@@ -17,6 +17,10 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 - `make ci-changed BASE_REF=origin/main` — the branch-aware gate shared with hosted
   path classification. Unknown paths and empty or unresolvable diffs run everything.
   `make ci` remains the unconditional release/merge gate.
+- Keep PRs draft while iterating: batch changes behind local `make ci-changed`, run
+  `make ci` once before the final push, then mark the PR ready. Hosted CI starts on
+  `ready_for_review` and reruns after later pushes to a ready PR; avoid using repeated
+  pushes or manual dispatches as the inner test loop because every job rounds up.
 - `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
 - `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
   the Makefile is the contract.

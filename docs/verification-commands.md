@@ -34,9 +34,10 @@ handled as normal code-quality work.
 
 ## CI Mapping
 
-All PR checks live in `.github/workflows/ci.yml`. It always runs; its `detect-changes`
-job classifies the diff and each job below is gated on the areas it owns, and the
-always-running `CI success` job aggregates them into the one required status check.
+All PR checks live in `.github/workflows/ci.yml`. Draft PR events start no runner jobs;
+marking a PR ready starts the first gate, and later pushes to that ready PR rerun it.
+`detect-changes` classifies the diff, each job below is gated on the areas it owns, and
+`CI success` aggregates them into the one required status check.
 
 | `ci.yml` job | Runs when the diff touches | Canonical commands |
 | --- | --- | --- |
