@@ -132,7 +132,6 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
             started = time.perf_counter()
             health_response = client.get("/health")
             elapsed = time.perf_counter() - started
-            print(f"/health elapsed during auth: {elapsed:.3f}s")
 
             summary_thread.join(timeout=2.0)
     finally:
