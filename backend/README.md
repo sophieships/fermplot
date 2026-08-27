@@ -14,10 +14,10 @@ FastAPI backend service for processing and serving bioprocess data.
 
 ## Quick Start
 
-> **PRE-USER DATABASE MODE:** Development databases are disposable. Do not add
-> compatibility backfills or preserve local schema states. Update the rolling current
-> schema and run `make dev-db-rebuild`. A pull that changes schema requires a rebuild.
-> Stop and change this policy before external users or irreplaceable data exist.
+> **Schema changes are append-only migrations** from the frozen baseline
+> `pre_user_20260827_01`; a pull that adds a revision needs `uv run alembic upgrade head`,
+> and `make dev-db-rebuild` only resets a disposable local database. See
+> [`../docs/pre-v0-1-migration-policy.md`](../docs/pre-v0-1-migration-policy.md).
 
 ### Local Development
 
@@ -273,7 +273,7 @@ FermPlot builds from the frozen baseline `0001_pre_user_baseline.py` (revision
 appended since. Schema changes are new revision files that migrate existing data in
 place; the baseline files are hash-pinned and never edited.
 
-See [`docs/DATABASE.md`](docs/DATABASE.md#rolling-pre-user-migration-baseline) and
+See [`docs/DATABASE.md`](docs/DATABASE.md#frozen-baseline-and-append-only-migrations) and
 [`../docs/pre-v0-1-migration-policy.md`](../docs/pre-v0-1-migration-policy.md).
 
 ```bash

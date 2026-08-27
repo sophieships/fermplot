@@ -7,7 +7,8 @@ Frozen: 2026-08-27, git tag ``schema-baseline-pre_user_20260827_01``
 
 This revision is immutable. It replays ``alembic/baseline/schema.sql`` (a
 ``pg_dump --schema-only`` of a database built at this revision, with the psql
-restrict/unrestrict guards, the ``search_path`` reset and the extension comments removed)
+restrict/unrestrict guards, the session ``SET`` preamble and the extension comments
+removed, so nothing leaks into the connection later revisions run on)
 and then ``alembic/baseline/structural_rows.sql`` (the rows every later seed runner
 assumes). Nothing here reads the SQLAlchemy models, so the models can move on with
 appended revisions while a fresh database still starts from exactly the schema

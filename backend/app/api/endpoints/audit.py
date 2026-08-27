@@ -39,8 +39,8 @@ def _verification_error_detail(exc: SQLAlchemyError) -> str:
     if "audit_log_compute_hash_v2" in error_text and "does not exist" in error_text:
         return (
             "Audit verification infrastructure unavailable: database function "
-            "'audit_log_compute_hash_v2' is missing. Rebuild the database from "
-            "the rolling baseline with `make dev-db-rebuild`."
+            "'audit_log_compute_hash_v2' is missing. The schema baseline creates it; "
+            "migrate the database to head with `alembic upgrade head`."
         )
     return (
         f"Audit verification infrastructure unavailable: verification query failed"

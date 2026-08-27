@@ -705,7 +705,7 @@ System settings exposed through the API for frontend configuration.
 
 ### Audit Logs
 
-Tamper-evident audit trail with a hash chain. The rolling baseline creates the
+Tamper-evident audit trail with a hash chain. The frozen schema baseline creates the
 partitioned audit log table, hash-chain functions, and chain-head row.
 
 | Method | Path | Notes |

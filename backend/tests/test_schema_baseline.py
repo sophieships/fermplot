@@ -25,7 +25,7 @@ FROZEN_BASELINE_REVISION = "pre_user_20260827_01"
 # 2026-08-27 (git tag schema-baseline-pre_user_20260827_01). They are never updated;
 # a schema change is a new revision file that revises the baseline.
 FROZEN_BASELINE_DIGESTS = {
-    "schema.sql": "fd511535de849e51d03ab7766840d491fd73fa9651ecfe84abca6934a0d6bd26",
+    "schema.sql": "625395f642320fa27ece75e89e6d2964828cb04fb5ab181a0249e0c194347d74",
     "structural_rows.sql": "53ad81f4333391fc2f0c6f4a4d179a917e9b90f194067a417c2051435e3a45c1",
 }
 _UNIT_INSERT = re.compile(r"INSERT INTO public\.units \([^)]*\) VALUES \('[^']*', '([^']*)'")
@@ -54,15 +54,24 @@ def test_frozen_baseline_files_are_unchanged():
 
 
 def test_history_is_a_single_line_rooted_at_the_frozen_baseline():
-    """Every revision descends from the frozen root, and there is exactly one head."""
-    script = _script_directory()
-    revisions = list(script.walk_revisions())
-    roots = [rev for rev in revisions if rev.down_revision is None]
+    """One head, and walking down_revision from it visits every revision exactly once.
 
-    assert [rev.revision for rev in roots] == [FROZEN_BASELINE_REVISION]
-    assert list(script.get_heads()) == [REQUIRED_REVISION], (
-        "Alembic has more than one head; merge the branches into one linear history."
-    )
+    A branch-and-merge history also has one root and one head; a merge revision has a
+    tuple for ``down_revision`` and would leave its second parent unvisited here.
+    """
+    script = _script_directory()
+    all_revisions = {rev.revision for rev in script.walk_revisions()}
+
+    assert list(script.get_heads()) == [REQUIRED_REVISION]
+    chain = []
+    current = REQUIRED_REVISION
+    while current is not None:
+        chain.append(current)
+        down = script.get_revision(current).down_revision
+        assert down is None or isinstance(down, str), f"{current} is a merge revision"
+        current = down
+    assert chain[-1] == FROZEN_BASELINE_REVISION
+    assert set(chain) == all_revisions and len(chain) == len(all_revisions)
 
 
 def test_seeded_unit_symbols_fit_the_modelled_column():
@@ -90,6 +99,23 @@ def test_head_is_ready_and_has_no_modeled_drift(guarded_database):
         command.check(_config(database_url))
     finally:
         engine.dispose()
+
+
+# Every table structural_rows.sql populates, keyed by the column that identifies a row.
+STRUCTURAL_ROW_KEYS = {
+    "units": "symbol",
+    "roles": "name",
+    "workspaces": "slug",
+    "system_settings": "key",
+    "audit_chain_head": "id",
+}
+
+
+def _structural_rows(connection) -> dict[str, set]:
+    return {
+        table: set(connection.execute(text(f"SELECT {column} FROM {table}")).scalars())
+        for table, column in STRUCTURAL_ROW_KEYS.items()
+    }
 
 
 def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -125,9 +151,8 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
         baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
         assert baseline.returncode == 0, baseline.stderr
         with engine.connect() as connection:
-            baseline_units = set(connection.execute(text("SELECT symbol FROM units")).scalars())
-            baseline_roles = set(connection.execute(text("SELECT name FROM roles")).scalars())
-        assert baseline_units and baseline_roles
+            baseline_rows = _structural_rows(connection)
+        assert all(baseline_rows.values())
 
         head = _alembic(target, "upgrade", "head")
         assert head.returncode == 0, head.stderr
@@ -135,12 +160,10 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
         assert check.returncode == 0, check.stdout + check.stderr
         with engine.connect() as connection:
             assert_workspace_schema_ready(connection)
-            assert baseline_units <= set(
-                connection.execute(text("SELECT symbol FROM units")).scalars()
-            )
-            assert baseline_roles <= set(
-                connection.execute(text("SELECT name FROM roles")).scalars()
-            )
+            head_rows = _structural_rows(connection)
+        for table, rows in baseline_rows.items():
+            lost = rows - head_rows[table]
+            assert not lost, f"{table} lost structural rows: {lost}"
     finally:
         engine.dispose()
 

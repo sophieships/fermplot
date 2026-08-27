@@ -38,23 +38,21 @@ if db_url:
 # add your model's MetaData object here for 'autogenerate' support
 target_metadata = Base.metadata
 
-_POSTGRES_ONLY_TABLES = frozenset(
-    {
-        "audit_chain_head",
-        "corpus_metric_activation_changes",
-        "ingestion_workspace_snapshot_repairs",
-    }
-)
-_POSTGRES_ONLY_INDEXES = frozenset({"idx_runs_workspace_seed"})
+# Objects `alembic check` cannot compare against the models: the audit partitions and
+# chain head exist only in SQL, and idx_runs_workspace_seed is a CASE-expression index
+# whose reflected form never matches its declaration. Anything hidden here is guarded
+# by the frozen baseline's hash pin and by test_audit's constraint tests instead.
+_SQL_ONLY_TABLES = frozenset({"audit_chain_head"})
+_UNCOMPARABLE_INDEXES = frozenset({"idx_runs_workspace_seed"})
 
 
 def _include_modeled_object(object_, name, type_, reflected, compare_to):
-    """Exclude objects intentionally owned by the canonical PostgreSQL SQL assets."""
+    """Exclude the objects autogenerate cannot compare (see the sets above)."""
     table_name = getattr(getattr(object_, "table", None), "name", None)
     return not (
-        (type_ == "table" and (name in _POSTGRES_ONLY_TABLES or name.startswith("audit_logs")))
+        (type_ == "table" and (name in _SQL_ONLY_TABLES or name.startswith("audit_logs")))
         or (table_name is not None and table_name.startswith("audit_logs"))
-        or (type_ == "index" and name in _POSTGRES_ONLY_INDEXES)
+        or (type_ == "index" and name in _UNCOMPARABLE_INDEXES)
     )
 
 
