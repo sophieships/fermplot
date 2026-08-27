@@ -567,6 +567,36 @@ transaction and `ALTER SYSTEM` refuses to run inside one.
 
 ---
 
+### Adopting an index-only baseline bump in place (done once, 2026-08-27)
+
+The pre-user policy is "bump the revision, rebuild the database". Beta is not
+disposable any more in practice — it holds real accounts and access requests and a
+6 M-row corpus that takes hours to reload — so a revision whose *only* schema change
+is an index swap was adopted in place instead of by rebuild, and this is the recipe
+if that ever has to happen again. It is safe only when the new revision's DDL differs
+from the running database by indexes alone; anything else is a rebuild.
+
+```bash
+ssh fermPlot_11.29.23
+cd /srv/fermplot/deploy
+P="docker exec fermplot-db psql -U fermplot -d fermplot"
+# 1. Build the new index without blocking writes, using the exact definition the
+#    model declares (backend/app/models/domain.py, Measurement.__table_args__).
+$P -c "CREATE INDEX CONCURRENTLY idx_measurements_run_quality ON measurements (run_id, quality) INCLUDE (workspace_id)"
+# 2. Drop the one it replaces.
+$P -c "DROP INDEX CONCURRENTLY idx_measurements_run_quality_time"
+# 3. Stamp the revision the code now expects, so the entrypoint's `alembic upgrade
+#    head` is a no-op instead of a refused downgrade.
+$P -c "UPDATE alembic_version SET version_num = 'pre_user_20260827_01'"
+# 4. Deploy as usual (section (g)); then prove the index set matches a fresh build:
+$P -Atc "select indexdef from pg_indexes where tablename = 'measurements' order by 1"
+```
+
+Compare the last listing with `make dev-db-rebuild` + the same query on the Mac; any
+difference means the box is not on the baseline it claims and must be rebuilt.
+
+---
+
 ## (h) Rollback
 
 `:latest` moved, so re-pulling does not go back. Pin the tag instead:
