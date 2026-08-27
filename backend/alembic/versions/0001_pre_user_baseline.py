@@ -1,6 +1,6 @@
 """Create the mutable rolling pre-user schema baseline.
 
-Revision ID: pre_user_20260824_02
+Revision ID: pre_user_20260827_01
 Revises:
 Create Date: 2026-08-23
 """
@@ -9,7 +9,7 @@ from alembic import op
 
 from app.db.current_schema import create_current_schema
 
-revision = "pre_user_20260824_02"
+revision = "pre_user_20260827_01"
 down_revision = None
 branch_labels = None
 depends_on = None

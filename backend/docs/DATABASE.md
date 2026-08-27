@@ -157,7 +157,7 @@ measurement tables into application memory. Key composite indexes include:
   comparison reads by metric identity.
 - `measurements(file_id, measurement_type_id, time_hours DESC)` for file-scoped
   measurement reads.
-- `measurements(run_id, quality, time_hours DESC)` for quality-filtered run reads.
+- `measurements(run_id, quality) INCLUDE (workspace_id)` for the per-run quality counts, index-only.
 - `measurements(normalized_measurement_id)` for curated-to-normalized lineage joins.
 - `measurements_raw(data_source_id, column_name, row_index)` for bounded metric
   mapping source samples and raw-row aggregate summaries.
@@ -179,7 +179,7 @@ uploaded_files (1) ←--→ (∞) measurements
 ### Rolling Pre-user Migration Baseline
 
 New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`,
-revision `pre_user_20260824_02`. Models own ordinary relational schema;
+revision `pre_user_20260827_01`. Models own ordinary relational schema;
 `app/db/current_schema/` owns partitioning, functions, triggers, specialized
 foreign keys, and structural rows that SQLAlchemy cannot accurately emit.
 

@@ -906,10 +906,10 @@ class Measurement(Base):
             text("time_hours DESC"),
         ),
         Index(
-            "idx_measurements_run_quality_time",
+            "idx_measurements_run_quality",
             "run_id",
             "quality",
-            text("time_hours DESC"),
+            postgresql_include=["workspace_id"],
         ),
         Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
