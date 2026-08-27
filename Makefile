@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
+.PHONY: help acceptance ci ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -14,6 +14,7 @@ help:
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
+	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
 	@echo "  make test-db-create        Create the validated test database"
@@ -53,7 +54,7 @@ ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 # is what the CI workflow's step ordering protects against).
 ci-backend-unit:
 	cd backend && uv sync --locked --no-dev --group test
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest tests -m "not integration"
 
 ci-backend-docstyle:
 	cd backend && uvx ruff check app/
@@ -103,7 +104,18 @@ ci-integration: test-db-check
 	cd backend && uv sync --locked --no-dev --group test
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest tests -m integration
+
+# Coverage is useful engineering evidence, but tracing every test and rendering HTML
+# are not merge-gate correctness checks. Keep the report explicit so routine local and
+# hosted gates pay only for the assertions they enforce.
+coverage: test-db-check
+	cd backend && uv sync --locked --no-dev --group test
+	cd backend && UV_NO_SYNC=1 uv run coverage erase
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m integration
 
 test-db-check:
 	cd backend && uv run python -m app.db.test_database check

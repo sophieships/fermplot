@@ -25,6 +25,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Development DB inventory | repo root | `make db-inventory` | Read-only database identity, migration revision, size, and row estimates |
 | Development DB backup | repo root | `make db-backup` | Custom-format container `pg_dump` under ignored `backend/backups/` |
 | Local security CI | repo root | `make ci-security` | Backend dependency audit |
+| Backend coverage | repo root | `make coverage` | Run backend unit and PostgreSQL integration tests with coverage and write `backend/htmlcov/` |
 
 `bun run check` currently exits successfully with non-blocking warnings in legacy UI and
 performance-helper files. Treat new Biome errors as blockers; warning cleanup can be
@@ -38,7 +39,7 @@ always-running `CI success` job aggregates them into the one required status che
 
 | `ci.yml` job | Runs when the diff touches | Canonical commands |
 | --- | --- | --- |
-| `Backend (unit, integration, security)` | `backend/**`, `docker/backend/**` | `uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"`, integration pytest with coverage append, `uvx pip-audit` |
+| `Backend (unit, integration, security)` | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
 | `Frontend (lint, typecheck, unit tests, build)` | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
 | `Docstring style (ruff)` | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
 | `Validate Docstring Quality` | `backend/app/models/**` | Inline model docstring validation under `uv run python` |
@@ -57,6 +58,7 @@ that default:
 ```bash
 make ci                                   # the whole gate
 make ci-integration                       # just the Postgres lane, default DSNs
+make coverage                             # explicit unit + integration coverage report
 TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
   make ci-integration                     # a private test database (name must start with test/fermplot_test)
 ```

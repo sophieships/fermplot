@@ -248,8 +248,8 @@ jobs:
       # collection is required not to inherit either credential
       # (backend/tests/conftest.py:38-43). Moving this step below the export
       # would silently run the unit lane in integration mode.
-      - name: Run unit tests with coverage
-        run: uv run pytest --cov=app --cov-report=term-missing --cov-report=html tests -m "not integration"
+      - name: Run unit tests
+        run: uv run pytest tests -m "not integration"
 
       - name: Export integration database environment
         run: |
@@ -301,15 +301,8 @@ jobs:
       - name: Run Alembic migrations
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
-      - name: Run integration tests with coverage
-        run: uv run python -m app.db.test_database run -- uv run pytest --cov=app --cov-report=term-missing --cov-report=html --cov-append tests -m integration
-
-      - name: Upload coverage reports
-        uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: backend-test-coverage
-          path: backend/htmlcov/
+      - name: Run integration tests
+        run: uv run python -m app.db.test_database run -- uv run pytest tests -m integration
 
       - name: Audit dependencies
         # Independent of the test lanes, as it was when it lived in its own job:
