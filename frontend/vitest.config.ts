@@ -5,6 +5,8 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     globals: true,
+    minWorkers: 1,
+    maxWorkers: 2,
     setupFiles: ['./src/features/runs/__tests__/setup.ts'],
   },
   // Tests that import a layout pull in `globals.css`. Vite would hand it to the project's

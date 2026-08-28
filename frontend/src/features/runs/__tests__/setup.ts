@@ -5,6 +5,13 @@ import { vi } from 'vitest';
 // Make React globally available
 global.React = React;
 
+global.fetch = vi.fn((input: RequestInfo | URL) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  return Promise.reject(
+    new Error(`Unexpected fetch to "${url}". Mock fetch or the relevant API seam in this test.`)
+  );
+});
+
 // Global test setup configuration. There is no table mock here any more: the runs table
 // is a semantic `<table>`, so the suites assert on the real DOM the browser gets.
 
