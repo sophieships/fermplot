@@ -12,7 +12,11 @@ from typing import Any
 import psycopg
 from sqlalchemy.engine import make_url
 
-from app.db.test_database import validate_test_database_environment
+from app.db.test_database import (
+    TestDatabaseConfig,
+    validate_test_database_environment,
+    without_libpq_routing_environment,
+)
 
 
 @dataclass(frozen=True)
@@ -29,28 +33,30 @@ def _psycopg_dsn(database_url: str) -> str:
     return parsed.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
-def _snapshot(database_url: str) -> DatabaseSnapshot:
-    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
-        connection.read_only = True
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_current_wal_lsn()::text, pg_database_size(current_database())"
-            )
-            wal_lsn, database_bytes = cursor.fetchone()
-            cursor.execute(
-                """
-                SELECT stats.schemaname || '.' || stats.relname,
-                       pg_total_relation_size(classes.oid)
-                FROM pg_stat_user_tables AS stats
-                JOIN pg_namespace AS namespaces
-                  ON namespaces.nspname = stats.schemaname
-                JOIN pg_class AS classes
-                  ON classes.relnamespace = namespaces.oid
-                 AND classes.relname = stats.relname
-                ORDER BY stats.schemaname, stats.relname
-                """
-            )
-            relations = {name: size for name, size in cursor.fetchall()}
+def _snapshot(config: TestDatabaseConfig) -> DatabaseSnapshot:
+    with without_libpq_routing_environment():
+        with psycopg.connect(_psycopg_dsn(config.database_url)) as connection:
+            connection.read_only = True
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_current_wal_lsn()::text, "
+                    "pg_database_size(current_database())"
+                )
+                wal_lsn, database_bytes = cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT stats.schemaname || '.' || stats.relname,
+                           pg_total_relation_size(classes.oid)
+                    FROM pg_stat_user_tables AS stats
+                    JOIN pg_namespace AS namespaces
+                      ON namespaces.nspname = stats.schemaname
+                    JOIN pg_class AS classes
+                      ON classes.relnamespace = namespaces.oid
+                     AND classes.relname = stats.relname
+                    ORDER BY stats.schemaname, stats.relname
+                    """
+                )
+                relations = {name: size for name, size in cursor.fetchall()}
     return DatabaseSnapshot(
         wal_lsn=wal_lsn,
         database_bytes=database_bytes,
@@ -58,19 +64,20 @@ def _snapshot(database_url: str) -> DatabaseSnapshot:
     )
 
 
-def _wal_delta(database_url: str, before: str, after: str) -> int:
-    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
-        connection.read_only = True
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_wal_lsn_diff(%s::pg_lsn, %s::pg_lsn)::bigint",
-                (after, before),
-            )
-            return int(cursor.fetchone()[0])
+def _wal_delta(config: TestDatabaseConfig, before: str, after: str) -> int:
+    with without_libpq_routing_environment():
+        with psycopg.connect(_psycopg_dsn(config.database_url)) as connection:
+            connection.read_only = True
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_wal_lsn_diff(%s::pg_lsn, %s::pg_lsn)::bigint",
+                    (after, before),
+                )
+                return int(cursor.fetchone()[0])
 
 
 def _report(
-    database_url: str,
+    config: TestDatabaseConfig,
     before: DatabaseSnapshot,
     after: DatabaseSnapshot,
     *,
@@ -83,7 +90,7 @@ def _report(
         "database_target_included": False,
         "command_included": False,
         "command_return_code": return_code,
-        "wal_bytes": _wal_delta(database_url, before.wal_lsn, after.wal_lsn),
+        "wal_bytes": _wal_delta(config, before.wal_lsn, after.wal_lsn),
         "database_growth_bytes": after.database_bytes - before.database_bytes,
         "relation_growth_bytes": {
             name: after.relations.get(name, 0) - before.relations.get(name, 0)
@@ -112,17 +119,17 @@ def main() -> int:
     """Run one guarded workload and print its redacted database deltas."""
     args = _parse_args()
     config = validate_test_database_environment()
-    before = _snapshot(config.database_url)
+    before = _snapshot(config)
     completed = subprocess.run(
         args.command,
         env=config.child_environment(),
         check=False,
     )
-    after = _snapshot(config.database_url)
+    after = _snapshot(config)
     print(
         json.dumps(
             _report(
-                config.database_url,
+                config,
                 before,
                 after,
                 return_code=completed.returncode,

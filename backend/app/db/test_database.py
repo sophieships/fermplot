@@ -175,7 +175,7 @@ def validate_test_upload_storage_path(value: str) -> Path:
 
 def create_test_database(config: TestDatabaseConfig) -> bool:
     """Create the validated database, returning whether a database was created."""
-    with _without_libpq_routing_environment():
+    with without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -194,7 +194,7 @@ def create_test_database(config: TestDatabaseConfig) -> bool:
 
 def reset_test_database(config: TestDatabaseConfig) -> None:
     """Drop and recreate only the validated disposable test database."""
-    with _without_libpq_routing_environment():
+    with without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
             with connection.cursor() as cursor:
                 _terminate_connections(cursor, config.target.database)
@@ -228,7 +228,7 @@ def clone_test_database(
             "Template database name must match the working database"
         )
 
-    with _without_libpq_routing_environment():
+    with without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(working), autocommit=True) as connection:
             with connection.cursor() as cursor:
                 _terminate_connections(cursor, working.target.database)
@@ -375,7 +375,8 @@ def _terminate_connections(cursor, database_name: str) -> None:
 
 
 @contextmanager
-def _without_libpq_routing_environment():
+def without_libpq_routing_environment():
+    """Temporarily remove ambient libpq connection-routing variables."""
     saved = {
         name: os.environ[name]
         for name in _LIBPQ_ROUTING_ENVIRONMENT
