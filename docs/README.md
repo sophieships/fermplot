@@ -15,6 +15,8 @@ This directory is intentionally small.
   host prep, image publishing, first and routine deploys, TLS, rollback, backups, cost checklist.
 - `ops/audit-partitions.md` - Audit partition maintenance: current shape and operational procedures.
 - `performance/run-discovery-explain.md` - Measured query plans for run discovery at 1,000 runs.
+- `performance/database-baseline.md` - Read-only database cost baseline, optional query
+  profiling, and representative plan workflow.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
 - `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
 - `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.

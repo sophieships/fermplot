@@ -1,0 +1,97 @@
+# Database Performance Baseline
+
+Use the operator baseline to collect storage, row-count, index-use, query-ID, and
+connection evidence from one PostgreSQL database without exposing its identity:
+
+```bash
+DATABASE_URL='<operator PostgreSQL URL>' \
+  make db-performance-baseline \
+  BASELINE_ARGS='--exact-measurement-counts --statement-limit 20 --statement-timeout-ms 30000 --api-processes 1 --worker-processes 0 --pool-size 10 --pool-max-overflow 20'
+```
+
+The JSON report is read-only and transaction-scoped to the requested statement
+timeout. It omits the connection target, credentials, database and role identity,
+statement text, bound values, and object IDs. It includes normalized query IDs only
+when `pg_stat_statements` is available. Treat the report itself as operational data:
+row counts, relation names, sizes, activity, and timing can still reveal deployment
+characteristics.
+
+PostgreSQL statistics provide estimated row counts by default. The
+`--exact-measurement-counts` option executes `count(*)` against raw, normalized, and
+curated measurement tables. Those scans can be expensive on a large database; use a
+realistic timeout and run them during an appropriate operating window. A timeout
+stops the report rather than returning a mixture of snapshots.
+
+## Optional PostgreSQL 16 query profiling
+
+`pg_stat_statements` is an operator-controlled diagnostic, not an application
+migration. Do not enable it by default. On PostgreSQL 16, an authorized database
+operator can enable it for a profiling window by adding it to the server setting:
+
+```text
+shared_preload_libraries = 'pg_stat_statements'
+```
+
+Preserve any libraries already present in that comma-separated setting. Restart the
+PostgreSQL server, then install the extension in only the database being profiled:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+```
+
+The baseline returns query IDs, calls, rows, execution/plan time, and block counters;
+it never returns query text. Record the `statistics_reset_at` context with results.
+PostgreSQL statistics accumulate across changing traffic and cache conditions, so a
+measurement without its reset context is not reproducible. Do not casually call
+`pg_stat_statements_reset()` or reset production statistics: doing so destroys useful
+operational history and may disrupt other monitoring. If a clean window is necessary,
+coordinate it with the database owner and record the exact reset time.
+
+To disable the diagnostic cleanly, stop collection, remove the extension from the
+profiled database with `DROP EXTENSION pg_stat_statements`, remove it from
+`shared_preload_libraries` while retaining any other entries, and restart PostgreSQL.
+Dropping the extension discards its collected query statistics. Do not add either the
+enable or disable operation to product migrations.
+
+## Representative plans
+
+Run plans only on a disposable or explicitly approved database that contains the same
+dataset as the storage report. Use literal identifiers solely in the local `psql`
+session; redact them from saved evidence. Capture both a first execution and a warmed
+execution, label their order, and retain the statistics-reset context:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON)
+SELECT ...
+FROM ...
+WHERE workspace_id = '<workspace>' AND run_id = '<run>';
+```
+
+Use the real SQL shape for dense run data, a 12-run comparison, a runs summary/list,
+and ingestion-related reads. `ANALYZE` executes the statement; keep representative
+write plans inside a rollback-only transaction or use the isolated ingestion
+benchmark. Report planning and execution time, returned rows, loops, shared/temp
+blocks, WAL, and the relevant relation/index names. Do not infer HTTP serialization or
+network performance from the database execution time.
+
+PostgreSQL 16 does not support PostgreSQL 17's `EXPLAIN ... SERIALIZE`. For a rough
+output-conversion boundary, stream a representative read through `COPY` and discard
+the client output:
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -c "COPY (SELECT ... FROM ... WHERE ...) TO STDOUT" >/dev/null
+```
+
+Time the command externally and compare it with the database plan. This measures
+PostgreSQL output conversion plus the server/application-client boundary; it is not a
+measurement of HTTP JSON encoding, proxy behavior, browser receipt, or real network
+transfer. Use application and proxy/client timing for those boundaries.
+
+## Scope and safety
+
+Keep full-corpus benchmarks out of CI. CI exercises the command and timing contracts
+against bounded fixtures; operators collect representative evidence explicitly. WAL
+delta and relation growth belong in an isolated ingestion harness, not production
+request instrumentation, because sampling them on every write would add work to the
+path being measured.
