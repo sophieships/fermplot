@@ -46,6 +46,7 @@ from app.core.measurement_identity import (
     resolve_metric_type_ids,
     split_measurement_type_row,
 )
+from app.core.performance import performance_phase
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -967,27 +968,30 @@ def list_runs(
     (#560). `sort` names one of the allowlisted fields and `order` its direction; the
     defaults reproduce the newest-first order the list has always had.
     """
-    total_query = _apply_run_discovery_filters(
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor),
-        filters,
-    )
-    total = total_query.count()
-    summary_query = _apply_run_discovery_filters(
-        scope_workspace_query(
-            db.query(*_run_summary_columns()),
-            Run.workspace_id,
-            actor,
-        ),
-        filters,
-    )
-    rows = (
-        summary_query.order_by(*_run_sort_criteria(sort, order))
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+    with performance_phase("db_fetch") as phase:
+        total_query = _apply_run_discovery_filters(
+            scope_workspace_query(db.query(Run), Run.workspace_id, actor),
+            filters,
+        )
+        total = total_query.count()
+        summary_query = _apply_run_discovery_filters(
+            scope_workspace_query(
+                db.query(*_run_summary_columns()),
+                Run.workspace_id,
+                actor,
+            ),
+            filters,
+        )
+        rows = (
+            summary_query.order_by(*_run_sort_criteria(sort, order))
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+        phase.annotate(row_count=len(rows))
 
-    summaries = [_run_summary_from_row(row) for row in rows]
+    with performance_phase("python_transform"):
+        summaries = [_run_summary_from_row(row) for row in rows]
     # Only the rows that have no absolute span to report, so a workspace whose exports
     # carry real timestamps never pays for the measurement scan.
     without_timestamps = [
@@ -995,17 +999,23 @@ def list_runs(
         for row, summary in zip(rows, summaries, strict=True)
         if summary.duration_hours is None
     ]
-    measured = _measured_durations(db, actor, without_timestamps)
-    for summary in summaries:
-        if summary.duration_hours is None:
-            summary.duration_hours = measured.get(summary.id)
+    with performance_phase("db_fetch"):
+        measured = _measured_durations(db, actor, without_timestamps)
+    with performance_phase("python_transform") as phase:
+        for summary in summaries:
+            if summary.duration_hours is None:
+                summary.duration_hours = measured.get(summary.id)
+        phase.annotate(output_run_count=len(summaries))
 
-    return RunListResponse(
-        runs=summaries,
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
+    with performance_phase("response_model_validation"):
+        return RunListResponse.model_validate(
+            {
+                "runs": summaries,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
+        )
 
 
 @router.get(
@@ -1488,11 +1498,13 @@ def compare_runs(
     db: Session = Depends(get_db),
 ):
     """Compare persisted sparse time-series measurements across runs."""
-    runs = (
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id.in_(comparison.run_ids))
-        .all()
-    )
+    with performance_phase("db_fetch") as phase:
+        runs = (
+            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
+            .filter(Run.id.in_(comparison.run_ids))
+            .all()
+        )
+        phase.annotate(run_count=len(runs))
     runs_by_id = {str(run.id): run for run in runs}
     missing_run_ids = [run_id for run_id in comparison.run_ids if run_id not in runs_by_id]
     if missing_run_ids:
@@ -1509,11 +1521,14 @@ def compare_runs(
     warnings: list[RunComparisonWarning] = []
     anchor_by_run: dict[str, datetime] = {}
     if comparison.event_anchor:
-        for anchor in resolve_event_anchor_alignment_inputs(
-            db,
-            comparison.run_ids,
-            comparison.event_anchor,
-        ):
+        with performance_phase("db_fetch") as phase:
+            anchors = resolve_event_anchor_alignment_inputs(
+                db,
+                comparison.run_ids,
+                comparison.event_anchor,
+            )
+            phase.annotate(anchor_count=len(anchors))
+        for anchor in anchors:
             if anchor.status == "found" and anchor.event_ts_utc is not None:
                 anchor_by_run[anchor.run_id] = anchor.event_ts_utc
                 continue
@@ -1530,14 +1545,16 @@ def compare_runs(
 
     phases_by_run: dict[str, list[ProcessPhase]] = {}
     if comparison.phase_filter:
-        phases = (
-            db.query(ProcessPhase)
-            .filter(
-                ProcessPhase.run_id.in_(comparison.run_ids),
-                ProcessPhase.phase_type == comparison.phase_filter,
+        with performance_phase("db_fetch") as phase:
+            phases = (
+                db.query(ProcessPhase)
+                .filter(
+                    ProcessPhase.run_id.in_(comparison.run_ids),
+                    ProcessPhase.phase_type == comparison.phase_filter,
+                )
+                .all()
             )
-            .all()
-        )
+            phase.annotate(phase_count=len(phases))
         for phase in phases:
             phases_by_run.setdefault(str(phase.run_id), []).append(phase)
         for run_id in comparison.run_ids:
@@ -1555,25 +1572,29 @@ def compare_runs(
     if comparison.quality is not None:
         filters.append(Measurement.quality.in_(comparison.quality))
     if comparison.metrics is not None:
-        type_ids = resolve_metric_type_ids(db, comparison.metrics)
+        with performance_phase("db_fetch"):
+            type_ids = resolve_metric_type_ids(db, comparison.metrics)
         filters.append(metric_filter(comparison.metrics, type_ids.values()))
 
-    rows = (
-        scope_workspace_query(
-            db.query(Measurement, MeasurementType),
-            Measurement.workspace_id,
-            actor,
+    with performance_phase("db_fetch") as phase:
+        rows = (
+            scope_workspace_query(
+                db.query(Measurement, MeasurementType),
+                Measurement.workspace_id,
+                actor,
+            )
+            .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+            .filter(*filters)
+            .order_by(
+                Measurement.run_id,
+                metric_code_expression(),
+                Measurement.time_hours,
+            )
+            .all()
         )
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(*filters)
-        .order_by(
-            Measurement.run_id,
-            metric_code_expression(),
-            Measurement.time_hours,
-        )
-        .all()
-    )
+        phase.annotate(measurement_row_count=len(rows))
 
+    transformation = performance_phase("python_transform")
     grouped_rows: dict[tuple[str, str], list] = {}
     metric_display_names: dict[str, str] = {}
     metric_units: dict[str, set[str]] = {}
@@ -1850,6 +1871,13 @@ def compare_runs(
         for variable_name in metric_names
         if (run_id, variable_name) not in grouped_rows
     ]
+    transformation.annotate(
+        input_row_count=len(rows),
+        output_series_count=len(series),
+        output_point_count=sum(series_item.point_count for series_item in series),
+        warning_count=len(warnings),
+    )
+    transformation.finish()
 
     if comparison.compatibility_mode == "strict":
         strict_warnings = [
@@ -1866,41 +1894,50 @@ def compare_runs(
 
     # Emitted last, and after the strict gate: this is a diagnostic about the data
     # the runs hold, not a compatibility conflict between them.
-    warnings.extend(
-        _no_curated_measurement_warnings(
-            db,
-            actor,
-            run_ids=comparison.run_ids,
-            runs_with_points={run_id for run_id, _ in grouped_rows},
-        )
-    )
-
-    return RunComparisonResponse(
-        request=comparison,
-        alignment=RunComparisonAlignment(
-            mode=comparison.alignment,
-            x_field="ts_utc" if comparison.alignment == "absolute" else "time_hours",
-        ),
-        runs=[
-            _run_summary_from_model(run)
-            for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
-        ],
-        metrics=[
-            RunComparisonMetric(
-                variable_name=variable_name,
-                variable_display_name=metric_display_names.get(variable_name, variable_name),
-                units=sorted(metric_units.get(variable_name, set())),
-                run_ids=sorted(
-                    metric_run_ids.get(variable_name, set()),
-                    key=lambda run_id: run_index.get(run_id, len(run_index)),
-                ),
+    with performance_phase("db_fetch"):
+        warnings.extend(
+            _no_curated_measurement_warnings(
+                db,
+                actor,
+                run_ids=comparison.run_ids,
+                runs_with_points={run_id for run_id, _ in grouped_rows},
             )
-            for variable_name in sorted(metric_display_names)
-        ],
-        series=series,
-        missing_series=missing_series,
-        warnings=warnings,
-    )
+        )
+
+    with performance_phase("response_model_validation"):
+        return RunComparisonResponse.model_validate(
+            {
+                "request": comparison,
+                "alignment": RunComparisonAlignment(
+                    mode=comparison.alignment,
+                    x_field=(
+                        "ts_utc" if comparison.alignment == "absolute" else "time_hours"
+                    ),
+                ),
+                "runs": [
+                    _run_summary_from_model(run)
+                    for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
+                ],
+                "metrics": [
+                    RunComparisonMetric(
+                        variable_name=variable_name,
+                        variable_display_name=metric_display_names.get(
+                            variable_name,
+                            variable_name,
+                        ),
+                        units=sorted(metric_units.get(variable_name, set())),
+                        run_ids=sorted(
+                            metric_run_ids.get(variable_name, set()),
+                            key=lambda run_id: run_index.get(run_id, len(run_index)),
+                        ),
+                    )
+                    for variable_name in sorted(metric_display_names)
+                ],
+                "series": series,
+                "missing_series": missing_series,
+                "warnings": warnings,
+            }
+        )
 
 
 @router.get(
@@ -2052,7 +2089,8 @@ def get_run_data(
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
+    with performance_phase("db_fetch"):
+        run = _get_scoped_run_or_404(db, run_id, actor)
 
     try:
         allowed_qualities = parse_quality_filter(quality)
@@ -2063,21 +2101,24 @@ def get_run_data(
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
 
-    rows = (
-        scope_workspace_query(
-            db.query(Measurement, MeasurementType),
-            Measurement.workspace_id,
-            actor,
+    with performance_phase("db_fetch") as phase:
+        rows = (
+            scope_workspace_query(
+                db.query(Measurement, MeasurementType),
+                Measurement.workspace_id,
+                actor,
+            )
+            .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+            .filter(*filters)
+            .order_by(
+                metric_code_expression(),
+                Measurement.time_hours,
+            )
+            .all()
         )
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(*filters)
-        .order_by(
-            metric_code_expression(),
-            Measurement.time_hours,
-        )
-        .all()
-    )
+        phase.annotate(row_count=len(rows))
 
+    transformation = performance_phase("python_transform")
     variables_dict: dict = {}
 
     for row in rows:
@@ -2139,16 +2180,25 @@ def get_run_data(
     unified_time = sorted(time_set)
 
     downsampled = any(variable.downsampled for variable in variables)
-
-    return RunDataResponse(
-        run_id=str(run.id),
-        run_name=run.name,
-        unified_time=unified_time,
-        variables=variables,
-        metadata=run.run_metadata,
-        downsampled=downsampled,
-        downsample_method="minmax" if downsampled else None,
+    transformation.annotate(
+        input_row_count=len(rows),
+        output_series_count=len(variables),
+        output_point_count=sum(len(variable.times) for variable in variables),
     )
+    transformation.finish()
+
+    with performance_phase("response_model_validation"):
+        return RunDataResponse.model_validate(
+            {
+                "run_id": str(run.id),
+                "run_name": run.name,
+                "unified_time": unified_time,
+                "variables": variables,
+                "metadata": run.run_metadata,
+                "downsampled": downsampled,
+                "downsample_method": "minmax" if downsampled else None,
+            }
+        )
 
 
 @router.get(

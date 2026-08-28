@@ -704,6 +704,12 @@ class TestStepDetails:
         # Both steps should have elapsed_seconds
         assert "elapsed_seconds" in job.step_details["intake"]
         assert "elapsed_seconds" in job.step_details["parse"]
+        assert "process_rss_bytes" in job.step_details["parse"]
+        assert job.step_details["parse"]["process_rss_high_water_bytes"] > 0
+        assert job.step_details["parse"]["process_rss_high_water_source"] in {
+            "getrusage_bytes",
+            "getrusage_kib",
+        }
 
 
 class TestFailStep:

@@ -95,3 +95,28 @@ against bounded fixtures; operators collect representative evidence explicitly. 
 delta and relation growth belong in an isolated ingestion harness, not production
 request instrumentation, because sampling them on every write would add work to the
 path being measured.
+
+## Application timing boundaries
+
+Request timing is disabled by default. Set `PERFORMANCE_TIMING_ENABLED=true` only for
+a bounded profiling window. Each `http_performance` log record contains the HTTP
+method, matched route template, status, response bytes, time to ASGI response start,
+time awaiting ASGI body sends, total ASGI time, a framework/encoding residual, and
+named endpoint phases. Dense run data, run comparison, and the run list expose
+`db_fetch`, `python_transform`, and `response_model_validation` phases with aggregate
+row/series/point counts.
+
+The residual is time to response start that was not assigned to a named endpoint
+phase. It includes dependency resolution, uninstrumented endpoint work, FastAPI's
+second response-model pass, and JSON encoding; it is deliberately not presented as a
+pure encoding measurement. `asgi_body_send_ms` is time the application awaited its
+ASGI server, not client transfer time. Measure proxy and client receipt separately for
+actual network transfer.
+
+Timing logs never include raw URLs, query strings, workspace/run/object IDs,
+filenames, request or response bodies, measurement values, statement text, or bound
+values. The route is the registered template, such as `/api/runs/{run_id}/data`.
+Ingestion job step details always retain elapsed seconds and numeric row counters; they
+also include Linux current RSS from `/proc/self/statm` when available and process RSS
+high-water from `getrusage`. The latter reports bytes on macOS and KiB on Linux, and
+the instrumentation normalizes both to bytes while recording the source convention.
