@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from app.db.operator_database import (
+    MEASUREMENT_LAYER_TABLES,
     OperatorDatabaseError,
     _backup_command,
     _parse_url,
     backup,
+    performance_baseline,
 )
 
 DATABASE_URL = (
@@ -135,3 +138,47 @@ def test_default_backup_directory_is_ignored():
     gitignore = Path(__file__).resolve().parents[2] / ".gitignore"
 
     assert "backend/backups/" in gitignore.read_text()
+
+
+@pytest.mark.parametrize(
+    ("argument", "value"),
+    [
+        ("statement_limit", -1),
+        ("statement_timeout_ms", -1),
+        ("api_processes", -1),
+        ("worker_processes", -1),
+        ("pool_size", -1),
+        ("pool_max_overflow", -1),
+    ],
+)
+def test_performance_baseline_rejects_negative_options(argument, value):
+    with pytest.raises(OperatorDatabaseError, match=argument):
+        performance_baseline(DATABASE_URL, **{argument: value})
+
+
+@pytest.mark.integration
+def test_performance_baseline_reports_all_measurement_layers(guarded_database):
+    report = performance_baseline(
+        guarded_database.database_url,
+        exact_measurement_counts=True,
+        statement_limit=5,
+    )
+
+    assert report["report_version"] == 1
+    assert report["redaction"] == {
+        "connection_target_included": False,
+        "credentials_included": False,
+        "statement_text_included": False,
+        "bound_values_included": False,
+    }
+    assert set(report["dataset"]["measurement_layers"]) == set(
+        MEASUREMENT_LAYER_TABLES
+    )
+    for layer in report["dataset"]["measurement_layers"].values():
+        assert layer["row_count_kind"] == "exact"
+        assert layer["rows"] == 0
+        assert layer["total_bytes"] >= 0
+
+    serialized = json.dumps(report)
+    assert "secret" not in serialized
+    assert "localhost" not in serialized
