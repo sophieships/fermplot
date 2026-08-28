@@ -36,6 +36,7 @@ from app.api.endpoints import (
     users,
 )
 from app.core.auth import workspace_enforcement_enabled
+from app.core.performance import PerformanceTimingMiddleware
 from app.core.origins import allowed_origins
 from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
@@ -43,7 +44,6 @@ from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import (
     AuditContextMiddleware,
-    PerformanceTimingMiddleware,
     TrustedOriginMiddleware,
 )
 from app.services.curation_errors import (
