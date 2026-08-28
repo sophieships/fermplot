@@ -111,7 +111,8 @@ def performance_baseline(
     """
     _parse_url(database_url)
     _require_nonnegative("statement_limit", statement_limit)
-    _require_nonnegative("statement_timeout_ms", statement_timeout_ms)
+    if statement_timeout_ms <= 0:
+        raise OperatorDatabaseError("statement_timeout_ms must be greater than zero")
     _require_nonnegative("api_processes", api_processes)
     _require_nonnegative("worker_processes", worker_processes)
     _require_nonnegative("pool_size", pool_size)

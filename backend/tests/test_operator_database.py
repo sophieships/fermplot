@@ -141,18 +141,28 @@ def test_default_backup_directory_is_ignored():
 
 
 @pytest.mark.parametrize(
-    ("argument", "value"),
+    ("argument", "value", "expected_error", "message"),
     [
-        ("statement_limit", -1),
-        ("statement_timeout_ms", -1),
-        ("api_processes", -1),
-        ("worker_processes", -1),
-        ("pool_size", -1),
-        ("pool_max_overflow", -1),
+        ("statement_limit", -1, OperatorDatabaseError, "statement_limit"),
+        ("statement_limit", 0, RuntimeError, "connection attempted"),
+        ("statement_timeout_ms", -1, OperatorDatabaseError, "statement_timeout_ms"),
+        ("statement_timeout_ms", 0, OperatorDatabaseError, "statement_timeout_ms"),
+        ("statement_timeout_ms", 1, RuntimeError, "connection attempted"),
+        ("api_processes", -1, OperatorDatabaseError, "api_processes"),
+        ("worker_processes", -1, OperatorDatabaseError, "worker_processes"),
+        ("pool_size", -1, OperatorDatabaseError, "pool_size"),
+        ("pool_max_overflow", -1, OperatorDatabaseError, "pool_max_overflow"),
     ],
 )
-def test_performance_baseline_rejects_negative_options(argument, value):
-    with pytest.raises(OperatorDatabaseError, match=argument):
+def test_performance_baseline_validates_options(
+    monkeypatch, argument, value, expected_error, message
+):
+    def fail_on_connect(*args, **kwargs):
+        raise RuntimeError("connection attempted")
+
+    monkeypatch.setattr("app.db.operator_database.psycopg.connect", fail_on_connect)
+
+    with pytest.raises(expected_error, match=message):
         performance_baseline(DATABASE_URL, **{argument: value})
 
 
